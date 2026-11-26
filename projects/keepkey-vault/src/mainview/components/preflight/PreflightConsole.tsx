@@ -4,7 +4,7 @@
  * type, alignment and hairlines. Risks are a checklist with one status mark
  * per row; a blocking row disables the main action, and the action says why.
  */
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CHAINS } from '../../../shared/chains'
 import { AssetIcon } from '../AssetIcon'
 
@@ -138,7 +138,103 @@ const CSS = `
   .kk-pf-sg > .kk-pf-right { flex: none; overflow: visible; }
   .kk-pf-sg .kk-pf-split > .kk-pf-foot { order: 1; position: sticky; bottom: 0; z-index: 1; background: var(--ink-0); }
 }
+/* Inside a dialog panel that already draws the console's surface. */
+.kk-pf.kk-pf-inset { background: transparent; box-shadow: none; border-radius: 0; max-height: none; flex: 1 1 auto; min-height: 0; }
+/* A decision row across both columns (forms). */
+.kk-pf.kk-pf-rows:not(.kk-pf-flat) { grid-template-rows: minmax(0, 1fr) auto; }
+.kk-pf > .kk-pf-foot.kk-pf-span { grid-column: 1 / -1; display: grid; gap: 10px; padding: 12px 26px 20px; box-shadow: 0 -1px 0 rgba(255,255,255,.06); }
+.kk-pf-right.kk-pf-split { padding: 0; gap: 0; overflow: hidden; }
+/* Amounts: official logo, figure, then a quiet line under it. */
+.kk-pf-amt { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.kk-pf-amt.kk-pf-ends { justify-content: space-between; }
+.kk-pf-amt > div { display: grid; grid-template-columns: auto minmax(0, auto); column-gap: 10px; align-items: center; min-width: 0; }
+.kk-pf-amt > div > :first-child:not(b) { grid-row: span 2; }
+.kk-pf-amt b { font-family: var(--font-mono); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kk-pf-amt small { color: var(--text-2); font-size: 11.5px; }
+.kk-pf-amt.kk-pf-ends > div { grid-template-columns: minmax(0, auto); }
+.kk-pf-amt.kk-pf-ends > div:last-child { text-align: right; justify-items: end; }
+/* A value typed on the surface: no box, one hairline. (Not .kk-pf-num: that is NumberNode.) */
+.kk-pf-field { width: 100%; min-width: 0; background: transparent; border: 0; border-bottom: 1px solid rgba(255,255,255,.14); border-radius: 0; color: var(--text-0);
+  font-family: var(--font-mono); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 4px 0 6px; outline: none; }
+.kk-pf-field:focus { border-bottom-color: var(--gold); }
+.kk-pf-field[aria-invalid="true"] { border-bottom-color: var(--rose); }
+.kk-pf-field.kk-pf-sm { font-size: 12px; font-weight: 500; padding: 6px 0; }
+.kk-pf-field:disabled { opacity: .6; }
+/* A chosen item that opens a picker: logo, name, quiet sub-line. */
+.kk-pf-pick { display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.kk-pf-pick:disabled { cursor: default; opacity: .7; }
+.kk-pf-pick b { font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.kk-pf-pick .kk-pf-dim { font-size: 15px; }
+.kk-pf-pick small { display: block; font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
+.kk-pf-pick:focus-visible { outline: 2px solid var(--gold); outline-offset: 4px; border-radius: 6px; }
+/* Busy state of a pill. */
+.kk-pf-spin { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; display: inline-block; vertical-align: -1px; margin-right: 8px; animation: kk-pf-rot .8s linear infinite; }
+@keyframes kk-pf-rot { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .kk-pf-spin { animation-duration: 2.4s; } }
+/* Round icon button sitting on the column divider. */
+.kk-pf-pivot { position: absolute; left: 50%; z-index: 2; width: 38px; height: 38px; margin-left: -19px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center;
+  background: var(--ink-0); color: var(--gold); box-shadow: inset 0 0 0 1px rgba(233,196,106,.45), 0 0 0 5px var(--ink-0); transition: transform .3s; }
+.kk-pf-pivot:hover:not(:disabled) { transform: rotate(180deg); }
+.kk-pf-pivot:disabled { opacity: .4; cursor: default; }
+.kk-pf-pivot:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+@media (max-width: 760px) { .kk-pf-pivot { display: none; } }
+/* Columns split by a pivot: each side keeps the same clear space from it
+   (19px half-button + 25px air), and the pivot sits on the logos' centre line. */
+.kk-pf.kk-pf-pivoted > .kk-pf-left { padding-right: 44px; }
+.kk-pf.kk-pf-pivoted > .kk-pf-right { padding-left: 44px; }
+.kk-pf.kk-pf-pivoted > .kk-pf-pivot { top: 57px; }
+/* More below: the last lines fade out instead of being cut. */
+.kk-pf-scroll[data-more] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 40px), transparent); }
+.kk-pf-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-2); }
+/* Short windows (the vault opens at 1200×800): tighter rhythm, smaller print. */
+@media (max-height: 820px) {
+  .kk-pf-note { font-size: 10px; }
+  .kk-pf > .kk-pf-foot.kk-pf-span { padding: 10px 22px 14px; gap: 8px; }
+  .kk-pf-amt b { font-size: 18px; }
+  .kk-pf-field { font-size: 22px; }
+}
 `
+
+/** The height below which the console compacts (matches the CSS above). */
+export const PREFLIGHT_SHORT_QUERY = '(max-height: 820px)'
+
+/** True while the window is short enough for the compact console. */
+export function usePreflightShort() {
+	const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(PREFLIGHT_SHORT_QUERY) : null
+	const [short, setShort] = useState(() => !!query()?.matches)
+	useEffect(() => {
+		const mq = query()
+		if (!mq) return
+		const on = () => setShort(mq.matches)
+		on()
+		mq.addEventListener?.('change', on)
+		return () => mq.removeEventListener?.('change', on)
+	}, [])
+	return short
+}
+
+/** Ref for a .kk-pf-scroll area: marks it data-more while content is hidden
+ *  below, so the CSS fades its last lines instead of cutting them. */
+export function usePreflightScroll<T extends HTMLElement = HTMLElement>() {
+	const [el, setEl] = useState<T | null>(null)
+	useEffect(() => {
+		if (!el) return
+		const update = () => {
+			const more = el.scrollHeight - el.scrollTop - el.clientHeight > 2
+			if (more) el.setAttribute('data-more', '')
+			else el.removeAttribute('data-more')
+		}
+		update()
+		el.addEventListener('scroll', update, { passive: true })
+		const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null
+		resize?.observe(el)
+		const mutate = typeof MutationObserver === 'function' ? new MutationObserver(update) : null
+		mutate?.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['open'] })
+		return () => { el.removeEventListener('scroll', update); resize?.disconnect(); mutate?.disconnect() }
+	}, [el])
+	return setEl
+}
 
 /** Injects the console stylesheet once per render tree. */
 export function PreflightStyles() {

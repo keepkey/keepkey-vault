@@ -3,7 +3,8 @@ import { Box, Button, Flex, Text, VStack } from '@chakra-ui/react'
 import type { SigningRequestInfo } from '../../../shared/types'
 import { emulatorReviewPixels, signingReviewGuide, type SigningRequestKind, type SigningReviewDepth } from '../../../shared/signing-review-guide'
 import { NumberNode, PreflightList, PreflightStyles, TimelineItem, TimelineMark } from '../preflight/PreflightConsole'
-import { OledText, SpinningDevice } from '../v3'
+import { OledConfirm, OledText, SpinningDevice } from '../v3'
+import { mirrorPosition, type DeviceMirror } from '../../../shared/hive-device-screens'
 import { useUiTranslation } from '../../i18n/ui'
 import { useSigningReviewPreferences } from '../../lib/signing-review-preferences'
 import { rpcRequest } from '../../lib/rpc'
@@ -50,6 +51,51 @@ export function PairedEmulatorDisplay({ request }: { request: SigningRequestInfo
     </Box> : <Text fontSize="sm" color="kk.textSecondary" role="status">{uiText('Waiting for this signing request’s emulator screen…')}</Text>}
     <Text fontSize="xs" color="kk.textSecondary">{uiText('This is the emulator’s captured display. Confirm or reject in its device window.')}</Text>
   </VStack>
+}
+
+export function DeviceMirrorPanel({ mirror, devicePrompts = 0, following = false, scale = 1 }: {
+  /** The KeepKey's own screens, computed by the caller from the exact
+   *  transaction it hands the device (the swap: shared/eth-device-screens). */
+  mirror: DeviceMirror | null
+  devicePrompts?: number
+  /** True while the device is reviewing: the shown screen tracks its ButtonRequests. */
+  following?: boolean
+  scale?: number
+}) {
+  const uiText = useUiTranslation()
+  const [pinned, setPinned] = useState<number | null>(null)
+  // Each ButtonRequest means the device moved on: stop peeking and follow it.
+  useEffect(() => { setPinned(null) }, [devicePrompts])
+  if (!mirror) return null
+  const total = mirror.screens.length
+  if (!total) return <p className="kk-pf-detail" data-device-mirror="refused">{mirror.reason}</p>
+  const position = following && devicePrompts > 0 ? mirrorPosition(mirror, devicePrompts) : null
+  const live = position?.to ?? 0
+  const at = Math.min(pinned ?? live, total - 1)
+  const onDevice = (i: number) => !!position && !position.beyond && i >= position.from && i <= position.to
+  const screen = mirror.screens[at]!
+  const contactNote = mirror.mayPrepend === 'contact-address'
+    ? uiText('If the recipient is a certified contact on your KeepKey, its name replaces the address and a “Contact Address” screen follows.')
+    : uiText('If a recipient is a certified contact on your KeepKey, it shows a “Certified contact” screen first.')
+  return <div data-device-mirror={mirror.exact ? 'exact' : 'approximate'} style={{ display: 'grid', gap: 12, justifyItems: 'start' }}>
+    <SpinningDevice motion="still" scale={scale} label={`${screen.title}. ${screen.rows.join(' ')}`} screen={<OledConfirm title={screen.title} rows={screen.rows} />} />
+    {total > 1 && <div className="kk-pf-modes" role="group" aria-label={uiText('KeepKey screens')} style={{ flexWrap: 'wrap' }}>
+      {mirror.screens.map((s, i) => <button key={i} type="button" aria-pressed={i === at} aria-current={onDevice(i) ? 'step' : undefined}
+        title={s.title} onClick={() => setPinned(position && i === live ? null : i)}>{i + 1}</button>)}
+    </div>}
+    <p className="kk-pf-detail" style={{ margin: 0 }}>
+      {mirror.exact
+        ? position && pinned === null
+          ? position.beyond
+            ? uiText('Your KeepKey asked for more confirmations than these {{total}} screens. Trust its own screen.', { total })
+            : position.from < position.to
+              ? uiText('Screen {{from}}–{{to}} of {{total}}: your KeepKey is on one of these now.', { from: position.from + 1, to: position.to + 1, total })
+              : uiText('Screen {{n}} of {{total}}, as your KeepKey shows it now.', { n: at + 1, total })
+          : uiText('Screen {{n}} of {{total}}, exactly as your KeepKey firmware draws it.', { n: at + 1, total })
+        : <>{mirror.reason} {uiText('Screens after this point are approximate. Trust your KeepKey’s own screen.')}</>}
+    </p>
+    {mirror.mayPrepend && <p className="kk-pf-detail" style={{ margin: 0 }}>{contactNote}</p>}
+  </div>
 }
 
 const KIND_OLED: Record<SigningRequestKind, string> = {

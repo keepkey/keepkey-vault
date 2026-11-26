@@ -582,6 +582,8 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/lock-controls.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/device-state-resync.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/route-map.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/eth-device-screens.test.ts __tests__/preflight-css-classes.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-preflight.test.ts __tests__/asset-picker-stable.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-network-identity.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/single-instance.test.ts __tests__/emulator-build-unavailable.test.ts __tests__/emulator-session.test.ts __tests__/emulator-selection-ui.test.ts
 	cd modules/hdwallet && bun test packages/hdwallet-keepkey/src/multisig.test.ts packages/hdwallet-keepkey/src/transport-timeout.test.ts
