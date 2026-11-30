@@ -52,7 +52,7 @@ const row = container.querySelector('.kk-pf-actions')!
 for (const node of row.querySelectorAll('button')) pinned(node.textContent!)
 expect(row.querySelectorAll('button')).toHaveLength(2)
 // Without a clamped row the columns grow past the dialog and are cut, not scrolled.
-expect([...container.querySelectorAll('style')].map(s => s.textContent).join('\n')).toContain('.kk-pf.kk-pf-sg { grid-template-rows: minmax(0, 1fr); }')
+expect([...container.querySelectorAll('style')].map(s => s.textContent).join('\n')).toContain('.kk-pf.kk-pf-fit { grid-template-rows: minmax(0, 1fr); }')
 expect(container.querySelector('[data-review-warning]')).not.toBeNull()
 expect(container.querySelector('[data-screen-guide]')).toBeNull()
 expect(approved).toBe(0)

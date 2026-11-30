@@ -170,6 +170,8 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 			<Box
 				borderRadius="22px"
 				p="8"
+				maxH="100vh"
+				overflowY="auto"
 				maxW="360px"
 				w="90%"
 				border="1px solid rgba(255,255,255,0.10)"
