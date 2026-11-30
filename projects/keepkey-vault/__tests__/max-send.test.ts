@@ -16,10 +16,12 @@ describe('token max send precision reserve', () => {
     expect(tokenMaxSpendableBaseUnits('27.49591932', 18)).toBe(27_495_919_310_000_000_000n)
   })
 
-  test('low-decimal tokens send the whole balance (audit v8 B9)', () => {
+  test('low-decimal tokens send the whole balance (audit v8 B9, KEEPKEY-92)', () => {
     expect(tokenMaxPrecisionReserveUnits(6)).toBe(0n)
     expect(tokenMaxPrecisionReserveUnits(8)).toBe(0n)
     expect(tokenMaxSpendableAmount('27.495919', 6)).toBe('27.495919')
+    expect(tokenMaxSpendableAmount('27.49591932', 8)).toBe('27.49591932')
+    expect(tokenMaxPrecisionReserveUnits(9)).toBe(10n)
   })
 
   test('does not reserve a whole zero-decimal token', () => {
