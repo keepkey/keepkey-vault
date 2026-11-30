@@ -1,0 +1,29 @@
+// A token Desktop can only show by its mint ("2kma6V") can be given a name;
+// the name replaces the provider's symbol on every load until it is cleared.
+import { afterAll, beforeAll, expect, mock, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const dir = mkdtempSync(join(tmpdir(), 'vault-token-names-'))
+mock.module('electrobun/main', () => ({ Utils: { paths: { userData: dir } } }))
+mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
+const db = await import('../src/bun/db')
+
+beforeAll(() => db.initDb())
+afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
+
+const CAIP = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:2kma6VS71GtVthg7eg7nm1r3HCDLEeXWPtVWbsH5dyZg'
+const symbols = () => db.getCachedBalances('device')!.balances[0].tokens!.map(t => t.symbol)
+
+test('a named token shows the name on cached and live reads until the name is cleared', () => {
+  db.setCachedBalances('device', [{ chainId: 'solana', symbol: 'SOL', balance: '1', balanceUsd: 200, address: 'owner',
+    tokens: [{ symbol: '2kma6V', name: 'Solana token', balance: '2099804', balanceUsd: 0, caip: CAIP } as any] } as any], undefined, Date.now())
+  expect(symbols()).toEqual(['2kma6V'])
+  db.setTokenName(CAIP, 'DQS')
+  expect(symbols()).toEqual(['DQS'])
+  // Live reads go through withTokenName with the stored names; case of the CAIP does not matter.
+  expect(db.withTokenName({ caip: CAIP.toUpperCase(), symbol: '2kma6V' }).symbol).toBe('DQS')
+  db.setTokenName(CAIP, '')
+  expect(symbols()).toEqual(['2kma6V'])
+})
