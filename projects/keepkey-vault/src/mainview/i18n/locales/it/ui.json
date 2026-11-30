@@ -627,5 +627,9 @@
   "m278a11a5": "Post, voti e le app che usi continuano a funzionare come oggi.",
   "m8c5ec862": "Mantieni la mia chiave posting attuale",
   "ma1cb4ab7": "I tuoi fondi e il recupero dell'account passano sulla tua KeepKey. La pubblicazione può restare nel wallet che usi oggi.",
-  "m9a8c715": "Firmala con la chiave owner o la password principale dell'account, per esempio su HiveSigner."
+  "m9a8c715": "Firmala con la chiave owner o la password principale dell'account, per esempio su HiveSigner.",
+  "m766c457d": "La tua KeepKey ha bisogno del firmware 7.16 o successivo per mostrare queste chiavi per intero. Aggiornala, poi controlla le chiavi.",
+  "m60b1ad37": "Impossibile leggere la commissione di creazione dell'account dal server KeepKey. Riprova.",
+  "m85a0ede6": "Lettura della commissione di creazione dell'account…",
+  "macb78292": "Rileggi la commissione"
 }

@@ -2684,5 +2684,9 @@
   "m278a11a5": "Posts, votos e os apps que você usa continuam funcionando como hoje.",
   "m8c5ec862": "Manter minha chave posting atual",
   "ma1cb4ab7": "Seu dinheiro e a recuperação da conta passam para a sua KeepKey. As postagens podem continuar na carteira que você usa hoje.",
-  "m9a8c715": "Assine com a chave owner ou a senha mestra da conta, por exemplo no HiveSigner."
+  "m9a8c715": "Assine com a chave owner ou a senha mestra da conta, por exemplo no HiveSigner.",
+  "m766c457d": "Sua KeepKey precisa do firmware 7.16 ou mais recente para mostrar estas chaves por inteiro. Atualize-a e depois confira as chaves.",
+  "m60b1ad37": "Não foi possível ler a taxa de criação de conta no servidor da KeepKey. Tente de novo.",
+  "m85a0ede6": "Lendo a taxa de criação de conta…",
+  "macb78292": "Ler a taxa de novo"
 }

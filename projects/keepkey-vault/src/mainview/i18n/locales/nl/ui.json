@@ -622,5 +622,9 @@
   "m278a11a5": "Posts, stemmen en de apps die je gebruikt blijven werken zoals nu.",
   "m8c5ec862": "Mijn huidige postingsleutel behouden",
   "ma1cb4ab7": "Je geld en accountherstel gaan naar je KeepKey. Posten kan in de wallet blijven die je nu gebruikt.",
-  "m9a8c715": "Onderteken met de owner-sleutel of het hoofdwachtwoord van het account, bijvoorbeeld op HiveSigner."
+  "m9a8c715": "Onderteken met de owner-sleutel of het hoofdwachtwoord van het account, bijvoorbeeld op HiveSigner.",
+  "m766c457d": "Je KeepKey heeft firmware 7.16 of nieuwer nodig om deze sleutels volledig te tonen. Werk hem bij en controleer daarna de sleutels.",
+  "m60b1ad37": "De kosten voor het aanmaken van een account konden niet van de KeepKey-server worden gelezen. Probeer het opnieuw.",
+  "m85a0ede6": "Kosten voor het aanmaken van een account worden gelezen…",
+  "macb78292": "Kosten opnieuw lezen"
 }

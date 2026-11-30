@@ -280,6 +280,7 @@ import { fetchDefiPositions } from "./zerion"
 import { loadSupportedChains } from "../shared/swap-support-matrix"
 import { PioneerSocket } from "./pioneer-socket"
 import { lookupHiveAccount, hiveAccountCreationFee } from "./hive-chain"
+import { HIVE_KEY_DISPLAY_FIRMWARE_ERROR } from "../shared/hive-onboarding"
 import { createActiveWalletWatch, refreshWatchedChain, type OwnedWatch } from "./active-wallet-watch"
 import { createDurableWalletMonitor, type DurableMonitorSession } from "./durable-wallet-monitor"
 import { createWalletMonitorRegistry } from "./wallet-monitor-registry"
@@ -322,7 +323,7 @@ import { checkMoneroNode, storedRestoreHeight, suggestRestoreHeight, validateMon
 import { createFilePendingStore } from "./monero-pending"
 import { findZcashCliBinary, isSidecarReady, startSidecar, stopSidecar, wipeSidecarWalletDb, hasFvkLoaded, getCachedFvk, onScanProgress, getScanState, updateSyncedTo, beginZcashSend, endZcashSend, isZcashSendInFlight } from "./zcash-sidecar"
 import { CHAINS, customChainToChainDef, isChainSupported, hiveRolePath, btcTaprootSupported, findChainByNetwork, isStaleHyperliquidMetadata, btcAccountPath, zcashTransparentReceivePath, ownUtxoLabel } from "../shared/chains"
-import { versionCompare } from "../shared/firmware-versions"
+import { firmwareShowsFullHiveKeys, versionCompare } from "../shared/firmware-versions"
 import { supportsZcashPrivacyBuild } from "./zcash-capability"
 import type { ChainDef } from "../shared/chains"
 import { assertAccountIndex, isPathElement } from "../shared/bip32-account"
@@ -6516,6 +6517,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!engine.wallet) throw new Error('No device connected')
 				const role = params?.role
 				if (!['owner', 'active', 'posting', 'memo'].includes(role)) throw new Error('Unknown Hive key role')
+				// Never shorten a key on the device: below 7.16 it would be, so nothing is shown.
+				if (!firmwareShowsFullHiveKeys(engine.getDeviceState().firmwareVersion)) throw new Error(HIVE_KEY_DISPLAY_FIRMWARE_ERROR)
 				const r = await (engine.wallet as any).hiveGetPublicKey({ addressNList: hiveRolePath(role, params?.accountIndex ?? 0), showDisplay: true })
 				if (!r?.publicKey) throw new Error(`hiveGetPublicKey(${role}) returned no key`)
 				return { publicKey: r.publicKey as string }

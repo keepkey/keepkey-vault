@@ -13,7 +13,7 @@
  * Preflight-console vocabulary (PreflightConsole) and the still SpinningDevice;
  * no new visual language. Hive's mark comes from ChainNode (official logo).
  */
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Input, Spinner } from "@chakra-ui/react"
 import { useUiTranslation } from "../i18n/ui"
 import { rpcRequest } from "../lib/rpc"
@@ -21,7 +21,7 @@ import { generateQRSvg } from "../lib/qr"
 import { ChainNode, PreflightCheck, PreflightList, PreflightStyles, type PreflightRow } from "./preflight/PreflightConsole"
 import { SpinningDevice } from "./v3/SpinningDevice"
 import {
-	DEFAULT_ACCOUNT_CREATION_FEE, DEFAULT_KEY_ROTATION, buildAccountCreateOp, buildCreateClaimedAccountOp, buildKeyRotationOp,
+	HIVE_KEY_DISPLAY_FIRMWARE_ERROR, DEFAULT_KEY_ROTATION, buildAccountCreateOp, buildCreateClaimedAccountOp, buildKeyRotationOp,
 	hiveSignUri, hiveSignerUrl, isValidHiveAccountName, normalizeHiveAccountName, operationJson, planKeyRotation, rotationRoles,
 	type HiveAccountAuthorities, type HiveOperation, type HiveRoleKeys,
 } from "../../shared/hive-onboarding"
@@ -60,8 +60,16 @@ export function HiveSelfServe({ keys, activeKey, initialName, onResolved, initia
 }) {
 	const uiText = useUiTranslation()
 	const [mode, setMode] = useState<HiveSelfServeMode>(initialMode)
-	const [fee, setFee] = useState(DEFAULT_ACCOUNT_CREATION_FEE)
-	useEffect(() => { rpcRequest<{ fee: string }>("hiveAccountCreationFee", undefined, 15000).then(r => r?.fee && setFee(r.fee)).catch(() => {}) }, [])
+	// The live chain fee only: a guessed default could underpay (the op fails) or misstate the cost.
+	const [fee, setFee] = useState<string | null>(null)
+	const [feeFailed, setFeeFailed] = useState(false)
+	const loadFee = useCallback(() => {
+		setFeeFailed(false)
+		rpcRequest<{ fee: string }>("hiveAccountCreationFee", undefined, 15000)
+			.then(r => { if (r?.fee) setFee(r.fee); else setFeeFailed(true) })
+			.catch(() => setFeeFailed(true))
+	}, [])
+	useEffect(loadFee, [loadFee])
 
 	return (
 		<div className="kk-pf-selfserve" data-hive-selfserve={mode} style={{ display: "grid", gap: 14, marginTop: 14 }}>
@@ -71,7 +79,7 @@ export function HiveSelfServe({ keys, activeKey, initialName, onResolved, initia
 				<div className="kk-pf-tl">
 					<button type="button" className="kk-pf-item kk-pf-link" style={{ textDecoration: "none", color: "inherit" }} data-hive-path="pay" onClick={() => setMode("pay")}>
 						<ChainNode chainId="hive" />
-						<div><b>{uiText("Pay for your own account")}</b><p>{uiText("You or a friend with a Hive account pays the {{fee}} creation fee. The new account uses this KeepKey's keys.", { fee })}</p></div>
+						<div><b>{uiText("Pay for your own account")}</b><p>{uiText("You or a friend with a Hive account pays the {{fee}} creation fee. The new account uses this KeepKey's keys.", { fee: fee ?? "…" })}</p></div>
 					</button>
 					<button type="button" className="kk-pf-item kk-pf-link" style={{ textDecoration: "none", color: "inherit" }} data-hive-path="bring" onClick={() => setMode("bring")}>
 						<ChainNode chainId="hive" />
@@ -82,7 +90,7 @@ export function HiveSelfServe({ keys, activeKey, initialName, onResolved, initia
 			{mode !== "choose" && (
 				<button type="button" className="kk-pf-link" style={{ justifySelf: "start" }} onClick={() => setMode("choose")}>{uiText("Back")}</button>
 			)}
-			{mode === "pay" && <PayPath keys={keys} fee={fee} initialName={initialName} activeKey={activeKey} onResolved={onResolved} />}
+			{mode === "pay" && <PayPath keys={keys} fee={fee} feeFailed={feeFailed} onRetryFee={loadFee} initialName={initialName} activeKey={activeKey} onResolved={onResolved} />}
 			{mode === "bring" && <BringPath keys={keys} activeKey={activeKey} onResolved={onResolved} />}
 		</div>
 	)
@@ -128,7 +136,8 @@ function DeviceKeyCheck({ keys, roles, confirmed, onConfirmed }: {
 				onConfirmed(role)
 			}
 		} catch (e: any) {
-			setError(e?.message ?? String(e))
+			const message = e?.message ?? String(e)
+			setError(message === HIVE_KEY_DISPLAY_FIRMWARE_ERROR ? uiText("Your KeepKey needs firmware 7.16 or newer to show these keys in full. Update it, then check the keys.") : message)
 		} finally { setBusy(false) }
 	}
 	return (
@@ -150,7 +159,7 @@ const useConfirmedRoles = () => {
 
 const fieldStyle = { bg: "var(--surface-1)", border: "1px solid", borderColor: "var(--border)", fontSize: "14px" } as const
 
-function PayPath({ keys, fee, initialName, activeKey, onResolved }: { keys: HiveRoleKeys | null; fee: string; initialName?: string; activeKey: string; onResolved: () => void }) {
+function PayPath({ keys, fee, feeFailed, onRetryFee, initialName, activeKey, onResolved }: { keys: HiveRoleKeys | null; fee: string | null; feeFailed: boolean; onRetryFee: () => void; initialName?: string; activeKey: string; onResolved: () => void }) {
 	const uiText = useUiTranslation()
 	const [confirmed, confirm] = useConfirmedRoles()
 	const [nameInput, setNameInput] = useState(initialName ?? "")
@@ -172,16 +181,17 @@ function PayPath({ keys, fee, initialName, activeKey, onResolved }: { keys: Hive
 	const payer = useAccountLookup(payerInput)
 	const tokens = payer.account?.pending_claimed_accounts ?? 0
 	const claimed = tokens > 0 && useToken
-	const feeNumber = Number(fee.split(" ")[0])
+	const feeNumber = fee ? Number(fee.split(" ")[0]) : 0
 	const shortOnHive = !claimed && payer.state === "found" && balanceHive(payer.account?.balance) < feeNumber
 
 	const nameOk = avail?.name === name && avail.available
-	const ready = !!keys && nameOk && payer.state === "found"
+	// Paying in HIVE needs the live fee; an account creation token does not.
+	const ready = !!keys && nameOk && payer.state === "found" && (claimed || !!fee)
 	const op = useMemo<HiveOperation | null>(() => {
 		if (!ready || !keys) return null
 		return claimed
 			? buildCreateClaimedAccountOp({ creator: payer.name, newAccountName: name, keys })
-			: buildAccountCreateOp({ creator: payer.name, newAccountName: name, keys, fee })
+			: buildAccountCreateOp({ creator: payer.name, newAccountName: name, keys, fee: fee! })
 	}, [ready, keys, claimed, payer.name, name, fee])
 
 	const rows: PreflightRow[] = []
@@ -194,13 +204,15 @@ function PayPath({ keys, fee, initialName, activeKey, onResolved }: { keys: Hive
 		key: "payer", status: shortOnHive ? "warn" : "ok",
 		title: uiText("@{{name}} pays", { name: payer.name }),
 		detail: claimed ? uiText("Spends one account creation token. No HIVE is spent.")
+			: !fee ? (feeFailed ? uiText("Couldn't read the account creation fee from the KeepKey server. Try again.") : uiText("Reading the account creation fee…"))
 			: shortOnHive ? uiText("The paying account may not hold enough HIVE for the {{fee}} fee.", { fee })
 			: uiText("Spends the {{fee}} creation fee.", { fee }),
 	})
 	rows.push({ key: "keys", status: "ok", title: uiText("Uses this KeepKey's keys"), detail: uiText("The new account's owner, active, posting and memo keys are this KeepKey's public keys. Only this KeepKey can sign for it.") })
 
 	return (<>
-		<DeviceHeader title={uiText("Pay for your own account")} sub={uiText("You or a friend with a Hive account pays the {{fee}} creation fee. The new account uses this KeepKey's keys.", { fee })} />
+		<DeviceHeader title={uiText("Pay for your own account")} sub={uiText("You or a friend with a Hive account pays the {{fee}} creation fee. The new account uses this KeepKey's keys.", { fee: fee ?? "…" })} />
+			{!fee && feeFailed && <button type="button" className="kk-pf-go" style={{ justifySelf: "start" }} onClick={onRetryFee} data-hive-fee-retry>{uiText("Read the fee again")}</button>}
 		<label className="kk-pf-facts" style={{ gap: 6 }}>
 			<span className="kk-pf-dim" style={{ fontSize: 12 }}>{uiText("New account name")}</span>
 			<Input {...fieldStyle} value={nameInput} onChange={e => setNameInput(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} data-hive-field="name" />

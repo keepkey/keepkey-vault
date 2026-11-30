@@ -23,7 +23,7 @@ const ACCOUNT_CREATE_B64U = 'WyJhY2NvdW50X2NyZWF0ZSIseyJmZWUiOiIzLjAwMCBISVZFIiw
 
 describe('path A builders', () => {
 	test('account_create: exact JSON with the four KeepKey keys', () => {
-		const op = buildAccountCreateOp({ creator: 'skatehive', newAccountName: 'sopadevs', keys: KEYS })
+		const op = buildAccountCreateOp({ creator: 'skatehive', newAccountName: 'sopadevs', keys: KEYS, fee: '3.000 HIVE' })
 		expect(JSON.stringify(op)).toBe(ACCOUNT_CREATE_JSON)
 	})
 
@@ -38,7 +38,7 @@ describe('path A builders', () => {
 	})
 
 	test('hive-uri and HiveSigner link encode the exact bytes', () => {
-		const op = buildAccountCreateOp({ creator: 'skatehive', newAccountName: 'sopadevs', keys: KEYS })
+		const op = buildAccountCreateOp({ creator: 'skatehive', newAccountName: 'sopadevs', keys: KEYS, fee: '3.000 HIVE' })
 		expect(hiveSignUri(op)).toBe(`hive://sign/op/${ACCOUNT_CREATE_B64U}`)
 		expect(hiveSignUri(op, 'xvlad')).toBe(`hive://sign/op/${ACCOUNT_CREATE_B64U}?s=xvlad`)
 		expect(hiveSignerUrl(op)).toBe(`https://hivesigner.com/sign/op/${ACCOUNT_CREATE_B64U}`)
@@ -48,7 +48,7 @@ describe('path A builders', () => {
 	})
 
 	test('copy operation is the same op as pretty JSON', () => {
-		const op = buildAccountCreateOp({ creator: 'skatehive', newAccountName: 'sopadevs', keys: KEYS })
+		const op = buildAccountCreateOp({ creator: 'skatehive', newAccountName: 'sopadevs', keys: KEYS, fee: '3.000 HIVE' })
 		expect(JSON.parse(operationJson(op))).toEqual(JSON.parse(ACCOUNT_CREATE_JSON))
 	})
 })
@@ -188,4 +188,9 @@ describe('hive-chain (read-only, through the gateway)', () => {
 		expect(await hiveAccountCreationFee(BASE, (async () => respond({ success: true, accountCreationFee: '3.000 HIVE' })) as any)).toBe('3.000 HIVE')
 		await expect(hiveAccountCreationFee(BASE, (async () => respond({ success: false, error: 'down' }, 502)) as any)).rejects.toThrow('down')
 	})
+})
+
+test('Hive keys are shown on the device only from firmware 7.16 (7.15 cuts them short)', async () => {
+	const { firmwareShowsFullHiveKeys } = await import('../src/shared/firmware-versions')
+	expect([firmwareShowsFullHiveKeys('7.15.0'), firmwareShowsFullHiveKeys('7.16.0'), firmwareShowsFullHiveKeys('7.17.0'), firmwareShowsFullHiveKeys(undefined)]).toEqual([false, true, true, false])
 })

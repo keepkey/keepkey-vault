@@ -2791,5 +2791,9 @@
   "m278a11a5": "Posts, votes and the apps you use keep working as they do today.",
   "m8c5ec862": "Keep my current posting key",
   "ma1cb4ab7": "Your money and account recovery move to your KeepKey. Posting can stay in the wallet you use today.",
-  "m9a8c715": "Sign it with the account's owner key or master password, for example on HiveSigner."
+  "m9a8c715": "Sign it with the account's owner key or master password, for example on HiveSigner.",
+  "m766c457d": "Your KeepKey needs firmware 7.16 or newer to show these keys in full. Update it, then check the keys.",
+  "m60b1ad37": "Couldn't read the account creation fee from the KeepKey server. Try again.",
+  "m85a0ede6": "Reading the account creation fee…",
+  "macb78292": "Read the fee again"
 }

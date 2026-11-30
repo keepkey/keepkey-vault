@@ -105,6 +105,13 @@ describe('HiveAccountPanel 409 copy', () => {
     // The KeepKey shows a different owner key than the page: nothing to sign.
     expect(out.bringDeviceDisagrees).toMatchObject({ op: null, opened: [], shown: ['owner'] })
     expect(out.bringDeviceDisagrees.refused).toContain("Don't sign anything")
+    // Firmware below 7.16 cuts keys short on screen: nothing is shown or offered for signing.
+    expect(out.bringOldFirmware.refused).toContain('firmware 7.16')
+    expect(out.bringOldFirmware.op).toBeNull()
+    expect(out.bringOldFirmware.shown).toEqual([])
+    // No live creation fee, no HIVE-paid op (never a guessed 3.000 HIVE); a retry is offered.
+    expect(out.payFeeUnavailable.op).toBeNull()
+    expect(out.payFeeUnavailable.feeRetry).toBe(true)
   }, 60000)
 })
 

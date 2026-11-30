@@ -621,5 +621,9 @@
   "m278a11a5": "Beiträge, Votes und die Apps, die Sie nutzen, funktionieren weiter wie heute.",
   "m8c5ec862": "Meinen aktuellen Posting-Schlüssel behalten",
   "ma1cb4ab7": "Ihr Geld und die Kontowiederherstellung wandern auf Ihre KeepKey. Das Posten kann in der Wallet bleiben, die Sie heute nutzen.",
-  "m9a8c715": "Signieren Sie sie mit dem Owner-Schlüssel oder dem Master-Passwort des Kontos, zum Beispiel bei HiveSigner."
+  "m9a8c715": "Signieren Sie sie mit dem Owner-Schlüssel oder dem Master-Passwort des Kontos, zum Beispiel bei HiveSigner.",
+  "m766c457d": "Ihre KeepKey braucht Firmware 7.16 oder neuer, um diese Schlüssel vollständig anzuzeigen. Aktualisieren Sie sie und prüfen Sie dann die Schlüssel.",
+  "m60b1ad37": "Die Gebühr für die Kontoerstellung konnte nicht vom KeepKey-Server gelesen werden. Versuchen Sie es erneut.",
+  "m85a0ede6": "Gebühr für die Kontoerstellung wird gelesen…",
+  "macb78292": "Gebühr erneut lesen"
 }

@@ -629,5 +629,9 @@
   "m278a11a5": "Posty, głosy i aplikacje, których używasz, działają jak dotąd.",
   "m8c5ec862": "Zachowaj mój obecny klucz posting",
   "ma1cb4ab7": "Twoje środki i odzyskiwanie konta przechodzą na KeepKey. Publikowanie może zostać w portfelu, którego używasz dziś.",
-  "m9a8c715": "Podpisz kluczem owner lub hasłem głównym konta, na przykład w HiveSigner."
+  "m9a8c715": "Podpisz kluczem owner lub hasłem głównym konta, na przykład w HiveSigner.",
+  "m766c457d": "Aby pokazać te klucze w całości, KeepKey potrzebuje oprogramowania 7.16 lub nowszego. Zaktualizuj je, a potem sprawdź klucze.",
+  "m60b1ad37": "Nie udało się odczytać opłaty za utworzenie konta z serwera KeepKey. Spróbuj ponownie.",
+  "m85a0ede6": "Odczytywanie opłaty za utworzenie konta…",
+  "macb78292": "Odczytaj opłatę ponownie"
 }

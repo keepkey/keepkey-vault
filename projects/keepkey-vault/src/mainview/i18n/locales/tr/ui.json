@@ -632,5 +632,9 @@
   "m278a11a5": "Gönderiler, oylar ve kullandığınız uygulamalar bugünkü gibi çalışmaya devam eder.",
   "m8c5ec862": "Mevcut posting anahtarımı koru",
   "ma1cb4ab7": "Paranız ve hesap kurtarma KeepKey'inize taşınır. Paylaşım, bugün kullandığınız cüzdanda kalabilir.",
-  "m9a8c715": "Hesabın owner anahtarı veya ana parolasıyla imzalayın, örneğin HiveSigner'da."
+  "m9a8c715": "Hesabın owner anahtarı veya ana parolasıyla imzalayın, örneğin HiveSigner'da.",
+  "m766c457d": "Bu anahtarları tam göstermek için KeepKey'inizin 7.16 veya daha yeni bir yazılıma ihtiyacı var. Güncelleyin, sonra anahtarları kontrol edin.",
+  "m60b1ad37": "Hesap oluşturma ücreti KeepKey sunucusundan okunamadı. Tekrar deneyin.",
+  "m85a0ede6": "Hesap oluşturma ücreti okunuyor…",
+  "macb78292": "Ücreti yeniden oku"
 }

@@ -632,5 +632,9 @@
   "m278a11a5": "Bài đăng, lượt bình chọn và các ứng dụng bạn dùng vẫn hoạt động như hiện tại.",
   "m8c5ec862": "Giữ khóa posting hiện tại",
   "ma1cb4ab7": "Tiền và việc khôi phục tài khoản chuyển sang KeepKey. Việc đăng bài có thể vẫn ở ví bạn đang dùng.",
-  "m9a8c715": "Ký bằng khóa owner hoặc mật khẩu chính của tài khoản, ví dụ trên HiveSigner."
+  "m9a8c715": "Ký bằng khóa owner hoặc mật khẩu chính của tài khoản, ví dụ trên HiveSigner.",
+  "m766c457d": "KeepKey cần firmware 7.16 trở lên để hiển thị đầy đủ các khóa này. Hãy cập nhật, rồi kiểm tra các khóa.",
+  "m60b1ad37": "Không đọc được phí tạo tài khoản từ máy chủ KeepKey. Hãy thử lại.",
+  "m85a0ede6": "Đang đọc phí tạo tài khoản…",
+  "macb78292": "Đọc lại phí"
 }

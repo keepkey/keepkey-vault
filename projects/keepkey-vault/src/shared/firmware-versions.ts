@@ -330,4 +330,7 @@ export const firmwareSupportsMonero = (version?: string | null): boolean => !!ve
 
 /** HiveSignMessage and HiveSignOperations first ship in firmware 7.17.0; 7.15 and 7.16 answer "Unknown message". */
 export const HIVE_OPERATIONS_MIN_FIRMWARE = '7.17.0'
+/** 7.16 pages long confirm text; 7.15 cuts a Hive public key short on the screen. */
+export const HIVE_FULL_KEY_DISPLAY_MIN_FIRMWARE = '7.16.0'
+export const firmwareShowsFullHiveKeys = (version?: string | null): boolean => !!version && versionCompare(version, HIVE_FULL_KEY_DISPLAY_MIN_FIRMWARE) >= 0
 export const firmwareSupportsHiveOperations = (version?: string | null): boolean => !!version && versionCompare(version, HIVE_OPERATIONS_MIN_FIRMWARE) >= 0

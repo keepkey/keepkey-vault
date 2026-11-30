@@ -30,6 +30,8 @@ const opened: string[] = []
 // makes the page's keys differ from the device's for one role.
 const DEVICE_KEYS: Record<string, string> = { owner: 'STM1', active: 'STM2', posting: 'STM3', memo: 'STM4' }
 let lie: string | null = null
+let oldFirmware = false // the backend refuses to show keys below 7.16
+let feeFails = false // the gateway's chain-properties read fails
 const shown: string[] = []
 const PAYERS: Record<string, any> = {
   skatehive: { name: 'skatehive', balance: '10.000 HIVE', pending_claimed_accounts: 0 },
@@ -44,7 +46,7 @@ const EXISTING = { name: 'sopadev', balance: '1.000 HIVE', pending_claimed_accou
 const authority = (k: string) => ({ weight_threshold: 1, account_auths: [], key_auths: [[k, 1]] })
 mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: string, params: any) => {
   if (method === 'hiveGetAccount') return accountExists ? { account: { name: 'sopatest', hive: '0.000', hbd: '0.000' } } : { noAccount: true }
-  if (method === 'hiveAccountCreationFee') return { fee: '3.000 HIVE' }
+  if (method === 'hiveAccountCreationFee') { if (feeFails) throw new Error('gateway unavailable'); return { fee: '3.000 HIVE' } }
   if (method === 'openUrl') { opened.push(params.url); return }
   if (method === 'hiveLookupAccount') {
     if (params.name === 'sopadev') return { found: true, account: (await import('../../src/shared/hive-onboarding')).parseAccountAuthorities(EXISTING) }
@@ -52,7 +54,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: st
     return p ? { found: true, account: { ...p, owner: authority('STMo'), active: authority('STMa'), posting: authority('STMp'), memo_key: 'STMm', json_metadata: '' } } : { found: false }
   }
   if (method === 'hiveGetRoleKeys') return { owner: 'STM1', active: 'STM2', posting: 'STM3', memo: 'STM4' }
-  if (method === 'hiveShowRoleKey') { shown.push(params.role); return { publicKey: params.role === lie ? 'STM9other' : DEVICE_KEYS[params.role] } }
+  if (method === 'hiveShowRoleKey') { if (oldFirmware) throw new Error((await import('../../src/shared/hive-onboarding')).HIVE_KEY_DISPLAY_FIRMWARE_ERROR); shown.push(params.role); return { publicKey: params.role === lie ? 'STM9other' : DEVICE_KEYS[params.role] } }
   if (method === 'hiveUsernameAvailable') return { success: true, available: true }
   if (method === 'hiveCreateAccount') return createResponse
   throw new Error(`Unexpected RPC: ${method}`)
@@ -94,9 +96,9 @@ async function run(response: any) {
   return result
 }
 
-async function selfServe(payer: string) {
+async function selfServe(payer: string, opts: { feeFails?: boolean } = {}) {
   createResponse = { status: 409, success: false, error: 'This ETH address or client has already claimed a sponsored Hive account' }
-  accountExists = false; opened.length = 0; shown.length = 0; lie = null
+  accountExists = false; opened.length = 0; shown.length = 0; lie = null; feeFails = opts.feeFails === true
   const container = document.createElement('div'); document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => root.render(<HiveAccountPanel activeKey="STM2" color="#E31337" />))
@@ -113,9 +115,11 @@ async function selfServe(payer: string) {
   await type(container.querySelector('[data-hive-field="payer"]') as HTMLInputElement, '@' + payer)
   await settle(450) // name availability + payer lookup debounces
   const signBeforeCheck = !!container.querySelector('[data-hive-sign]')
-  await click(container.querySelector('[data-hive-show-keys]')!)
+  const showKeys = container.querySelector('[data-hive-show-keys]') // absent while the fee is unknown
+  if (showKeys) await click(showKeys)
   await settle()
   const sign = container.querySelector('[data-hive-sign]')
+  const feeRetry = !!container.querySelector('[data-hive-fee-retry]')
   const qr = !!container.querySelector('[data-hive-qr] svg')
   const hivesigner = container.querySelector('[data-hive-open-hivesigner]')
   if (hivesigner) await click(hivesigner)
@@ -125,14 +129,15 @@ async function selfServe(payer: string) {
   const resolved = (container.textContent || '').includes('@sopatest') && (container.textContent || '').includes('HBD')
   await act(async () => root.unmount())
   container.remove()
-  return { panelShown, prefilledName: nameField?.value ?? null, signBeforeCheck, shown: [...shown], op: sign?.getAttribute('data-hive-sign') ?? null, qr, opened: [...opened], waiting, resolved }
+  feeFails = false
+  return { panelShown, prefilledName: nameField?.value ?? null, signBeforeCheck, shown: [...shown], op: sign?.getAttribute('data-hive-sign') ?? null, qr, opened: [...opened], waiting, resolved, feeRetry }
 }
 
-type BringCase = { replacePosting?: boolean; keepApps?: boolean; keepOldOwner?: boolean; lieAbout?: string }
+type BringCase = { replacePosting?: boolean; keepApps?: boolean; keepOldOwner?: boolean; lieAbout?: string; oldFirmware?: boolean }
 
 async function bring(c: BringCase = {}) {
   createResponse = { status: 409, success: false, error: 'This client has already claimed a sponsored Hive account' }
-  accountExists = false; opened.length = 0; shown.length = 0; lie = c.lieAbout ?? null
+  accountExists = false; opened.length = 0; shown.length = 0; lie = c.lieAbout ?? null; oldFirmware = c.oldFirmware === true
   const container = document.createElement('div'); document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => root.render(<HiveAccountPanel activeKey="STM2" color="#E31337" />))
@@ -166,6 +171,7 @@ async function bring(c: BringCase = {}) {
   const resolved = (container.textContent || '').includes('HBD')
   await act(async () => root.unmount())
   container.remove()
+  oldFirmware = false
   return { bringShown, rows, appsListed: text.includes('Keep ecency.app, peakd.app'), signBeforeCheck, shown: [...shown], refused,
     op: sign?.getAttribute('data-hive-sign') ?? null, signWith, opened: [...opened], resolved }
 }
@@ -182,6 +188,8 @@ const out = {
   bringReplacePosting: await bring({ replacePosting: true }),
   bringReplacePostingKeepApps: await bring({ replacePosting: true, keepApps: true }),
   bringDeviceDisagrees: await bring({ lieAbout: 'owner' }),
+  bringOldFirmware: await bring({ oldFirmware: true }),
+  payFeeUnavailable: await selfServe('skatehive', { feeFails: true }),
 }
 console.log(JSON.stringify(out))
 process.exit(0)

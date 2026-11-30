@@ -628,5 +628,9 @@
   "m278a11a5": "Las publicaciones, los votos y las apps que usas siguen funcionando como hoy.",
   "m8c5ec862": "Mantener mi clave posting actual",
   "ma1cb4ab7": "Tu dinero y la recuperación de la cuenta pasan a tu KeepKey. Publicar puede quedarse en la billetera que usas hoy.",
-  "m9a8c715": "Fírmala con la clave owner o la contraseña maestra de la cuenta, por ejemplo en HiveSigner."
+  "m9a8c715": "Fírmala con la clave owner o la contraseña maestra de la cuenta, por ejemplo en HiveSigner.",
+  "m766c457d": "Tu KeepKey necesita el firmware 7.16 o posterior para mostrar estas claves completas. Actualízala y luego revisa las claves.",
+  "m60b1ad37": "No se pudo leer la comisión de creación de cuenta del servidor de KeepKey. Inténtalo de nuevo.",
+  "m85a0ede6": "Leyendo la comisión de creación de cuenta…",
+  "macb78292": "Leer la comisión de nuevo"
 }

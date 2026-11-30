@@ -623,5 +623,9 @@
   "m278a11a5": "Les publications, les votes et les applications que vous utilisez fonctionnent comme aujourd'hui.",
   "m8c5ec862": "Garder ma clé posting actuelle",
   "ma1cb4ab7": "Votre argent et la récupération du compte passent sur votre KeepKey. La publication peut rester dans le portefeuille que vous utilisez aujourd'hui.",
-  "m9a8c715": "Signez-la avec la clé owner ou le mot de passe principal du compte, par exemple sur HiveSigner."
+  "m9a8c715": "Signez-la avec la clé owner ou le mot de passe principal du compte, par exemple sur HiveSigner.",
+  "m766c457d": "Votre KeepKey a besoin du firmware 7.16 ou plus récent pour afficher ces clés en entier. Mettez-la à jour, puis vérifiez les clés.",
+  "m60b1ad37": "Impossible de lire les frais de création de compte depuis le serveur KeepKey. Réessayez.",
+  "m85a0ede6": "Lecture des frais de création de compte…",
+  "macb78292": "Relire les frais"
 }

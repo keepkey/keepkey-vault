@@ -53,8 +53,8 @@ export type HiveAccountAuthorities = {
 }
 export type HiveOperation = [string, Record<string, unknown>]
 
-/** Current chain default; the backend reads the live value (get_chain_properties). */
-export const DEFAULT_ACCOUNT_CREATION_FEE = '3.000 HIVE'
+/** Firmware below 7.16 cuts a Hive key short on its screen, so it can't be checked there. */
+export const HIVE_KEY_DISPLAY_FIRMWARE_ERROR = 'Your KeepKey needs firmware 7.16 or newer to show these keys in full. Update it, then check the keys.'
 
 /**
  * Hive account-name rules (hived `is_valid_account_name`): 3–16 chars total,
@@ -109,8 +109,9 @@ export function parseAccountAuthorities(raw: any): HiveAccountAuthorities {
 }
 
 /** Path A: the payer spends the creation fee in HIVE. */
-export function buildAccountCreateOp({ creator, newAccountName, keys, fee = DEFAULT_ACCOUNT_CREATION_FEE }: {
-	creator: string; newAccountName: string; keys: HiveRoleKeys; fee?: string
+/** Path A. `fee` is the chain's live account creation fee (never a guessed default). */
+export function buildAccountCreateOp({ creator, newAccountName, keys, fee }: {
+	creator: string; newAccountName: string; keys: HiveRoleKeys; fee: string
 }): HiveOperation {
 	return ['account_create', {
 		fee,
