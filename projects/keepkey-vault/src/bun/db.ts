@@ -15,7 +15,7 @@ import * as Utils from 'electrobun/main/utils'
 import { join, dirname } from 'node:path'
 import { mkdirSync, unlinkSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'crypto'
-import type { ChainBalance, CustomToken, CustomChain, PairedAppInfo, ApiLogEntry, ReportMeta, ReportData, SwapHistoryRecord, SwapHistoryFilter, SwapTrackingStatus, SwapHistoryStats, Bip85SeedMeta, PioneerServer, AddressBookEntry, AddressBookTx, AddressBookFilter, AddressBookKind, ClearSignEvent, ClearSignObservation, ClearSignObservationDraft, ClearSignObservationOutcome, ClearSignProtectionLevel, ClearSignEventSource, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignPromotionBundle, ClearSignPromotionReview, ClearSignPromotionRecord } from '../shared/types'
+import type { ChainBalance, TokenBalance, CustomToken, CustomChain, PairedAppInfo, ApiLogEntry, ReportMeta, ReportData, SwapHistoryRecord, SwapHistoryFilter, SwapTrackingStatus, SwapHistoryStats, Bip85SeedMeta, PioneerServer, AddressBookEntry, AddressBookTx, AddressBookFilter, AddressBookKind, ClearSignEvent, ClearSignObservation, ClearSignObservationDraft, ClearSignObservationOutcome, ClearSignProtectionLevel, ClearSignEventSource, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignPromotionBundle, ClearSignPromotionReview, ClearSignPromotionRecord } from '../shared/types'
 import { authenticatedClearSignLevel, clearSignExposurePriority, expandClearSignAuditDrafts } from './clearsign-observation'
 import { summarizeClearSignObservations } from './clearsign-observation'
 import { clearSignPromotionBundleHash, verifyClearSignPromotionReview } from './clearsign-promotion'
@@ -167,6 +167,14 @@ export function initDb() {
       CREATE TABLE IF NOT EXISTS token_visibility (
         caip       TEXT PRIMARY KEY,
         status     TEXT NOT NULL CHECK(status IN ('visible', 'hidden')),
+        updated_at INTEGER NOT NULL
+      )
+    `)
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS token_names (
+        caip       TEXT PRIMARY KEY,
+        symbol     TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       )
     `)
@@ -711,6 +719,7 @@ export function factoryResetDb() {
 export function getCachedBalances(deviceId: string): { balances: ChainBalance[]; updatedAt: number } | null {
   try {
     if (!db) return null
+    const names = getAllTokenNames()
     const rows = db.query(
       'SELECT chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at, tx_after FROM balances WHERE device_id = ?'
     ).all(deviceId) as Array<{ chain_id: string; symbol: string; balance: string; balance_usd: number; address: string; tokens_json: string | null; defi_positions_json: string | null; breakdown_json: string | null; updated_at: number; tx_after: number | null }>
@@ -730,7 +739,7 @@ export function getCachedBalances(deviceId: string): { balances: ChainBalance[];
         entry.txPending = true
       } else if (!(r.updated_at > 0)) entry.syncState = 'degraded'
       if (r.tokens_json) {
-        try { entry.tokens = JSON.parse(r.tokens_json) } catch { /* corrupt JSON, skip tokens */ }
+        try { entry.tokens = (JSON.parse(r.tokens_json) as TokenBalance[]).map(t => withTokenName(t, names)) } catch { /* corrupt JSON, skip tokens */ }
       }
       if (r.defi_positions_json) {
         try { entry.defiPositions = JSON.parse(r.defi_positions_json) } catch { /* corrupt JSON, skip defi */ }
@@ -1134,6 +1143,36 @@ export function removeTokenVisibility(caip: string) {
   } catch (e: any) {
     console.warn('[db] removeTokenVisibility failed:', e.message)
   }
+}
+
+// ── Token names the user typed (e.g. an unlisted token shown as its mint) ──
+
+export function getAllTokenNames(): Map<string, string> {
+  const map = new Map<string, string>()
+  try {
+    if (!db) return map
+    for (const r of db.query('SELECT caip, symbol FROM token_names').all() as Array<{ caip: string; symbol: string }>) map.set(r.caip, r.symbol)
+  } catch (e: any) {
+    console.warn('[db] getAllTokenNames failed:', e.message)
+  }
+  return map
+}
+
+/** Empty symbol removes the user's name. */
+export function setTokenName(caip: string, symbol: string) {
+  try {
+    if (!db) return
+    if (symbol) db.run('INSERT OR REPLACE INTO token_names (caip, symbol, updated_at) VALUES (?, ?, ?)', [caip.toLowerCase(), symbol, Date.now()])
+    else db.run('DELETE FROM token_names WHERE caip = ?', [caip.toLowerCase()])
+  } catch (e: any) {
+    console.warn('[db] setTokenName failed:', e.message)
+  }
+}
+
+/** The user's name for a token replaces the provider's symbol. */
+export function withTokenName<T extends { caip?: string; symbol: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
+  const symbol = token.caip ? names.get(token.caip.toLowerCase()) : undefined
+  return symbol ? { ...token, symbol } : token
 }
 
 /** Get all tokens with a given status */

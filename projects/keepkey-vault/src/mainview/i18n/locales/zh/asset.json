@@ -14,6 +14,7 @@
   "suspectedSpam": "疑似垃圾 ({{count}})",
   "markAsSafe": "标记为安全",
   "hideToken": "隐藏代币",
+  "renameToken": "重命名代币",
   "revertToAutoDetect": "恢复自动检测",
   "unhide": "取消隐藏",
   "addCustomToken": "添加自定义代币",

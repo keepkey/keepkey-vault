@@ -14,6 +14,7 @@
   "suspectedSpam": "Подозрительный спам ({{count}})",
   "markAsSafe": "Отметить как безопасный",
   "hideToken": "Скрыть токен",
+  "renameToken": "Переименовать токен",
   "revertToAutoDetect": "Вернуть автоопределение",
   "unhide": "Показать",
   "addCustomToken": "Добавить пользовательский токен",

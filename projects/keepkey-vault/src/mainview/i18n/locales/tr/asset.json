@@ -15,6 +15,7 @@
   "suspectedSpam": "Şüpheli spam ({{count}})",
   "markAsSafe": "Güvenli olarak işaretle",
   "hideToken": "Tokeni gizle",
+  "renameToken": "Tokeni yeniden adlandır",
   "revertToAutoDetect": "Otomatik algılamaya geri dön",
   "unhide": "Göster",
   "addCustomToken": "Özel token ekle",
