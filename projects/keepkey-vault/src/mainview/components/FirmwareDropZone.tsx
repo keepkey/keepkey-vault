@@ -661,9 +661,10 @@ export function FirmwareDropZone() {
 							: null
 
 					return (
-						<div className="kk-pf" role="group" aria-label={uiText("Firmware Flash")}>
+						<div className="kk-pf kk-pf-fit" role="group" aria-label={uiText("Firmware Flash")}>
 							<PreflightStyles />
-							<div className="kk-pf-left kk-pf-scroll">
+							<div className="kk-pf-left kk-pf-split">
+								<div className="kk-pf-body kk-pf-scroll" tabIndex={0}>
 								<div className="kk-pf-kicker">
 									{isUpdater ? uiText("Update Bootloader") : isFirmware ? uiText("Flash Firmware") : uiText("Not Flashable")}
 								</div>
@@ -682,6 +683,8 @@ export function FirmwareDropZone() {
 									</div>
 								)}
 								<PreflightList rows={rows} />
+								</div>
+								<div className="kk-pf-foot">
 								<PreflightActions
 									cancelLabel={uiText("Cancel")}
 									onCancel={handleDismiss}
@@ -690,6 +693,7 @@ export function FirmwareDropZone() {
 									goDisabled={blAction ? blDisabled : goDisabled}
 									danger={!blAction && analysis.willWipeDevice && !goDisabled}
 								/>
+								</div>
 							</div>
 							<div className="kk-pf-right kk-pf-scroll">
 								{(versions.length > 0 || (isFirmware && analysis.isBitcoinOnly)) && (

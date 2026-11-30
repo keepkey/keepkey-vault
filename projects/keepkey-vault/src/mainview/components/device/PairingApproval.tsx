@@ -69,7 +69,7 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 		<div data-pairing-overlay style={{ position: 'fixed', inset: 0, zIndex: Z.overlay, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
 			background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(8px)' }}>
 			<PreflightStyles />
-			<div className="kk-pf kk-pf-sg" role="dialog" aria-modal="true" aria-label={uiText("Connect an app")} style={{ width: 'min(900px, 94vw)', maxHeight: 'calc(100vh - 32px)' }}>
+			<div className="kk-pf kk-pf-sg kk-pf-fit" role="dialog" aria-modal="true" aria-label={uiText("Connect an app")} style={{ width: 'min(900px, 94vw)', maxHeight: 'calc(100vh - 32px)' }}>
 				{/* ── Left: who asks, what it means, the KeepKey it reaches ── */}
 				<div className="kk-pf-left kk-pf-scroll">
 					<div className="kk-pf-kicker">{uiText("Connect an app")}</div>

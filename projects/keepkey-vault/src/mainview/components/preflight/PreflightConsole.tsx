@@ -122,25 +122,25 @@ const CSS = `
 .kk-pf-facts dt { color: var(--text-2); } .kk-pf-facts dd { margin: 0; font-family: var(--font-mono); color: var(--text-0); text-align: right; overflow-wrap: anywhere; }
 .kk-pf-tech summary { cursor: pointer; font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; color: var(--text-2); }
 .kk-pf-steps { list-style: decimal; padding-left: 18px; margin: 6px 0 0; }
-/* Signing dialog: the row is clamped to the dialog's max-height so each column
+/* Height-bound dialogs (signing, firmware flash): the row is clamped to the dialog's max-height so each column
    scrolls inside it; a split column keeps its decision row outside the scroll. */
-.kk-pf.kk-pf-sg { grid-template-rows: minmax(0, 1fr); }
+.kk-pf.kk-pf-fit { grid-template-rows: minmax(0, 1fr); }
 .kk-pf-left.kk-pf-split { padding: 0; gap: 0; overflow: hidden; }
 .kk-pf-split > .kk-pf-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 26px 26px 14px; display: flex; flex-direction: column; gap: 18px; }
-.kk-pf-split > .kk-pf-body > *, .kk-pf-sg > .kk-pf-right > * { flex: none; }
+.kk-pf-split > .kk-pf-body > *, .kk-pf-fit > .kk-pf-right > * { flex: none; }
 .kk-pf-split > .kk-pf-foot { flex: none; display: grid; gap: 8px; padding: 12px 26px 22px; border-top: 1px solid rgba(255,255,255,.06); }
 .kk-pf-foot > .kk-pf-actions { margin-top: 0; }
 /* Pairing: the right column is the split one, its decision row pinned under the scroll. */
 .kk-pf-right.kk-pf-split { padding: 0; gap: 0; overflow: hidden; }
-.kk-pf-sg > .kk-pf-right.kk-pf-split > .kk-pf-body { flex: 1 1 auto; }
+.kk-pf-fit > .kk-pf-right.kk-pf-split > .kk-pf-body { flex: 1 1 auto; }
 .kk-pf-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-2); }
 /* One column: the whole dialog scrolls and the decision row sticks to its bottom. */
 @media (max-width: 760px) {
-  .kk-pf.kk-pf-sg { display: flex; flex-direction: column; overflow-y: auto; }
-  .kk-pf-sg > .kk-pf-left.kk-pf-split { display: contents; }
-  .kk-pf-sg .kk-pf-split > .kk-pf-body { flex: none; overflow: visible; }
-  .kk-pf-sg > .kk-pf-right, .kk-pf-sg > .kk-pf-left { flex: none; overflow: visible; }
-  .kk-pf-sg .kk-pf-split > .kk-pf-foot { order: 1; position: sticky; bottom: 0; z-index: 1; background: var(--ink-0); }
+  .kk-pf.kk-pf-fit { display: flex; flex-direction: column; overflow-y: auto; }
+  .kk-pf-fit > .kk-pf-left.kk-pf-split { display: contents; }
+  .kk-pf-fit .kk-pf-split > .kk-pf-body { flex: none; overflow: visible; }
+  .kk-pf-fit > .kk-pf-right, .kk-pf-fit > .kk-pf-left { flex: none; overflow: visible; }
+  .kk-pf-fit .kk-pf-split > .kk-pf-foot { order: 1; position: sticky; bottom: 0; z-index: 1; background: var(--ink-0); }
 }
 `
 

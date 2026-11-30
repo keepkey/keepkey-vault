@@ -35,6 +35,12 @@ try {
   const go = [...container.querySelectorAll('button')].find(b => b.textContent === 'Connect app')
   const no = [...container.querySelectorAll('button')].find(b => b.textContent === 'Decline')
   result.actionsPinned = !!go && !!no && !go.closest('.kk-pf-scroll') && !!go.closest('.kk-pf-foot')
+  // Height-bound like the signing dialog: the row is clamped and the split right column scrolls under a pinned foot.
+  const css = [...container.querySelectorAll('style')].map(s => s.textContent).join('\n')
+  result.fitsWindow = !!container.querySelector('[role="dialog"].kk-pf.kk-pf-fit > .kk-pf-right.kk-pf-split > .kk-pf-foot')
+    && css.includes('.kk-pf.kk-pf-fit { grid-template-rows: minmax(0, 1fr); }')
+    && css.includes('.kk-pf-fit > .kk-pf-right.kk-pf-split > .kk-pf-body { flex: 1 1 auto; }')
+    && css.includes('.kk-pf-fit > .kk-pf-right, .kk-pf-fit > .kk-pf-left { flex: none; overflow: visible; }')
   result.noOldCopy = !/wants to connect to your KeepKey|^Approve$|^Reject$/m.test(container.textContent || '')
   await key('Enter'); result.enterConnects = approved === 1
   await key('Escape'); result.escDeclines = rejected === 1
