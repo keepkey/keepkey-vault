@@ -468,6 +468,8 @@ interface PortfolioMeta {
 // Server-side DeFi position shape from GetPortfolioBalances (includeDefi=true).
 // Shape mirrors DefiPositionEntry in pioneer-server's balance.controller.ts.
 interface ServerDefiPosition {
+	/** One position of several in the same protocol (e.g. each Meteora position NFT). */
+	groupId?: string
 	pubkey: string
 	protocol: string
 	displayName: string
@@ -486,6 +488,10 @@ interface ServerDefiPosition {
 	// undefined and the UI degrades to USD-only.
 	tokens?: Array<{ networkId: string; address: string; symbol?: string; balance?: string | number; balanceUsd?: number }>
 }
+
+// defiPerPosition: one entry per position (e.g. each Meteora position NFT)
+// instead of one total per protocol; servers that don't know it ignore it.
+const DEFI_REQUEST = { includeDefi: true, defiPerPosition: true } as const
 
 // Pioneer v1.3.115+ returns { balances, meta } where meta reports which chains
 // served degraded (fresh fetch failed) or stale (>5min old cache) data. The old
@@ -2922,9 +2928,10 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			}))
 		const portfolioBody: any = { pubkeys: pubkeys.map(p => ({ caip: p.caip, pubkey: p.pubkey })) }
 		if (extraContracts.length > 0) portfolioBody.extraContracts = extraContracts
-		// Single-chain refresh: only worth fetching DeFi for EVM chains.
-		// Other families cannot have Zerion EVM positions; skip that round-trip.
-		if (isEvm) portfolioBody.includeDefi = true
+		// Single-chain refresh: DeFi exists for EVM chains (Zerion) and Solana
+		// (Meteora positions, read by the gateway); skip the round-trip elsewhere.
+		const wantsDefi = isEvm || chain.id === 'solana'
+		if (wantsDefi) Object.assign(portfolioBody, DEFI_REQUEST)
 		let resp: any
 		if (bitcoinSelfHost) {
 			const backend = getBtcBackend()
@@ -2968,7 +2975,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 				console.warn(`[getBalance] ${chain.coin}: Pioneer rejected extraContracts; retrying without custom tokens`)
 				resp = await withTimeout(
 					pioneer.GetPortfolioBalances(
-						{ pubkeys: portfolioBody.pubkeys, ...(isEvm ? { includeDefi: true } : {}), ...providerRefresh },
+						{ pubkeys: portfolioBody.pubkeys, ...(wantsDefi ? DEFI_REQUEST : {}), ...providerRefresh },
 						{ forceRefresh }
 					),
 					PIONEER_TIMEOUT_MS,
@@ -3188,7 +3195,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			}
 		}
 
-		if (isEvm && allChainDefi.length > 0) {
+		if (wantsDefi && allChainDefi.length > 0) {
 			balanceUsd += allChainDefi.reduce((s, p) => s + (p.balanceUsd || 0), 0)
 			chainDefiPositions = allChainDefi
 		}
@@ -6953,7 +6960,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							// gateway serves its PostgreSQL-backed demand cache; misses degrade to
 							// [] without blocking balances. Pre-v1.4
 							// servers ignore the field and return the legacy shape unchanged.
-							const chunkBody: any = { pubkeys: chunk.map(p => ({ caip: p.caip, pubkey: p.pubkey })), includeDefi: true, ...providerRefresh }
+							const chunkBody: any = { pubkeys: chunk.map(p => ({ caip: p.caip, pubkey: p.pubkey })), ...DEFI_REQUEST, ...providerRefresh }
 							if (extraContracts.length > 0) chunkBody.extraContracts = extraContracts
 							try {
 								let resp: any
@@ -6969,7 +6976,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 									console.warn('[getBalances] Pioneer rejected extraContracts; retrying portfolio chunk without custom tokens')
 									resp = await withTimeout(
 										pioneer.GetPortfolioBalances(
-											{ pubkeys: chunkBody.pubkeys, includeDefi: true, ...providerRefresh },
+											{ pubkeys: chunkBody.pubkeys, ...DEFI_REQUEST, ...providerRefresh },
 											{ forceRefresh }
 										),
 										PIONEER_PORTFOLIO_CHUNK_TIMEOUT_MS,
@@ -6995,7 +7002,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 									try {
 										assertServerCurrent()
 										const resp = await withTimeout(
-											pioneer.GetPortfolioBalances({ pubkeys: [{ caip: p.caip, pubkey: p.pubkey }], includeDefi: true, ...providerRefresh }, { forceRefresh }),
+											pioneer.GetPortfolioBalances({ pubkeys: [{ caip: p.caip, pubkey: p.pubkey }], ...DEFI_REQUEST, ...providerRefresh }, { forceRefresh }),
 											PIONEER_PORTFOLIO_CHUNK_TIMEOUT_MS,
 											`GetPortfolioBalances retry ${p.caip}`
 										)
@@ -7217,7 +7224,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const allDefiPositions: ServerDefiPosition[] = []
 					const seenDefiKey = new Set<string>()
 					for (const sp of rawDefiPositions) {
-						const key = `${String(sp.pubkey || '').toLowerCase()}|${sp.protocol || ''}|${(sp.networkId || '').toLowerCase()}`
+						const key = `${String(sp.pubkey || '').toLowerCase()}|${sp.protocol || ''}|${(sp.networkId || '').toLowerCase()}|${sp.groupId || ''}`
 						if (seenDefiKey.has(key)) continue
 						seenDefiKey.add(key)
 						allDefiPositions.push(sp)
@@ -10526,7 +10533,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					mapWithConcurrency(pubkeyChunks, PIONEER_PORTFOLIO_MAX_CONCURRENCY, async (chunk, i) => {
 						try {
 							const resp = await withTimeout(
-								pioneer!.GetPortfolioBalances({ pubkeys: chunk.map(p => ({ caip: p.caip, pubkey: p.pubkey })), includeDefi: true, ...paidProviderRefreshOptions(params?.refreshReason ?? 'manual') }, { forceRefresh: true }),
+								pioneer!.GetPortfolioBalances({ pubkeys: chunk.map(p => ({ caip: p.caip, pubkey: p.pubkey })), ...DEFI_REQUEST, ...paidProviderRefreshOptions(params?.refreshReason ?? 'manual') }, { forceRefresh: true }),
 								PIONEER_PORTFOLIO_CHUNK_TIMEOUT_MS,
 								`watch-only chunk ${i + 1}/${pubkeyChunks.length}`
 							)

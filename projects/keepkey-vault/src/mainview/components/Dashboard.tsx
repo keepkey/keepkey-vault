@@ -2039,7 +2039,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			.slice()
 			.sort((a, b) => (b.balanceUsd ?? 0) - (a.balanceUsd ?? 0))
 			.forEach((p, i) => arr.push({
-				id: `${chain.id}:defi:${p.protocol || p.displayName || i}`,
+				id: `${chain.id}:defi:${p.protocol || p.displayName}:${i}`,
 				label: p.displayName || p.protocol || 'DeFi',
 				color: DEFI_PALETTE[i % DEFI_PALETTE.length]!,
 				value: p.balanceUsd ?? 0,
