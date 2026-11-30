@@ -111,6 +111,8 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 				borderColor="rgba(34,197,94,0.6)"
 				borderRadius="2xl"
 				p="8"
+				maxH="100vh"
+				overflowY="auto"
 				gap="5"
 				maxW="420px"
 				w="90vw"

@@ -663,10 +663,10 @@ export function FirmwareDropZone() {
 							: null
 
 					return (
-						<div className="kk-pf" role="group" aria-label={uiText("Firmware Flash")}>
+						<div className="kk-pf kk-pf-fit" role="group" aria-label={uiText("Firmware Flash")}>
 							<PreflightStyles />
 							<div className="kk-pf-left kk-pf-split">
-								<div className="kk-pf-body kk-pf-scroll" ref={leftScroll}>
+								<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
 								<div className="kk-pf-kicker">
 									{isUpdater ? uiText("Update Bootloader") : isFirmware ? uiText("Flash Firmware") : uiText("Not Flashable")}
 								</div>

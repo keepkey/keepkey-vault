@@ -58,7 +58,9 @@ const result: Record<string, boolean> = {}
 // The shell: the grid row is clamped to the window so its columns scroll.
 await render('approve')
 const css = [...container.querySelectorAll('style')].map(s => s.textContent).join('\n')
-expect(css).toContain('.kk-pf.kk-pf-sg { grid-template-rows: minmax(0, 1fr); }') // #770: the row is clamped to the dialog's max-height
+expect(css).toContain('.kk-pf.kk-pf-fit { grid-template-rows: minmax(0, 1fr); }') // #770/#771: the row is clamped to the dialog's max-height
+expect(container.querySelector('.kk-pf.kk-pf-sg.kk-pf-fit')).not.toBeNull() // the signing console opts into the clamped layout
+expect(css).toContain('.kk-pf-fit .kk-pf-split > .kk-pf-foot { order: 1; position: sticky;') // #771: one column keeps the decision row pinned
 expect(css).toContain('@media (max-height: 820px)')
 expect(css).toContain('.kk-pf-scroll[data-more]')
 result.shell = true
