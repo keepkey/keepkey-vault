@@ -34,12 +34,13 @@ function minimum(raw: string, asset: string): string {
 }
 
 /**
- * Change is only change when the KeepKey derives its address (addressNList).
- * An `isChange` flag or `addressType: 'change'` alone is the caller's claim:
- * such an output may pay anyone, so it is reviewed as a send.
+ * Change is only change when the KeepKey derives its address (addressNList)
+ * and `isChange` is set: hdwallet signs anything else, `addressType: 'change'`
+ * included, as a payment to `address`. Such an output may pay anyone, so it is
+ * reviewed as a send.
  */
 export function isVerifiedChange(output: any): boolean {
-  return !!(output?.isChange || output?.addressType === 'change')
+  return output?.isChange === true
     && Array.isArray(output?.addressNList) && output.addressNList.length > 0
 }
 function claimsChange(output: any): boolean {

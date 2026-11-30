@@ -68,6 +68,12 @@ describe('change must be derived by the KeepKey (KEEPKEY-156)', () => {
     expect(preview?.sends[0]?.unverified).toBe(true)
   })
 
+  test("addressType 'change' with a path but no isChange is a send: hdwallet pays its address", () => {
+    const preview = utxoPreview({ coin: 'Bitcoin', inputs: [{ amount: '2' }], outputs: [{ address: 'bc1attacker', addressType: 'change', addressNList: [0x80000054, 0x80000000, 0x80000000, 1, 0], amount: '1' }] })
+    expect(preview?.change).toEqual([])
+    expect(preview?.sends[0]).toMatchObject({ address: 'bc1attacker', unverified: true })
+  })
+
   test('keeps the swap warning and adds the unverified-change note', () => {
     const memo = '=:ETH.ETH:0x1111111111111111111111111111111111111111:1'
     const preview = utxoPreview({ coin: 'Bitcoin', inputs: [{ amount: '3' }], outputs: [
