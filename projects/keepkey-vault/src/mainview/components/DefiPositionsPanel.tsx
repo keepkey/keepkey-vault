@@ -7,6 +7,7 @@ import { useFiat } from "../lib/fiat-context"
 import { formatBalance } from "../lib/formatting"
 import { defiPositionName, defiVisibilityKey, splitDefiPositions } from "../lib/defi-position"
 import { DefiPositionDialog } from "./DefiPositionDialog"
+import { IlliquidMark } from "./IlliquidMark"
 import type { DefiPosition } from "../../shared/types"
 
 interface DefiPositionsPanelProps {
@@ -104,7 +105,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 			borderLeft="2px solid"
 			borderLeftColor={pos.balanceUsd > 0 ? `${color}80` : "transparent"}
 			borderRadius="md"
-			opacity={pos.balanceUsd > 0 || safe ? 1 : 0.6}
+			opacity={pos.balanceUsd > 0 || safe || pos.illiquid ? 1 : 0.6}
 			transition="all 0.15s"
 		>
 			<Flex align="center" justify="space-between">
@@ -173,7 +174,9 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 									title={titleFull}
 									cursor={titleFull ? "help" : undefined}
 								>
-									{fmtCompact(pos.balanceUsd)}
+									{pos.illiquid && !(pos.balanceUsd > 0) && (pos.indicativeValueUsd ?? 0) > 0
+										? <>{fmtCompact(pos.indicativeValueUsd!)}<IlliquidMark /></>
+										: fmtCompact(pos.balanceUsd)}
 								</Text>
 								{amount && (
 									<Text
@@ -195,7 +198,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 				<Box as={FaChevronRight} color="kk.textMuted" fontSize="10px" ml="3" flexShrink={0} aria-hidden="true" />
 			</Flex>
 		</chakra.button>
-		{(pos.balanceUsd ?? 0) <= 0 && (safe
+		{(pos.balanceUsd ?? 0) <= 0 && !pos.illiquid && (safe
 			? <IconButton aria-label={t("revertToAutoDetect")} title={t("revertToAutoDetect")} size="xs" variant="ghost" color="kk.textMuted" _hover={{ color: "orange.400" }} onClick={() => setSafe(pos, false)}><FaEyeSlash /></IconButton>
 			: <IconButton aria-label={t("markAsSafe")} title={t("markAsSafe")} size="xs" variant="ghost" color="green.500" _hover={{ bg: "rgba(72,187,120,0.15)" }} onClick={() => setSafe(pos, true)}><FaShieldAlt /></IconButton>)}
 		</Flex>
