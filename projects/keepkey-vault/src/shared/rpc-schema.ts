@@ -1,4 +1,5 @@
 import type { SyncProgress } from './sync-progress'
+import type { NftView } from './nfts'
 import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBuild } from './types'
 import type { MultisigPolicyPreview,MultisigCosignerExport,BtcPsbtSigned } from "./multisig-policy"
 import type { PasswordBankView } from './password-bank'
@@ -502,6 +503,12 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       clearRecentActivity: { params: void; response: void }
 
       // ── Balance cache (instant portfolio) ─────────────────────────────
+      // NFTs (KEEPKEY-215): getNfts reads the DB only; scanNfts is the user's "Scan for NFTs".
+      getNfts: { params: { chainId: string }; response: NftView }
+      scanNfts: { params: { chainId: string; force?: boolean }; response: NftView }
+      getNftImage: { params: { imageId: string }; response: { dataUrl: string } }
+      addNft: { params: { chainId: string; id: string; name?: string; imageUrl?: string }; response: NftView }
+      removeNft: { params: { chainId: string; id: string }; response: NftView }
       getCachedBalances: { params: void; response: { balances: ChainBalance[]; updatedAt: number; staleReasons?: string[] } | null }
 
       // ── Watch-only mode ──────────────────────────────────────────────
