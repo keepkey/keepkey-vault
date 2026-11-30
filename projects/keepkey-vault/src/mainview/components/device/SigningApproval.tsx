@@ -1256,7 +1256,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 			>
 				<style>{SIGNING_ANIMATIONS}</style>
 				<PreflightStyles />
-				<div className="kk-pf kk-pf-sg" role="group" aria-label={String(methodLabel)} style={consoleBox}>
+				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={String(methodLabel)} style={consoleBox}>
 					<div className="kk-pf-left kk-pf-split">
 						<div className="kk-pf-body kk-pf-scroll" tabIndex={0}>
 						<div className="kk-pf-kicker">{methodLabel}</div>
@@ -1316,7 +1316,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		>
 			<style>{SIGNING_ANIMATIONS}</style>
 			<PreflightStyles />
-			<div className="kk-pf kk-pf-sg" role="group" aria-label={uiText("Signature request")} style={consoleBox}>
+			<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={uiText("Signature request")} style={consoleBox}>
 				{/* ── Left: who, what, preflight, decision ── */}
 				<div className="kk-pf-left kk-pf-split">
 					<div className="kk-pf-body kk-pf-scroll" tabIndex={0}>

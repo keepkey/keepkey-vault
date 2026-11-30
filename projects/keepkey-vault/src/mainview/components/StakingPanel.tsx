@@ -192,7 +192,7 @@ function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount
 	return (
 		<Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" onClick={onClose}>
 			<Box position="absolute" inset="0" bg="blackAlpha.700" />
-			<Box position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="xl" p="5" w="520px" maxW="92vw" onClick={(e) => e.stopPropagation()}>
+			<Box position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="xl" p="5" w="520px" maxW="92vw" maxH="88vh" overflowY="auto" onClick={(e) => e.stopPropagation()}>
 				<Text fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="3">{t('delegateTitle', { symbol: chain.symbol })}</Text>
 
 				{error && (
@@ -604,7 +604,7 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 	return (
 		<Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" onClick={onClose}>
 			<Box position="absolute" inset="0" bg="blackAlpha.700" />
-			<Box position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="xl" p="5" w="520px" maxW="92vw" onClick={(e) => e.stopPropagation()}>
+			<Box position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="xl" p="5" w="520px" maxW="92vw" maxH="88vh" overflowY="auto" onClick={(e) => e.stopPropagation()}>
 				<Text fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="3">{t('undelegateTitle', { symbol: chain.symbol })}</Text>
 
 				{error && (
