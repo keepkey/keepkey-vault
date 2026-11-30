@@ -472,6 +472,8 @@ interface PortfolioMeta {
 interface ServerDefiPosition {
 	/** One position of several in the same protocol (e.g. each Meteora position NFT). */
 	groupId?: string
+	illiquid?: boolean
+	indicativeValueUsd?: number
 	pubkey: string
 	protocol: string
 	displayName: string
@@ -707,6 +709,7 @@ function mapServerDefiPosition(sp: ServerDefiPosition): DefiPosition {
 		network: sp.network,
 		networkId: sp.networkId,
 		balanceUsd: Number(sp.balanceUsd) || 0,
+		...(sp.illiquid === true && Number(sp.indicativeValueUsd) > 0 ? { illiquid: true, indicativeValueUsd: Number(sp.indicativeValueUsd) } : {}),
 		icon: sp.icon,
 		tokens: Array.isArray(sp.tokens) ? sp.tokens.map(t => ({
 			networkId: t.networkId,

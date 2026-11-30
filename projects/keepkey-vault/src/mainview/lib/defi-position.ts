@@ -87,7 +87,8 @@ export function defiVisibilityKey(pos: Pick<DefiPosition, 'networkId' | 'network
 export function splitDefiPositions(positions: DefiPosition[], visibility: Record<string, 'visible' | 'hidden'>): { live: DefiPosition[]; dust: DefiPosition[] } {
 	const live: DefiPosition[] = [], dust: DefiPosition[] = []
 	for (const p of positions) {
-		if ((p.balanceUsd ?? 0) > 0 || visibility[defiVisibilityKey(p)] === 'visible') live.push(p)
+		// An illiquid position (indicative value, never counted) is listed like a priced one.
+		if ((p.balanceUsd ?? 0) > 0 || (p.illiquid && (p.indicativeValueUsd ?? 0) > 0) || visibility[defiVisibilityKey(p)] === 'visible') live.push(p)
 		else dust.push(p)
 	}
 	return { live, dust }
