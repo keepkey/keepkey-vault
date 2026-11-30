@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
-import { Box, Flex, Text, VStack, HStack, Image, Button, Spinner, chakra } from "@chakra-ui/react"
-import { FaChevronRight, FaEye, FaEyeSlash } from "react-icons/fa"
+import { Box, Flex, Text, VStack, HStack, Image, Button, Spinner, IconButton, chakra } from "@chakra-ui/react"
+import { FaChevronRight, FaEye, FaEyeSlash, FaShieldAlt } from "react-icons/fa"
 import { useTranslation } from "react-i18next"
-import { rpcRequest } from "../lib/rpc"
+import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { useFiat } from "../lib/fiat-context"
 import { formatBalance } from "../lib/formatting"
-import { defiPositionName } from "../lib/defi-position"
+import { defiPositionName, defiVisibilityKey, splitDefiPositions } from "../lib/defi-position"
 import { DefiPositionDialog } from "./DefiPositionDialog"
 import type { DefiPosition } from "../../shared/types"
 
@@ -44,6 +44,19 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 
 	useEffect(() => { setSelectedPosition(null) }, [address])
 
+	// "Mark as safe" for a filtered (no USD value) position, stored with the token overrides.
+	const [visibility, setVisibility] = useState<Record<string, 'visible' | 'hidden'>>({})
+	useEffect(() => {
+		const refetch = () => rpcRequest<Record<string, 'visible' | 'hidden'>>('getTokenVisibilityMap', undefined, 5000).then(setVisibility).catch(() => {})
+		refetch()
+		return onRpcMessage('token-visibility-changed', refetch)
+	}, [])
+	const setSafe = (pos: DefiPosition, safe: boolean) => {
+		const caip = defiVisibilityKey(pos)
+		void rpcRequest(safe ? 'setTokenVisibility' : 'removeTokenVisibility', safe ? { caip, status: 'visible' } : { caip }, 5000).catch(() => {})
+		setVisibility(prev => { const next = { ...prev }; if (safe) next[caip] = 'visible'; else delete next[caip]; return next })
+	}
+
 	const positions = positionsFromProps ?? fetchedPositions
 
 	useEffect(() => {
@@ -60,15 +73,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 	}, [address, positionsFromProps])
 
 	// Hide-dust: zero-USD positions hidden behind a toggle (same rule as tokens).
-	const { live, dust } = useMemo(() => {
-		const live: DefiPosition[] = []
-		const dust: DefiPosition[] = []
-		for (const p of positions) {
-			if ((p.balanceUsd ?? 0) > 0) live.push(p)
-			else dust.push(p)
-		}
-		return { live, dust }
-	}, [positions])
+	const { live, dust } = useMemo(() => splitDefiPositions(positions, visibility), [positions, visibility])
 
 	const totalUsd = useMemo(() => live.reduce((sum, p) => sum + (p.balanceUsd || 0), 0), [live])
 
@@ -76,9 +81,13 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 	// for addresses with no DeFi activity).
 	if (loaded && !loading && positions.length === 0) return null
 
-	const renderRow = (pos: DefiPosition, key: string) => (
+	const renderRow = (pos: DefiPosition, key: string) => {
+		const safe = visibility[defiVisibilityKey(pos)] === 'visible'
+		return (
+		<Flex key={key} align="center" gap="1">
 		<chakra.button
-			key={key}
+			flex="1"
+			minW="0"
 			type="button"
 			onClick={(event) => { event.stopPropagation(); setSelectedPosition(pos) }}
 			aria-label={t("defiViewDetails", { name: defiPositionName(pos) })}
@@ -95,7 +104,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 			borderLeft="2px solid"
 			borderLeftColor={pos.balanceUsd > 0 ? `${color}80` : "transparent"}
 			borderRadius="md"
-			opacity={pos.balanceUsd > 0 ? 1 : 0.6}
+			opacity={pos.balanceUsd > 0 || safe ? 1 : 0.6}
 			transition="all 0.15s"
 		>
 			<Flex align="center" justify="space-between">
@@ -186,7 +195,12 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 				<Box as={FaChevronRight} color="kk.textMuted" fontSize="10px" ml="3" flexShrink={0} aria-hidden="true" />
 			</Flex>
 		</chakra.button>
-	)
+		{(pos.balanceUsd ?? 0) <= 0 && (safe
+			? <IconButton aria-label={t("revertToAutoDetect")} title={t("revertToAutoDetect")} size="xs" variant="ghost" color="kk.textMuted" _hover={{ color: "orange.400" }} onClick={() => setSafe(pos, false)}><FaEyeSlash /></IconButton>
+			: <IconButton aria-label={t("markAsSafe")} title={t("markAsSafe")} size="xs" variant="ghost" color="green.500" _hover={{ bg: "rgba(72,187,120,0.15)" }} onClick={() => setSafe(pos, true)}><FaShieldAlt /></IconButton>)}
+		</Flex>
+		)
+	}
 
 	return (
 		<Box>
