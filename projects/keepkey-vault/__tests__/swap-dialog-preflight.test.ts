@@ -8,7 +8,7 @@ test('swap dialog on the preflight console at 1200×800: one-surface form, revie
   if (!line) throw new Error(run.stderr.toString() || run.stdout.toString())
   expect(JSON.parse(line.slice('SWAP_PREFLIGHT_RESULT '.length))).toEqual({
     formOneSurface: true, formAssetsNamed: true, formNoIdsOnScreen: true, formNoNativeBadge: true, formSlippageSegmented: true, formReviewPillPinned: true,
-    reviewRouteArt: true, reviewNoDiscs: true, reviewAmountLine: true, reviewTerms: true, reviewChecklist: true, reviewNoIdsOnScreen: true, reviewActionPinned: true, reviewSpenderFull: true,
-    signingDeviceLeft: true, signingCancelPinned: true,
+    reviewRouteArt: true, reviewNoDiscs: true, reviewAmountLine: true, reviewTerms: true, reviewChecklist: true, reviewNoIdsOnScreen: true, reviewActionPinned: true, reviewSpenderFull: true, reviewDecisionInPanel: true,
+    signingDeviceLeft: true, signingCancelPinned: true, signingDecisionInPanel: true,
   })
 }, 65000)

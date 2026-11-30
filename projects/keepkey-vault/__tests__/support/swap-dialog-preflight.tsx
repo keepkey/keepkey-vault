@@ -83,6 +83,14 @@ const onScreen = () => {
   return copy.textContent || ''
 }
 const pinned = (el: Element | undefined | null) => !!el && !el.closest('.kk-pf-scroll') && !!el.closest('.kk-pf-foot')
+/** The review and signing put their decision row under a scroll body in the right column
+ *  (.kk-pf-right.kk-pf-split). That body must be able to shrink: a console rule that sets
+ *  flex: none on it (the signing dialog's .kk-pf-fit > .kk-pf-right > * does) holds it at
+ *  its content height, and in a short window the column's overflow cuts the decision row off. */
+const decisionInPanel = (surface: Element | null) => {
+  const body = surface?.querySelector(':scope > .kk-pf-right.kk-pf-split > .kk-pf-body.kk-pf-scroll')
+  return !!body && !!body.nextElementSibling?.matches('.kk-pf-foot') && window.getComputedStyle(body).flexShrink !== '0'
+}
 const result: Record<string, unknown> = {}
 try {
   await act(async () => { root.render(<ChakraProvider value={defaultSystem}><SwapDialog open onClose={() => {}} /></ChakraProvider>) })
@@ -122,6 +130,7 @@ try {
   result.reviewChecklist = /Received on your own account/.test(checklist) && /One confirmation on the device/.test(checklist)
   result.reviewNoIdsOnScreen = !/eip155:|slip44/.test(onScreen())
   const go = button(/^Swap on KeepKey$/), back = button(/^Back$/)
+  result.reviewDecisionInPanel = decisionInPanel(container.querySelector('[data-swap-review]'))
   result.reviewActionPinned = pinned(go) && pinned(back) && go!.getAttribute('aria-disabled') === 'false' && !container.querySelector('[data-swap-review] [style*="139,227,196"]')
 
   // ── Review with an approval above the swap: the spender in full, never shortened ──
@@ -156,6 +165,7 @@ try {
   result.signingDeviceLeft = !!signing.querySelector('.kk-pf-left [data-device-mirror="exact"]')
     && first[0] === 'Send|Send 0.01 ETH to|0x4cD00E387622C35bDDB9b4c962C136462338|BC31'
     && oled()[0] === 'Transaction|Send 0.01 ETH from your wallet, paying up|to 0.00063 ETH for gas?'
+  result.signingDecisionInPanel = decisionInPanel(signing)
   result.signingCancelPinned = pinned(container.querySelector('button[aria-label="Cancel"]'))
 } catch (error: any) {
   result.error = error?.message || String(error)
