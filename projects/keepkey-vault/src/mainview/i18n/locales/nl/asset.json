@@ -15,6 +15,7 @@
   "suspectedSpam": "Vermoedelijke spam ({{count}})",
   "markAsSafe": "Markeer als veilig",
   "hideToken": "Verberg token",
+  "renameToken": "Token hernoemen",
   "revertToAutoDetect": "Terugzetten naar automatische detectie",
   "unhide": "Zichtbaar maken",
   "addCustomToken": "Aangepaste token toevoegen",

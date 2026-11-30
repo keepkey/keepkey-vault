@@ -273,6 +273,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
 
       // ── Token visibility (spam filter) ──────────────────────────────────
       setTokenVisibility: { params: { caip: string; status: TokenVisibilityStatus }; response: void }
+      /** The user's name for a token (shown in place of its symbol); empty removes it. */
+      setTokenName: { params: { caip: string; symbol: string }; response: void }
       removeTokenVisibility: { params: { caip: string }; response: void }
       getTokenVisibilityMap: { params: void; response: Record<string, TokenVisibilityStatus> }
 

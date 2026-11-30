@@ -14,6 +14,7 @@
   "suspectedSpam": "Spam suspecté ({{count}})",
   "markAsSafe": "Marquer comme sûr",
   "hideToken": "Masquer le jeton",
+  "renameToken": "Renommer le jeton",
   "revertToAutoDetect": "Revenir à la détection automatique",
   "unhide": "Afficher",
   "addCustomToken": "Ajouter un jeton personnalisé",

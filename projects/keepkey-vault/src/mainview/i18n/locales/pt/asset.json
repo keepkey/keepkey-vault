@@ -36,6 +36,7 @@
   "suspectedSpam": "Spam suspeito ({{count}})",
   "markAsSafe": "Marcar como seguro",
   "hideToken": "Ocultar token",
+  "renameToken": "Renomear token",
   "revertToAutoDetect": "Reverter para detecção automática",
   "unhide": "Reexibir",
   "addCustomToken": "Adicionar token personalizado",

@@ -15,6 +15,7 @@
   "suspectedSpam": "Nghi ngờ spam ({{count}})",
   "markAsSafe": "Đánh dấu an toàn",
   "hideToken": "Ẩn token",
+  "renameToken": "Đổi tên token",
   "revertToAutoDetect": "Khôi phục tự động phát hiện",
   "unhide": "Bỏ ẩn",
   "addCustomToken": "Thêm token tùy chỉnh",

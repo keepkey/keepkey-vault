@@ -14,6 +14,7 @@
   "suspectedSpam": "스팸 의심 ({{count}})",
   "markAsSafe": "안전으로 표시",
   "hideToken": "토큰 숨기기",
+  "renameToken": "토큰 이름 바꾸기",
   "revertToAutoDetect": "자동 감지로 되돌리기",
   "unhide": "숨기기 해제",
   "addCustomToken": "커스텀 토큰 추가",

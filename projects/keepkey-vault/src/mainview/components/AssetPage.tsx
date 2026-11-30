@@ -4,8 +4,8 @@ import { MULTISIG_POLICY_EVENT } from "../../shared/multisig-policy"
 import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
-import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner } from "@chakra-ui/react"
-import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp } from "react-icons/fa"
+import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
+import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp, FaPen } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { useAppSettingsLoader } from "../hooks/useAppSettingsLoader"
 import type { ChainDef } from "../../shared/chains"
@@ -816,6 +816,22 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		}
 	}, [])
 
+	// The user's own name for a token (e.g. one shown as its mint). Saved names
+	// come back from the backend on the next load; this shows a new one at once.
+	const [tokenNames, setTokenNames] = useState<Record<string, string>>({})
+	const [renaming, setRenaming] = useState<{ caip: string; value: string } | null>(null)
+	const saveTokenName = useCallback(async () => {
+		if (!renaming) return
+		const symbol = renaming.value.trim().slice(0, 16)
+		setRenaming(null)
+		try {
+			await rpcRequest('setTokenName', { caip: renaming.caip, symbol }, 5000)
+			if (symbol) setTokenNames(prev => ({ ...prev, [renaming.caip.toLowerCase()]: symbol }))
+		} catch (e: any) {
+			console.warn('[AssetPage] setTokenName failed:', e.message)
+		}
+	}, [renaming])
+
 	const isZcash = chain.id === 'zcash'
 	const zcashShieldedDef = CHAINS.find(c => c.id === 'zcash-shielded')
 	const zcashShieldedSupported = isZcash && zcashShieldedDef && isChainSupported(zcashShieldedDef, firmwareVersion)
@@ -924,9 +940,31 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						/>
 						<Box>
 							<HStack gap="1">
-								<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2">
-									{tok.symbol}
-								</Text>
+								{renaming?.caip === tok.caip ? (
+									<Input
+										size="xs" w="110px" autoFocus maxLength={16}
+										value={renaming.value}
+										aria-label={t("renameToken")}
+										onClick={(e) => e.stopPropagation()}
+										onChange={(e) => setRenaming({ caip: tok.caip, value: e.target.value })}
+										onKeyDown={(e) => { if (e.key === 'Enter') saveTokenName(); if (e.key === 'Escape') setRenaming(null) }}
+										onBlur={saveTokenName}
+									/>
+								) : (
+									<>
+										<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2">
+											{tokenNames[tok.caip?.toLowerCase()] ?? tok.symbol}
+										</Text>
+										<IconButton
+											aria-label={t("renameToken")} title={t("renameToken")}
+											size="2xs" variant="ghost" color="kk.textMuted" minW="auto" h="auto" p="0.5"
+											_hover={{ color: "white" }}
+											onClick={(e) => { e.stopPropagation(); setRenaming({ caip: tok.caip, value: tokenNames[tok.caip?.toLowerCase()] ?? tok.symbol }) }}
+										>
+											<FaPen size={8} />
+										</IconButton>
+									</>
+								)}
 								{opts?.showSpamBadge && spamResult?.level === 'confirmed' && (
 									<Text fontSize="9px" bg="red.900" color="red.300" px="1" py="0.5" borderRadius="sm" lineHeight="1">
 										{t("scam")}
