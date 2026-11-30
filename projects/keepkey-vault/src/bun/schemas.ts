@@ -332,7 +332,7 @@ export const TonSignRequest = z.object({
   amount: z.string().optional(),      // amount in nanoTON — enables clear-sign on device
 }).strip()
 
-/** POST /hive/sign-message — Keychain signBuffer: sign SHA256(message bytes) on-device (fw 7.15.0+) */
+/** POST /hive/sign-message — Keychain signBuffer: sign SHA256(message bytes) on-device (fw 7.17.0+) */
 export const HiveSignMessageRequest = z.object({
   /** SLIP-0048 path; defaults to posting role m/48'/13'/4'/0'/0' (dApp login) */
   address_n: RawPath.optional(),
@@ -342,7 +342,7 @@ export const HiveSignMessageRequest = z.object({
   is_text: z.boolean().optional(),
 }).strip()
 
-/** POST /hive/sign-operations — generic parsed-op signing over the device clear-sign op table (fw 7.15.0+) */
+/** POST /hive/sign-operations — generic parsed-op signing over the device clear-sign op table (fw 7.17.0+) */
 export const HiveSignOperationsRequest = z.object({
   /** SLIP-0048 path; role auto-selected from op tier when omitted */
   address_n: RawPath.optional(),

@@ -210,12 +210,12 @@ describe('REST: every signing route records a row', () => {
     }
   })
 
-  async function restPost(path: string, body: unknown, opts: { passphrase?: boolean; wallet?: Record<string, unknown> } = {}) {
+  async function restPost(path: string, body: unknown, opts: { passphrase?: boolean; wallet?: Record<string, unknown>; fw?: string } = {}) {
     const solanaKey = new Uint8Array(32).fill(7)
     const stop = async () => { throw new Error('test-stop') }
     const engine: any = Object.assign(new EventEmitter(), {
       isEmulator: false, isPassphraseWallet: opts.passphrase === true,
-      getDeviceState: () => ({ state: 'ready', firmwareVersion: FW, deviceId: 'cs-observation-test' }),
+      getDeviceState: () => ({ state: 'ready', firmwareVersion: opts.fw ?? FW, deviceId: 'cs-observation-test' }),
       getCachedFeaturesSnapshot: () => undefined,
       wallet: {
         ethSignMessage: async () => ({ address: '0x0000000000000000000000000000000000000001', signature: '0x01' }),
@@ -284,7 +284,7 @@ describe('REST: every signing route records a row', () => {
   }, 30_000)
 
   test('Hive Keychain login (printable challenge): shown as text, native', async () => {
-    await restPost('/hive/sign-message', { message: fx.hiveKeychainLogin.message })
+    await restPost('/hive/sign-message', { message: fx.hiveKeychainLogin.message }, { fw: '7.17.0' })
     expect(rows()).toMatchObject([{ chain: 'Hive', request_kind: 'message', protection_level: 'P4', definition_source: 'native' }])
     expect(JSON.parse(rows()[0].shape_json)).toEqual({ route: '/hive/sign-message', format: 'text' })
   }, 30_000)

@@ -27,7 +27,7 @@ import { CHAINS, isChainSupported, hiveRolePath, evmChainLabel } from '../shared
 import { getEvmSimulationEndpoint } from './evm-simulation-config'
 import { getEvmGasPrice } from './evm-rpc'
 import { addContractFacts } from './contract-facts'
-import { versionCompare } from '../shared/firmware-versions'
+import { versionCompare, HIVE_OPERATIONS_MIN_FIRMWARE, firmwareSupportsHiveOperations } from '../shared/firmware-versions'
 import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS } from '../shared/flags'
 import {
   initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance,
@@ -1825,6 +1825,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
         }
 
+        // Hive message and operation signing need firmware 7.17.0; older
+        // firmware has only HiveSignTx. Refuse before the approval window.
+        if (method === 'POST' && (path === '/hive/sign-message' || path === '/hive/sign-operations')) {
+          auth.requireAuth(req)
+          const fw = engine.getDeviceState().firmwareVersion
+          if (!firmwareSupportsHiveOperations(fw)) {
+            return json({ error: `Hive ${path === '/hive/sign-message' ? 'message' : 'operation'} signing requires firmware ≥ ${HIVE_OPERATIONS_MIN_FIRMWARE} (device has ${fw ?? 'unknown'})` }, 501)
+          }
+        }
+
         // A caller-supplied Hive header that can never be signed (partial, out
         // of range, expired, too far ahead) is refused before the approval
         // window opens, so the user is not asked to approve a doomed request.
@@ -2643,7 +2653,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
         if (path === '/hive/sign-message' && method === 'POST') {
           auth.requireAuth(req)
-          // Same gates as /addresses/hive: feature flag + firmware ≥ 7.15.0
+          // Feature flag + Hive chain gate; firmware ≥ 7.17.0 is checked before approval
           if (getSetting('hive_enabled') !== '1') return json({ error: 'Hive is disabled' }, 403)
           const fwBlock = requireChainSupport('hive')
           if (fwBlock) return fwBlock
@@ -2685,12 +2695,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // phase-1/2/3 op table round-trips, including limit_order_create /
           // limit_order_cancel — see keepkey-sdk tests/hive/phase3-ops.js.
           //
-          // KNOWN GATE LIMITATION: requireChainSupport('hive') only compares
-          // ">=7.15.0", which every 7.15.0-rc reports. An rc predating the
-          // HiveSignOperations handler (1616/1617, fw #307 / rc10) or the
-          // phase-3 ops (fw #315 / rc15) therefore passes the gate and then
-          // rejects the message on-device. There is no finer-grained capability
-          // flag to check; the device error is the backstop.
+          // Released firmware carries HiveSignOperations from 7.17.0; the
+          // pre-approval gate above refuses older devices.
           auth.requireAuth(req)
           if (getSetting('hive_enabled') !== '1') return json({ error: 'Hive is disabled' }, 403)
           const fwBlock = requireChainSupport('hive')
