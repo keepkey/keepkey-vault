@@ -13,3 +13,8 @@ test('a filtered position marked safe is listed; others stay filtered', () => {
   expect(dust).toEqual([other])
   expect(defiVisibilityKey(vesting)).toBe('eip155:8453/defi:sablier:0xabc:sablier vesting (#997)')
 })
+
+test('an illiquid position with an indicative value is listed without being marked safe', () => {
+  const vesting = { ...pos('Sablier Vesting (#997)', 0), illiquid: true, indicativeValueUsd: 1e7 }
+  expect(splitDefiPositions([vesting], {}).live).toEqual([vesting])
+})

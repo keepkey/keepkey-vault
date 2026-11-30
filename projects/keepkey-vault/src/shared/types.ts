@@ -820,6 +820,10 @@ export interface DefiPosition {
   type?: string             // tokenType (e.g. "contract-position", "app-token")
   metaType?: string | null  // position meta (e.g. "supplied", "borrowed", "claimable", "staked")
   balance?: string          // human-readable underlying amount
+  /** Holds a thin-market token the provider can't price: an indicative value shown with an
+   *  "illiquid" mark, never counted (balanceUsd stays 0). */
+  illiquid?: boolean
+  indicativeValueUsd?: number
 }
 
 export interface BuildTxParams {
