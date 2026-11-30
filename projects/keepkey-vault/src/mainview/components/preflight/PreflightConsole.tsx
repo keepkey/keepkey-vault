@@ -4,7 +4,7 @@
  * type, alignment and hairlines. Risks are a checklist with one status mark
  * per row; a blocking row disables the main action, and the action says why.
  */
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CHAINS } from '../../../shared/chains'
 import { AssetIcon } from '../AssetIcon'
 
@@ -130,15 +130,34 @@ const CSS = `
 .kk-pf-split > .kk-pf-body > *, .kk-pf-sg > .kk-pf-right > * { flex: none; }
 .kk-pf-split > .kk-pf-foot { flex: none; display: grid; gap: 8px; padding: 12px 26px 22px; border-top: 1px solid rgba(255,255,255,.06); }
 .kk-pf-foot > .kk-pf-actions { margin-top: 0; }
+/* Pairing: the right column is the split one, its decision row pinned under the scroll. */
+.kk-pf-right.kk-pf-split { padding: 0; gap: 0; overflow: hidden; }
+.kk-pf-sg > .kk-pf-right.kk-pf-split > .kk-pf-body { flex: 1 1 auto; }
+.kk-pf-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--text-2); }
 /* One column: the whole dialog scrolls and the decision row sticks to its bottom. */
 @media (max-width: 760px) {
   .kk-pf.kk-pf-sg { display: flex; flex-direction: column; overflow-y: auto; }
   .kk-pf-sg > .kk-pf-left.kk-pf-split { display: contents; }
   .kk-pf-sg .kk-pf-split > .kk-pf-body { flex: none; overflow: visible; }
-  .kk-pf-sg > .kk-pf-right { flex: none; overflow: visible; }
+  .kk-pf-sg > .kk-pf-right, .kk-pf-sg > .kk-pf-left { flex: none; overflow: visible; }
   .kk-pf-sg .kk-pf-split > .kk-pf-foot { order: 1; position: sticky; bottom: 0; z-index: 1; background: var(--ink-0); }
 }
 `
+
+/** True while the window is short (the app opens at 1200×800): compact the device art. */
+export function usePreflightShort() {
+	const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(max-height: 820px)') : null
+	const [short, setShort] = useState(() => !!query()?.matches)
+	useEffect(() => {
+		const mq = query()
+		if (!mq) return
+		const on = () => setShort(mq.matches)
+		on()
+		mq.addEventListener?.('change', on)
+		return () => mq.removeEventListener?.('change', on)
+	}, [])
+	return short
+}
 
 /** Injects the console stylesheet once per render tree. */
 export function PreflightStyles() {

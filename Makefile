@@ -593,6 +593,8 @@ test-unit:
 	# but unwired, so its 10 assertions had never guarded a release.
 	cd $(PROJECT_DIR) && bun src/bun/txbuilder/cosmos.test.ts
 	cd $(PROJECT_DIR) && bun src/shared/flags.test.ts
+	# Pairing prompt: warnings follow the observed Origin, not the app's URL claim.
+	cd $(PROJECT_DIR) && bun test __tests__/pairing-approval-ui.test.ts
 
 test-integration: test-rest
 
