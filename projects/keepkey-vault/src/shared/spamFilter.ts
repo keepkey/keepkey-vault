@@ -74,7 +74,7 @@ export function categorizeTokens(
 
 		if (result.isSpam && result.level === 'confirmed') {
 			spam.push(t)
-		} else if ((t.balanceUsd ?? 0) === 0) {
+		} else if ((t.balanceUsd ?? 0) === 0 && !(t.illiquid && (t.indicativeValueUsd ?? 0) > 0)) {
 			zeroValue.push(t)
 		} else {
 			clean.push(t)

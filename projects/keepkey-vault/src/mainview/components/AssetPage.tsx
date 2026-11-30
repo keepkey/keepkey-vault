@@ -5,6 +5,7 @@ import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { NftSection } from "./NftSection"
+import { IlliquidMark, illiquidValue } from "./IlliquidMark"
 import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
 import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp, FaPen } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
@@ -1014,6 +1015,11 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							{tok.balanceUsd > 0 && (
 								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
 									{fmtCompact(tok.balanceUsd)}
+								</Text>
+							)}
+							{illiquidValue(tok) !== null && (
+								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
+									{fmtCompact(illiquidValue(tok)!)}<IlliquidMark />
 								</Text>
 							)}
 						</Box>
