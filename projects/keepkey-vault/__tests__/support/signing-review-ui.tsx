@@ -37,11 +37,22 @@ const click = async (label: string) => {
   expect(button(label)).toBeDefined(); expect(button(label).disabled).toBe(false)
   await React.act(async () => button(label).click()); await settle()
 }
+// The decision row stays outside the scrolling column, so a long request never hides it.
+const pinned = (label: string) => {
+  expect(button(label)).toBeDefined()
+  expect(button(label).closest('.kk-pf-scroll')).toBeNull()
+  expect(button(label).closest('.kk-pf-split > .kk-pf-foot')).not.toBeNull()
+}
 let approved = 0, rejected = 0, cancelled = 0
 const callbacks = { onApprove: () => { approved++ }, onReject: () => { rejected++ }, onCancel: () => { cancelled++ } }
 // Simplifying explanations cannot grant consent or dismiss a device warning.
 await render(<SigningApproval key="consent" request={{ ...base, requiresBlindSigningConsent: true }} phase="approve" {...callbacks} />)
 await click('Simple'); await click('Larger text')
+const row = container.querySelector('.kk-pf-actions')!
+for (const node of row.querySelectorAll('button')) pinned(node.textContent!)
+expect(row.querySelectorAll('button')).toHaveLength(2)
+// Without a clamped row the columns grow past the dialog and are cut, not scrolled.
+expect([...container.querySelectorAll('style')].map(s => s.textContent).join('\n')).toContain('.kk-pf.kk-pf-sg { grid-template-rows: minmax(0, 1fr); }')
 expect(container.querySelector('[data-review-warning]')).not.toBeNull()
 expect(container.querySelector('[data-screen-guide]')).toBeNull()
 expect(approved).toBe(0)
@@ -62,7 +73,7 @@ await render(<SigningApproval key="physical" request={{ ...base, deviceReview: {
 expect(container.textContent).not.toMatch(/[0-9A-Za-z]{4,}…[0-9A-Za-z]{4,}/)
 await settle(220); expect(calls).toHaveLength(0)
 expect(container.textContent).toContain('Compare with your KeepKey')
-await click('Cancel'); expect(cancelled).toBe(1)
+pinned('Cancel'); await click('Cancel'); expect(cancelled).toBe(1)
 // The active emulator asks for exactly its request/device, then stops on unmount.
 await render(<SigningApproval key="emulator" request={{ ...base, id: 'signing-1', deviceReview: { emulator: true, deviceId: 'emulator-1' } }} phase="device-confirm" {...callbacks} />)
 expect(calls.length).toBeGreaterThan(0)
