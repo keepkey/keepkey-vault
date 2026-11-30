@@ -6,6 +6,15 @@ const eth = { chainFamily: 'evm', decimals: 18, isToken: false, symbol: 'ETH', c
 const base = { ...eth, chainId: '8453' }
 
 describe('the amount as the KeepKey prints it (firmware 378cf30)', () => {
+  test('Zcash: zcash_format_amount (PCZT, 7.17), all 8 decimals, never trimmed, " ZEC"', () => {
+    const zec = { chainFamily: 'utxo', chain: 'zcash', decimals: 8, isToken: false, symbol: 'ZEC' }
+    expect(deviceAmountText('0.0005', zec)).toBe('0.00050000 ZEC')
+    expect(deviceAmountText('1', zec)).toBe('1.00000000 ZEC')
+    expect(deviceAmountText('12.3456789', zec)).toBe('12.34567890 ZEC')
+    expect(deviceAmountText('0.00000001', zec)).toBe('0.00000001 ZEC')
+    // Not coin_amnt_to_str, which every other UTXO chain uses.
+    expect(deviceAmountText('0.0005', { ...btc, chain: 'bitcoin' })).toBe('0.0005 BTC')
+  })
   test('UTXO: coin_amnt_to_str, 8 decimals, trailing zeros dropped, ".0" when whole', () => {
     expect(deviceAmountText('0.12345678', btc)).toBe('0.12345678 BTC')
     expect(deviceAmountText('0.00050000', btc)).toBe('0.0005 BTC')

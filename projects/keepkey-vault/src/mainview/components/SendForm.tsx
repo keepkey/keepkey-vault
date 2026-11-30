@@ -671,7 +671,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 	const reviewAmount = currentSigningContext?.isMax ? maxSentAmount : currentSigningContext?.amount
 	// The review amount in the KeepKey's own format, only where the firmware's text is known.
 	const deviceReviewAmount = reviewAmount && currentSigningContext
-		? deviceAmountText(reviewAmount, { chainFamily: chain.chainFamily, decimals: currentSigningContext.isTokenSend ? Number(token?.decimals ?? chain.decimals) : chain.decimals, isToken: currentSigningContext.isTokenSend, symbol: currentSigningContext.displaySymbol, chainId: chain.chainId })
+		? deviceAmountText(reviewAmount, { chainFamily: chain.chainFamily, chain: chain.id, decimals: currentSigningContext.isTokenSend ? Number(token?.decimals ?? chain.decimals) : chain.decimals, isToken: currentSigningContext.isTokenSend, symbol: currentSigningContext.displaySymbol, chainId: chain.chainId })
 		: null
 	const nativeUnitPrice = balance?.nativeBalanceUsd && parseFloat(balance.balance) > 0 ? balance.nativeBalanceUsd / parseFloat(balance.balance) : 0
 	// The fee is paid in the native asset: priced with the same native price as the warning below.

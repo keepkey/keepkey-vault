@@ -25,6 +25,17 @@ out.btcDevice = shown().main === '0.12345678 BTC' && shown().label === 'amountOn
 out.btcApprox = shown().approx?.startsWith('≈ 0.12345678 BTC') // the fixture's formatBalance is String
 await unmount()
 
+// Zcash signs through PCZT (7.17): zcash_format_amount keeps all 8 decimals, so the
+// review must too, not coin_amnt_to_str's trimmed "0.0005 ZEC".
+await mount({ chain: chainById('zcash'), address: 't1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU',
+  balance: { chainId: 'zcash', balance: '1', balanceUsd: 30, nativeBalanceUsd: 30, address: 'x', syncState: 'confirmed' } })
+await setRecipient('t1KRqwQhktLV4BjbNLiuH6pb3AMoszZKcQB')
+await setInput('amountPlaceholder', '0.0005')
+await click('buildTransaction')
+await complete(lastBuild()!, { fee: '0.0001', unsignedTx: { coin: 'Zcash', outputs: [] } })
+out.zecDevice = shown().main === '0.00050000 ZEC' && shown().label === 'amountOnDevice'
+await unmount()
+
 await mount({ chain: chainById('base'), address: '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045',
   balance: { chainId: 'base', balance: '0.12', balanceUsd: 100, nativeBalanceUsd: 100, address: 'x', syncState: 'confirmed' } })
 await setRecipient('0x1111111254EEB25477B68fb85Ed929f73A960582')
