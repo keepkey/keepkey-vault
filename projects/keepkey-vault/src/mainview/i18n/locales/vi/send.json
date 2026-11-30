@@ -6,6 +6,7 @@
 	"addressPlaceholder": "Địa chỉ",
 	"scanQrCode": "Quét mã QR",
 	"amount": "Số lượng",
+	"amountOnDevice": "Số lượng trên KeepKey của bạn",
 	"amountPlaceholder": "0,00",
 	"max": "Tối đa",
 	"memoLabel": "Ghi chú / Tag đích",

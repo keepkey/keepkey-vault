@@ -6,6 +6,7 @@
 	"addressPlaceholder": "Indirizzo",
 	"scanQrCode": "Scansiona codice QR",
 	"amount": "Importo",
+	"amountOnDevice": "Importo sul tuo KeepKey",
 	"amountPlaceholder": "0,00",
 	"max": "Max",
 	"memoLabel": "Memo / Tag di destinazione",

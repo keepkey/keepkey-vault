@@ -9,6 +9,7 @@
  */
 import { createHash } from 'crypto'
 import { balanceErrorMessage } from '../../shared/send-balance-errors'
+import { TON_DEPLOY_FEE_RESERVE_NANO, TON_FEE_RESERVE_NANO } from '../../shared/max-send'
 import {
   Address,
   beginCell,
@@ -547,14 +548,9 @@ export interface TonBuildResult {
   }
 }
 
-// Fee reserve kept back on a TON send: ~0.01 TON, double when the first
-// transfer also deploys the wallet.
-export const TON_FEE_RESERVE_NANO = 10_000_000n
-export const TON_DEPLOY_FEE_RESERVE_NANO = 20_000_000n
-
 /** Amount to send, checked against the balance read at send time. send_mode 3
  * ignores errors: an overspend would only burn the fee, so refuse it here.
- * MAX sends the balance less the fee reserve. */
+ * MAX sends the balance less the fee reserve (one source: shared/max-send.ts). */
 export function tonSendAmountNano(amount: string, isMax: boolean, balanceNano: string, needsDeploy: boolean): string {
   if (!/^\d+$/.test(balanceNano)) throw new Error('Cannot verify TON balance before sending')
   const balance = BigInt(balanceNano)

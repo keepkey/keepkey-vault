@@ -6,6 +6,7 @@
 	"addressPlaceholder": "地址",
 	"scanQrCode": "扫描二维码",
 	"amount": "金额",
+	"amountOnDevice": "KeepKey 上显示的金额",
 	"amountPlaceholder": "0.00",
 	"max": "最大",
 	"memoLabel": "备注 / 目标标签",

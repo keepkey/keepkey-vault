@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { buildEvmTx } from '../src/bun/txbuilder/evm'
 import { CHAINS } from '../src/shared/chains'
-import { tokenMaxSpendableBaseUnits } from '../src/shared/max-send'
+import { l1DataFeeBufferWei, tokenMaxSpendableBaseUnits } from '../src/shared/max-send'
 import { validateAddress } from '../src/shared/address-validation'
 import { GAS_PRICE_ERROR } from '../src/shared/gas-price-errors'
 
@@ -56,7 +56,15 @@ describe('EVM max send', () => {
     const gasFee = BigInt(result.gasLimit) * 6_000_000n
     const gasReserve = (gasFee * 110n + 99n) / 100n
     const l1DataFeeBuffer = id === 'arbitrum' ? 0n : 50_000_000_000_000n // OP-stack L1 data fee (B5)
+    expect(l1DataFeeBufferWei(id)).toBe(l1DataFeeBuffer)
     expect(BigInt(result.value)).toBe(1_000_000_000_000_000_000n - gasReserve - l1DataFeeBuffer)
+  })
+
+  test('base max refuses a balance that only covers gas, not the L1 data fee; arbitrum sends it', async () => {
+    const pioneer = { ...pioneerWithBalance('0.00004'), GetGasPriceByNetwork: async () => ({ data: { average: '0.006' } }) }
+    const max = (id: string) => buildEvmTx(pioneer, CHAINS.find(c => c.id === id)!, { to: toAddress, amount: '0', isMax: true, fromAddress })
+    await expect(max('base')).rejects.toThrow()
+    expect(BigInt((await max('arbitrum')).value)).toBeGreaterThan(0n)
   })
 
   test.each(['base', 'optimism', 'arbitrum'])('%s slow preset never bids below the quoted price', async (id) => {

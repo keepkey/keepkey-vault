@@ -487,6 +487,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-usd-amount.test.ts __tests__/send-form-qr-amount.test.ts __tests__/send-form-qr-memo.test.ts __tests__/send-form-max-recipient.test.ts __tests__/send-form-self-send-match.test.ts __tests__/send-form-confirm-guard.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/electrobun-fixes.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/txbuilder/evm-units.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/max-send.test.ts __tests__/device-amount.test.ts __tests__/send-form-review-amount.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/hyperliquid-identity.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/receive-payment-uri.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-row-explorer.test.ts

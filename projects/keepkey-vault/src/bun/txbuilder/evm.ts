@@ -7,7 +7,7 @@
  */
 import type { ChainDef } from '../../shared/chains'
 import { evmAddressPath } from '../../shared/chains'
-import { decimalToBaseUnitsStrict, tokenMaxSpendableBaseUnits } from '../../shared/max-send'
+import { decimalToBaseUnitsStrict, l1DataFeeBufferWei, tokenMaxSpendableBaseUnits } from '../../shared/max-send'
 import { isEvmAddress } from '../../shared/address-validation'
 import { GAS_PRICE_ERROR } from '../../shared/gas-price-errors'
 import { decimalAmount } from '../../shared/locale'
@@ -417,10 +417,9 @@ export async function buildEvmTx(
 
   let amountWei: bigint
   if (isMax) {
-    // OP-stack chains also charge an L1 data fee outside gasPrice × gasLimit;
-    // reserve the same 0.00005 ETH buffer the swap path uses.
-    const l1DataFeeBuffer = chain.id === 'base' || chain.id === 'optimism' ? 50_000_000_000_000n : 0n
-    const gasReserve = (gasFee * 110n + 99n) / 100n + l1DataFeeBuffer // 10% gas buffer, rounded up
+    // 10% gas buffer, rounded up, plus the L1 data fee OP-stack chains (Base,
+    // Optimism) charge outside gasPrice × gasLimit (same buffer the swap max uses).
+    const gasReserve = (gasFee * 110n + 99n) / 100n + l1DataFeeBufferWei(chain.id)
     if (nativeBalance <= gasReserve) throw new Error(balanceErrorMessage('gasForMax'))
     amountWei = nativeBalance - gasReserve
     if (amountWei <= 0n) throw new Error(balanceErrorMessage('gasForMax'))

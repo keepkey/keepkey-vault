@@ -669,6 +669,10 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 	// Fee > 25% of what is sent. Token amounts are in other units, so compare in USD
 	// (only when both prices are known; never claim it without them).
 	const reviewAmount = currentSigningContext?.isMax ? maxSentAmount : currentSigningContext?.amount
+	// The review amount in the KeepKey's own format, only where the firmware's text is known.
+	const deviceReviewAmount = reviewAmount && currentSigningContext
+		? deviceAmountText(reviewAmount, { chainFamily: chain.chainFamily, decimals: currentSigningContext.isTokenSend ? Number(token?.decimals ?? chain.decimals) : chain.decimals, isToken: currentSigningContext.isTokenSend, symbol: currentSigningContext.displaySymbol, chainId: chain.chainId })
+		: null
 	const nativeUnitPrice = balance?.nativeBalanceUsd && parseFloat(balance.balance) > 0 ? balance.nativeBalanceUsd / parseFloat(balance.balance) : 0
 	// The fee is paid in the native asset: priced with the same native price as the warning below.
 	const feeLabelUsd = buildResult ? feeFiatLabel(feeUsdFromNative(buildResult.fee, nativeUnitPrice), fmtCompact) : ''
@@ -1130,14 +1134,13 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 							<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" flex="1" minW="0" ml="3" textAlign="right" wordBreak="break-all">{currentSigningContext.recipient}</Text>
 						</Flex>
 						<Flex justify="space-between" mb="1">
-							<Text fontSize="xs" color="kk.textSecondary">{t("amount")}</Text>
+							{/* KEEPKEY-126: claim the KeepKey's text only when it is known to be what the device prints. */}
+							<Text fontSize="xs" color="kk.textSecondary" data-send-review-amount-label>{deviceReviewAmount ? t("amountOnDevice") : t("amount")}</Text>
 							<Flex direction="column" align="flex-end">
-								{/* KEEPKEY-126: exactly what the KeepKey will print, to compare with the OLED;
-								    below, rounded like the balance above (and its fiat value). */}
+								{/* The device's text where known, else the exact amount; below, rounded like the balance (and its fiat value). */}
 								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" data-send-review-amount>
 									{reviewAmount
-										? deviceAmountText(reviewAmount, { chainFamily: chain.chainFamily, decimals: currentSigningContext.isTokenSend ? Number(token?.decimals ?? chain.decimals) : chain.decimals, isToken: currentSigningContext.isTokenSend, symbol: currentSigningContext.displaySymbol })
-											?? `${reviewAmount} ${currentSigningContext.displaySymbol}`
+										? deviceReviewAmount ?? `${reviewAmount} ${currentSigningContext.displaySymbol}`
 										: `MAX ${currentSigningContext.displaySymbol}`}
 								</Text>
 								{reviewAmount && (

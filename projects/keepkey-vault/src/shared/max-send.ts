@@ -1,4 +1,21 @@
 export const TOKEN_MAX_DISPLAY_DECIMALS = 8
+
+/**
+ * OP-stack L2s charge an L1 data-posting fee on top of gasPrice × gasLimit.
+ * A native max send keeps this much back so it is not rejected for the L1 fee.
+ * Arbitrum folds its L1 cost into the gas limit, so it has no separate buffer.
+ */
+export const L1_DATA_FEE_CHAIN_IDS: readonly string[] = ['base', 'optimism']
+export const L1_DATA_FEE_BUFFER_WEI = 50_000_000_000_000n // 0.00005 ETH
+
+export function l1DataFeeBufferWei(chainId: string): bigint {
+  return L1_DATA_FEE_CHAIN_IDS.includes(chainId) ? L1_DATA_FEE_BUFFER_WEI : 0n
+}
+
+// Fee reserve kept back on a TON send: ~0.01 TON, double when the first
+// transfer also deploys the wallet. The TON builder (txbuilder/ton.ts) uses these.
+export const TON_FEE_RESERVE_NANO = 10_000_000n
+export const TON_DEPLOY_FEE_RESERVE_NANO = 20_000_000n
 const MAX_SAFE_DECIMALS = 255
 
 export function normalizeDecimals(decimals: unknown): number | null {

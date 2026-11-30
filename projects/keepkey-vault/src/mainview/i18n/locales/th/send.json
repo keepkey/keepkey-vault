@@ -6,6 +6,7 @@
 	"addressPlaceholder": "ที่อยู่",
 	"scanQrCode": "สแกนรหัส QR",
 	"amount": "จำนวน",
+	"amountOnDevice": "จำนวนบน KeepKey ของคุณ",
 	"amountPlaceholder": "0.00",
 	"max": "สูงสุด",
 	"memoLabel": "บันทึก / แท็กปลายทาง",

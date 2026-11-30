@@ -6,6 +6,7 @@
 	"addressPlaceholder": "Adres",
 	"scanQrCode": "QR-code scannen",
 	"amount": "Bedrag",
+	"amountOnDevice": "Bedrag op je KeepKey",
 	"amountPlaceholder": "0,00",
 	"max": "Max",
 	"memoLabel": "Memo / Bestemmingstag",

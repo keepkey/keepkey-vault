@@ -6,6 +6,7 @@
 	"addressPlaceholder": "Адрес",
 	"scanQrCode": "Сканировать QR-код",
 	"amount": "Сумма",
+	"amountOnDevice": "Сумма на KeepKey",
 	"amountPlaceholder": "0,00",
 	"max": "Макс",
 	"memoLabel": "Мемо / Тег назначения",
