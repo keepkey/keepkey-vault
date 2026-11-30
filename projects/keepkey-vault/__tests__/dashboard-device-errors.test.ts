@@ -13,7 +13,7 @@ test('Dashboard retains balances for local device failures and still reports pro
   expect(result.cachedBusy).toEqual({ outage: false, balance: true, refreshing: false })
   expect(result.cachedLocked).toEqual({ outage: false, balance: true, refreshing: false })
   expect(result.cachedCacheMiss).toEqual({ outage: false, balance: true, refreshing: false })
-  expect(result.coldBusy).toEqual({ outage: false, hasUnknown: true, refreshing: false })
+  expect(result.coldBusy).toEqual({ outage: false, loaded: true, refreshing: false })
   expect(result.coldCacheMiss).toEqual({ outage: false, hasUnknown: true, refreshing: false })
   expect(result.provider).toEqual({ outage: true, message: true })
   expect(result.providerAfterLocalFailure).toBe(true)
@@ -25,5 +25,6 @@ test('Dashboard retains balances for local device failures and still reports pro
   expect(result.confirmedZeroSurvivesCache).toBe(true)
   expect(result.completedReadSurvivesCache).toBe(true)
   expect(result.purgedCacheStaysEmpty).toBe(true)
+  expect(result.purgedReloads).toBe(true)
   expect(result.deviceIntents).toEqual([])
 }, 30_000) // the child renders under jsdom and is allowed 30 s; Bun's 5 s test default failed under load

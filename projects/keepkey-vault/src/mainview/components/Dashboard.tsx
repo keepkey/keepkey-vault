@@ -1560,9 +1560,12 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			const params = { forceRefresh, refreshReason, ...(swapDestCaips.length ? { swapDestCaips } : {}), ...(userInitiated ? { userInitiated } : {}) }
 			// A pressed refresh really scans: it waits out a busy KeepKey quietly
 			// instead of returning at once with nothing new (owner rule: busy = wait).
-			// A background refresh gives up and keeps the cached balances.
+			// A background refresh gives up and keeps the cached balances, unless
+			// there are none (new KeepKey, switched KeepKey, purged wallet): then it
+			// waits too, or the user would have to press Refresh to see anything.
+			const waitWhileBusy = userInitiated || balancesRef.current.size === 0
 			const result = await rpcRequest<ChainBalance[]>('getBalances', params, 200000,
-				userInitiated ? () => gen === refreshGenRef.current : () => false)
+				waitWhileBusy ? () => gen === refreshGenRef.current : () => false)
 			if (result && gen === refreshGenRef.current) {
 				const tokenTotal = result.reduce((n, b) => n + (b.tokens?.length || 0), 0)
 				const balTotal = result.reduce((n, b) => n + (b.balanceUsd || 0), 0)
