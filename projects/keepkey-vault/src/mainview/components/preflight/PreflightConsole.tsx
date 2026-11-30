@@ -130,12 +130,16 @@ const CSS = `
 .kk-pf-split > .kk-pf-body > *, .kk-pf-fit > .kk-pf-right > * { flex: none; }
 .kk-pf-split > .kk-pf-foot { flex: none; display: grid; gap: 8px; padding: 12px 26px 22px; border-top: 1px solid rgba(255,255,255,.06); }
 .kk-pf-foot > .kk-pf-actions { margin-top: 0; }
+/* A split right column (pairing, swap review): its decision row pinned under the scroll.
+   Before the one-column block, so the one-column overflow rule still wins there. */
+.kk-pf-right.kk-pf-split { padding: 0; gap: 0; overflow: hidden; }
+.kk-pf-fit > .kk-pf-right.kk-pf-split > .kk-pf-body { flex: 1 1 auto; }
 /* One column: the whole dialog scrolls and the decision row sticks to its bottom. */
 @media (max-width: 760px) {
   .kk-pf.kk-pf-fit { display: flex; flex-direction: column; overflow-y: auto; }
   .kk-pf-fit > .kk-pf-left.kk-pf-split { display: contents; }
   .kk-pf-fit .kk-pf-split > .kk-pf-body { flex: none; overflow: visible; }
-  .kk-pf-fit > .kk-pf-right { flex: none; overflow: visible; }
+  .kk-pf-fit > .kk-pf-right, .kk-pf-fit > .kk-pf-left { flex: none; overflow: visible; }
   .kk-pf-fit .kk-pf-split > .kk-pf-foot { order: 1; position: sticky; bottom: 0; z-index: 1; background: var(--ink-0); }
 }
 /* Inside a dialog panel that already draws the console's surface. */
@@ -143,7 +147,6 @@ const CSS = `
 /* A decision row across both columns (forms). */
 .kk-pf.kk-pf-rows:not(.kk-pf-flat) { grid-template-rows: minmax(0, 1fr) auto; }
 .kk-pf > .kk-pf-foot.kk-pf-span { grid-column: 1 / -1; display: grid; gap: 10px; padding: 12px 26px 20px; box-shadow: 0 -1px 0 rgba(255,255,255,.06); }
-.kk-pf-right.kk-pf-split { padding: 0; gap: 0; overflow: hidden; }
 /* Amounts: official logo, figure, then a quiet line under it. */
 .kk-pf-amt { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .kk-pf-amt.kk-pf-ends { justify-content: space-between; }
