@@ -1257,7 +1257,8 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 				<style>{SIGNING_ANIMATIONS}</style>
 				<PreflightStyles />
 				<div className="kk-pf kk-pf-sg" role="group" aria-label={String(methodLabel)} style={consoleBox}>
-					<div className="kk-pf-left kk-pf-scroll">
+					<div className="kk-pf-left kk-pf-split">
+						<div className="kk-pf-body kk-pf-scroll" tabIndex={0}>
 						<div className="kk-pf-kicker">{methodLabel}</div>
 						{whoLine}
 						<Box>
@@ -1273,8 +1274,11 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 						<Flex gap="2" align="center" aria-hidden="true">
 							{[0, 1, 2].map((i) => <Box key={i} w="6px" h="6px" borderRadius="full" bg="var(--gold)" opacity={0.4 + i * 0.25} />)}
 						</Flex>
+						</div>
+						<div className="kk-pf-foot">
 						<div className="kk-pf-actions" style={{ gridTemplateColumns: '1fr' }}>
 							<button type="button" className="kk-pf-go kk-pf-go-danger" onClick={onCancel}>{t("signing.cancel", "Cancel")}</button>
+						</div>
 						</div>
 					</div>
 					<Box className="kk-pf-right kk-pf-scroll" css={readableDetails}>
@@ -1314,7 +1318,8 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 			<PreflightStyles />
 			<div className="kk-pf kk-pf-sg" role="group" aria-label={uiText("Signature request")} style={consoleBox}>
 				{/* ── Left: who, what, preflight, decision ── */}
-				<div className="kk-pf-left kk-pf-scroll">
+				<div className="kk-pf-left kk-pf-split">
+					<div className="kk-pf-body kk-pf-scroll" tabIndex={0}>
 					<div className="kk-pf-top">
 						<div className="kk-pf-kicker">{uiText("Signature request")}</div>
 						<SigningReviewModes />
@@ -1403,7 +1408,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 						)}
 					</VStack>
 
-					{/* ── Decision (pinned at the bottom of the column) ── */}
+					</div>
+
+					{/* ── Decision (pinned at the bottom of the column, outside the scroll) ── */}
+					<div className="kk-pf-foot">
 					<div className="kk-pf-actions">
 						<button type="button" className="kk-pf-cancel" onClick={onReject}>{t("signing.reject")}</button>
 						<button
@@ -1425,6 +1433,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					</div>
 					<div className="kk-pf-hint">
 						{advancedModeBlocked ? t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") : t("signing.keyboardHint")}
+					</div>
 					</div>
 				</div>
 
