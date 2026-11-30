@@ -609,5 +609,18 @@
   "m92ed525b": "{{used}} van {{capacity}} plaatsen gebruikt",
   "mc80631f3": "Naam wijzigen",
   "me4fc9192": "Experimenteel. Voegt een tabblad Toegangssleutels toe aan het Vault-menu om de toegangssleutels op je KeepKey te bekijken, een naam te geven en één voor één te verwijderen, of alles te wissen. Standaard uit.",
-  "mcf84b336": "Kan de instelling voor toegangssleutels niet wijzigen"
+  "mcf84b336": "Kan de instelling voor toegangssleutels niet wijzigen",
+  "mbfd874b3": "Heb je al een Hive-account? Verplaats de owner- en active-sleutels naar deze KeepKey en blijf posten zoals nu.",
+  "m15850ee8": "Je KeepKey toonde een andere sleutel dan deze pagina. Onderteken niets.",
+  "m4c588d10": "Controleer de sleutels op je KeepKey",
+  "md4d0c8b6": "Je KeepKey toont elke sleutel die deze bewerking instelt. Controleer voor het ondertekenen of de wallet waarmee je ondertekent dezelfde sleutels toont.",
+  "m27eb0e71": "Sleutels op KeepKey tonen",
+  "m3f1dd6f3": "Daarna kan alleen deze KeepKey de sleutels van het account wijzigen, en je KeepKey-herstelzin is de back-up. 30 dagen lang accepteert Hive-accountherstel de oude owner-sleutel nog via je herstelaccount.",
+  "me8337ee5": "Ownersleutel verplaatsen (aanbevolen)",
+  "m5ee9dac5": "Iedereen met je oude hoofdwachtwoord of owner-sleutel kan het account nog terugnemen van deze KeepKey.",
+  "md49af54b": "De postingsleutel blijft zoals hij is",
+  "m278a11a5": "Posts, stemmen en de apps die je gebruikt blijven werken zoals nu.",
+  "m8c5ec862": "Mijn huidige postingsleutel behouden",
+  "ma1cb4ab7": "Je geld en accountherstel gaan naar je KeepKey. Posten kan in de wallet blijven die je nu gebruikt.",
+  "m9a8c715": "Onderteken met de owner-sleutel of het hoofdwachtwoord van het account, bijvoorbeeld op HiveSigner."
 }

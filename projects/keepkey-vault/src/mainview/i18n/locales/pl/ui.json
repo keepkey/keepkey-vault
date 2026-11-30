@@ -616,5 +616,18 @@
   "m92ed525b": "Zajęte miejsca: {{used}} z {{capacity}}",
   "mc80631f3": "Zmień nazwę",
   "me4fc9192": "Eksperymentalne. Dodaje do menu Vault kartę Klucze dostępu, w której możesz przeglądać, nazywać i usuwać pojedynczo klucze dostępu z KeepKey lub wymazać wszystkie. Domyślnie wyłączone.",
-  "mcf84b336": "Nie udało się zmienić ustawienia kluczy dostępu"
+  "mcf84b336": "Nie udało się zmienić ustawienia kluczy dostępu",
+  "mbfd874b3": "Masz już konto Hive? Przenieś jego klucze owner i active na ten KeepKey i publikuj dalej jak dotąd.",
+  "m15850ee8": "Twój KeepKey pokazał inny klucz niż ta strona. Niczego nie podpisuj.",
+  "m4c588d10": "Sprawdź klucze na KeepKey",
+  "md4d0c8b6": "KeepKey pokazuje każdy klucz, który ustawia ta operacja. Przed podpisaniem sprawdź, czy portfel, którym podpisujesz, pokazuje te same klucze.",
+  "m27eb0e71": "Pokaż klucze na KeepKey",
+  "m3f1dd6f3": "Potem tylko ten KeepKey może zmieniać klucze konta, a kopią zapasową jest fraza odzyskiwania KeepKey. Przez 30 dni odzyskiwanie konta Hive nadal przyjmuje stary klucz owner przez Twoje konto odzyskiwania.",
+  "me8337ee5": "Przenieś klucz owner (zalecane)",
+  "m5ee9dac5": "Każdy, kto ma Twoje stare hasło główne lub klucz owner, nadal może odebrać konto temu KeepKey.",
+  "md49af54b": "Klucz posting pozostaje bez zmian",
+  "m278a11a5": "Posty, głosy i aplikacje, których używasz, działają jak dotąd.",
+  "m8c5ec862": "Zachowaj mój obecny klucz posting",
+  "ma1cb4ab7": "Twoje środki i odzyskiwanie konta przechodzą na KeepKey. Publikowanie może zostać w portfelu, którego używasz dziś.",
+  "m9a8c715": "Podpisz kluczem owner lub hasłem głównym konta, na przykład w HiveSigner."
 }

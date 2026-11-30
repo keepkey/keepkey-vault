@@ -3,11 +3,11 @@
 // bytes must be exact — pinned here against an independently computed vector.
 import { describe, expect, test } from 'bun:test'
 import {
-	b64u, buildAccountCreateOp, buildCreateClaimedAccountOp, buildKeyRotationOp, buildOwnerRotationOp,
+	DEFAULT_KEY_ROTATION, b64u, buildAccountCreateOp, buildCreateClaimedAccountOp, buildKeyRotationOp,
 	hiveSignUri, hiveSignerUrl, isValidHiveAccountName, normalizeAuthority, normalizeHiveAccountName,
-	operationJson, parseAccountAuthorities, planKeyRotation, type HiveRoleKeys,
+	operationJson, parseAccountAuthorities, planKeyRotation, rotationRoles, type HiveRoleKeys,
 } from '../src/shared/hive-onboarding'
-import { hiveAccountCreationFee, hiveRpc, lookupHiveAccount, HIVE_API_NODES } from '../src/bun/hive-chain'
+import { hiveAccountCreationFee, lookupHiveAccount } from '../src/bun/hive-chain'
 
 const KEYS: HiveRoleKeys = {
 	owner: 'STM5ownerKeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
@@ -99,65 +99,93 @@ describe('get_accounts normalization', () => {
 	})
 })
 
-describe('path B builders (UI follows; built and pinned now)', () => {
+describe('path B: flow B (owner, active, memo to the KeepKey; posting kept)', () => {
 	const account = parseAccountAuthorities(RAW_ACCOUNT)
-	test('account_update without owner: active/posting/memo to KeepKey, metadata passed through, apps kept', () => {
-		const op = buildKeyRotationOp(account, KEYS, { keepPostingAccountAuths: true, keepActiveAccountAuths: true })
-		expect(JSON.stringify(op)).toBe(`["account_update",{"account":"sopadev","active":${auth(KEYS.active)},"posting":{"weight_threshold":1,"account_auths":[["ecency.app",1],["peakd.app",1]],"key_auths":[["${KEYS.posting}",1]]},"memo_key":"${KEYS.memo}","json_metadata":"{\\"profile\\":{\\"name\\":\\"Sopa\\"}}"}]`)
-		expect('owner' in op[1]).toBe(false)
+	const META = `"json_metadata":"{\\"profile\\":{\\"name\\":\\"Sopa\\"}}"`
+
+	test('default: one account_update with owner, active and memo, and no posting field', () => {
+		const op = buildKeyRotationOp(account, KEYS, DEFAULT_KEY_ROTATION)
+		expect(JSON.stringify(op)).toBe(`["account_update",{"account":"sopadev","owner":${auth(KEYS.owner)},"active":${auth(KEYS.active)},"memo_key":"${KEYS.memo}",${META}}]`)
+		// Omitted on chain = unchanged: the posting key and peakd/ecency stay.
+		expect('posting' in op[1]).toBe(false)
 		expect('posting_json_metadata' in op[1]).toBe(false)
+		expect(rotationRoles(DEFAULT_KEY_ROTATION)).toEqual(['owner', 'active', 'memo'])
 	})
-	test('dropping apps empties posting account_auths', () => {
-		const op = buildKeyRotationOp(account, KEYS, { keepPostingAccountAuths: false, keepActiveAccountAuths: true })
-		expect((op[1].posting as any).account_auths).toEqual([])
+
+	test('keeping the old owner leaves owner out, so the active key can sign', () => {
+		const op = buildKeyRotationOp(account, KEYS, { ...DEFAULT_KEY_ROTATION, moveOwner: false })
+		expect(Object.keys(op[1])).toEqual(['account', 'active', 'memo_key', 'json_metadata'])
+		expect(rotationRoles({ keepPosting: true, moveOwner: false })).toEqual(['active', 'memo'])
 	})
-	test('multisig source: account auths are not carried into a threshold-1 authority', () => {
+
+	test('replacing posting too: apps are dropped unless ticked', () => {
+		const replace = { ...DEFAULT_KEY_ROTATION, keepPosting: false }
+		expect(buildKeyRotationOp(account, KEYS, replace)[1].posting).toEqual({ weight_threshold: 1, account_auths: [], key_auths: [[KEYS.posting, 1]] })
+		expect((buildKeyRotationOp(account, KEYS, { ...replace, keepPostingAccountAuths: true })[1].posting as any).account_auths).toEqual([['ecency.app', 1], ['peakd.app', 1]])
+		expect(rotationRoles(replace)).toEqual(['owner', 'active', 'posting', 'memo'])
+	})
+
+	test('defaults carry no account authority over', () => {
+		expect(DEFAULT_KEY_ROTATION).toEqual({ keepPosting: true, moveOwner: true, keepPostingAccountAuths: false, keepActiveAccountAuths: false })
+		const withActiveAuths = { ...account, active: normalizeAuthority({ weight_threshold: 1, account_auths: [['service', 1]], key_auths: [['STM6oldActive', 1]] }) }
+		expect((buildKeyRotationOp(withActiveAuths, KEYS, DEFAULT_KEY_ROTATION)[1].active as any).account_auths).toEqual([])
+	})
+
+	test('multisig active: its account auths are dropped and listed, never offered to keep', () => {
 		const multisig = { ...account, active: { weight_threshold: 2, account_auths: [['cosigner', 1]] as [string, number][], key_auths: [['STM6a', 1], ['STM6b', 1]] as [string, number][] } }
-		const op = buildKeyRotationOp(multisig, KEYS, { keepPostingAccountAuths: true, keepActiveAccountAuths: true })
+		const op = buildKeyRotationOp(multisig, KEYS, { ...DEFAULT_KEY_ROTATION, keepActiveAccountAuths: true })
 		expect(op[1].active).toEqual({ weight_threshold: 1, account_auths: [], key_auths: [[KEYS.active, 1]] })
-		expect(planKeyRotation(multisig, KEYS).droppedForMultisig).toEqual(['cosigner'])
+		expect(planKeyRotation(multisig, KEYS, DEFAULT_KEY_ROTATION)).toMatchObject({ droppedForMultisig: ['cosigner'], activeAccounts: [] })
 	})
-	test('owner rotation is separate and carries owner (needs owner authority)', () => {
-		const op = buildOwnerRotationOp(account, KEYS)
-		expect(Object.keys(op[1])).toEqual(['account', 'owner', 'memo_key', 'json_metadata'])
-		expect(op[1].owner).toEqual({ weight_threshold: 1, account_auths: [], key_auths: [[KEYS.owner, 1]] })
+
+	test('multisig posting: untouched when kept; when replaced, dropped and not offered as "Keep"', () => {
+		const multisigPosting = { ...account, posting: { weight_threshold: 2, account_auths: [['peakd.app', 1]] as [string, number][], key_auths: [['STM7a', 1], ['STM7b', 1]] as [string, number][] } }
+		expect(planKeyRotation(multisigPosting, KEYS, DEFAULT_KEY_ROTATION)).toMatchObject({ droppedForMultisig: [], postingApps: [] })
+		expect(planKeyRotation(multisigPosting, KEYS, { keepPosting: false, moveOwner: true })).toMatchObject({ droppedForMultisig: ['peakd.app'], postingApps: [] })
 	})
-	test('plan detects an account already on this KeepKey', () => {
-		const done = { ...account, active: normalizeAuthority({ weight_threshold: 1, key_auths: [[KEYS.active, 1]] }), posting: normalizeAuthority({ weight_threshold: 1, key_auths: [[KEYS.posting, 1]] }), memo_key: KEYS.memo }
-		expect(planKeyRotation(done, KEYS).alreadyOnKeepKey).toBe(true)
-		expect(planKeyRotation(account, KEYS)).toMatchObject({ alreadyOnKeepKey: false, memoChanges: true, ownerOnKeepKey: false, postingApps: [['ecency.app', 1], ['peakd.app', 1]] })
+
+	test('plan: apps only show when posting is replaced', () => {
+		expect(planKeyRotation(account, KEYS, DEFAULT_KEY_ROTATION)).toMatchObject({ alreadyOnKeepKey: false, memoChanges: true, ownerOnKeepKey: false, postingApps: [] })
+		expect(planKeyRotation(account, KEYS, { keepPosting: false, moveOwner: true }).postingApps).toEqual([['ecency.app', 1], ['peakd.app', 1]])
+	})
+
+	test('plan: already migrated means owner, active and memo are the KeepKey, whatever posting is', () => {
+		const single = (k: string) => normalizeAuthority({ weight_threshold: 1, key_auths: [[k, 1]] })
+		const migrated = { ...account, owner: single(KEYS.owner), active: single(KEYS.active), memo_key: KEYS.memo }
+		expect(planKeyRotation(migrated, KEYS, DEFAULT_KEY_ROTATION).alreadyOnKeepKey).toBe(true)
+		expect(planKeyRotation(migrated, KEYS, { keepPosting: false, moveOwner: true }).alreadyOnKeepKey).toBe(false)
+		// Old owner still listed next to the KeepKey's: not on the KeepKey.
+		const shared = { ...migrated, owner: normalizeAuthority({ weight_threshold: 1, key_auths: [[KEYS.owner, 1], ['STM5oldOwner', 1]] }) }
+		expect(planKeyRotation(shared, KEYS, DEFAULT_KEY_ROTATION)).toMatchObject({ alreadyOnKeepKey: false, ownerOnKeepKey: false })
 	})
 })
 
-describe('hive-chain (read-only node queries)', () => {
-	const respond = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+describe('hive-chain (read-only, through the gateway)', () => {
+	const BASE = 'https://gw.test'
+	const respond = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-	test('fails over to the next node and sends a JSON-RPC body', async () => {
-		const seen: { node: string; body: any }[] = []
-		const fake = async (node: string, init?: RequestInit) => {
-			seen.push({ node, body: JSON.parse(String(init?.body)) })
-			if (node === HIVE_API_NODES[0]) throw new Error('down')
-			return respond({ result: [RAW_ACCOUNT] })
-		}
-		const account = await lookupHiveAccount('sopadev', fake as any)
-		expect(seen.map(s => s.node)).toEqual(HIVE_API_NODES.slice(0, 2))
-		expect(seen[1].body).toEqual({ jsonrpc: '2.0', method: 'condenser_api.get_accounts', params: [['sopadev']], id: 1 })
+	test('reads the account from the gateway, never a Hive node', async () => {
+		const seen: string[] = []
+		const fake = async (url: string) => { seen.push(url); return respond({ success: true, exists: true, account: RAW_ACCOUNT }) }
+		const account = await lookupHiveAccount('sopadev', BASE, fake as any)
+		expect(seen).toEqual(['https://gw.test/api/v1/hive/account-info/sopadev'])
 		expect(account?.posting.account_auths).toEqual([['ecency.app', 1], ['peakd.app', 1]])
 	})
 
 	test('a missing account is null; an invalid name never hits the network', async () => {
-		expect(await lookupHiveAccount('nobody-here', (async () => respond({ result: [] })) as any)).toBeNull()
+		expect(await lookupHiveAccount('nobody-here', BASE, (async () => respond({ success: true, exists: false })) as any)).toBeNull()
 		let called = false
-		await expect(lookupHiveAccount('No_Such', (async () => { called = true; return respond({ result: [] }) }) as any)).rejects.toThrow('Invalid Hive account name')
+		await expect(lookupHiveAccount('No_Such', BASE, (async () => { called = true; return respond({}) }) as any)).rejects.toThrow('Invalid Hive account name')
 		expect(called).toBe(false)
 	})
 
-	test('all nodes failing throws', async () => {
-		await expect(hiveRpc('x', [], (async () => respond({ error: { message: 'boom' } })) as any)).rejects.toThrow('All Hive nodes failed for x')
+	test('a gateway failure throws: an outage is never "no such account"', async () => {
+		await expect(lookupHiveAccount('sopadev', BASE, (async () => respond({ success: false, error: 'All Hive nodes failed' }, 502)) as any)).rejects.toThrow('All Hive nodes failed')
+		await expect(lookupHiveAccount('sopadev', BASE, (async () => { throw new Error('offline') }) as any)).rejects.toThrow('offline')
 	})
 
-	test('creation fee: live value, default on a malformed answer', async () => {
-		expect(await hiveAccountCreationFee((async () => respond({ result: { account_creation_fee: '3.000 HIVE' } })) as any)).toBe('3.000 HIVE')
-		expect(await hiveAccountCreationFee((async () => respond({ result: { account_creation_fee: '3.000 TESTS' } })) as any)).toBe('3.000 HIVE')
+	test('creation fee from the gateway; a failure throws', async () => {
+		expect(await hiveAccountCreationFee(BASE, (async () => respond({ success: true, accountCreationFee: '3.000 HIVE' })) as any)).toBe('3.000 HIVE')
+		await expect(hiveAccountCreationFee(BASE, (async () => respond({ success: false, error: 'down' }, 502)) as any)).rejects.toThrow('down')
 	})
 })

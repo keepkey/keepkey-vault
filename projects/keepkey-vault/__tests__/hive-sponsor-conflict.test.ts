@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import i18next from 'i18next'
 import { messageKey } from '../src/shared/message-key'
 import { classifyHiveSponsorConflict, offersExistingAccount } from '../src/mainview/lib/hive-sponsor-conflict'
-import { buildAccountCreateOp, buildCreateClaimedAccountOp, buildKeyRotationOp, hiveSignerUrl, parseAccountAuthorities } from '../src/shared/hive-onboarding'
+import { DEFAULT_KEY_ROTATION, buildAccountCreateOp, buildCreateClaimedAccountOp, buildKeyRotationOp, hiveSignerUrl, parseAccountAuthorities } from '../src/shared/hive-onboarding'
 
 describe('classifyHiveSponsorConflict', () => {
   test('maps every server text Pioneer sends today', () => {
@@ -70,7 +70,8 @@ describe('HiveAccountPanel 409 copy', () => {
     // Mocked device keys (hiveGetRoleKeys in the fixture).
     const keys = { owner: 'STM1', active: 'STM2', posting: 'STM3', memo: 'STM4' }
 
-    expect(out.payWithHive).toMatchObject({ panelShown: true, prefilledName: 'sopatest', op: 'account_create', qr: true, waiting: true, resolved: true })
+    // No sign link until all four keys were shown on the KeepKey and matched.
+    expect(out.payWithHive).toMatchObject({ panelShown: true, prefilledName: 'sopatest', signBeforeCheck: false, shown: ['owner', 'active', 'posting', 'memo'], op: 'account_create', qr: true, waiting: true, resolved: true })
     expect(out.payWithHive.opened).toEqual([hiveSignerUrl(buildAccountCreateOp({ creator: 'skatehive', newAccountName: 'sopatest', keys, fee: '3.000 HIVE' }))])
 
     // A payer holding account-creation tokens spends one instead of HIVE (default on).
@@ -78,20 +79,32 @@ describe('HiveAccountPanel 409 copy', () => {
     expect(out.payWithToken.opened).toEqual([hiveSignerUrl(buildCreateClaimedAccountOp({ creator: 'tokenrich', newAccountName: 'sopatest', keys }))])
   }, 60000)
 
-  test('path B: "Use it with your KeepKey" reviews the rotation and opens the exact account_update', () => {
+  test('path B (flow B): owner, active and memo move, posting and its apps stay, keys shown on the KeepKey first', () => {
     const out = harness()
     const keys = { owner: 'STM1', active: 'STM2', posting: 'STM3', memo: 'STM4' }
     const account = parseAccountAuthorities({ name: 'sopadev', memo_key: 'STM8old', json_metadata: '{"profile":{"name":"Sopa"}}',
       owner: { weight_threshold: 1, account_auths: [], key_auths: [['STM5old', 1]] },
       active: { weight_threshold: '1', account_auths: [], key_auths: [['STM6old', '1']] },
       posting: { weight_threshold: 1, account_auths: [['peakd.app', '1'], ['ecency.app', 1]], key_auths: [['STM7old', 1]] } })
+    const url = (opts: Partial<typeof DEFAULT_KEY_ROTATION>) => hiveSignerUrl(buildKeyRotationOp(account, keys, { ...DEFAULT_KEY_ROTATION, ...opts }))
 
-    expect(out.bringKeepApps).toMatchObject({ bringShown: true, appsListed: true, op: 'account_update', ownerOffered: true, resolved: true })
-    expect(out.bringKeepApps.rows).toEqual(expect.arrayContaining(['Active key → this KeepKey', 'Posting key → this KeepKey', 'Memo key → this KeepKey', 'Owner key stays as it is', 'Apps with posting access']))
-    expect(out.bringKeepApps.opened).toEqual([hiveSignerUrl(buildKeyRotationOp(account, keys, { keepPostingAccountAuths: true, keepActiveAccountAuths: true }))])
-    // Unticking "Keep ecency.app, peakd.app" drops them from posting.
-    expect(out.bringDropApps.opened).toEqual([hiveSignerUrl(buildKeyRotationOp(account, keys, { keepPostingAccountAuths: false, keepActiveAccountAuths: true }))])
-    expect(out.bringDropApps.opened).not.toEqual(out.bringKeepApps.opened)
+    expect(out.bringFlowB).toMatchObject({ bringShown: true, appsListed: false, signBeforeCheck: false, shown: ['owner', 'active', 'memo'], op: 'account_update', signWith: 'owner', refused: null, resolved: true })
+    expect(out.bringFlowB.rows).toEqual(expect.arrayContaining(['Owner key → this KeepKey', 'Active key → this KeepKey', 'Posting key stays as it is', 'Memo key → this KeepKey']))
+    expect(out.bringFlowB.opened).toEqual([url({})])
+
+    // Keeping the old owner is a warned choice; the active key signs then.
+    expect(out.bringOldOwner).toMatchObject({ shown: ['active', 'memo'], signWith: 'active' })
+    expect(out.bringOldOwner.rows).toContain('Owner key stays as it is')
+    expect(out.bringOldOwner.opened).toEqual([url({ moveOwner: false })])
+
+    // Replacing posting too: apps are offered, unticked by default.
+    expect(out.bringReplacePosting).toMatchObject({ appsListed: true, shown: ['owner', 'active', 'posting', 'memo'] })
+    expect(out.bringReplacePosting.opened).toEqual([url({ keepPosting: false })])
+    expect(out.bringReplacePostingKeepApps.opened).toEqual([url({ keepPosting: false, keepPostingAccountAuths: true })])
+
+    // The KeepKey shows a different owner key than the page: nothing to sign.
+    expect(out.bringDeviceDisagrees).toMatchObject({ op: null, opened: [], shown: ['owner'] })
+    expect(out.bringDeviceDisagrees.refused).toContain("Don't sign anything")
   }, 60000)
 })
 

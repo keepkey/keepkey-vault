@@ -619,5 +619,18 @@
   "m92ed525b": "{{capacity}} yuvadan {{used}} tanesi kullanılıyor",
   "mc80631f3": "Yeniden adlandır",
   "me4fc9192": "Deneysel. Vault menüsüne, KeepKey'inizdeki geçiş anahtarlarını görmek, adlandırmak ve tek tek silmek ya da tümünü silmek için bir Geçiş anahtarları sekmesi ekler. Varsayılan olarak kapalı.",
-  "mcf84b336": "Geçiş anahtarı ayarı değiştirilemedi"
+  "mcf84b336": "Geçiş anahtarı ayarı değiştirilemedi",
+  "mbfd874b3": "Zaten bir Hive hesabınız mı var? owner ve active anahtarlarını bu KeepKey'e taşıyın, paylaşımlara bugünkü gibi devam edin.",
+  "m15850ee8": "KeepKey'iniz bu sayfadakinden farklı bir anahtar gösterdi. Hiçbir şey imzalamayın.",
+  "m4c588d10": "Anahtarları KeepKey'inizde kontrol edin",
+  "md4d0c8b6": "KeepKey'iniz bu işlemin kurduğu her anahtarı gösterir. İmzalamadan önce imzaladığınız cüzdanın aynı anahtarları gösterdiğini kontrol edin.",
+  "m27eb0e71": "Anahtarları KeepKey'de göster",
+  "m3f1dd6f3": "Bundan sonra hesabın anahtarlarını yalnızca bu KeepKey değiştirebilir ve yedek, KeepKey kurtarma cümlenizdir. 30 gün boyunca Hive hesap kurtarma, kurtarma hesabınız aracılığıyla eski owner anahtarını hâlâ kabul eder.",
+  "me8337ee5": "owner anahtarını taşı (önerilir)",
+  "m5ee9dac5": "Eski ana parolanıza veya owner anahtarınıza sahip herkes hesabı bu KeepKey'den hâlâ geri alabilir.",
+  "md49af54b": "posting anahtarı olduğu gibi kalır",
+  "m278a11a5": "Gönderiler, oylar ve kullandığınız uygulamalar bugünkü gibi çalışmaya devam eder.",
+  "m8c5ec862": "Mevcut posting anahtarımı koru",
+  "ma1cb4ab7": "Paranız ve hesap kurtarma KeepKey'inize taşınır. Paylaşım, bugün kullandığınız cüzdanda kalabilir.",
+  "m9a8c715": "Hesabın owner anahtarı veya ana parolasıyla imzalayın, örneğin HiveSigner'da."
 }

@@ -4,7 +4,11 @@
  * the vault — the vault only builds the operation (see shared/hive-onboarding):
  *
  *   A) Pay for your own account  — account_create / create_claimed_account
- *   B) Bring your Hive account   — account_update moving active/posting/memo
+ *   B) Bring your Hive account   — account_update moving owner/active/memo,
+ *      posting kept by default (flow B)
+ *
+ * No sign link appears until every key the operation installs has been shown
+ * on the KeepKey and matches (DeviceKeyCheck).
  *
  * Preflight-console vocabulary (PreflightConsole) and the still SpinningDevice;
  * no new visual language. Hive's mark comes from ChainNode (official logo).
@@ -17,14 +21,14 @@ import { generateQRSvg } from "../lib/qr"
 import { ChainNode, PreflightCheck, PreflightList, PreflightStyles, type PreflightRow } from "./preflight/PreflightConsole"
 import { SpinningDevice } from "./v3/SpinningDevice"
 import {
-	DEFAULT_ACCOUNT_CREATION_FEE, buildAccountCreateOp, buildCreateClaimedAccountOp, buildKeyRotationOp, buildOwnerRotationOp,
-	hiveSignUri, hiveSignerUrl, isValidHiveAccountName, normalizeHiveAccountName, operationJson, planKeyRotation,
+	DEFAULT_ACCOUNT_CREATION_FEE, DEFAULT_KEY_ROTATION, buildAccountCreateOp, buildCreateClaimedAccountOp, buildKeyRotationOp,
+	hiveSignUri, hiveSignerUrl, isValidHiveAccountName, normalizeHiveAccountName, operationJson, planKeyRotation, rotationRoles,
 	type HiveAccountAuthorities, type HiveOperation, type HiveRoleKeys,
 } from "../../shared/hive-onboarding"
 
 type Lookup = { name: string; state: "idle" | "loading" | "found" | "missing" | "error"; account?: HiveAccountAuthorities }
 
-/** Debounced account lookup by name (read-only, public Hive nodes). */
+/** Debounced account lookup by name (read-only, via api.keepkey.info). */
 function useAccountLookup(input: string): Lookup {
 	const name = normalizeHiveAccountName(input)
 	const [res, setRes] = useState<Lookup>({ name: "", state: "idle" })
@@ -71,7 +75,7 @@ export function HiveSelfServe({ keys, activeKey, initialName, onResolved, initia
 					</button>
 					<button type="button" className="kk-pf-item kk-pf-link" style={{ textDecoration: "none", color: "inherit" }} data-hive-path="bring" onClick={() => setMode("bring")}>
 						<ChainNode chainId="hive" />
-						<div><b>{uiText("Bring your Hive account")}</b><p>{uiText("Already have a Hive account? Move its active and posting keys to this KeepKey.")}</p></div>
+						<div><b>{uiText("Bring your Hive account")}</b><p>{uiText("Already have a Hive account? Move its owner and active keys to this KeepKey and keep posting as you do today.")}</p></div>
 					</button>
 				</div>
 			</>)}
@@ -97,10 +101,58 @@ function DeviceHeader({ title, sub }: { title: string; sub: string }) {
 	)
 }
 
+ type Role = keyof HiveRoleKeys
+const ALL_ROLES: Role[] = ["owner", "active", "posting", "memo"]
+
+/**
+ * Shows each key the operation installs on the KeepKey (full key, paged, then
+ * QR) and checks the device derived the same key this page holds. Keys from
+ * hiveGetRoleKeys are host-reported; an operation built from them is signed by
+ * an outside wallet and, for owner, can't be undone — so nothing is offered
+ * for signing until every role is confirmed.
+ */
+function DeviceKeyCheck({ keys, roles, confirmed, onConfirmed }: {
+	keys: HiveRoleKeys; roles: Role[]; confirmed: ReadonlySet<Role>; onConfirmed: (role: Role) => void
+}) {
+	const uiText = useUiTranslation()
+	const [busy, setBusy] = useState(false)
+	const [error, setError] = useState("")
+	const pending = roles.filter(r => !confirmed.has(r))
+	if (!pending.length) return null
+	const run = async () => {
+		setBusy(true); setError("")
+		try {
+			for (const role of pending) {
+				const { publicKey } = await rpcRequest<{ publicKey: string }>("hiveShowRoleKey", { role }, 180000)
+				if (publicKey !== keys[role]) { setError(uiText("Your KeepKey showed a different key than this page. Don't sign anything.")); return }
+				onConfirmed(role)
+			}
+		} catch (e: any) {
+			setError(e?.message ?? String(e))
+		} finally { setBusy(false) }
+	}
+	return (
+		<div data-hive-keycheck style={{ display: "grid", gap: 10 }}>
+			<PreflightList rows={[{ key: "keycheck", status: "warn", title: uiText("Check the keys on your KeepKey"),
+				detail: uiText("Your KeepKey shows each key this operation installs. Before you sign, check that the wallet you sign with shows the same keys.") }]} />
+			<button type="button" className="kk-pf-go" style={{ justifySelf: "start" }} disabled={busy} onClick={run} data-hive-show-keys>
+				{busy ? uiText("Confirm on your KeepKey…") : uiText("Show keys on KeepKey")}
+			</button>
+			{error && <p className="kk-pf-sub" role="alert" style={{ margin: 0 }}>{error}</p>}
+		</div>
+	)
+}
+
+const useConfirmedRoles = () => {
+	const [confirmed, setConfirmed] = useState<ReadonlySet<Role>>(new Set())
+	return [confirmed, (role: Role) => setConfirmed(prev => new Set(prev).add(role))] as const
+}
+
 const fieldStyle = { bg: "var(--surface-1)", border: "1px solid", borderColor: "var(--border)", fontSize: "14px" } as const
 
 function PayPath({ keys, fee, initialName, activeKey, onResolved }: { keys: HiveRoleKeys | null; fee: string; initialName?: string; activeKey: string; onResolved: () => void }) {
 	const uiText = useUiTranslation()
+	const [confirmed, confirm] = useConfirmedRoles()
 	const [nameInput, setNameInput] = useState(initialName ?? "")
 	const [payerInput, setPayerInput] = useState("")
 	const [useToken, setUseToken] = useState(true)
@@ -161,44 +213,56 @@ function PayPath({ keys, fee, initialName, activeKey, onResolved }: { keys: Hive
 			<PreflightCheck checked={useToken} onChange={setUseToken}>{uiText("Use an account creation token (no HIVE spent)")}</PreflightCheck>
 		)}
 		<PreflightList rows={rows} />
-		{op && <SignPanel op={op} signer={payer.name} activeKey={activeKey} onResolved={onResolved} />}
+		{op && keys && <DeviceKeyCheck keys={keys} roles={ALL_ROLES} confirmed={confirmed} onConfirmed={confirm} />}
+		{op && ALL_ROLES.every(r => confirmed.has(r)) && <SignPanel op={op} signer={payer.name} activeKey={activeKey} onResolved={onResolved} />}
 	</>)
 }
 
 function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null; activeKey: string; onResolved: () => void }) {
 	const uiText = useUiTranslation()
 	const [input, setInput] = useState("")
-	const [keepApps, setKeepApps] = useState(true)
-	const [keepActiveAccounts, setKeepActiveAccounts] = useState(true)
-	const [showOwner, setShowOwner] = useState(false)
+	const [keepPosting, setKeepPosting] = useState(DEFAULT_KEY_ROTATION.keepPosting)
+	const [moveOwner, setMoveOwner] = useState(DEFAULT_KEY_ROTATION.moveOwner)
+	const [keepApps, setKeepApps] = useState(DEFAULT_KEY_ROTATION.keepPostingAccountAuths)
+	const [keepActiveAccounts, setKeepActiveAccounts] = useState(DEFAULT_KEY_ROTATION.keepActiveAccountAuths)
+	const [confirmed, confirm] = useConfirmedRoles()
 	const lookup = useAccountLookup(input)
 	const account = lookup.state === "found" ? lookup.account! : null
-	const plan = account && keys ? planKeyRotation(account, keys) : null
+	const choice = { keepPosting, moveOwner }
+	const plan = account && keys ? planKeyRotation(account, keys, choice) : null
 	const op = account && keys && plan && !plan.alreadyOnKeepKey
-		? buildKeyRotationOp(account, keys, { keepPostingAccountAuths: keepApps, keepActiveAccountAuths: keepActiveAccounts })
+		? buildKeyRotationOp(account, keys, { ...choice, keepPostingAccountAuths: keepApps, keepActiveAccountAuths: keepActiveAccounts })
 		: null
-	const ownerOp = account && keys && plan && !plan.ownerOnKeepKey ? buildOwnerRotationOp(account, keys) : null
+	const roles = rotationRoles(choice)
 
 	const rows: PreflightRow[] = []
 	if (lookup.state === "missing") rows.push({ key: "acct", status: "block", title: uiText("Account not found.") })
 	if (lookup.state === "error") rows.push({ key: "acct", status: "block", title: uiText("Couldn't reach the Hive network. Try again shortly.") })
 	if (plan?.alreadyOnKeepKey) rows.push({ key: "done", status: "ok", title: uiText("This account already uses this KeepKey's keys.") })
 	if (plan && !plan.alreadyOnKeepKey) {
-		const apps = plan.postingApps.map(([n]) => n).join(", ")
-		const accounts = plan.activeAccounts.map(([n]) => n).join(", ")
-		rows.push(
-			{ key: "active", status: "warn", title: uiText("Active key → this KeepKey"), detail: uiText("Replaces the current active keys. Transfers and wallet actions will need your KeepKey.") },
-			{ key: "posting", status: "warn", title: uiText("Posting key → this KeepKey"), detail: uiText("Replaces the current posting keys. Posts, votes and comments will need your KeepKey.") },
-		)
+		rows.push(moveOwner
+			? { key: "owner", status: "warn", title: uiText("Owner key → this KeepKey"),
+				detail: <>{uiText("Afterwards only this KeepKey can change the account's keys, and your KeepKey recovery sentence is the backup. For 30 days Hive's account recovery still accepts the old owner key through your recovery account.")}
+					<PreflightCheck checked={moveOwner} onChange={setMoveOwner}>{uiText("Move the owner key (recommended)")}</PreflightCheck></> }
+			: { key: "owner", status: "danger", title: uiText("Owner key stays as it is"),
+				detail: <>{uiText("Anyone with your old master password or owner key can still take the account back from this KeepKey.")}
+					<PreflightCheck checked={moveOwner} onChange={setMoveOwner}>{uiText("Move the owner key (recommended)")}</PreflightCheck></> })
+		rows.push({ key: "active", status: "warn", title: uiText("Active key → this KeepKey"), detail: uiText("Replaces the current active keys. Transfers and wallet actions will need your KeepKey.") })
+		rows.push(keepPosting
+			? { key: "posting", status: "ok", title: uiText("Posting key stays as it is"),
+				detail: <>{uiText("Posts, votes and the apps you use keep working as they do today.")}
+					<PreflightCheck checked={keepPosting} onChange={setKeepPosting}>{uiText("Keep my current posting key")}</PreflightCheck></> }
+			: { key: "posting", status: "warn", title: uiText("Posting key → this KeepKey"),
+				detail: <>{uiText("Replaces the current posting keys. Posts, votes and comments will need your KeepKey.")}
+					<PreflightCheck checked={keepPosting} onChange={setKeepPosting}>{uiText("Keep my current posting key")}</PreflightCheck></> })
 		if (plan.memoChanges) rows.push({ key: "memo", status: "ok", title: uiText("Memo key → this KeepKey") })
-		rows.push({ key: "owner", status: "ok", title: uiText("Owner key stays as it is"), detail: uiText("Your master password or owner key remains the recovery path. Keep it offline.") })
 		if (plan.postingApps.length) rows.push({
-			key: "apps", status: keepApps ? "ok" : "warn", title: uiText("Apps with posting access"),
-			detail: <PreflightCheck checked={keepApps} onChange={setKeepApps}>{uiText("Keep {{apps}}", { apps })}</PreflightCheck>,
+			key: "apps", status: keepApps ? "warn" : "ok", title: uiText("Apps with posting access"),
+			detail: <PreflightCheck checked={keepApps} onChange={setKeepApps}>{uiText("Keep {{apps}}", { apps: plan.postingApps.map(([n]) => n).join(", ") })}</PreflightCheck>,
 		})
 		if (plan.activeAccounts.length) rows.push({
 			key: "activeAccounts", status: "warn", title: uiText("Accounts with active access"),
-			detail: <PreflightCheck checked={keepActiveAccounts} onChange={setKeepActiveAccounts}>{uiText("Keep {{accounts}}", { accounts })}</PreflightCheck>,
+			detail: <PreflightCheck checked={keepActiveAccounts} onChange={setKeepActiveAccounts}>{uiText("Keep {{accounts}}", { accounts: plan.activeAccounts.map(([n]) => n).join(", ") })}</PreflightCheck>,
 		})
 		if (plan.droppedForMultisig.length) rows.push({
 			key: "multisig", status: "danger", title: uiText("Multisig authority"),
@@ -207,28 +271,21 @@ function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null;
 	}
 
 	return (<>
-		<DeviceHeader title={uiText("Bring your Hive account")} sub={uiText("Today your keys live in a browser wallet. After this, only your KeepKey signs with the active and posting keys.")} />
+		<DeviceHeader title={uiText("Bring your Hive account")} sub={uiText("Your money and account recovery move to your KeepKey. Posting can stay in the wallet you use today.")} />
 		<label className="kk-pf-facts" style={{ gap: 6 }}>
 			<span className="kk-pf-dim" style={{ fontSize: 12 }}>{uiText("Your Hive account")}</span>
 			<Input {...fieldStyle} value={input} onChange={e => setInput(e.target.value)} placeholder="@" autoCapitalize="none" autoCorrect="off" spellCheck={false} data-hive-field="account" />
 		</label>
 		{lookup.state === "loading" && <Spinner size="sm" />}
 		{rows.length > 0 && <PreflightList rows={rows} />}
-		{op && account && (<>
-			<p className="kk-pf-sub" style={{ margin: 0 }}>{uiText("Sign it with the account's current active key.")}</p>
+		{op && keys && <DeviceKeyCheck keys={keys} roles={roles} confirmed={confirmed} onConfirmed={confirm} />}
+		{op && account && roles.every(r => confirmed.has(r)) && (<>
+			<p className="kk-pf-sub" style={{ margin: 0 }}>{moveOwner
+				? uiText("Sign it with the account's owner key or master password, for example on HiveSigner.")
+				: uiText("Sign it with the account's current active key.")}</p>
 			<SignPanel op={op} signer={account.name} activeKey={activeKey} onResolved={onResolved} />
 		</>)}
 		{plan?.alreadyOnKeepKey && <ResolveWatcher activeKey={activeKey} onResolved={onResolved} />}
-		{ownerOp && account && (
-			<details className="kk-pf-tech" open={showOwner} onToggle={e => setShowOwner((e.target as HTMLDetailsElement).open)}>
-				<summary>{uiText("Also move the owner key (optional)")}</summary>
-				<div style={{ display: "grid", gap: 12, marginTop: 10 }}>
-					<PreflightList rows={[{ key: "ownerWarn", status: "danger", title: uiText("Owner key → this KeepKey"),
-						detail: uiText("Signs with your master password or owner key on HiveSigner. Afterwards the old master password no longer recovers this account, and only this KeepKey can. Back up your KeepKey recovery sentence first.") }]} />
-					{showOwner && <SignPanel op={ownerOp} signer={account.name} activeKey={activeKey} onResolved={() => {}} watch={false} />}
-				</div>
-			</details>
-		)}
 	</>)
 }
 

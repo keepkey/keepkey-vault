@@ -614,5 +614,18 @@
   "m92ed525b": "{{used}} di {{capacity}} posti usati",
   "mc80631f3": "Rinomina",
   "me4fc9192": "Sperimentale. Aggiunge al menu Vault una scheda Passkey per vedere, rinominare ed eliminare una per una le passkey della tua KeepKey, o cancellarle tutte. Disattivato per impostazione predefinita.",
-  "mcf84b336": "Impossibile modificare l'impostazione delle passkey"
+  "mcf84b336": "Impossibile modificare l'impostazione delle passkey",
+  "mbfd874b3": "Hai già un account Hive? Sposta le sue chiavi owner e active su questa KeepKey e continua a pubblicare come oggi.",
+  "m15850ee8": "La tua KeepKey ha mostrato una chiave diversa da questa pagina. Non firmare nulla.",
+  "m4c588d10": "Controlla le chiavi sulla tua KeepKey",
+  "md4d0c8b6": "La tua KeepKey mostra ogni chiave che questa operazione installa. Prima di firmare, controlla che il wallet con cui firmi mostri le stesse chiavi.",
+  "m27eb0e71": "Mostra le chiavi sulla KeepKey",
+  "m3f1dd6f3": "Dopo, solo questa KeepKey può cambiare le chiavi dell'account e la frase di recupero della KeepKey è il backup. Per 30 giorni il recupero account di Hive accetta ancora la vecchia chiave owner tramite il tuo account di recupero.",
+  "me8337ee5": "Sposta la chiave owner (consigliato)",
+  "m5ee9dac5": "Chiunque abbia la tua vecchia password principale o chiave owner può ancora riprendere l'account da questa KeepKey.",
+  "md49af54b": "La chiave posting resta com'è",
+  "m278a11a5": "Post, voti e le app che usi continuano a funzionare come oggi.",
+  "m8c5ec862": "Mantieni la mia chiave posting attuale",
+  "ma1cb4ab7": "I tuoi fondi e il recupero dell'account passano sulla tua KeepKey. La pubblicazione può restare nel wallet che usi oggi.",
+  "m9a8c715": "Firmala con la chiave owner o la password principale dell'account, per esempio su HiveSigner."
 }

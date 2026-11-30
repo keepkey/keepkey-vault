@@ -610,5 +610,18 @@
   "m92ed525b": "{{used}} emplacements utilisés sur {{capacity}}",
   "mc80631f3": "Renommer",
   "me4fc9192": "Expérimental. Ajoute un onglet Clés d'accès au menu Vault pour voir, nommer et supprimer une à une les clés d'accès de votre KeepKey, ou toutes les effacer. Désactivé par défaut.",
-  "mcf84b336": "Impossible de modifier le réglage des clés d'accès"
+  "mcf84b336": "Impossible de modifier le réglage des clés d'accès",
+  "mbfd874b3": "Vous avez déjà un compte Hive ? Déplacez ses clés owner et active vers cette KeepKey et continuez à publier comme aujourd'hui.",
+  "m15850ee8": "Votre KeepKey a affiché une autre clé que cette page. Ne signez rien.",
+  "m4c588d10": "Vérifiez les clés sur votre KeepKey",
+  "md4d0c8b6": "Votre KeepKey affiche chaque clé que cette opération installe. Avant de signer, vérifiez que le portefeuille avec lequel vous signez affiche les mêmes clés.",
+  "m27eb0e71": "Afficher les clés sur la KeepKey",
+  "m3f1dd6f3": "Ensuite, seule cette KeepKey peut changer les clés du compte, et la phrase de récupération de votre KeepKey sert de sauvegarde. Pendant 30 jours, la récupération de compte Hive accepte encore l'ancienne clé owner via votre compte de récupération.",
+  "me8337ee5": "Déplacer la clé owner (recommandé)",
+  "m5ee9dac5": "Quiconque possède votre ancien mot de passe principal ou votre ancienne clé owner peut encore reprendre le compte à cette KeepKey.",
+  "md49af54b": "La clé posting reste inchangée",
+  "m278a11a5": "Les publications, les votes et les applications que vous utilisez fonctionnent comme aujourd'hui.",
+  "m8c5ec862": "Garder ma clé posting actuelle",
+  "ma1cb4ab7": "Votre argent et la récupération du compte passent sur votre KeepKey. La publication peut rester dans le portefeuille que vous utilisez aujourd'hui.",
+  "m9a8c715": "Signez-la avec la clé owner ou le mot de passe principal du compte, par exemple sur HiveSigner."
 }

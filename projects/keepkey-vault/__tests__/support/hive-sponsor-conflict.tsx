@@ -26,6 +26,11 @@ mock.module('../../src/mainview/components/v3/SpinningDevice', () => ({ Spinning
 let createResponse: any = null
 let accountExists = false
 const opened: string[] = []
+// What the KeepKey derives when asked to show a key (hiveShowRoleKey); `lie`
+// makes the page's keys differ from the device's for one role.
+const DEVICE_KEYS: Record<string, string> = { owner: 'STM1', active: 'STM2', posting: 'STM3', memo: 'STM4' }
+let lie: string | null = null
+const shown: string[] = []
 const PAYERS: Record<string, any> = {
   skatehive: { name: 'skatehive', balance: '10.000 HIVE', pending_claimed_accounts: 0 },
   tokenrich: { name: 'tokenrich', balance: '0.000 HIVE', pending_claimed_accounts: 3 },
@@ -47,6 +52,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: st
     return p ? { found: true, account: { ...p, owner: authority('STMo'), active: authority('STMa'), posting: authority('STMp'), memo_key: 'STMm', json_metadata: '' } } : { found: false }
   }
   if (method === 'hiveGetRoleKeys') return { owner: 'STM1', active: 'STM2', posting: 'STM3', memo: 'STM4' }
+  if (method === 'hiveShowRoleKey') { shown.push(params.role); return { publicKey: params.role === lie ? 'STM9other' : DEVICE_KEYS[params.role] } }
   if (method === 'hiveUsernameAvailable') return { success: true, available: true }
   if (method === 'hiveCreateAccount') return createResponse
   throw new Error(`Unexpected RPC: ${method}`)
@@ -90,7 +96,7 @@ async function run(response: any) {
 
 async function selfServe(payer: string) {
   createResponse = { status: 409, success: false, error: 'This ETH address or client has already claimed a sponsored Hive account' }
-  accountExists = false; opened.length = 0
+  accountExists = false; opened.length = 0; shown.length = 0; lie = null
   const container = document.createElement('div'); document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => root.render(<HiveAccountPanel activeKey="STM2" color="#E31337" />))
@@ -106,6 +112,9 @@ async function selfServe(payer: string) {
   const nameField = container.querySelector('[data-hive-field="name"]') as HTMLInputElement
   await type(container.querySelector('[data-hive-field="payer"]') as HTMLInputElement, '@' + payer)
   await settle(450) // name availability + payer lookup debounces
+  const signBeforeCheck = !!container.querySelector('[data-hive-sign]')
+  await click(container.querySelector('[data-hive-show-keys]')!)
+  await settle()
   const sign = container.querySelector('[data-hive-sign]')
   const qr = !!container.querySelector('[data-hive-qr] svg')
   const hivesigner = container.querySelector('[data-hive-open-hivesigner]')
@@ -116,12 +125,14 @@ async function selfServe(payer: string) {
   const resolved = (container.textContent || '').includes('@sopatest') && (container.textContent || '').includes('HBD')
   await act(async () => root.unmount())
   container.remove()
-  return { panelShown, prefilledName: nameField?.value ?? null, op: sign?.getAttribute('data-hive-sign') ?? null, qr, opened: [...opened], waiting, resolved }
+  return { panelShown, prefilledName: nameField?.value ?? null, signBeforeCheck, shown: [...shown], op: sign?.getAttribute('data-hive-sign') ?? null, qr, opened: [...opened], waiting, resolved }
 }
 
-async function bring(keepApps: boolean) {
+type BringCase = { replacePosting?: boolean; keepApps?: boolean; keepOldOwner?: boolean; lieAbout?: string }
+
+async function bring(c: BringCase = {}) {
   createResponse = { status: 409, success: false, error: 'This client has already claimed a sponsored Hive account' }
-  accountExists = false; opened.length = 0
+  accountExists = false; opened.length = 0; shown.length = 0; lie = c.lieAbout ?? null
   const container = document.createElement('div'); document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => root.render(<HiveAccountPanel activeKey="STM2" color="#E31337" />))
@@ -135,21 +146,28 @@ async function bring(keepApps: boolean) {
   const bringShown = !!container.querySelector('[data-hive-selfserve="bring"]')
   await type(container.querySelector('[data-hive-field="account"]') as HTMLInputElement, '@SopaDev')
   await settle(50)
+  const box = (row: string) => [...container.querySelectorAll('input[type="checkbox"]')].find(i => i.closest('li')?.textContent?.includes(row)) as HTMLInputElement
+  if (c.keepOldOwner) await click(box('Owner key → this KeepKey'))
+  if (c.replacePosting) await click(box('Posting key stays as it is'))
+  if (c.keepApps) await click(box('Apps with posting access'))
+  await settle()
   const rows = [...container.querySelectorAll('[data-preflight]')].map(li => li.querySelector('b')?.textContent)
   const text = container.textContent || ''
-  if (!keepApps) {
-    const appsBox = [...container.querySelectorAll('input[type="checkbox"]')].find(i => i.closest('li')?.textContent?.includes('Apps with posting access')) as HTMLInputElement
-    await click(appsBox)
-  }
+  const signBeforeCheck = !!container.querySelector('[data-hive-sign]')
+  await click(container.querySelector('[data-hive-show-keys]')!)
+  await settle()
   const sign = container.querySelector('[data-hive-sign]')
-  const ownerOffered = !!container.querySelector('details summary')
-  await click(container.querySelector('[data-hive-open-hivesigner]')!)
+  const refused = container.querySelector('[data-hive-keycheck] [role="alert"]')?.textContent ?? null
+  const signWith = (container.textContent || '').includes('owner key or master password') ? 'owner' : 'active'
+  const hivesigner = container.querySelector('[data-hive-open-hivesigner]')
+  if (hivesigner) await click(hivesigner)
   accountExists = true
   await settle(3300)
   const resolved = (container.textContent || '').includes('HBD')
   await act(async () => root.unmount())
   container.remove()
-  return { bringShown, rows, appsListed: text.includes('Keep ecency.app, peakd.app'), op: sign?.getAttribute('data-hive-sign') ?? null, ownerOffered, opened: [...opened], resolved }
+  return { bringShown, rows, appsListed: text.includes('Keep ecency.app, peakd.app'), signBeforeCheck, shown: [...shown], refused,
+    op: sign?.getAttribute('data-hive-sign') ?? null, signWith, opened: [...opened], resolved }
 }
 
 const out = {
@@ -159,8 +177,11 @@ const out = {
   production: await run({ status: 409, success: false, error: 'This ETH address or client has already claimed a sponsored Hive account' }),
   payWithHive: await selfServe('skatehive'),
   payWithToken: await selfServe('tokenrich'),
-  bringKeepApps: await bring(true),
-  bringDropApps: await bring(false),
+  bringFlowB: await bring(),
+  bringOldOwner: await bring({ keepOldOwner: true }),
+  bringReplacePosting: await bring({ replacePosting: true }),
+  bringReplacePostingKeepApps: await bring({ replacePosting: true, keepApps: true }),
+  bringDeviceDisagrees: await bring({ lieAbout: 'owner' }),
 }
 console.log(JSON.stringify(out))
 process.exit(0)

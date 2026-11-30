@@ -619,5 +619,18 @@
   "m92ed525b": "Đã dùng {{used}}/{{capacity}} vị trí",
   "mc80631f3": "Đổi tên",
   "me4fc9192": "Thử nghiệm. Thêm thẻ Khóa truy cập vào menu Vault để xem, đặt tên và xóa từng khóa truy cập trên KeepKey, hoặc xóa tất cả. Mặc định tắt.",
-  "mcf84b336": "Không thể thay đổi cài đặt khóa truy cập"
+  "mcf84b336": "Không thể thay đổi cài đặt khóa truy cập",
+  "mbfd874b3": "Đã có tài khoản Hive? Chuyển khóa owner và active sang KeepKey này và vẫn đăng bài như hiện tại.",
+  "m15850ee8": "KeepKey hiển thị khóa khác với trang này. Đừng ký bất cứ thứ gì.",
+  "m4c588d10": "Kiểm tra khóa trên KeepKey",
+  "md4d0c8b6": "KeepKey hiển thị từng khóa mà thao tác này cài đặt. Trước khi ký, hãy kiểm tra ví bạn dùng để ký hiển thị đúng các khóa đó.",
+  "m27eb0e71": "Hiện khóa trên KeepKey",
+  "m3f1dd6f3": "Sau đó chỉ KeepKey này mới đổi được khóa của tài khoản, và cụm từ khôi phục KeepKey là bản sao lưu. Trong 30 ngày, tính năng khôi phục tài khoản của Hive vẫn chấp nhận khóa owner cũ qua tài khoản khôi phục của bạn.",
+  "me8337ee5": "Chuyển khóa owner (khuyến nghị)",
+  "m5ee9dac5": "Bất kỳ ai có mật khẩu chính hoặc khóa owner cũ của bạn vẫn có thể lấy lại tài khoản khỏi KeepKey này.",
+  "md49af54b": "Khóa posting giữ nguyên",
+  "m278a11a5": "Bài đăng, lượt bình chọn và các ứng dụng bạn dùng vẫn hoạt động như hiện tại.",
+  "m8c5ec862": "Giữ khóa posting hiện tại",
+  "ma1cb4ab7": "Tiền và việc khôi phục tài khoản chuyển sang KeepKey. Việc đăng bài có thể vẫn ở ví bạn đang dùng.",
+  "m9a8c715": "Ký bằng khóa owner hoặc mật khẩu chính của tài khoản, ví dụ trên HiveSigner."
 }

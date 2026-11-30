@@ -8,13 +8,16 @@
  *  A) Pay for your own account — someone with HIVE (the user or a friend)
  *     signs `account_create` (or `create_claimed_account` when they hold an
  *     account-creation token) that installs this KeepKey's four public keys.
- *  B) Bring your Hive account — the account's CURRENT active key signs an
- *     `account_update` that swaps active, posting and memo to this KeepKey's
- *     keys. Owner stays as it is: the old owner key / master password remains
- *     the recovery path. Rotating owner is a separate, optional step.
+ *  B) Bring your Hive account (owner goal 11-29, "flow B") — one
+ *     `account_update` moves owner, active and memo to this KeepKey and, by
+ *     default, leaves posting (and the apps on it) exactly as it is, so the
+ *     user keeps posting from Keychain / PeakD. Moving owner needs the
+ *     account's current owner key or master password to sign. Keeping the old
+ *     owner, or replacing posting too, are explicit choices.
  *
  * The vault never sees a private key here. It only builds the operation and
- * hands it over as a HiveSigner link, a hive-uri QR, or JSON.
+ * hands it over as a HiveSigner link, a hive-uri QR, or JSON. Every key it
+ * puts in an operation is first shown on the KeepKey (hiveShowRoleKey).
  *
  * Wallet support (Skate Wallet team, 2026-11-26): the Keychain / Skate Wallet
  * EXTENSION does not open account_create or account_update from hive:// links
@@ -138,10 +141,19 @@ export function buildCreateClaimedAccountOp({ creator, newAccountName, keys }: {
 }
 
 export type KeyRotationOptions = {
-	/** Keep accounts (apps) authorized on posting, e.g. ["ecency.app", 1]. */
+	/** Leave posting, its keys and its apps untouched (omitted from the op). */
+	keepPosting: boolean
+	/** Move owner to the KeepKey too; the op then needs the OWNER authority. */
+	moveOwner: boolean
+	/** Keep accounts (apps) authorized on posting, e.g. ["ecency.app", 1]. Only when posting is replaced. */
 	keepPostingAccountAuths: boolean
 	/** Keep accounts authorized on active (rare: multisig / services). */
 	keepActiveAccountAuths: boolean
+}
+
+/** Flow B. Account authorities are never carried over unless the user ticks them. */
+export const DEFAULT_KEY_ROTATION: KeyRotationOptions = {
+	keepPosting: true, moveOwner: true, keepPostingAccountAuths: false, keepActiveAccountAuths: false,
 }
 
 /**
@@ -154,35 +166,26 @@ const carriedAccountAuths = (auth: HiveAuthority, keep: boolean): [string, numbe
 	keep && auth.weight_threshold === 1 ? auth.account_auths : []
 
 /**
- * Path B: `account_update` without `owner`, so it needs only the account's
- * ACTIVE authority (hived get_required_active_authorities: `if( !owner )`).
- * json_metadata is passed through unchanged; posting_json_metadata is not a
- * field of account_update, so it is left untouched.
+ * Path B. In account_update every authority is optional except memo_key; an
+ * omitted one stays exactly as it is on chain. With `owner` hived requires the
+ * OWNER authority, without it the ACTIVE authority
+ * (get_required_active_authorities: `if( !owner )`). json_metadata is passed
+ * through unchanged; posting_json_metadata is not a field of account_update.
  */
 export function buildKeyRotationOp(account: HiveAccountAuthorities, keys: HiveRoleKeys, opts: KeyRotationOptions): HiveOperation {
 	return ['account_update', {
 		account: account.name,
+		...(opts.moveOwner ? { owner: singleKeyAuthority(keys.owner) } : {}),
 		active: singleKeyAuthority(keys.active, carriedAccountAuths(account.active, opts.keepActiveAccountAuths)),
-		posting: singleKeyAuthority(keys.posting, carriedAccountAuths(account.posting, opts.keepPostingAccountAuths)),
+		...(opts.keepPosting ? {} : { posting: singleKeyAuthority(keys.posting, carriedAccountAuths(account.posting, opts.keepPostingAccountAuths)) }),
 		memo_key: keys.memo,
 		json_metadata: account.json_metadata ?? '',
 	}]
 }
 
-/**
- * Optional, separate owner rotation. Carrying `owner` makes hived require the
- * OWNER authority (master password / owner key, e.g. through HiveSigner) —
- * after it, the old master password no longer recovers the account.
- * memo_key is a required field of account_update, so it is sent as the
- * KeepKey memo key (the same value path B sets).
- */
-export function buildOwnerRotationOp(account: HiveAccountAuthorities, keys: HiveRoleKeys): HiveOperation {
-	return ['account_update', {
-		account: account.name,
-		owner: singleKeyAuthority(keys.owner),
-		memo_key: keys.memo,
-		json_metadata: account.json_metadata ?? '',
-	}]
+/** The device keys an operation installs, in the order the KeepKey shows them. */
+export function rotationRoles(opts: Pick<KeyRotationOptions, 'keepPosting' | 'moveOwner'>): (keyof HiveRoleKeys)[] {
+	return [...(opts.moveOwner ? ['owner' as const] : []), 'active', ...(opts.keepPosting ? [] : ['posting' as const]), 'memo']
 }
 
 export type KeyRotationPlan = {
@@ -191,26 +194,30 @@ export type KeyRotationPlan = {
 	postingKeys: number
 	memoChanges: boolean
 	ownerOnKeepKey: boolean
+	/** Apps on posting that can be kept (single-signature posting being replaced). */
 	postingApps: [string, number][]
+	/** Accounts on active that can be kept (single-signature active). */
 	activeAccounts: [string, number][]
-	/** Account authorities that cannot be carried over (multisig source). */
+	/** Account authorities removed because their authority is multisig (threshold ≠ 1). */
 	droppedForMultisig: string[]
 }
 
-/** What the rotation changes, for the review list. */
-export function planKeyRotation(account: HiveAccountAuthorities, keys: HiveRoleKeys): KeyRotationPlan {
+/** What the rotation changes, for the review list. Only authorities the op replaces count. */
+export function planKeyRotation(account: HiveAccountAuthorities, keys: HiveRoleKeys, opts: Pick<KeyRotationOptions, 'keepPosting' | 'moveOwner'>): KeyRotationPlan {
 	const only = (auth: HiveAuthority, key: string) => auth.key_auths.length === 1 && auth.key_auths[0][0] === key
-	const dropped = [account.active, account.posting]
-		.filter(a => a.weight_threshold !== 1)
-		.flatMap(a => a.account_auths.map(([name]) => name))
+	const replaced = [account.active, ...(opts.keepPosting ? [] : [account.posting])]
+	const dropped = replaced.filter(a => a.weight_threshold !== 1).flatMap(a => a.account_auths.map(([name]) => name))
+	const keepable = (auth: HiveAuthority) => (auth.weight_threshold === 1 ? auth.account_auths : [])
 	return {
-		alreadyOnKeepKey: only(account.active, keys.active) && only(account.posting, keys.posting) && account.memo_key === keys.memo,
+		alreadyOnKeepKey: only(account.active, keys.active) && account.memo_key === keys.memo
+			&& (!opts.moveOwner || only(account.owner, keys.owner))
+			&& (opts.keepPosting || only(account.posting, keys.posting)),
 		activeKeys: account.active.key_auths.length,
 		postingKeys: account.posting.key_auths.length,
 		memoChanges: account.memo_key !== keys.memo,
-		ownerOnKeepKey: account.owner.key_auths.some(([k]) => k === keys.owner),
-		postingApps: account.posting.account_auths,
-		activeAccounts: account.active.account_auths,
+		ownerOnKeepKey: only(account.owner, keys.owner),
+		postingApps: opts.keepPosting ? [] : keepable(account.posting),
+		activeAccounts: keepable(account.active),
 		droppedForMultisig: [...new Set(dropped)],
 	}
 }

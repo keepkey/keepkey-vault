@@ -608,5 +608,18 @@
   "m92ed525b": "{{used}} von {{capacity}} Plätzen belegt",
   "mc80631f3": "Umbenennen",
   "me4fc9192": "Experimentell. Fügt dem Vault-Menü einen Tab „Passkeys“ hinzu, um die Passkeys auf deinem KeepKey anzuzeigen, zu benennen und einzeln zu löschen oder alle zu löschen. Standardmäßig aus.",
-  "mcf84b336": "Passkey-Einstellung konnte nicht geändert werden"
+  "mcf84b336": "Passkey-Einstellung konnte nicht geändert werden",
+  "mbfd874b3": "Schon ein Hive-Konto? Verschieben Sie seine Owner- und Active-Schlüssel auf diese KeepKey und posten Sie weiter wie bisher.",
+  "m15850ee8": "Ihre KeepKey hat einen anderen Schlüssel angezeigt als diese Seite. Signieren Sie nichts.",
+  "m4c588d10": "Prüfen Sie die Schlüssel auf Ihrer KeepKey",
+  "md4d0c8b6": "Ihre KeepKey zeigt jeden Schlüssel, den diese Operation einträgt. Prüfen Sie vor dem Signieren, dass die Wallet, mit der Sie signieren, dieselben Schlüssel zeigt.",
+  "m27eb0e71": "Schlüssel auf der KeepKey anzeigen",
+  "m3f1dd6f3": "Danach kann nur diese KeepKey die Schlüssel des Kontos ändern, und Ihr KeepKey-Wiederherstellungssatz ist die Sicherung. 30 Tage lang akzeptiert die Hive-Kontowiederherstellung den alten Owner-Schlüssel noch über Ihr Wiederherstellungskonto.",
+  "me8337ee5": "Owner-Schlüssel verschieben (empfohlen)",
+  "m5ee9dac5": "Wer Ihr altes Master-Passwort oder Ihren alten Owner-Schlüssel hat, kann das Konto dieser KeepKey weiterhin wieder abnehmen.",
+  "md49af54b": "Der Posting-Schlüssel bleibt, wie er ist",
+  "m278a11a5": "Beiträge, Votes und die Apps, die Sie nutzen, funktionieren weiter wie heute.",
+  "m8c5ec862": "Meinen aktuellen Posting-Schlüssel behalten",
+  "ma1cb4ab7": "Ihr Geld und die Kontowiederherstellung wandern auf Ihre KeepKey. Das Posten kann in der Wallet bleiben, die Sie heute nutzen.",
+  "m9a8c715": "Signieren Sie sie mit dem Owner-Schlüssel oder dem Master-Passwort des Kontos, zum Beispiel bei HiveSigner."
 }

@@ -615,5 +615,18 @@
   "m92ed525b": "{{used}} de {{capacity}} espacios usados",
   "mc80631f3": "Renombrar",
   "me4fc9192": "Experimental. Agrega una pestaña Llaves de acceso al menú Vault para ver, nombrar y eliminar una por una las llaves de acceso de tu KeepKey, o borrarlas todas. Desactivado por defecto.",
-  "mcf84b336": "No se pudo cambiar la configuración de llaves de acceso"
+  "mcf84b336": "No se pudo cambiar la configuración de llaves de acceso",
+  "mbfd874b3": "¿Ya tienes una cuenta Hive? Mueve sus claves owner y active a esta KeepKey y sigue publicando como hoy.",
+  "m15850ee8": "Tu KeepKey mostró una clave distinta a la de esta página. No firmes nada.",
+  "m4c588d10": "Revisa las claves en tu KeepKey",
+  "md4d0c8b6": "Tu KeepKey muestra cada clave que instala esta operación. Antes de firmar, comprueba que la billetera con la que firmas muestra las mismas claves.",
+  "m27eb0e71": "Mostrar claves en la KeepKey",
+  "m3f1dd6f3": "Después solo esta KeepKey puede cambiar las claves de la cuenta, y la frase de recuperación de tu KeepKey es la copia de seguridad. Durante 30 días, la recuperación de cuentas de Hive aún acepta la clave owner anterior a través de tu cuenta de recuperación.",
+  "me8337ee5": "Mover la clave owner (recomendado)",
+  "m5ee9dac5": "Cualquiera con tu contraseña maestra o clave owner anterior aún puede quitarle la cuenta a esta KeepKey.",
+  "md49af54b": "La clave posting se queda como está",
+  "m278a11a5": "Las publicaciones, los votos y las apps que usas siguen funcionando como hoy.",
+  "m8c5ec862": "Mantener mi clave posting actual",
+  "ma1cb4ab7": "Tu dinero y la recuperación de la cuenta pasan a tu KeepKey. Publicar puede quedarse en la billetera que usas hoy.",
+  "m9a8c715": "Fírmala con la clave owner o la contraseña maestra de la cuenta, por ejemplo en HiveSigner."
 }

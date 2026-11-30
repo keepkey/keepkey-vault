@@ -2778,5 +2778,18 @@
   "m92ed525b": "{{used}} of {{capacity}} slots used",
   "mc80631f3": "Rename",
   "me4fc9192": "Experimental. Adds a Passkeys tab to the Vault menu to see, name and delete the passkeys on your KeepKey one by one, or erase them all. Off by default.",
-  "mcf84b336": "Could not change passkeys"
+  "mcf84b336": "Could not change passkeys",
+  "mbfd874b3": "Already have a Hive account? Move its owner and active keys to this KeepKey and keep posting as you do today.",
+  "m15850ee8": "Your KeepKey showed a different key than this page. Don't sign anything.",
+  "m4c588d10": "Check the keys on your KeepKey",
+  "md4d0c8b6": "Your KeepKey shows each key this operation installs. Before you sign, check that the wallet you sign with shows the same keys.",
+  "m27eb0e71": "Show keys on KeepKey",
+  "m3f1dd6f3": "Afterwards only this KeepKey can change the account's keys, and your KeepKey recovery sentence is the backup. For 30 days Hive's account recovery still accepts the old owner key through your recovery account.",
+  "me8337ee5": "Move the owner key (recommended)",
+  "m5ee9dac5": "Anyone with your old master password or owner key can still take the account back from this KeepKey.",
+  "md49af54b": "Posting key stays as it is",
+  "m278a11a5": "Posts, votes and the apps you use keep working as they do today.",
+  "m8c5ec862": "Keep my current posting key",
+  "ma1cb4ab7": "Your money and account recovery move to your KeepKey. Posting can stay in the wallet you use today.",
+  "m9a8c715": "Sign it with the account's owner key or master password, for example on HiveSigner."
 }

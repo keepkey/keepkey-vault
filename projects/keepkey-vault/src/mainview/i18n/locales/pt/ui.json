@@ -2671,5 +2671,18 @@
   "m92ed525b": "{{used}} de {{capacity}} espaços usados",
   "mc80631f3": "Renomear",
   "me4fc9192": "Experimental. Adiciona a aba Chaves de acesso ao menu Vault para ver, dar nome e excluir as chaves de acesso da sua KeepKey uma a uma, ou apagar todas. Desativado por padrão.",
-  "mcf84b336": "Não foi possível alterar as chaves de acesso"
+  "mcf84b336": "Não foi possível alterar as chaves de acesso",
+  "mbfd874b3": "Já tem uma conta Hive? Mova as chaves owner e active dela para esta KeepKey e continue postando como hoje.",
+  "m15850ee8": "Sua KeepKey mostrou uma chave diferente da desta página. Não assine nada.",
+  "m4c588d10": "Confira as chaves na sua KeepKey",
+  "md4d0c8b6": "Sua KeepKey mostra cada chave que esta operação instala. Antes de assinar, confira se a carteira com que você assina mostra as mesmas chaves.",
+  "m27eb0e71": "Mostrar chaves na KeepKey",
+  "m3f1dd6f3": "Depois disso, só esta KeepKey pode mudar as chaves da conta, e a frase de recuperação da sua KeepKey é o backup. Por 30 dias, a recuperação de conta da Hive ainda aceita a chave owner antiga pela sua conta de recuperação.",
+  "me8337ee5": "Mover a chave owner (recomendado)",
+  "m5ee9dac5": "Qualquer pessoa com sua senha mestra ou chave owner antiga ainda pode tirar a conta desta KeepKey.",
+  "md49af54b": "A chave posting continua como está",
+  "m278a11a5": "Posts, votos e os apps que você usa continuam funcionando como hoje.",
+  "m8c5ec862": "Manter minha chave posting atual",
+  "ma1cb4ab7": "Seu dinheiro e a recuperação da conta passam para a sua KeepKey. As postagens podem continuar na carteira que você usa hoje.",
+  "m9a8c715": "Assine com a chave owner ou a senha mestra da conta, por exemplo no HiveSigner."
 }

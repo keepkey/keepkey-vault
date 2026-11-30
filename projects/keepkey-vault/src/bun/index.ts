@@ -6458,17 +6458,28 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return await resp.json()
 			},
 			// Self-serve onboarding when the sponsor refuses (KEEPKEY-187/188):
-			// read an account's authorities / ACT count and the live creation fee
-			// straight from public Hive nodes. Read-only; nothing is signed here.
+			// an account's authorities / ACT count and the live creation fee, from
+			// api.keepkey.info. Read-only; nothing is signed here.
 			hiveLookupAccount: async (params) => {
 				requireOnline('Hive account lookup')
 				const name = String(params?.name ?? '').trim().replace(/^@/, '').toLowerCase()
-				const account = await lookupHiveAccount(name)
+				const account = await lookupHiveAccount(name, getPioneerApiBase())
 				return account ? { found: true, account } : { found: false }
 			},
 			hiveAccountCreationFee: async () => {
 				requireOnline('Hive account creation fee')
-				return { fee: await hiveAccountCreationFee() }
+				return { fee: await hiveAccountCreationFee(getPioneerApiBase()) }
+			},
+			// Shows one role key on the KeepKey (full key, paged, then QR) and
+			// returns what the device derived, so the self-serve operation can only
+			// carry keys the user has seen on the device.
+			hiveShowRoleKey: async (params) => {
+				if (!engine.wallet) throw new Error('No device connected')
+				const role = params?.role
+				if (!['owner', 'active', 'posting', 'memo'].includes(role)) throw new Error('Unknown Hive key role')
+				const r = await (engine.wallet as any).hiveGetPublicKey({ addressNList: hiveRolePath(role, params?.accountIndex ?? 0), showDisplay: true })
+				if (!r?.publicKey) throw new Error(`hiveGetPublicKey(${role}) returned no key`)
+				return { publicKey: r.publicKey as string }
 			},
 			// Live username availability (format + on-chain), for the onboarding wizard.
 			hiveUsernameAvailable: async (params) => {
