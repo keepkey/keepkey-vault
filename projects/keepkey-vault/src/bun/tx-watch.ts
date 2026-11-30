@@ -12,7 +12,8 @@ import { createChainBackoff, type ChainBackoff } from './chain-backoff'
 
 export type TxWatchDeps = {
   /** Rescan one chain from the indexer; resolves to that chain's rows. `forceRefresh` is false while the chain is
-   *  backing off after a failure, so a struggling provider is not asked to bypass its cache. */
+   *  backing off after a failure, so a struggling provider is not asked to bypass its cache, except for one probe
+   *  after a cached read succeeded. */
   scanChain: (chainId: string, txids?: string[], options?: { forceRefresh?: boolean }) => Promise<RecentActivity[]>
   /** A watched tx just landed in a block — the chain's balance moved. */
   onConfirmed: (chainId: string, txid: string) => void
@@ -43,9 +44,12 @@ export function createTxWatch(deps: TxWatchDeps) {
   const now = deps.now ?? Date.now
   const log = deps.log ?? ((message: string) => console.warn(message))
   // A chain whose rescan failed waits longer each time (KEEPKEY-207, same delays as KEEPKEY-109's refresh backoff)
-  // instead of being asked again every minute; one success resets it.
+  // instead of being asked again every minute; only a forced (cache-bypassing) success resets it.
   const backoff = deps.backoff ?? createChainBackoff()
   const failingSince = new Map<string, number>() // chainId → start of its current failure sequence
+  // Backing-off chains whose last scan succeeded from cache: their next scan is a forced probe. A cached answer
+  // does not prove the provider is back, so it must not end the failure sequence on its own.
+  const probe = new Set<string>()
   const watched = new Map<string, Watched>() // `${chainId}:${txid}`
   const timers = new Map<string, { timer: unknown; due: number }>() // one queued scan per chain
   const running = new Set<string>()
@@ -72,7 +76,8 @@ export function createTxWatch(deps: TxWatchDeps) {
     return scans === Infinity ? null : RESCAN_DELAYS_MS[Math.min(scans, RESCAN_DELAYS_MS.length - 1)]
   }
 
-  function settle(chainId: string, rows: RecentActivity[] | null): void {
+  /** `verified` = a forced scan: only then can an unseen tx be given up on (a cached page can lack it). */
+  function settle(chainId: string, rows: RecentActivity[] | null, verified: boolean): void {
     const byTxid = new Map((rows || []).filter(r => r.txid).map(r => [r.txid!, r]))
     const t = now()
     for (const [key, w] of watched) {
@@ -90,7 +95,7 @@ export function createTxWatch(deps: TxWatchDeps) {
         }
         if (confs === undefined || confs >= deps.requiredConfs(row)) { watched.delete(key); continue }
       }
-      if (t - w.since > (w.seen ? MAX_WATCH_MS : UNSEEN_GIVE_UP_MS) || t - w.added > MAX_WATCH_MS) watched.delete(key)
+      if ((verified && t - w.since > (w.seen ? MAX_WATCH_MS : UNSEEN_GIVE_UP_MS)) || t - w.added > MAX_WATCH_MS) watched.delete(key)
     }
   }
 
@@ -105,13 +110,17 @@ export function createTxWatch(deps: TxWatchDeps) {
       failingSince.set(chainId, t)
       log(`[tx-watch] ${chainId} rescan failed, retrying with backoff: ${error?.message || error}`)
     }
-    for (const [key, w] of watched) if (w.chainId === chainId && t - w.added > MAX_WATCH_MS) watched.delete(key)
+    let stopped = false
+    for (const [key, w] of watched) if (w.chainId === chainId && t - w.added > MAX_WATCH_MS) { watched.delete(key); stopped = true }
     const normal = nextDelay(chainId)
     if (normal === null) {
       // The hard stop ended the chain's last watch: nothing is scheduled any more, so forget the failure sequence.
       // A tx watched later starts fresh instead of at the longest delay with hours of "outage" added to its clock.
-      backoff.succeed(chainId)
-      failingSince.delete(chainId)
+      // A poke() scan of a chain with no watch keeps it, so the next push waits for the backoff too.
+      if (stopped) {
+        backoff.succeed(chainId)
+        failingSince.delete(chainId)
+      }
       return null
     }
     return Math.max(normal, delay)
@@ -124,8 +133,9 @@ export function createTxWatch(deps: TxWatchDeps) {
     const failures = backoff.failures(chainId)
     failingSince.delete(chainId)
     backoff.succeed(chainId)
-    const outage = now() - started
-    for (const w of watched.values()) if (w.chainId === chainId) w.since += outage
+    const t = now()
+    // Only the part of the outage a watch lived through: a tx added mid-outage is not credited for earlier time.
+    for (const w of watched.values()) if (w.chainId === chainId) w.since += t - Math.max(started, w.added)
     log(`[tx-watch] ${chainId} rescan recovered after ${failures} failure(s)`)
   }
 
@@ -135,9 +145,10 @@ export function createTxWatch(deps: TxWatchDeps) {
     const gen = generation
     let rows: RecentActivity[] | null = null
     let error: unknown = null
+    const forceRefresh = backoff.failures(chainId) === 0 || probe.has(chainId)
     try {
       rows = await deps.scanChain(chainId, [...watched.values()].filter(row=>row.chainId===chainId).map(row=>row.txid),
-        { forceRefresh: backoff.failures(chainId) === 0 })
+        { forceRefresh })
     } catch (e: any) {
       error = e ?? new Error('rescan failed')
     } finally {
@@ -154,14 +165,20 @@ export function createTxWatch(deps: TxWatchDeps) {
     if (error !== null) {
       // A rerun asked for while this scan was failing waits for the backoff too.
       rerun.delete(chainId)
+      probe.delete(chainId)
       const delay = onFailed(chainId, error)
       if (delay !== null) schedule(chainId, delay)
       return
     }
-    onRecovered(chainId)
-    settle(chainId, rows)
+    if (forceRefresh) {
+      probe.delete(chainId)
+      onRecovered(chainId)
+    } else {
+      probe.add(chainId) // cached read while backing off: still failing until a forced probe succeeds
+    }
+    settle(chainId, rows, forceRefresh)
     const delay = rerun.delete(chainId) ? 0 : nextDelay(chainId)
-    if (delay !== null) schedule(chainId, delay)
+    if (delay !== null) schedule(chainId, earliest(chainId, delay))
   }
 
   return {
@@ -185,6 +202,7 @@ export function createTxWatch(deps: TxWatchDeps) {
       rerun.clear()
       backoff.clear()
       failingSince.clear()
+      probe.clear()
     },
     size(): number { return watched.size },
   }

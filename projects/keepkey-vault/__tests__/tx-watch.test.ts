@@ -163,18 +163,54 @@ describe('tx-watch', () => {
       expect(await h.tick()).toBe(CHAIN_RETRY_DELAYS_MS[3])
     })
 
-    test('no forced cache bypass while backing off; success brings back the normal pace', async () => {
+    test('no forced cache bypass while backing off; a forced probe success brings back the normal pace', async () => {
       const h = harness(scripted([...down(3), [], [], [row('a', 6)]]))
       h.w.watch('bitcoin', 'a')
       for (let i = 0; i < 3; i++) await h.tick()
-      expect(await h.tick()).toBe(CHAIN_RETRY_DELAYS_MS[2]) // 4th scan succeeds after 30 s
+      expect(await h.tick()).toBe(CHAIN_RETRY_DELAYS_MS[2]) // 4th scan succeeds after 30 s, from cache
       expect(h.forced).toEqual([true, false, false, false])
-      expect(h.logs.at(-1)).toContain('bitcoin rescan recovered after 3 failure(s)')
-      expect(await h.tick()).toBe(RESCAN_DELAYS_MS[1]) // healthy again: the normal ladder, forced again
+      expect(h.logs.some(line => line.includes('recovered'))).toBe(false) // a cached read proves nothing
+      expect(await h.tick()).toBe(CHAIN_RETRY_DELAYS_MS[2]) // still backing off: the forced probe waits too
       expect(h.forced.at(-1)).toBe(true)
-      expect(await h.tick()).toBe(RESCAN_DELAYS_MS[2])
+      expect(h.logs.at(-1)).toContain('bitcoin rescan recovered after 3 failure(s)')
+      expect(await h.tick()).toBe(RESCAN_DELAYS_MS[2]) // healthy again: the normal ladder, forced
+      expect(h.forced.at(-1)).toBe(true)
       expect(h.confirmed).toEqual(['bitcoin:a'])
       expect(h.w.size()).toBe(0)
+    })
+
+    test('cached successes do not reset the backoff while forced reads keep failing', async () => {
+      let providerBack = false
+      const h = harness(async () => {
+        if (h.forced.at(-1) && !providerBack) throw new Error('TRON history failed (429)')
+        return []
+      })
+      h.w.watch('bitcoin', 'a')
+      const waits: number[] = []
+      for (let i = 0; i < 11; i++) waits.push((await h.tick())!)
+      // forced fail / cached ok alternate, and the delay still grows to the cap instead of cycling at 5-15 s
+      expect(waits).toEqual([5_000, 5_000, 15_000, 15_000, 30_000, 30_000, 60_000, 60_000, 60_000, 120_000, 120_000])
+      expect(h.forced).toEqual([true, false, true, false, true, false, true, false, true, false, true])
+      expect(h.logs).toHaveLength(1) // one warning for the whole sequence, no "recovered" in between
+      expect(h.w.size()).toBe(1)
+      providerBack = true
+      await h.tick() // cached
+      await h.tick() // forced probe succeeds
+      expect(h.forced.at(-1)).toBe(true)
+      expect(h.logs.at(-1)).toContain('bitcoin rescan recovered after 6 failure(s)')
+    })
+
+    test('poke() on a chain with no watched tx keeps backing off', async () => {
+      const h = harness(async () => { throw new Error('TRON history failed (429)') })
+      const waits: number[] = []
+      for (let i = 0; i < 4; i++) {
+        h.w.poke('bitcoin')
+        waits.push((await h.tick())!)
+        expect(await h.tick()).toBeNull() // no watch: a failed poke schedules no retry of its own
+      }
+      expect(waits).toEqual([RESCAN_DELAYS_MS[0], ...CHAIN_RETRY_DELAYS_MS.slice(0, 3)])
+      expect(h.forced).toEqual([true, false, false, false]) // only the first push bypassed the cache
+      expect(h.logs).toHaveLength(1)
     })
 
     test('an outage does not use up the time to see an unseen tx', async () => {
@@ -182,11 +218,29 @@ describe('tx-watch', () => {
       h.w.watch('bitcoin', 'a')
       await h.tick()                  // fails at 5 s
       h.advance(UNSEEN_GIVE_UP_MS)    // provider down for 15 min
-      await h.tick()                  // first good scan: not seen yet, but the outage did not count
+      await h.tick()                  // first good scan, from cache: settles no give-up
+      expect(h.w.size()).toBe(1)
+      await h.tick()                  // forced probe: recovered, not seen yet, but the outage did not count
+      expect(h.forced.at(-1)).toBe(true)
       expect(h.w.size()).toBe(1)
       h.advance(UNSEEN_GIVE_UP_MS)    // 15 min of healthy scans without seeing it
       await h.tick()
       expect(h.w.size()).toBe(0)
+    })
+
+    test('a tx watched mid-outage is credited only for the outage it lived through', async () => {
+      const h = harness(scripted([down(1)[0], [row('a', 0)], [row('a', 0)]]))
+      h.w.watch('bitcoin', 'a')          // seen early: only the 3 h limit applies to it
+      await h.tick()                     // fails at 5 s
+      h.advance(10 * 60_000)             // 10 min outage before the next tx
+      h.w.watch('bitcoin', 'b')          // never shows up
+      await h.tick()                     // cached ok
+      await h.tick()                     // forced probe ok: recovered
+      expect(h.logs.at(-1)).toContain('recovered')
+      expect(h.w.size()).toBe(2)
+      h.advance(UNSEEN_GIVE_UP_MS + 1_000) // 15 min of healthy scans after the outage b lived through
+      await h.tick()
+      expect(h.w.size()).toBe(1)         // b gave up; it was not also credited the 10 min of outage before it existed
     })
 
     test('a chain that never recovers stops being watched after the 3 h hard stop', async () => {
