@@ -4,6 +4,8 @@ import { Box, Flex, Text, Button, Spinner, IconButton, Input } from "@chakra-ui/
 import { FaCopy, FaCheck, FaTimes, FaChevronDown, FaChevronUp, FaExternalLinkAlt } from "react-icons/fa"
 import { rpcRequest } from "../lib/rpc"
 import { CHAINS } from "../../shared/chains"
+import { HiveSelfServe, type HiveSelfServeMode } from "./HiveSelfServe"
+import { classifyHiveSponsorConflict, offersExistingAccount, type HiveSponsorConflict } from "../lib/hive-sponsor-conflict"
 
 // One explorer for Hive, from the chain config (no hard-coded host).
 const hiveTxUrl = (txid: string) =>
@@ -38,8 +40,6 @@ function Confetti() {
 	)
 }
 type Avail = { success: boolean; available: boolean; reason?: string }
-/** Pioneer's 409 text when the ETH address already claimed its account. */
-const HIVE_ETH_ALREADY_SPONSORED = 'This ETH address already has a sponsored Hive account'
 
 type CreateResp = { status: number; success?: boolean; txid?: string; username?: string; error?: string; retryAfter?: number }
 
@@ -158,7 +158,7 @@ export function HiveAccountPanel({ activeKey, color, loading, deriveError, onRet
 		</Box>
 	)
 
-	return <HiveOnboardWizard color={color} activeKey={activeKey} onCreated={refresh} />
+	return <HiveOnboardWizard key={activeKey} color={color} activeKey={activeKey} onCreated={refresh} />
 }
 
 function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; activeKey: string; onCreated: () => void }) {
@@ -173,6 +173,15 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 	const [checking, setChecking] = useState(false)
 	const [creating, setCreating] = useState(false)
 	const [error, setError] = useState<string | null>(null)
+	// A sponsor limit (409) other than a taken name. Kept apart from `error` so
+	// the copy is translated and can carry the "use an existing account" exit.
+	const [conflict, setConflict] = useState<Exclude<HiveSponsorConflict, "name-taken"> | null>(null)
+	// "Use it with your KeepKey" in the conflict copy jumps straight to path B.
+	const [selfServeMode, setSelfServeMode] = useState<HiveSelfServeMode>("choose")
+	// Any sponsor refusal (409 of any kind, 401/403/503/400, or an error) offers
+	// the self-serve path (KEEPKEY-187) so the user is never stuck. Sticky for
+	// the session: renaming the input must not hide a path already opened.
+	const [selfServe, setSelfServe] = useState(false)
 	const [needsFunding, setNeedsFunding] = useState<string | null>(null) // 0x ETH address to fund, or null
 	const [created, setCreated] = useState<{ name: string; txid?: string } | null>(null)
 	const [viewing, setViewing] = useState(false)        // "View account" lookup in flight
@@ -186,7 +195,7 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 
 	// Debounced availability check as the user types.
 	useEffect(() => {
-		setAvail(null); setError(null)
+		setAvail(null); setError(null); setConflict(null)
 		if (debounce.current) clearTimeout(debounce.current)
 		const name = username.trim().toLowerCase()
 		latestName.current = name
@@ -225,7 +234,7 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 	const create = async () => {
 		const name = username.trim().toLowerCase()
 		if (!name || avail?.available !== true || avail.name !== name || creating) return
-		setCreating(true); setError(null); setNeedsFunding(null)
+		setCreating(true); setError(null); setConflict(null); setNeedsFunding(null)
 		try {
 			const r = await rpcRequest<CreateResp>("hiveCreateAccount", { username: name }, 120000)
 			if (r.status === 200 && (r.success || r.txid)) {
@@ -243,6 +252,7 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 				poll(2500)
 				return
 			}
+			setSelfServe(true)
 			// 403: ETH gate — the device's ETH address must hold mainnet ETH (one
 			// sponsored account per funded address). Show a dedicated fund-me screen.
 			if (r.status === 403) {
@@ -250,13 +260,14 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 					.then(s => setNeedsFunding(s.addresses.find(a => a.addressIndex === 0)?.address ?? ""))
 					.catch(() => setNeedsFunding(""))
 			}
-			// 409 is overloaded: either the username was just taken, or this ETH
-			// address already claimed its one sponsored account. Pioneer sends no
-			// code, so match its exact ETH-gate sentence (hive.controller.ts); a loose
-			// /eth/ test read a taken name like "seth" as the ETH gate.
+			// 409 is overloaded: the name was just taken, this KeepKey's ETH address
+			// already claimed its sponsored account, or this vault installation
+			// (Pioneer "client") already sponsored one. Only the server's prose tells
+			// them apart — see hive-sponsor-conflict.ts.
 			else if (r.status === 409) {
-				if (r.error === HIVE_ETH_ALREADY_SPONSORED) setError("This device already has a sponsored Hive account.")
-				else { setError("That name was just taken — pick another."); setAvail({ success: true, available: false, reason: "taken", name }) }
+				const kind = classifyHiveSponsorConflict(r.error)
+				if (kind === "name-taken") { setError("That name was just taken — pick another."); setAvail({ success: true, available: false, reason: "taken", name }) }
+				else setConflict(kind)
 			}
 			else if (r.status === 401) setError("Device confirmation didn't verify. Try again.")
 			else if (r.status === 503) setError(`Sponsor is busy. Try again in ${r.retryAfter ?? 60}s.`)
@@ -267,6 +278,7 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 			// bare "device or network error" here masked a missing hdwallet binding
 			// (wallet.hiveSignAccountCreate is not a function) and sent us hunting Pioneer.
 			const m = (e as any)?.message
+			setSelfServe(true)
 			setError(m ? `Account creation failed — ${m}` : "Account creation failed — device or network error.")
 		} finally { setCreating(false) }
 	}
@@ -290,6 +302,7 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 			) : <Text fontSize="11px" color="var(--text-3)" mt="3">{uiText("Open the Ethereum asset to view your receive address.")}</Text>}
 			<Button mt="4" w="100%" bg={color} color="white" _hover={{ filter: "brightness(1.1)" }}
 				onClick={() => setNeedsFunding(null)}>{uiText("I've funded it — retry")}</Button>
+			<HiveSelfServe keys={keys} activeKey={activeKey} initialName={name} onResolved={onCreated} />
 		</Box>
 	)
 
@@ -338,6 +351,23 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 				{creating ? <><Spinner size="sm" mr="2" />{" "}{uiText("Confirm on your device…")}</> : uiText("Create account")}
 			</Button>
 			{error && <Text fontSize="11px" color="#F87171" mt="2" textAlign="center">{error}</Text>}
+			{conflict && (
+				<Box mt="3" p="3" borderRadius="md" bg="var(--surface-1)" data-hive-conflict={conflict}>
+					<Text fontSize="12px" color="var(--text-1)" lineHeight="1.5">
+						{conflict === "eth-address" ? uiText("This KeepKey's Ethereum address already claimed its free Hive account. KeepKey sponsors one account per ETH address.")
+							: conflict === "client" ? uiText("This copy of KeepKey Desktop already created its free Hive account. KeepKey sponsors one account per installation, even with a different KeepKey.")
+							: uiText("A free Hive account was already claimed, either by this KeepKey's Ethereum address or by this copy of KeepKey Desktop. KeepKey sponsors one account per ETH address and one per installation.")}
+					</Text>
+					{offersExistingAccount(conflict) && (<>
+						<Text fontSize="12px" fontWeight="600" color="var(--text-0)" mt="3">{uiText("Already have a Hive account?")}</Text>
+						<Button mt="2" w="100%" size="sm" variant="outline" data-hive-use-existing onClick={() => { setSelfServe(true); setSelfServeMode("bring") }}>
+							{uiText("Use it with your KeepKey")}
+						</Button>
+					</>)}
+				</Box>
+			)}
+
+			{selfServe && <HiveSelfServe key={selfServeMode} initialMode={selfServeMode} keys={keys} activeKey={activeKey} initialName={name} onResolved={onCreated} />}
 
 			<Flex mt="3" align="center" gap="1.5" cursor="pointer" onClick={() => setShowKeys(s => !s)}>
 				<Box as={showKeys ? FaChevronUp : FaChevronDown} fontSize="9px" color="var(--text-3)" />

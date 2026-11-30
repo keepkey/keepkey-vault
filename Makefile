@@ -501,6 +501,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test src/bun/passkeys.test.ts src/bun/passkeys-manage.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/pt-keepkey-gender.test.ts
 	cd $(PROJECT_DIR) && bun test src/shared/utxoPreview.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/hive-onboarding.test.ts __tests__/hive-sponsor-conflict.test.ts
 	cd $(PROJECT_DIR) && bun test src/shared/spamFilter.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/token-names.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/nfts.test.ts
