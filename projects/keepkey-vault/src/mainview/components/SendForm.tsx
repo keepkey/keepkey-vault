@@ -6,6 +6,7 @@ import { Box, Flex, Text, VStack, Button, Input, Spinner } from "@chakra-ui/reac
 import { rpcRequest } from "../lib/rpc"
 import { playSent } from "../lib/sounds"
 import { formatBalance } from "../lib/formatting"
+import { deviceAmountText } from "../../shared/device-amount"
 import { describeSigningError } from "../lib/signing-errors"
 import { cancelDeviceSigning, signOnDevice } from "../lib/device-signing"
 import { useFiat } from "../lib/fiat-context"
@@ -331,6 +332,10 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 			if (!out || !/^\d+$/.test(String(out.amount))) return null
 			const [whole, fraction = ''] = baseUnitsToDecimalString(BigInt(out.amount), chain.decimals).split('.')
 			return chain.decimals > 0 ? `${whole}.${fraction.padEnd(chain.decimals, '0')}` : whole
+		}
+		// TON: the nanoTON amount the backend built from the live balance minus the fee reserve.
+		if (chain.chainFamily === 'ton') {
+			return /^\d+$/.test(String(tx?.amount ?? '')) ? baseUnitsToDecimalString(BigInt(tx.amount), chain.decimals) : null
 		}
 		if (chain.chainFamily !== 'evm' || !tx) return null
 		try {
@@ -664,6 +669,10 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 	// Fee > 25% of what is sent. Token amounts are in other units, so compare in USD
 	// (only when both prices are known; never claim it without them).
 	const reviewAmount = currentSigningContext?.isMax ? maxSentAmount : currentSigningContext?.amount
+	// The review amount in the KeepKey's own format, only where the firmware's text is known.
+	const deviceReviewAmount = reviewAmount && currentSigningContext
+		? deviceAmountText(reviewAmount, { chainFamily: chain.chainFamily, chain: chain.id, decimals: currentSigningContext.isTokenSend ? Number(token?.decimals ?? chain.decimals) : chain.decimals, isToken: currentSigningContext.isTokenSend, symbol: currentSigningContext.displaySymbol, chainId: chain.chainId })
+		: null
 	const nativeUnitPrice = balance?.nativeBalanceUsd && parseFloat(balance.balance) > 0 ? balance.nativeBalanceUsd / parseFloat(balance.balance) : 0
 	// The fee is paid in the native asset: priced with the same native price as the warning below.
 	const feeLabelUsd = buildResult ? feeFiatLabel(feeUsdFromNative(buildResult.fee, nativeUnitPrice), fmtCompact) : ''
@@ -1125,11 +1134,19 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 							<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" flex="1" minW="0" ml="3" textAlign="right" wordBreak="break-all">{currentSigningContext.recipient}</Text>
 						</Flex>
 						<Flex justify="space-between" mb="1">
-							<Text fontSize="xs" color="kk.textSecondary">{t("amount")}</Text>
+							{/* KEEPKEY-126: claim the KeepKey's text only when it is known to be what the device prints. */}
+							<Text fontSize="xs" color="kk.textSecondary" data-send-review-amount-label>{deviceReviewAmount ? t("amountOnDevice") : t("amount")}</Text>
 							<Flex direction="column" align="flex-end">
-								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" title={currentSigningContext.isMax && maxSentAmount ? maxSentAmount : undefined}>{currentSigningContext.isMax ? (maxSentAmount ? formatBalance(maxSentAmount) : 'MAX') : currentSigningContext.amount} {currentSigningContext.displaySymbol}</Text>
-								{!isMax && amountUsdPreview !== null && (
-									<Text fontSize="10px" fontFamily="mono" color="kk.textMuted">{fmtCompact(amountUsdPreview)}</Text>
+								{/* The device's text where known, else the exact amount; below, rounded like the balance (and its fiat value). */}
+								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" data-send-review-amount>
+									{reviewAmount
+										? deviceReviewAmount ?? `${reviewAmount} ${currentSigningContext.displaySymbol}`
+										: `MAX ${currentSigningContext.displaySymbol}`}
+								</Text>
+								{reviewAmount && (
+									<Text fontSize="10px" fontFamily="mono" color="kk.textMuted" data-send-review-approx>
+										≈ {formatBalance(reviewAmount)} {currentSigningContext.displaySymbol}{!isMax && amountUsdPreview !== null ? ` · ${fmtCompact(amountUsdPreview)}` : ''}
+									</Text>
 								)}
 							</Flex>
 						</Flex>

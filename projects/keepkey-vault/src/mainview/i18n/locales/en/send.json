@@ -10,6 +10,7 @@
 	"ownWalletNote": "This address belongs to your wallet. You are moving funds between your own accounts.",
 	"scanQrCode": "Scan QR code",
 	"amount": "Amount",
+	"amountOnDevice": "Amount on your KeepKey",
 	"amountPlaceholder": "0.00",
 	"max": "Max",
 	"memoLabel": "Memo / Destination Tag",

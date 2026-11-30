@@ -6,6 +6,7 @@
 	"addressPlaceholder": "Adres",
 	"scanQrCode": "QR kodunu tara",
 	"amount": "Miktar",
+	"amountOnDevice": "KeepKey'inizdeki miktar",
 	"amountPlaceholder": "0,00",
 	"max": "Maks.",
 	"memoLabel": "Not / Hedef Etiketi",

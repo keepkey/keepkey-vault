@@ -6,6 +6,7 @@
 	"addressPlaceholder": "Adres",
 	"scanQrCode": "Skanuj kod QR",
 	"amount": "Kwota",
+	"amountOnDevice": "Kwota na KeepKey",
 	"amountPlaceholder": "0,00",
 	"max": "Maks.",
 	"memoLabel": "Notatka / Tag docelowy",

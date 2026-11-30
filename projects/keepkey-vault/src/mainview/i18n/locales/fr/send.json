@@ -6,6 +6,7 @@
 	"addressPlaceholder": "Adresse",
 	"scanQrCode": "Scanner le code QR",
 	"amount": "Montant",
+	"amountOnDevice": "Montant sur votre KeepKey",
 	"amountPlaceholder": "0,00",
 	"max": "Max",
 	"memoLabel": "Mémo / Étiquette de destination",

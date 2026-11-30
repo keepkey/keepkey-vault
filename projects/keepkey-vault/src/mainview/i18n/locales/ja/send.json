@@ -6,6 +6,7 @@
 	"addressPlaceholder": "アドレス",
 	"scanQrCode": "QRコードをスキャン",
 	"amount": "金額",
+	"amountOnDevice": "KeepKey に表示される金額",
 	"amountPlaceholder": "0.00",
 	"max": "最大",
 	"memoLabel": "メモ / 宛先タグ",

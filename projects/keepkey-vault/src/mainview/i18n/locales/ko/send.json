@@ -6,6 +6,7 @@
 	"addressPlaceholder": "주소",
 	"scanQrCode": "QR 코드 스캔",
 	"amount": "금액",
+	"amountOnDevice": "KeepKey에 표시되는 금액",
 	"amountPlaceholder": "0.00",
 	"max": "최대",
 	"memoLabel": "메모 / 목적지 태그",
