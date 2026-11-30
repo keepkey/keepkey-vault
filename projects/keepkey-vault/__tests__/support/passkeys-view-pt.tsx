@@ -100,7 +100,7 @@ out.unexpectedCode = alert()
 
 // Erase all: the confirmation, then the KeepKey declines it.
 await press('Apagar todas as chaves de acesso…')
-out.eraseConfirm = text().includes('Apagar todas as chaves de acesso deste KeepKey?')
+out.eraseConfirm = text().includes('Apagar todas as chaves de acesso desta KeepKey?')
 replies.passkeysReset = fail(passkeyErrorMessage('resetDeclined'))
 await press('Apagar chaves de acesso')
 out.resetDeclined = alert()
