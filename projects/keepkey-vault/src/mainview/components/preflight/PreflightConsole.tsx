@@ -57,6 +57,7 @@ const CSS = `
 .kk-pf-danger .kk-pf-dot { box-shadow: inset 0 0 0 2px var(--rose); }
 .kk-pf-warn .kk-pf-dot { box-shadow: inset 0 0 0 2px var(--gold); }
 .kk-pf-ok .kk-pf-dot { background: var(--teal); } .kk-pf-ok b { color: var(--text-1); font-weight: 500; }
+.kk-pf-info .kk-pf-dot { box-shadow: inset 0 0 0 2px var(--text-2); } .kk-pf-info b { color: var(--text-1); font-weight: 500; }
 .kk-pf-check { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; cursor: pointer; user-select: none; font-size: 12px; font-weight: 600; color: var(--text-0); }
 .kk-pf-check input { margin-top: 2px; accent-color: var(--gold); width: 14px; height: 14px; flex: none; }
 .kk-pf-danger .kk-pf-check input { accent-color: var(--rose); }
@@ -113,7 +114,7 @@ const CSS = `
 .kk-pf-app { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-1); min-width: 0; }
 .kk-pf-appic { width: 26px; height: 26px; border-radius: 8px; background: var(--ink-3); display: grid; place-items: center; font-family: var(--font-mono); font-size: 10px; color: var(--text-1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); flex: none; }
 .kk-pf-acct { display: inline-flex; align-items: center; gap: 10px; font-size: clamp(20px, 2.6vw, 28px); font-weight: 600; letter-spacing: -.02em; min-width: 0; }
-.kk-pf-acct > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kk-pf-acct > span:last-child { overflow-wrap: anywhere; word-break: break-all; } /* full address, wrapped: never ellipsized */
 .kk-pf-lede { margin: 0; font-size: 14.5px; line-height: 1.55; color: var(--text-1); max-width: 46ch; }
 .kk-pf-facts { display: grid; gap: 0; font-size: 12px; }
 .kk-pf-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,.06); }
@@ -132,7 +133,7 @@ export function Beam() {
 	return <span className="kk-pf-beam" aria-hidden="true"><i /><i /><i /></span>
 }
 
-export type PreflightStatus = 'block' | 'danger' | 'warn' | 'ok'
+export type PreflightStatus = 'block' | 'danger' | 'warn' | 'ok' | 'info'
 export interface PreflightRow {
 	key: string
 	status: PreflightStatus
@@ -143,7 +144,7 @@ export interface PreflightRow {
 	/** Extra data-* attributes for the row (test and automation hooks). */
 	attrs?: Record<string, string>
 }
-const ORDER: Record<PreflightStatus, number> = { block: 0, danger: 1, warn: 2, ok: 3 }
+const ORDER: Record<PreflightStatus, number> = { block: 0, danger: 1, warn: 2, ok: 3, info: 4 }
 
 /** Checklist, most severe first; each row carries exactly one status mark. */
 export function PreflightList({ rows, label }: { rows: PreflightRow[]; label?: string }) {

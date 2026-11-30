@@ -1229,7 +1229,6 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		? CHAINS.find(c => c.chainFamily === 'evm' && c.chainId !== undefined && Number(c.chainId) === Number(request.chainId))
 		: CHAINS.find(c => c.id === chainKey || c.symbol.toLowerCase() === chainKey || c.coin.toLowerCase() === chainKey)
 			?? (utxo ? CHAINS.find(c => c.symbol.toUpperCase() === utxo.coin.toUpperCase() || c.coin === utxo.coin) : undefined)
-	const shortAccount = account && account.length > 22 ? `${account.slice(0, 8)}…${account.slice(-6)}` : account
 	const consoleBox = { width: 'min(1080px, 95vw)', maxHeight: '92vh', animation: 'signingCardIn 0.18s ease-out' }
 	const whoLine = (
 		<div className="kk-pf-vers kk-pf-who" aria-label={uiText("From {{from}} to {{to}}", { from: safeAppName, to: account || networkName || '' })}>
@@ -1237,7 +1236,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 			<Beam />
 			<span className="kk-pf-acct" title={account}>
 				<ChainNode chainId={chainDef?.id} glyph="network" />
-				<span>{shortAccount || chainDef?.coin || networkName}</span>
+				<span>{account || chainDef?.coin || networkName}</span>
 			</span>
 		</div>
 	)
@@ -1289,14 +1288,19 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	// ── Approve phase ─────────────────────────────────────────────────
 	// One status mark per row. "No funds move" comes only from the request
 	// type (signing-review-guide), never from the requesting app; "Paired app"
-	// only when the backend vouched for the pairing token.
+	// (neutral) only when the backend vouched for the pairing token.
 	const preflight: PreflightRow[] = []
 	if (firmwareCannotSign) preflight.push({ key: 'fw', status: 'block', tag: uiText("blocks"), title: t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this") })
 	if (advancedModeBlocked) preflight.push({ key: 'adv', status: 'block', tag: uiText("blocks"), title: t("signing.turnOnAdvancedMode", "Turn on Advanced Mode"), detail: t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") })
 	if (blindSigningConsentBlocked) preflight.push({ key: 'consent', status: 'block', tag: uiText("blocks"), title: t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve") })
 	guide.warnings.forEach((w, i) => preflight.push({ key: `w${i}`, status: 'warn', title: uiText(w), attrs: { 'data-review-warning': '' } }))
 	if (guide.noFundsMove) preflight.push({ key: 'funds', status: 'ok', title: uiText("No funds move now"), detail: uiText("A message signature, not a transaction.") })
-	if (request.appPaired) preflight.push({ key: 'paired', status: 'ok', title: uiText("Paired app"), detail: uiText("{{app}}, approved on this computer.", { app: safeAppName }) })
+	// The app name is self-declared; the origin is what the browser reported when it paired. Neutral, not a check.
+	if (request.appPaired) preflight.push({ key: 'paired', status: 'info', title: uiText("Paired app"), detail: request.appOrigin === undefined
+		? uiText("Calls itself {{app}}, origin unknown.", { app: safeAppName })
+		: request.appOrigin
+			? uiText("Calls itself {{app}}, paired from {{origin}}.", { app: safeAppName, origin: request.appOrigin })
+			: uiText("Calls itself {{app}}, paired from a local app (no web origin).", { app: safeAppName }) })
 
 	return (
 		<Box
@@ -1481,7 +1485,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					{utxo && (
 						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
 							<Text fontSize="xs" fontWeight="700" color="white">{utxo.coin}{" "}{uiText("transaction")}</Text>
-							{utxo.sends.map((send, index) => <Box key={index}><Row label={`Send ${index + 1}`} value={send.amount} /><Row label={uiText("To")} value={send.address} /></Box>)}
+							{utxo.sends.map((send, index) => <Box key={index}><Row label={send.unverified ? `Send ${index + 1} (unverified)` : `Send ${index + 1}`} value={send.amount} /><Row label={uiText("To")} value={send.address} /></Box>)}
 							{utxo.change.map((amount, index) => <Row key={index} label={`Change ${index + 1}`} value={amount} />)}
 							<Row label={uiText("Network fee")} value={utxo.fee} />
 							{utxo.swap && <><Row label={uiText("Memo output asset")} value={utxo.swap.asset} /><Row label={uiText("Memo destination")} value={utxo.swap.destination} /><Row label={uiText("Memo minimum")} value={utxo.swap.minimum} /><Row label={uiText("Memo affiliate fee")} value={utxo.swap.affiliate} /></>}

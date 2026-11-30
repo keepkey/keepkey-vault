@@ -40,6 +40,7 @@ function Confetti() {
 	)
 }
 type Avail = { success: boolean; available: boolean; reason?: string }
+
 type CreateResp = { status: number; success?: boolean; txid?: string; username?: string; error?: string; retryAfter?: number }
 
 // Chakra's bare `variant="outline"` resolves to the gray palette's light-mode
@@ -61,8 +62,8 @@ function KeyRow({ label, value }: { label: string; value: string }) {
 	const [copied, setCopied] = useState(false)
 	return (
 		<Flex justify="space-between" align="center" py="1.5">
-			<Text fontSize="11px" color="var(--text-3)" textTransform="uppercase" w="62px" flexShrink="0">{label}</Text>
-			<Text fontSize="11px" fontFamily="mono" color="var(--text-2)" flex="1" mx="2" truncate>{value}</Text>
+			<Text fontSize="11px" color="var(--text-3)" textTransform="uppercase" minW="62px" whiteSpace="nowrap" flexShrink="0">{label}</Text>
+			<Text fontSize="11px" fontFamily="mono" color="var(--text-2)" flex="1" mx="2" minW="0" wordBreak="break-all">{value}</Text>
 			<IconButton aria-label={`copy ${label} key`} size="xs" variant="ghost" flexShrink="0"
 				onClick={() => { navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1200) }}>
 				<Box as={copied ? FaCheck : FaCopy} fontSize="11px" color={copied ? "#34D399" : "var(--text-3)"} />
@@ -99,6 +100,10 @@ export function HiveAccountPanel({ activeKey, color, loading, deriveError, onRet
 	// On a refreshNonce refetch over a displayed account, a transient failure or
 	// flaky noAccount must not tear down good data (error card / onboarding
 	// wizard replacing real balances) — only downgrade when nothing is shown yet.
+	// A different key (device swap, new seed, passphrase) is a different wallet:
+	// drop the previous account so its name and balance never show for this key.
+	// The refresh effect below keeps "has" sticky only across refreshes of the same key.
+	useEffect(() => { setAccount(null); setState("loading") }, [activeKey])
 	useEffect(() => { let c = false; if (activeKey) { rpcRequest<AccountResp>("hiveGetAccount", { pubkey: activeKey }, 15000).then(r => { if (c) return; if (r.account) { setAccount(r.account); setState("has") } else setState(s => s === "has" ? s : "none") }).catch(() => { if (!c) setState(s => s === "has" ? s : "error") }) } return () => { c = true } }, [activeKey, refreshNonce])
 
 	// No active key yet: distinguish a failed/absent derivation (actionable) from

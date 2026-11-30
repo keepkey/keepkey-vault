@@ -327,3 +327,7 @@ export function versionCompare(a: string, b: string): number {
 /** Monero receiving preview requires the setting and firmware 7.17 or newer. Signing additionally requires its device capability. */
 export const MONERO_MIN_FIRMWARE = '7.17.0'
 export const firmwareSupportsMonero = (version?: string | null): boolean => !!version && versionCompare(version, MONERO_MIN_FIRMWARE) >= 0
+
+/** HiveSignMessage and HiveSignOperations first ship in firmware 7.17.0; 7.15 and 7.16 answer "Unknown message". */
+export const HIVE_OPERATIONS_MIN_FIRMWARE = '7.17.0'
+export const firmwareSupportsHiveOperations = (version?: string | null): boolean => !!version && versionCompare(version, HIVE_OPERATIONS_MIN_FIRMWARE) >= 0

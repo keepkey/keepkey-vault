@@ -18,7 +18,6 @@ type Registry = {
   bankId: string
   algorithm: typeof PASSWORD_BANK_ALGORITHM
   revision: number
-  backedUpRevision: number
   nextSlot: number
   ready: number[]
   profiles: StoredPasswordProfile[]
@@ -172,11 +171,25 @@ export class PasswordBank {
       return createHash('sha256').update(`keepkey-password-bank/v1/${slot === undefined ? 'metadata' : 'password'}`).update(raw).digest()
     } finally { raw.fill(0) }
   }
+  /** New banks take their id from the device-derived wallet selector (the
+   * part after the device id), so the seed alone rebuilds them on any KeepKey
+   * without another device request. Unscoped banks keep a random id. */
+  private newBankId(): string {
+    const scope = this.deps.walletScope?.()
+    const selector = scope?.slice(scope.lastIndexOf(':') + 1)
+    return selector ? createHash('sha256').update('keepkey-password-bank/v1/bank-id').update(selector).digest().subarray(0, 16).toString('hex')
+      : randomBytes(16).toString('hex')
+  }
+  /** The encrypted bank as a restorable file. Same format as the database copy. */
+  backup(): string {
+    return JSON.stringify(this.seal(this.active()))
+  }
   private seal(registry: Registry, key = this.key!): PasswordBankBackup {
     const iv = randomBytes(12)
     const cipher = createCipheriv('aes-256-gcm', new Uint8Array(key), new Uint8Array(iv))
     cipher.setAAD(new TextEncoder().encode(`keepkey-password-bank/${registry.version}/${registry.bankId}`))
-    const plaintext = Buffer.from(JSON.stringify(registry))
+    // Earlier Vault versions expect this field in both envelope versions.
+    const plaintext = Buffer.from(JSON.stringify({ backedUpRevision: -1, ...registry }))
     try {
       const ciphertext = Buffer.concat([new Uint8Array(cipher.update(new Uint8Array(plaintext))), new Uint8Array(cipher.final())])
       return { format: 'keepkey-password-bank', version: registry.version, bankId: registry.bankId, iv: iv.toString('base64'), ciphertext: ciphertext.toString('base64'), tag: cipher.getAuthTag().toString('base64') }
@@ -199,7 +212,7 @@ export class PasswordBank {
     catch { throw new Error('This encrypted bank could not be verified for the current KeepKey wallet.') }
     try {
       const r = JSON.parse(plain.toString('utf8')) as Registry
-      if (r.version !== b.version || r.bankId !== b.bankId || r.algorithm !== PASSWORD_BANK_ALGORITHM || !Number.isSafeInteger(r.revision) || r.revision < 0 || !Number.isSafeInteger(r.backedUpRevision) || r.backedUpRevision > r.revision || !Number.isSafeInteger(r.nextSlot) || r.nextSlot < 0 || r.nextSlot > MAX_SLOTS || !Array.isArray(r.profiles) || !Array.isArray(r.ready) || r.profiles.length > MAX_SLOTS) throw new Error('Invalid password-bank registry')
+      if (r.version !== b.version || r.bankId !== b.bankId || r.algorithm !== PASSWORD_BANK_ALGORITHM || !Number.isSafeInteger(r.revision) || r.revision < 0 || !Number.isSafeInteger(r.nextSlot) || r.nextSlot < 0 || r.nextSlot > MAX_SLOTS || !Array.isArray(r.profiles) || !Array.isArray(r.ready) || r.profiles.length > MAX_SLOTS) throw new Error('Invalid password-bank registry')
       if (r.version === 2) {
         if (!Number.isSafeInteger(r.symbolFromSlot) || r.symbolFromSlot < 0 || r.symbolFromSlot >= r.nextSlot) throw new Error('Invalid password format boundary')
       } else if (r.symbolFromSlot !== undefined) throw new Error('Invalid password format boundary')
@@ -215,6 +228,13 @@ export class PasswordBank {
         ids.add(p.id); use(p.slot)
         if (p.pendingSlot !== undefined) use(p.pendingSlot)
         if ((p.rotationState === 'active') !== (p.pendingSlot === undefined)) throw new Error('Invalid rotation journal')
+        // Entries left mid-change by the retired step-by-step flow: a submitted
+        // password may already be on the website, so it becomes the saved one;
+        // a prepared one was never used and goes back to unused.
+        if (p.pendingSlot !== undefined) {
+          if (p.rotationState === 'submitted') { p.slot = p.pendingSlot; p.changedAt ??= p.createdAt }
+          delete p.pendingSlot; p.rotationState = 'active'
+        }
       }
       return r
     } finally { plain.fill(0) }
@@ -242,18 +262,17 @@ export class PasswordBank {
       profiles: r.profiles.map(({ riskFindings: _riskFindings, ...profile }) => ({
         ...profile,
         cachedUntil: this.cache.get(profile.slot)?.expiresAt,
-        pendingCachedUntil: profile.pendingSlot === undefined ? undefined : this.cache.get(profile.pendingSlot)?.expiresAt,
-        due: !profile.changedAt || this.now() >= profile.changedAt + profile.reviewDays * 86400000,
+        due: this.now() >= (profile.changedAt ?? profile.createdAt) + profile.reviewDays * 86400000,
       })),
       readySlots: r.ready.map(slot => ({
         slot, symbolFormat: usesSymbolFormat(r, slot), cachedUntil: this.cache.get(slot)?.expiresAt,
       })),
-      backupRequired: r.backedUpRevision !== r.revision, revision: r.revision,
+      revision: r.revision,
     }
   }
   private empty(enabled: boolean): PasswordBankView {
     const setting = enabled ? this.bankSetting() : null
-    return { enabled, exists: !!setting && !!this.deps.read(setting), walletPending: enabled && !setting, unlocked: false, algorithm: PASSWORD_BANK_ALGORITHM, profiles: [], readySlots: [], backupRequired: false, revision: 0 }
+    return { enabled, exists: !!setting && !!this.deps.read(setting), walletPending: enabled && !setting, unlocked: false, algorithm: PASSWORD_BANK_ALGORITHM, profiles: [], readySlots: [], revision: 0 }
   }
   async unlock(create = false, importJson?: string, recoverLegacy = false) {
     return this.exclusive(async () => {
@@ -283,11 +302,12 @@ export class PasswordBank {
         }
         const saved = stored ?? legacy
         const backup = imported ?? (saved ? this.parseBackup(saved) : null)
-        const bankId = backup?.bankId || randomBytes(16).toString('hex')
         const device = this.deps.device()
+        // New banks take their id from the device so the seed alone rebuilds them.
+        const bankId = backup?.bankId || this.newBankId()
         const key = await this.derive(bankId)
         try {
-          const registry = backup ? this.open(backup, key) : { version: 1 as const, bankId, algorithm: PASSWORD_BANK_ALGORITHM, revision: 0, backedUpRevision: -1, nextSlot: 0, ready: [], profiles: [] }
+          const registry = backup ? this.open(backup, key) : { version: 1 as const, bankId, algorithm: PASSWORD_BANK_ALGORITHM, revision: 0, nextSlot: 0, ready: [], profiles: [] }
           if (this.bankSetting() !== setting) throw new Error('KeepKey wallet changed during password bank unlock. Try again.')
           this.saveRegistry(setting, JSON.stringify(this.seal(registry, key)), stored)
           this.registrySetting = setting
@@ -341,63 +361,31 @@ export class PasswordBank {
     this.commit(r)
     return this.view()
   }
-  async rehydrate(id: string, pending: boolean, ttlMinutes: number) {
+  async rehydrate(id: string, ttlMinutes: number) {
     return this.exclusive(async () => {
       this.ttl(ttlMinutes)
-      const r = this.active(), p = this.profile(r, id), slot = pending ? p.pendingSlot : p.slot
-      if (slot === undefined) throw new Error('No pending password')
+      const r = this.active(), slot = this.profile(r, id).slot
       const bytes = await this.derive(r.bankId, slot)
       try { this.put(slot, bytes, ttlMinutes) } finally { bytes.fill(0) }
       return this.view()
     })
   }
-  reveal(id: string, pending = false) {
-    const r = this.active(), p = this.profile(r, id), slot = pending ? p.pendingSlot : p.slot
-    if (pending && (p.rotationState !== 'submitted' || r.backedUpRevision !== r.revision)) {
-      throw new Error('Begin the website change and save the encrypted backup before accessing the new password')
-    }
-    const c = slot === undefined ? undefined : this.cache.get(slot)
+  reveal(id: string) {
+    const c = this.cache.get(this.profile(this.active(), id).slot)
     if (!c) throw new Error('Password cache expired. Rehydrate this entry with KeepKey.')
     return { password: c.bytes.toString('utf8'), expiresAt: Math.min(c.expiresAt, this.now() + 30000) }
   }
-  rotate(id: string, action: 'prepare' | 'submitted' | 'verify' | 'cancel', confirmed: boolean) {
+  /** Replace an entry's password with a ready one. The user sets it on the website. */
+  change(id: string) {
     const r = this.copy(), p = this.profile(r, id)
-    if (action === 'prepare') {
-      if (p.pendingSlot !== undefined) throw new Error('Resolve the current rotation first')
-      const readyIndex = r.ready.findIndex(slot => usesSymbolFormat(r, slot))
-      if (readyIndex < 0) throw new Error('Generate a new ready password first')
-      const [slot] = r.ready.splice(readyIndex, 1)
-      p.pendingSlot = slot; p.rotationState = 'prepared'
-    } else if (action === 'submitted') {
-      if (p.rotationState !== 'prepared') throw new Error('Prepare a new password first')
-      if (r.backedUpRevision !== r.revision) throw new Error('Export the latest recovery backup before changing the website password')
-      p.rotationState = 'submitted'
-    } else if (action === 'verify') {
-      if (p.rotationState !== 'submitted' || !confirmed || p.pendingSlot === undefined) throw new Error('Confirm a successful sign-in with the new password first')
-      if (r.backedUpRevision !== r.revision) throw new Error('Save the encrypted backup before finishing the password change')
-      this.cache.get(p.slot)?.bytes.fill(0); this.cache.delete(p.slot)
-      p.slot = p.pendingSlot; delete p.pendingSlot; p.rotationState = 'active'; p.changedAt = this.now()
-    } else if (action === 'cancel') {
-      if (p.rotationState !== 'prepared' || p.pendingSlot === undefined) throw new Error('A submitted change must be reconciled; it cannot be discarded')
-      this.cache.get(p.pendingSlot)?.bytes.fill(0); this.cache.delete(p.pendingSlot)
-      delete p.pendingSlot; p.rotationState = 'active'
-    } else throw new Error('Invalid rotation action')
+    const readyIndex = r.ready.findIndex(slot => usesSymbolFormat(r, slot))
+    if (readyIndex < 0) throw new Error('Generate a new ready password first')
+    const retiredSlot = p.slot
+    ;[p.slot] = r.ready.splice(readyIndex, 1)
+    p.changedAt = this.now()
     this.commit(r)
-    return this.view()
-  }
-  exportBackup() {
-    const next = this.copy()
-    next.backedUpRevision = next.revision
-    const json = JSON.stringify(this.seal(next), null, 2)
-    // Generating a backup is not proof it was saved. Acknowledge after writing.
-    return { json, revision: next.revision }
-  }
-  acknowledgeBackup(revision: number) {
-    const next = this.copy()
-    if (revision !== next.revision) throw new Error('The bank changed. Export the latest backup again.')
-    next.backedUpRevision = revision
-    this.saveRegistry(this.registrySetting!, JSON.stringify(this.seal(next)))
-    this.registry = next
+    this.cache.get(retiredSlot)?.bytes.fill(0)
+    this.cache.delete(retiredSlot)
     return this.view()
   }
 }

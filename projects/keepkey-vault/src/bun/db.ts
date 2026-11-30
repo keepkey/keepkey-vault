@@ -350,7 +350,7 @@ export function initDb() {
     }
     try { db.exec(`ALTER TABLE swap_history ADD COLUMN device_id TEXT`) } catch { /* already exists */ }
     // Pairing identity (stable per-install id) + sliding-TTL recency
-    for (const col of ['client_id TEXT', 'last_used_on INTEGER']) {
+    for (const col of ['client_id TEXT', 'last_used_on INTEGER', 'origin TEXT']) {
       try { db.exec(`ALTER TABLE paired_apps ADD COLUMN ${col}`) } catch { /* already exists */ }
     }
     try { db.exec(`ALTER TABLE swap_history ADD COLUMN wallet_id TEXT`) } catch { /* already exists */ }
@@ -1155,12 +1155,12 @@ export function getTokensByVisibility(status: TokenVisibilityStatus): TokenVisib
 export function getStoredPairings(): PairedAppInfo[] {
   try {
     if (!db) return []
-    const rows = db.query('SELECT api_key, name, url, image_url, added_on, client_id, last_used_on FROM paired_apps').all() as Array<{
-      api_key: string; name: string; url: string; image_url: string; added_on: number; client_id: string | null; last_used_on: number | null
+    const rows = db.query('SELECT api_key, name, url, image_url, added_on, client_id, last_used_on, origin FROM paired_apps').all() as Array<{
+      api_key: string; name: string; url: string; image_url: string; added_on: number; client_id: string | null; last_used_on: number | null; origin: string | null
     }>
     return rows.map(r => ({
       apiKey: r.api_key, name: r.name, url: r.url, imageUrl: r.image_url, addedOn: r.added_on,
-      clientId: r.client_id ?? undefined, lastUsedOn: r.last_used_on ?? undefined,
+      clientId: r.client_id ?? undefined, lastUsedOn: r.last_used_on ?? undefined, origin: r.origin ?? undefined,
     }))
   } catch (e: any) {
     console.warn('[db] getStoredPairings failed:', e.message)
@@ -1168,12 +1168,12 @@ export function getStoredPairings(): PairedAppInfo[] {
   }
 }
 
-export function storePairing(apiKey: string, info: { name: string; url: string; imageUrl: string; addedOn: number; clientId?: string; lastUsedOn?: number }) {
+export function storePairing(apiKey: string, info: { name: string; url: string; imageUrl: string; addedOn: number; clientId?: string; lastUsedOn?: number; origin?: string }) {
   try {
     if (!db) return
     db.run(
-      'INSERT OR REPLACE INTO paired_apps (api_key, name, url, image_url, added_on, client_id, last_used_on) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [apiKey, info.name, info.url || '', info.imageUrl || '', info.addedOn, info.clientId ?? null, info.lastUsedOn ?? info.addedOn]
+      'INSERT OR REPLACE INTO paired_apps (api_key, name, url, image_url, added_on, client_id, last_used_on, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [apiKey, info.name, info.url || '', info.imageUrl || '', info.addedOn, info.clientId ?? null, info.lastUsedOn ?? info.addedOn, info.origin ?? null]
     )
   } catch (e: any) {
     console.warn('[db] storePairing failed:', e.message)
@@ -2001,16 +2001,43 @@ export function apiLogScanTxidExists(txid: string, deviceId?: string, walletId?:
   } catch { return false }
 }
 
-/** Update metadata for an existing rebuilt scan row. */
+/** A partial (stale or degraded) history row merged into the stored one (KEEPKEY-207). The stored row wins: a
+ *  degraded provider may hold an older version of the same txid, so the partial answer only fills fields the stored
+ *  row lacks and can only raise confirmations / block height. Value, addresses, fee, direction and receive proofs are
+ *  never replaced. A fresh scan does not use this, so it can still correct a row (e.g. after a reorg). */
+export function mergePartialTxMeta(stored: Record<string, any> | null, meta: Record<string, any>): Record<string, any> {
+  if (!stored) return meta
+  const merged: Record<string, any> = { ...stored }
+  for (const [key, value] of Object.entries(meta)) if ((merged[key] === undefined || merged[key] === null) && value !== undefined) merged[key] = value
+  for (const key of ['confirmations', 'blockHeight'] as const) {
+    const before = Number(stored[key]), after = Number(meta[key])
+    if (Number.isFinite(after) && (!Number.isFinite(before) || after > before)) merged[key] = meta[key]
+  }
+  return merged
+}
+
+/** Update metadata for an existing rebuilt scan row. `noRegress`: the row comes from partial history,
+ *  so merge it into the stored row with mergePartialTxMeta (the stored row wins) instead of replacing it. */
 export function updateApiLogTxMeta(
   txid: string,
   meta: Record<string, any>,
   deviceId?: string,
   walletId?: string,
   activity?: { activityType?: string; chain?: string; route?: string; timestamp?: number },
+  options?: { noRegress?: boolean },
 ) {
   try {
     if (!db) return
+    if (options?.noRegress) {
+      const where = walletId ? 'wallet_id = ?' : deviceId ? 'device_id = ?' : '1 = 1'
+      const row = db.query(`SELECT response_body FROM api_log WHERE txid = ? AND ${where} AND method = 'SCAN' LIMIT 1`)
+        .get(...(walletId ? [txid, walletId] : deviceId ? [txid, deviceId] : [txid])) as { response_body?: string } | null
+      let stored: Record<string, any> | null = null
+      try { stored = row?.response_body ? JSON.parse(row.response_body) : null } catch { stored = null }
+      meta = mergePartialTxMeta(stored && typeof stored === 'object' ? stored : null, meta)
+      // A partial answer must not move the row in time or change what it is (activity_type stays with meta.direction).
+      activity = activity ? { chain: activity.chain, route: activity.route } : activity
+    }
     const setSql: string[] = ['response_body = ?']
     const args: any[] = [JSON.stringify(meta)]
     if (activity?.activityType) { setSql.push('activity_type = ?'); args.push(activity.activityType) }
@@ -3091,6 +3118,8 @@ export interface OwnAddressSeed {
   derivationPath?: string
   scriptType?: string
   addressIndex?: number
+  /** An older seeded default; an entry still carrying it gets the new label. */
+  replacesLabel?: string
 }
 
 /** Idempotently mirror connected-wallet addresses as kind='own' entries (R2).
@@ -3109,6 +3138,10 @@ export function syncOwnAddressBook(
           derivation_path, script_type, address_index, created_at, updated_at)
        VALUES (?, ?, ?, 'own', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
+    const relabel = db.query(
+      `UPDATE addressbook SET label = ?, script_type = COALESCE(script_type, ?)
+       WHERE kind = 'own' AND wallet_id = ? AND network_id = ? AND address = ? AND label = ?`,
+    )
     let inserted = 0
     const tx = db.transaction(() => {
       for (const s of seeds) {
@@ -3118,6 +3151,7 @@ export function syncOwnAddressBook(
           s.label, s.derivationPath ?? null, s.scriptType ?? null, s.addressIndex ?? null, now, now,
         )
         if ((res as any)?.changes) inserted++
+        else if (s.replacesLabel) relabel.run(s.label, s.scriptType ?? null, scope.walletId, s.networkId, addr, s.replacesLabel)
       }
     })
     tx()

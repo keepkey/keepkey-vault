@@ -33,8 +33,7 @@ import { createSwapQuoteLeases } from './swap-quote-lease'
 import { assessSwapRisk } from '../shared/swap-risk'
 import { validateContactOnNetwork } from '../shared/address-validation'
 import { isEnsName } from '../shared/ens'
-import { resolveEnsContact, repairLegacyEnsContacts } from './addressbook-ens'
-import { resolveStoredEnsContact } from './db'
+import { resolveEnsContact } from './addressbook-ens'
 import { previewCertificationEntries, selectCertificationContacts } from './addressbook-clearsign'
 import { singleFlight } from './single-flight'
 import { PasswordBank } from './password-bank'
@@ -47,7 +46,7 @@ import { withKeepKeyFido, readStatus, runReset, waitForReplug } from './passkeys
 import { setFidoPin, listPasskeys, deletePasskey } from './passkeys-manage'
 import { resolveLabels, cleanLabel } from './passkey-labels'
 import { passwordDeviceCipher, passwordWalletSelector, supportsDeviceCipher } from './password-device'
-import { savePasswordBackup } from './password-backup'
+import { replaceEncryptedPasswordBank } from './password-bank-storage'
 
 /**
  * hdwallet returns signature/pubkey fields as `Uint8Array | string`
@@ -287,7 +286,7 @@ import { createWalletMonitorRegistry } from "./wallet-monitor-registry"
 import { createPioneerServerSwitch } from "./pioneer-server-switch"
 import { startEventStream, stopEventStream, type AddressEntry, type StreamEvent } from "./event-stream"
 import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-capabilities"
-import { rebuildActivityHistory, clearHistoryQueryCache } from "./activity-history"
+import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage } from "./activity-history"
 import { isHistoryScanChain } from "./history-scan-eligibility"
 import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, portfolioNativeMatch, confirmedPortfolioNativeMatches, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
@@ -306,7 +305,8 @@ import { zcashNu7SupportError, ZCASH_NU7_MIN_FIRMWARE } from '../shared/zcash-nu
 import { EmulatorTransportDelegate } from './emulator-transport'
 import { buildCosmosStakingTx, buildCosmosNameRegTx } from "./txbuilder/cosmos"
 import { readPioneerTokenBalance } from "./txbuilder/evm"
-import { initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance, sendShielded, ensureFvkLoaded, displayOrchardAddressOnDevice, setFvkDiskAllowed } from "./txbuilder/zcash-shielded"
+import { initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance, sendShielded, ensureFvkLoaded, displayOrchardAddressOnDevice, setFvkDiskAllowed, rememberedOrchardFvk } from "./txbuilder/zcash-shielded"
+import { ownZcashUnifiedAddress } from "./zcash-own-address"
 import { inFlightShielded, type ExpectedShielded } from "../shared/zcash-pending"
 import { setMoneroEmulatorEnabled, listEmulatorBuilds } from "./emulator-library"
 import { createMoneroVault, moneroHiddenWalletStatus } from "./monero-vault"
@@ -315,13 +315,13 @@ import { assertMoneroStandardWallet, moneroHiddenWallet } from "../shared/monero
 import { createMoneroWatchStore } from "./monero-watch-store"
 import { createMoneroCoreVerifier } from "./monero-device-signing"
 import { REVIEWED_MONERO_SIGNING_SHA256 } from "./monero-emulator"
-import { startMoneroSidecar, stopMoneroSidecar, isMoneroSidecarAvailable, hasMoneroSigningTools } from "./monero-sidecar"
+import { startMoneroSidecar, stopMoneroSidecar } from "./monero-sidecar"
 import { createMoneroNodeManager } from './monero-node'
 import { MONERO_LOCAL_URL, moneroNodeMode } from '../shared/monero-node'
 import { checkMoneroNode, storedRestoreHeight, suggestRestoreHeight, validateMoneroNode } from "./monero-settings"
 import { createFilePendingStore } from "./monero-pending"
 import { findZcashCliBinary, isSidecarReady, startSidecar, stopSidecar, wipeSidecarWalletDb, hasFvkLoaded, getCachedFvk, onScanProgress, getScanState, updateSyncedTo, beginZcashSend, endZcashSend, isZcashSendInFlight } from "./zcash-sidecar"
-import { CHAINS, customChainToChainDef, isChainSupported, hiveRolePath, btcTaprootSupported, findChainByNetwork, isStaleHyperliquidMetadata, btcAccountPath, zcashTransparentReceivePath } from "../shared/chains"
+import { CHAINS, customChainToChainDef, isChainSupported, hiveRolePath, btcTaprootSupported, findChainByNetwork, isStaleHyperliquidMetadata, btcAccountPath, zcashTransparentReceivePath, ownUtxoLabel } from "../shared/chains"
 import { versionCompare } from "../shared/firmware-versions"
 import { supportsZcashPrivacyBuild } from "./zcash-capability"
 import type { ChainDef } from "../shared/chains"
@@ -404,7 +404,7 @@ import { collectAndAnalyzeWithGate, MAX_CHUNK_BYTES } from "./rng-audit"
 import { withoutCallerErc7730 } from '../shared/erc7730-support'
 import { recordReviewCard, recordReviewCardText, reviewTapeRecording } from './test-review-tape'
 import { SigningReviewSessions } from "./signing-review-session"
-import { ADDRESS_BOOK_CERTIFY_UNSUPPORTED, ALL_CHAIN_CONTACT_CAPABILITY, buildCertificationRequest, contactProofAllowed, buildContactProof, CONTACT_DESTINATION, evmRecipient, isAddressBookCertifyUnsupported, signWithContactProofAck, type AddressBookCertification } from "./addressbook-clearsign"
+import { ADDRESS_BOOK_CERTIFY_UNSUPPORTED, ALL_CHAIN_CONTACT_CAPABILITY, buildCertificationRequest, certificateForDevice, contactProofAllowed, buildContactProof, CONTACT_DESTINATION, evmRecipient, isAddressBookCertifyUnsupported, signWithContactProofAck, type AddressBookCertification } from "./addressbook-clearsign"
 
 // L3 fix: withTimeout imported from engine-controller (was duplicated here)
 const PIONEER_TIMEOUT_MS = 60_000
@@ -1209,23 +1209,11 @@ const passwordBank = new PasswordBank({
 	replace: (key, value, expected) => {
 		const db = getDb()
 		if (!db) throw new Error('Password-bank storage is unavailable')
-		const result = expected === null
-			? db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', [key, value])
-			: db.run('UPDATE settings SET value = ? WHERE key = ? AND value = ?', [value, key, expected])
-		return result.changes === 1
+		return replaceEncryptedPasswordBank(db, key, value, expected)
 	},
 	device: getPasswordBankDevice,
 })
 // Clean expired session secrets even when the password tab is not visible.
-const saveLocalPasswordBackup = () => {
-	const bankId = passwordBank.view().bankId
-	const receipt = savePasswordBackup(passwordBank, path.join(os.homedir(), "Documents", "KeepKey Password Backups"))
-	if (bankId) {
-		const send = rpc.send['password-backup-saved'] as (value: VaultRPCSchema['bun']['messages']['password-backup-saved']) => void
-		try { send({ bankId, filePath: receipt.filePath }) } catch { /* The backup is already durable. */ }
-	}
-	return receipt
-}
 setInterval(() => { passwordBank.view() }, 1000).unref()
 const multisigRegistry = new MultisigRegistry(getSetting, setSetting, () => ({
 	hidden: engine.isPassphraseWallet,
@@ -1439,7 +1427,8 @@ async function requestSigningApprovalDecision(id: string, signal?: AbortSignal) 
 }
 // Settings loaded lazily after DB init — defaults used until then
 let restApiEnabled = false
-let walletConnectEnabled = true
+// WalletConnect is always on (old DBs may still hold walletconnect_enabled='0'; ignored)
+const walletConnectEnabled = true
 let moneroEnabled = false
 /** Own node is preferred. Existing explicit remote URLs are preserved. */
 const MONERO_DEFAULT_NODE = MONERO_LOCAL_URL
@@ -1534,7 +1523,7 @@ let privateModeEnabled = false
 function storedAddressBookCertification(): AddressBookCertification | undefined {
 	const raw = getSetting('addressbook_clearsign_certification')
 	if (!raw) return undefined
-	try { return JSON.parse(raw) as AddressBookCertification } catch { return undefined }
+	try { return certificateForDevice(JSON.parse(raw) as AddressBookCertification, engine.getDeviceState().deviceId) } catch { return undefined }
 }
 
 engine.contactProofState = () => ({ enabled: addressBookClearsignEnabled, certificate: storedAddressBookCertification() })
@@ -1552,10 +1541,9 @@ function requireOnline(operation: string): void {
 }
 
 function loadSettings() {
-	moneroEnabled = getSetting('monero_enabled') === '1' && isMoneroSidecarAvailable()
+	moneroEnabled = getSetting('monero_enabled') === '1'
 	setMoneroEmulatorEnabled(moneroEnabled)
 	restApiEnabled = getSetting('rest_api_enabled') === '1'
-	walletConnectEnabled = getSetting('walletconnect_enabled') !== '0'
 	const storedZcashPrivacyEnabled = getSetting('zcash_privacy_enabled') === '1'
 	const zcashSidecarAvailable = !!findZcashCliBinary()
 	zcashPrivacyEnabled = storedZcashPrivacyEnabled && zcashSidecarAvailable
@@ -1959,7 +1947,6 @@ function getAppSettings() {
 		walletConnectEnabled,
 		btcMultisigEnabled:multisigFeature.enabled,
 		moneroEnabled,
-		moneroAvailable: isMoneroSidecarAvailable() && hasMoneroSigningTools() && createMoneroCoreVerifier().available(),
 		moneroDaemonUrl: getSetting('monero_daemon_url') || MONERO_DEFAULT_NODE,
 		moneroNodeMode: moneroNodeMode(getSetting('monero_node_mode'), getSetting('monero_daemon_url')),
 		moneroRestoreHeight: storedRestoreHeight(getSetting('monero_restore_height')),
@@ -1967,7 +1954,8 @@ function getAppSettings() {
 		// or disabled view must not hydrate or disclose wallet monitoring records.
 		moneroPendingBroadcasts: moneroEnabled && !moneroHiddenWallet(engine) ? getMoneroWallet().pendingCount() : 0,
 		passwordManagerEnabled: passwordBank.enabled,
-		passkeysEnabled: getSetting('passkeys_enabled') === '1',
+		// Windows hides FIDO HID devices from apps, so the tab could never find the KeepKey
+		passkeysEnabled: process.platform !== 'win32' && getSetting('passkeys_enabled') === '1',
 		zcashPrivacyEnabled,
 		hiveEnabled,
 		emulatorEnabled,
@@ -2736,7 +2724,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 	// throwing here would bounce flows that merely render the page (#310).
 	const fwVersion = engine.getDeviceState().firmwareVersion
 	if (!isChainSupported(chain, fwVersion)
-		|| ((chain.id === 'zcash' || chain.id === 'zcash-shielded') && !zcashPrivacyEnabled)
+		|| (chain.id === 'zcash-shielded' && !zcashPrivacyEnabled)
 		|| (chain.id === 'hive' && !hiveEnabled)
 		|| !networkOn(chain.id)) {
 		console.warn(`[getBalance] ${chain.id}: unsupported on firmware ${fwVersion || '?'}, feature-flagged off or turned off — returning empty balance`)
@@ -3368,7 +3356,7 @@ function isWalletWatchChainEnabled(chainId: string): boolean {
 	return !!chain && !chain.hidden && chain.chainFamily !== 'zcash-shielded'
 		&& networkOn(chainId) && isChainSupported(chain, state.firmwareVersion)
 		&& (!isBitcoinOnlyVariant(state.firmwareVariant) || chainId === 'bitcoin')
-		&& (!(chainId === 'zcash') || zcashPrivacyEnabled) && (chainId !== 'hive' || hiveEnabled)
+		&& (chainId !== 'hive' || hiveEnabled)
 		&& !(chainId === 'bitcoin' && getBtcBackend().kind !== 'pioneer')
 }
 
@@ -3662,6 +3650,18 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 	if (!chainResult) throw new Error('Wallet history scan did not include the requested chain')
 	if (chainResult?.error) throw new Error(chainResult.error)
 	const rows = result.rows || []
+	if (chainResult.partial) {
+		// KEEPKEY-207: partial history was kept (stored rows never regress; a hidden session only gains rows it
+		// lacks, in RAM), but it is not a fresh scan. Callers that confirm, settle or notify (tx-watch, the wallet
+		// watch, onReceive) get an error, so they retry with their per-chain backoff instead of trusting it, and the
+		// wallet watch keeps the event unprocessed for replay.
+		if (hidden) {
+			const known = new Set(getSessionActivity().map(item => `${item.chainId || item.chain}:${item.txid || item.id}`))
+			addSessionActivity(rows.filter(row => !known.has(`${row.chainId || row.chain}:${row.txid || row.id}`)))
+		}
+		notifyActivityChanged()
+		throw new Error(partialHistoryMessage(chainId))
+	}
 	const added = hidden ? addSessionActivity(rows) : (chainResult?.inserted || 0)
 	notifyActivityChanged()
 	return { rows, added, txs: chainResult?.txs || 0, updated: chainResult?.updated || 0 }
@@ -4162,6 +4162,8 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 				}
 			} else throw new Error('Cannot estimate MAX without source account public keys')
 		} catch (e: any) {
+			// Still-confirming ZEC is not a quoting fault: say what to do.
+			if (e instanceof (await import('./txbuilder/utxo')).ZcashFundsLockedError) throw e
 			throw new Error(`Cannot safely quote NEAR Intents MAX: ${e.message}`)
 		}
 	}
@@ -4467,23 +4469,6 @@ async function verifyKnownEvmVaultTransfer(params: any) {
 }
 function vaultCertificationEntries() {
 	return certifiableAddressBookEntries(vaultAddressEntries(), getAddressBookList({ kind: 'external', savedOnly: true }), allChainContactsSupported())
-}
-const repairEnsContactsOnce = singleFlight<void>()
-async function repairSavedEnsContacts(): Promise<void> {
-	if (offlineMode) return
-	return repairEnsContactsOnce('addressbook-ens', async () => {
-		const changed = await repairLegacyEnsContacts(getAddressBookList({ kind: 'external', savedOnly: true }),
-			(name, network) => withTimeout(resolveEnsContact(name, network), 10000, 'ENS lookup'),
-			(entry, resolved) => {
-				const chains = getAllChains().filter(c => c.networkId === entry.networkId)
-				if (!validateContactOnNetwork(resolved.address, chains, matchAddressBook(entry.networkId, resolved.address, 'evm')).valid) return false
-				return resolveStoredEnsContact(entry, resolved)
-			})
-		if (changed) {
-			invalidateAddressBookCertification()
-			try { rpc.send['addressbook-changed']({}) } catch { /* webview not ready */ }
-		}
-	})
 }
 async function listRegisteredVaults() {
 	const epoch = activitySessionEpoch
@@ -6675,14 +6660,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				}
 
 				// Filter chains by firmware version — don't derive addresses for unsupported chains
-				// Zcash (transparent + shielded) gated behind feature flag
+				// Zcash shielded gated behind the privacy capability; transparent on any firmware
 				const fwVersion = engine.getDeviceState().firmwareVersion
 				const dgbTaprootEnabled = supportsDgbTaproot(process.env.FEATURE_TAPROOT_DGB === 'true', fwVersion)
 				const bitcoinOnly = isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)
 				if (bitcoinOnly) swapDestCaips = []
 				const allChains = bitcoinOnlyChainList(getAllChains(), bitcoinOnly).filter(c => {
 					if (!isChainSupported(c, fwVersion)) return false
-					if ((c.id === 'zcash' || c.id === 'zcash-shielded') && !zcashPrivacyEnabled) return false
+					if (c.id === 'zcash-shielded' && !zcashPrivacyEnabled) return false
 					if (c.id === 'hive' && !hiveEnabled) return false
 					if (!networkOn(c.id)) return false
 					return true
@@ -6872,9 +6857,18 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							const isXpub = ch.chainFamily === 'utxo'
 							own.push({
 								address: p.pubkey, networkId: p.networkId, chainId: p.chainId, chainFamily: ch.chainFamily,
-								symbol: p.symbol, label: isXpub ? `${p.symbol} (xpub)` : `My ${p.symbol}`,
+								symbol: p.symbol, label: isXpub ? ownUtxoLabel(p.symbol, p.chainId, p.scriptType) : `My ${p.symbol}`,
+								...(isXpub ? { scriptType: p.scriptType, replacesLabel: `${p.symbol} (xpub)` } : {}),
 							})
 						}
+						// The Zcash unified address the device already gave the sidecar, only when its viewing key is
+						// this wallet's (the sidecar keeps the last loaded key, which may be another wallet's).
+						const unified = ownZcashUnifiedAddress({
+							cached: getCachedFvk(),
+							remembered: engine.currentSeedEthAddress ? rememberedOrchardFvk(engine.currentSeedEthAddress) : null,
+							networkId: chainById.get('zcash-shielded')?.networkId,
+						})
+						if (unified) own.push(unified)
 						const insertedOwn = syncOwnAddressBook(abScope, own)
 						if (insertedOwn > 0) { try { rpc.send['addressbook-changed']({}) } catch { /* webview not ready */ } }
 					}
@@ -9106,6 +9100,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			setPasskeysEnabled: async (params) => {
 				if (typeof params?.enabled !== 'boolean') throw new Error('enabled must be a boolean')
+				if (params.enabled && process.platform === 'win32') throw new Error('Passkeys are not available on Windows')
 				setSetting('passkeys_enabled', params.enabled ? '1' : '0')
 				return getAppSettings()
 			},
@@ -9162,16 +9157,22 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			passwordBankLock: async () => { passwordBank.lock(); return passwordBank.view() },
 			passwordBankGenerate: async (params) => passwordBank.generate(params.count, params.ttlMinutes),
 			passwordBankAssign: async (params) => passwordBank.assign(params.origin, params.account, params.reviewDays),
-			passwordBankRehydrate: async (params) => passwordBank.rehydrate(params.id, params.pending === true, params.ttlMinutes),
-			passwordBankReveal: async (params) => passwordBank.reveal(params.id, params.pending === true),
+			passwordBankRehydrate: async (params) => passwordBank.rehydrate(params.id, params.ttlMinutes),
+			passwordBankReveal: async (params) => passwordBank.reveal(params.id),
 			passwordBankCopy: async (params) => {
-				const { password } = passwordBank.reveal(params.id, params.pending === true)
+				const { password } = passwordBank.reveal(params.id)
 				Utils.clipboardWriteText(password)
 				if (Utils.clipboardReadText() !== password) throw new Error('Clipboard unavailable')
 			},
-			passwordBankRotate: async (params) => passwordBank.rotate(params.id, params.action, params.confirmed === true),
-			passwordBankSaveBackup: async () => saveLocalPasswordBackup(),
+			passwordBankChange: async (params) => passwordBank.change(params.id),
 			passwordBankImport: async (params) => passwordBank.unlock(false, params.json),
+			passwordBankSaveBackup: async () => {
+				const json = passwordBank.backup()
+				const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+				const filePath = path.join(os.homedir(), 'Downloads', `keepkey-password-bank-${stamp}.json`)
+				fs.writeFileSync(filePath, json, { mode: 0o600, flag: 'wx' })
+				return { filePath }
+			},
 			// One-time: mark the passphrase/hidden-wallet intro dialog as seen so it
 			// never shows again (also set when the OOB passphrase card is completed).
 			markPassphraseIntroShown: async () => {
@@ -9343,15 +9344,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 notifyVaultsChanged() // Safe/Vault lists show or hide with the toggle
                 return getAppSettings()
             },
-            setWalletConnectEnabled: async (params) => {
-				if (params.enabled && isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)) {
-					throw new Error('WalletConnect is not available on bitcoin-only firmware')
-				}
-				walletConnectEnabled = params.enabled
-				setSetting('walletconnect_enabled', params.enabled ? '1' : '0')
-				console.log('[settings] WalletConnect enabled:', params.enabled)
-				return getAppSettings()
-			},
 			setEmulatorEnabled: async (params) => {
 				// Refuse to enable on platforms with no emulator support. The
 				// emulator runs on macOS (Keychain) and Windows (DPAPI); Linux
@@ -9517,7 +9509,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						if (t) e.address = t
 					}
 				}
-				if (!bitcoinOnly) void repairSavedEnsContacts().catch(error => console.warn('[addressbook] legacy ENS repair failed:', error))
 				const external = getAddressBookList({ kind: 'external', networkId, search, savedOnly: true, chainId: bitcoinOnly ? 'bitcoin' : undefined })
 				// Vault rows only with Multisig on, and never at the cost of the contact list.
 				const vaultRows = multisigFeature.enabled && getDb()
@@ -9597,7 +9588,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				)
 			},
 			previewAddressBookCertification: async () => {
-				await repairSavedEnsContacts()
 				return previewCertificationEntries(vaultCertificationEntries(), allChainContactsSupported())
 			},
 			certifyAddressBook: async (params) => {
@@ -9630,7 +9620,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (publicKey.length !== 66 || signature.length !== 128) throw new Error('Device returned an invalid address-book attestation')
 				const certification: AddressBookCertification = {
 					version: 1, revision, contacts, root: built.root.toString('hex'),
-					publicKey, signature, certifiedAt: Date.now(),
+					publicKey, signature, certifiedAt: Date.now(), deviceId: engine.getDeviceState().deviceId || undefined,
 				}
 				setSetting('addressbook_clearsign_certification', JSON.stringify(certification))
 				setSetting('addressbook_clearsign_revision', String(revision))
@@ -10364,6 +10354,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					})
 					if (result.totals.failedChains) throw new Error(result.chains.find(c => c.error)?.error || 'History scan failed')
 					notifyActivityChanged()
+					if (result.totals.partialChains) throw new Error(partialHistoryMessage(chain.id))
 					return { count: result.totals.inserted }
 				}
 				const chain = getAllChains().find(c => c.id === params.chainId)
@@ -10833,7 +10824,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (!isChainSupported(c, fwVersion)) return false
 					// Monero balances come from the watch-only sidecar, not an address audit.
 					if (c.chainFamily === 'monero') return false
-					if ((c.id === 'zcash' || c.id === 'zcash-shielded') && !zcashPrivacyEnabled) return false
+					if (c.id === 'zcash-shielded' && !zcashPrivacyEnabled) return false
 					if (c.id === 'hive' && !hiveEnabled) return false
 					return true
 				})
@@ -11168,7 +11159,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
             moneroDiscardPending: async (params) => getMoneroWallet().discardPending(params),
             setMoneroEnabled: async ({ enabled }) => {
                 if (typeof enabled !== 'boolean') throw new Error('Monero requires an enabled boolean')
-                if (enabled && !isMoneroSidecarAvailable()) throw new Error('Monero is unavailable in this build')
                 if (enabled && offlineMode) throw new Error('Turn off offline mode before enabling Monero')
                 if (enabled) { if (!moneroHiddenWallet(engine)) await startMoneroSidecar() }
                 else {

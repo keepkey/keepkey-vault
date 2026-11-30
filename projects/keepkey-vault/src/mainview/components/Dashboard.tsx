@@ -45,6 +45,8 @@ import { preloadIcons } from "../lib/iconPreload"
 import { useDashboardView } from "../lib/dashboardViewContext"
 import { useFiat } from "../lib/fiat-context"
 import { ViewPickerButton } from "./ViewPickerMenu"
+import { ChainContextMenu, isContextMenuKey, type ChainMenuItem } from "./ChainContextMenu"
+import { canHideNetwork, setNetworkHidden } from "../lib/network-visibility"
 import { DashboardLoading } from "./DashboardLoading"
 import { AssetIcon } from "./AssetIcon"
 import { categorizeTokens } from "../../shared/spamFilter"
@@ -355,9 +357,7 @@ function OrbitalView({
 						placeItems="center"
 						transition="all 0.3s cubic-bezier(0.2,0.8,0.2,1)"
 						transform={isHover ? 'scale(1.12)' : 'scale(1)'}
-						filter={isHover
-							? `drop-shadow(0 0 24px ${chain.color})`
-							: 'drop-shadow(0 4px 14px rgba(0,0,0,0.55))'}
+						filter="drop-shadow(0 4px 14px rgba(0,0,0,0.55))"
 						zIndex={isHover ? 10 : 1}
 						cursor="pointer"
 						aria-label={chain.coin}
@@ -367,9 +367,7 @@ function OrbitalView({
 							alt={chain.symbol}
 							w="100%"
 							h="100%"
-							borderRadius="full"
-							bg="var(--ink-2)"
-							boxShadow={`0 0 0 1px var(--line), 0 6px 18px -8px ${chain.color}`}
+							objectFit="contain"
 						/>
 						{(bal?.tokens?.length ?? 0) > 0 && (
 							<Box
@@ -755,18 +753,6 @@ function ChainDetailOrbital({
 					</svg>
 				)}
 
-				{/* Radial halo behind the chain icon — the crown no longer has the full
-				    ring of tinted satellites around the icon that used to add to its glow. */}
-				<Box
-					position="absolute"
-					left={`${g.cx - g.core * 1.1}px`}
-					top={`${g.cy - g.core * 1.1}px`}
-					w={`${g.core * 2.2}px`}
-					h={`${g.core * 2.2}px`}
-					borderRadius="full"
-					pointerEvents="none"
-					bg={`radial-gradient(circle, ${chain.color}59 0%, ${chain.color}24 42%, ${chain.color}00 70%)`}
-				/>
 				<Box
 					as="button"
 					onClick={onSelectChain}
@@ -789,9 +775,10 @@ function ChainDetailOrbital({
 						alt={chain.symbol}
 						w="100%"
 						h="100%"
-						borderRadius="full"
-						bg="var(--ink-2)"
-						boxShadow={`0 0 0 1px var(--line), 0 0 70px -10px ${chain.color}, 0 8px 24px -8px rgba(0,0,0,0.6)`}
+						objectFit="contain"
+						// No disc behind the mark: the official logo stands on the
+						// page with only a soft neutral shadow, no colour glow.
+						filter="drop-shadow(0 8px 18px rgba(0,0,0,0.55))"
 					/>
 				</Box>
 
@@ -2105,11 +2092,11 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 		if (btcOnly) return c.id === 'bitcoin'
 		if (!isChainSupported(c, firmwareVersion)) return false
 		if (disabledNetworks.includes(c.id)) return false
-		// Zcash transparent is hidden by default — show when feature flag is on
-		if (c.id === 'zcash') return zcashEnabled
+		// Zcash transparent balance shows on any firmware; send is gated in SendForm.
+		if (c.id === 'zcash') return true
 		if (c.id === 'hive') return hiveEnabled
 		return !c.hidden
-	}), [allChains, btcOnly, firmwareVersion, zcashEnabled, hiveEnabled, disabledNetworks])
+	}), [allChains, btcOnly, firmwareVersion, hiveEnabled, disabledNetworks])
 	visibleChainIdsRef.current = visibleChains.map(chain => chain.id)
 	const visibleBalances = visibleChains.map(chain => balances.get(chain.id))
 	const renderNow = Math.max(clockNow, Date.now())
@@ -2136,8 +2123,47 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 	// Built-in networks the user turned off: offered back in the Add network dialog.
 	const turnedOffChains = useMemo(() => btcOnly ? [] : allChains.filter(c =>
 		disabledNetworks.includes(c.id) && !c.hidden && isChainSupported(c, firmwareVersion)
-		&& (c.id !== 'zcash' || zcashEnabled) && (c.id !== 'hive' || hiveEnabled)
-	), [allChains, btcOnly, disabledNetworks, firmwareVersion, zcashEnabled, hiveEnabled])
+		&& (c.id !== 'hive' || hiveEnabled)
+	), [allChains, btcOnly, disabledNetworks, firmwareVersion, hiveEnabled])
+
+	// ── Sidebar chain menu (right-click / Shift+F10 / Menu key) ─────────
+	// Hiding a chain turns its network off through the same setting the
+	// network picker uses, so Bun stops fetching it too (lib/network-visibility).
+	const [chainMenu, setChainMenu] = useState<{ chainId: string; x: number; y: number; trigger: HTMLElement | null } | null>(null)
+	const [refreshingChainIds, setRefreshingChainIds] = useState<ReadonlySet<string>>(() => new Set())
+	const [showHiddenChains, setShowHiddenChains] = useState(false)
+	const setChainHidden = useCallback(async (chainId: string, hidden: boolean) => {
+		// Never leave the detail pane on a chain that just disappeared from the list.
+		if (hidden && drilledChainId === chainId) setDrilledChainId(null)
+		const s = await setNetworkHidden(disabledNetworks, chainId, hidden)
+		setDisabledNetworks(s.disabledNetworks) // turning one back on: the reload effect fetches it
+		window.dispatchEvent(new Event('keepkey-settings-changed'))
+	}, [disabledNetworks, drilledChainId])
+	const refreshChain = useCallback(async (chainId: string) => {
+		setRefreshingChainIds(prev => new Set(prev).add(chainId))
+		try {
+			// Bun pushes 'balance-updated', which the live-sync handler merges.
+			await rpcRequest<ChainBalance>("getBalance", { chainId, forceRefresh: true }, 90000)
+		} catch (e: any) {
+			console.warn(`[Dashboard] refresh ${chainId} failed:`, e?.message || e)
+		} finally {
+			setRefreshingChainIds(prev => { const next = new Set(prev); next.delete(chainId); return next })
+		}
+	}, [])
+	const chainMenuItems = (chain: ChainDef): ChainMenuItem[] => {
+		const bal = balances.get(chain.id)
+		// UTXO rows can hold an xpub, which is not an address to share.
+		const address = chain.chainFamily !== 'utxo' ? bal?.address : undefined
+		const items: ChainMenuItem[] = [
+			{ key: 'refresh', label: uiText("Refresh balance"), onSelect: () => { refreshChain(chain.id) }, disabled: refreshingChainIds.has(chain.id) },
+		]
+		if (address) items.push({ key: 'copy', label: uiText("Copy address"), onSelect: () => { navigator.clipboard?.writeText(address).catch(() => {}) } })
+		items.push(canHideNetwork(chain.id)
+			? { key: 'hide', label: uiText("Hide chain"), onSelect: () => { setChainHidden(chain.id, true).catch(e => console.warn('[Dashboard] hide chain failed:', e?.message || e)) } }
+			: { key: 'hide', label: uiText("Hide chain"), onSelect: () => {}, disabled: true, hint: uiText("Always on") })
+		return items
+	}
+	const openChainMenu = (chainId: string, x: number, y: number, trigger: HTMLElement | null) => setChainMenu({ chainId, x, y, trigger })
 
 	const sortedChains = useMemo(() => [...visibleChains].sort((a, b) => {
 		const aUsd = cleanBalanceUsd.get(a.id)?.usd || 0
@@ -2221,7 +2247,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 		if (btc) {
 			return (
 				<AssetPageErrorBoundary onBack={() => {}} chainName={btc.coin}>
-                    <BalanceSyncProgress loading={loadingBalances} />
+                    <BalanceSyncProgress loading={loadingBalances} overlay />
 					<AssetPage chain={btc} balance={balances.get('bitcoin')} balanceLoading={loadingBalances || !initialLoaded} onBack={() => {}} hideBack firmwareVersion={firmwareVersion} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
 				</AssetPageErrorBoundary>
 			)
@@ -2232,7 +2258,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 		const bal = balances.get(selectedChain.id)
 		return (
 			<AssetPageErrorBoundary onBack={() => setSelectedChain(null)} chainName={selectedChain.coin}>
-                <BalanceSyncProgress loading={loadingBalances} />
+                <BalanceSyncProgress loading={loadingBalances} overlay />
 				{/* key: remount on chain switch — AssetPage's mount-only effects (address
 				    derive, initial view) must not leak chain A state into chain B */}
 				<AssetPage key={selectedChain.id} chain={selectedChain} balance={bal} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
@@ -2361,7 +2387,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						const unknown = displayState === 'unknown'
 						// Cached figures remain visible while the bulk request checks
 						// them again. Confidence and refresh activity are separate.
-						const refreshing = loadingBalances && displayState === 'known'
+						const refreshing = (loadingBalances || refreshingChainIds.has(chain.id)) && displayState === 'known'
 						const clean = cleanBalanceUsd.get(chain.id)
 						const balNum = parseFloat(bal?.balance || '0')
 						const usdNum = clean?.usd || 0
@@ -2425,6 +2451,16 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								// Always drill in — never toggle off when re-clicking the same
 								// chain. Use the explicit "All Chains" row above to deselect.
 								onClick={() => setDrilledChainId(chain.id)}
+								onContextMenu={(e: React.MouseEvent<HTMLElement>) => { e.preventDefault(); openChainMenu(chain.id, e.clientX, e.clientY, e.currentTarget) }}
+								onKeyDown={(e: React.KeyboardEvent<HTMLElement>) => {
+									if (!isContextMenuKey(e)) return
+									e.preventDefault()
+									const r = e.currentTarget.getBoundingClientRect()
+									openChainMenu(chain.id, r.left + 24, r.bottom - 6, e.currentTarget)
+								}}
+								aria-haspopup="menu"
+								aria-expanded={chainMenu?.chainId === chain.id}
+								data-chain-row={chain.id}
 								w="100%"
 								textAlign="left"
 								p="2.5"
@@ -2439,10 +2475,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								opacity={hasBalance || pending || unknown || refreshing ? 1 : 0.55}
 							>
 								<Flex align="center" gap="3">
-									{/* Neutral backdrop, like the orbit and centre icons. Several logos cut their mark out as
-									    transparency (Optimism's "OP", Hive) or draw it in the brand colour (BNB), so a
-									    chain.color backdrop filled the mark in and left a plain coloured disc. */}
-									<Image src={getAssetIcon(chain.caip)} alt={chain.symbol} w="32px" h="32px" borderRadius="full" flexShrink={0} bg="var(--ink-2)" boxShadow="0 0 0 1px var(--line)" />
+									{/* Official logo on the page, no disc behind it (same as the orbit and the chain hero). */}
+									<Image src={getAssetIcon(chain.caip)} alt={chain.symbol} w="32px" h="32px" objectFit="contain" flexShrink={0} />
 									<Box flex="1" minW="0">
 										<Flex align="baseline" justify="space-between" gap="2">
 											<Text fontSize="14px" fontWeight="600" color="var(--text-0)" lineHeight="1.2" truncate>
@@ -2565,6 +2599,48 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					})}
 
 					{moneroAt === sidebarChains.length && moneroRow}
+
+					{/* Chains hidden from this list (networks turned off). Showing one
+					    turns its network back on, same as AddChainDialog's "turn on". */}
+					{turnedOffChains.length > 0 && (
+						<Box mt="2" data-hidden-chains>
+							<Box
+								as="button"
+								onClick={() => setShowHiddenChains(v => !v)}
+								aria-expanded={showHiddenChains}
+								w="100%"
+								textAlign="left"
+								px="2.5"
+								py="1.5"
+								fontSize="11px"
+								fontWeight="500"
+								letterSpacing="0.02em"
+								color="var(--text-2)"
+								_hover={{ color: "var(--text-0)" }}
+								cursor="pointer"
+							>
+								{showHiddenChains ? "▾ " : "▸ "}{uiText("Hidden chains ({{count}})", { count: turnedOffChains.length })}
+							</Box>
+							{showHiddenChains && turnedOffChains.map(c => (
+								<Flex key={c.id} align="center" gap="3" px="2.5" py="1.5" borderTop="1px solid var(--line)">
+									<Image src={getAssetIcon(c.caip)} alt="" w="22px" h="22px" objectFit="contain" flexShrink={0} opacity={0.7} />
+									<Text flex="1" minW="0" fontSize="13px" color="var(--text-1)" truncate>{c.coin}</Text>
+									<Box
+										as="button"
+										onClick={() => { setChainHidden(c.id, false).catch(e => console.warn('[Dashboard] show chain failed:', e?.message || e)) }}
+										aria-label={uiText("Show {{chain}}", { chain: c.coin })}
+										fontSize="12px"
+										fontWeight="600"
+										color="var(--gold)"
+										cursor="pointer"
+										_hover={{ textDecoration: "underline" }}
+									>
+										{uiText("Show")}
+									</Box>
+								</Flex>
+							))}
+						</Box>
+					)}
 
 					{/* Add network — turns a network back on that the network picker
 					    turned off, or adds a custom EVM network (by chainId / RPC, or
@@ -3046,6 +3122,9 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								// report balanceUsd 0 while still holding funds. Gate on the
 								// token amount so held funds never render as "no balance".
 								const hasAggregate = (agg?.balanceUsd ?? 0) > 0 || hasNonZeroBalance(agg?.balance)
+								// Same rule as the chain header: a missing or degraded row is
+								// unknown, never "$0.00 / no balance" (Zcash never shows zero).
+								const unknownBalance = !agg || agg.syncState === 'degraded'
 								return (
 									<Flex direction="column" align="center" justify="center" gap="4" maxW="360px" textAlign="center">
 										<Image
@@ -3096,6 +3175,13 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 															))}
 														</Flex>
 													)}
+												</>
+											) : unknownBalance ? (
+												<>
+													<Text fontSize="28px" fontWeight="600" fontFamily="mono" color="var(--text-1)" lineHeight="1.1">
+														{privateModeEnabled ? "••••" : "—"}
+													</Text>
+													<Text fontSize="13px" color="var(--text-3)" mt="1">{uiText("Balance unavailable")}</Text>
 												</>
 											) : (
 												<>
@@ -3495,6 +3581,21 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 				</Suspense>
 			)}
 
+			{chainMenu && (() => {
+				const chain = allChains.find(c => c.id === chainMenu.chainId)
+				if (!chain) return null
+				return (
+					<ChainContextMenu
+						x={chainMenu.x}
+						y={chainMenu.y}
+						label={chain.coin}
+						items={chainMenuItems(chain)}
+						onClose={() => setChainMenu(null)}
+						returnFocusTo={chainMenu.trigger}
+					/>
+				)
+			})()}
+
 			{showAddChain && (
 				<AddChainDialog
 					onClose={() => setShowAddChain(false)}
@@ -3511,11 +3612,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					}}
 					existingChainIds={existingChainIds}
 					turnedOff={turnedOffChains}
-					onTurnOn={async (id) => {
-						const s = await rpcRequest<AppSettings>('setDisabledNetworks', { chainIds: disabledNetworks.filter(d => d !== id) })
-						setDisabledNetworks(s.disabledNetworks) // reload effect fetches its balances
-						window.dispatchEvent(new Event('keepkey-settings-changed'))
-					}}
+					onTurnOn={(id) => setChainHidden(id, false)}
 				/>
 			)}
 
