@@ -4161,6 +4161,8 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 				}
 			} else throw new Error('Cannot estimate MAX without source account public keys')
 		} catch (e: any) {
+			// Still-confirming ZEC is not a quoting fault: say what to do.
+			if (e instanceof (await import('./txbuilder/utxo')).ZcashFundsLockedError) throw e
 			throw new Error(`Cannot safely quote NEAR Intents MAX: ${e.message}`)
 		}
 	}

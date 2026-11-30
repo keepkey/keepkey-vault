@@ -428,6 +428,17 @@ export function enforceDogeMinFee(outputs: any[], fee: number, canReduceSpend: b
  *  Runs steps 1-3 of buildUtxoTx (fetch UTXOs + fee rate + coin selection) and
  *  returns the fee in satoshis and the net spendable amount. Returns null on any
  *  error so callers can safely degrade to no-estimate. */
+/** Every spendable-looking ZEC output is still confirming. The build and the
+ *  MAX estimate must tell the user the same thing: wait, nothing is missing. */
+export class ZcashFundsLockedError extends Error {}
+function zcashLockedError(maturity: { nextUnlockConfirmations: number | null }): ZcashFundsLockedError {
+  return new ZcashFundsLockedError(
+    `Zcash funds are locked while confirming ` +
+    `(${maturity.nextUnlockConfirmations ?? 0}/${ZCASH_MIN_CONFIRMATIONS} blocks). ` +
+    `Wait for ${ZCASH_MIN_CONFIRMATIONS} confirmations and try again.`,
+  )
+}
+
 export async function estimateUtxoFee(
   pioneer: any,
   chain: ChainDef,
@@ -454,7 +465,12 @@ export async function estimateUtxoFee(
     }
     // Quote against the same set buildUtxoTx will actually spend, or the
     // estimate covers immature outputs the build then refuses.
-    if (chain.id === 'zcash') utxos = filterSpendableZcashUtxos(utxos, await zcashTipHeight())
+    if (chain.id === 'zcash') {
+      const tip = await zcashTipHeight()
+      const maturity = summarizeZcashMaturity(utxos, tip)
+      utxos = filterSpendableZcashUtxos(utxos, tip)
+      if (!utxos.length && maturity.lockedCount > 0) throw zcashLockedError(maturity)
+    }
     if (!utxos.length) return null
 
     const feeRates = await resolveFeeRates(pioneer, chain)
@@ -483,7 +499,8 @@ export async function estimateUtxoFee(
       if (feeSat < zip317Fee) feeSat = zip317Fee
     }
     return { feeSat, netSat: totalIn - feeSat }
-  } catch {
+  } catch (e) {
+    if (e instanceof ZcashFundsLockedError) throw e
     return null
   }
 }
@@ -575,11 +592,7 @@ export async function buildUtxoTx(
     // Distinguish "locked, come back later" from "you have nothing" — the
     // generic message below would send the user hunting for a missing balance.
     if (utxos.length === 0 && maturity.lockedCount > 0) {
-      throw new Error(
-        `Zcash funds are locked while confirming ` +
-        `(${maturity.nextUnlockConfirmations ?? 0}/${ZCASH_MIN_CONFIRMATIONS} blocks). ` +
-        `Wait for ${ZCASH_MIN_CONFIRMATIONS} confirmations and try again.`,
-      )
+      throw zcashLockedError(maturity)
     }
   }
   // An empty set means "you have nothing" only when we actually managed to look.
