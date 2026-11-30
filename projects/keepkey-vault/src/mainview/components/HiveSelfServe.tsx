@@ -120,12 +120,12 @@ const ALL_ROLES: Role[] = ["owner", "active", "posting", "memo"]
  * for signing until every role is confirmed.
  */
 function DeviceKeyCheck({ keys, roles, confirmed, onConfirmed }: {
-	keys: HiveRoleKeys; roles: Role[]; confirmed: ReadonlySet<Role>; onConfirmed: (role: Role) => void
+	keys: HiveRoleKeys; roles: Role[]; confirmed: ConfirmedKeys; onConfirmed: (role: Role, key: string) => void
 }) {
 	const uiText = useUiTranslation()
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState("")
-	const pending = roles.filter(r => !confirmed.has(r))
+	const pending = roles.filter(r => !isConfirmed(confirmed, keys, r))
 	if (!pending.length) return null
 	const run = async () => {
 		setBusy(true); setError("")
@@ -133,7 +133,7 @@ function DeviceKeyCheck({ keys, roles, confirmed, onConfirmed }: {
 			for (const role of pending) {
 				const { publicKey } = await rpcRequest<{ publicKey: string }>("hiveShowRoleKey", { role }, 180000)
 				if (publicKey !== keys[role]) { setError(uiText("Your KeepKey showed a different key than this page. Don't sign anything.")); return }
-				onConfirmed(role)
+				onConfirmed(role, publicKey)
 			}
 		} catch (e: any) {
 			const message = e?.message ?? String(e)
@@ -152,9 +152,13 @@ function DeviceKeyCheck({ keys, roles, confirmed, onConfirmed }: {
 	)
 }
 
+// A confirmation covers one role AND the key the device showed for it: if the
+// keys change (another KeepKey, another account index), they are shown again.
+type ConfirmedKeys = ReadonlySet<string>
+const isConfirmed = (confirmed: ConfirmedKeys, keys: HiveRoleKeys, role: Role) => confirmed.has(`${role}:${keys[role]}`)
 const useConfirmedRoles = () => {
-	const [confirmed, setConfirmed] = useState<ReadonlySet<Role>>(new Set())
-	return [confirmed, (role: Role) => setConfirmed(prev => new Set(prev).add(role))] as const
+	const [confirmed, setConfirmed] = useState<ConfirmedKeys>(new Set())
+	return [confirmed, (role: Role, key: string) => setConfirmed(prev => new Set(prev).add(`${role}:${key}`))] as const
 }
 
 const fieldStyle = { bg: "var(--surface-1)", border: "1px solid", borderColor: "var(--border)", fontSize: "14px" } as const
@@ -226,7 +230,7 @@ function PayPath({ keys, fee, feeFailed, onRetryFee, initialName, activeKey, onR
 		)}
 		<PreflightList rows={rows} />
 		{op && keys && <DeviceKeyCheck keys={keys} roles={ALL_ROLES} confirmed={confirmed} onConfirmed={confirm} />}
-		{op && ALL_ROLES.every(r => confirmed.has(r)) && <SignPanel op={op} signer={payer.name} activeKey={activeKey} onResolved={onResolved} />}
+		{op && keys && ALL_ROLES.every(r => isConfirmed(confirmed, keys, r)) && <SignPanel op={op} signer={payer.name} activeKey={activeKey} onResolved={onResolved} />}
 	</>)
 }
 
@@ -267,7 +271,8 @@ function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null;
 			: { key: "posting", status: "warn", title: uiText("Posting key → this KeepKey"),
 				detail: <>{uiText("Replaces the current posting keys. Posts, votes and comments will need your KeepKey.")}
 					<PreflightCheck checked={keepPosting} onChange={setKeepPosting}>{uiText("Keep my current posting key")}</PreflightCheck></> })
-		if (plan.memoChanges) rows.push({ key: "memo", status: "ok", title: uiText("Memo key → this KeepKey") })
+		if (plan.memoChanges) rows.push({ key: "memo", status: "warn", title: uiText("Memo key → this KeepKey"),
+			detail: uiText("Encrypted memos sent to the old memo key can't be read with the new one.") })
 		if (plan.postingApps.length) rows.push({
 			key: "apps", status: keepApps ? "warn" : "ok", title: uiText("Apps with posting access"),
 			detail: <PreflightCheck checked={keepApps} onChange={setKeepApps}>{uiText("Keep {{apps}}", { apps: plan.postingApps.map(([n]) => n).join(", ") })}</PreflightCheck>,
@@ -291,7 +296,7 @@ function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null;
 		{lookup.state === "loading" && <Spinner size="sm" />}
 		{rows.length > 0 && <PreflightList rows={rows} />}
 		{op && keys && <DeviceKeyCheck keys={keys} roles={roles} confirmed={confirmed} onConfirmed={confirm} />}
-		{op && account && roles.every(r => confirmed.has(r)) && (<>
+		{op && account && keys && roles.every(r => isConfirmed(confirmed, keys, r)) && (<>
 			<p className="kk-pf-sub" style={{ margin: 0 }}>{moveOwner
 				? uiText("Sign it with the account's owner key or master password, for example on HiveSigner.")
 				: uiText("Sign it with the account's current active key.")}</p>
@@ -340,7 +345,7 @@ function SignPanel({ op, signer, activeKey, onResolved, watch = true }: { op: Hi
 	}
 	return (
 		<div data-hive-sign={op[0]} style={{ display: "grid", gap: 12 }}>
-			<h3 className="kk-pf-h">{uiText("Sign outside the vault")}</h3>
+			<h3 className="kk-pf-h">{uiText("Sign outside KeepKey Desktop")}</h3>
 			<div className="kk-pf-actions kk-pf-wrap">
 				<button type="button" className="kk-pf-go" data-hive-open-hivesigner
 					onClick={() => rpcRequest("openUrl", { url: hiveSignerUrl(op) }).catch(() => {})}>{uiText("Open in HiveSigner")}</button>

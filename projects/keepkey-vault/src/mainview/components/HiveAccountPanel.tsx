@@ -158,7 +158,7 @@ export function HiveAccountPanel({ activeKey, color, loading, deriveError, onRet
 		</Box>
 	)
 
-	return <HiveOnboardWizard color={color} activeKey={activeKey} onCreated={refresh} />
+	return <HiveOnboardWizard key={activeKey} color={color} activeKey={activeKey} onCreated={refresh} />
 }
 
 function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; activeKey: string; onCreated: () => void }) {
@@ -355,8 +355,8 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 				<Box mt="3" p="3" borderRadius="md" bg="var(--surface-1)" data-hive-conflict={conflict}>
 					<Text fontSize="12px" color="var(--text-1)" lineHeight="1.5">
 						{conflict === "eth-address" ? uiText("This KeepKey's Ethereum address already claimed its free Hive account. KeepKey sponsors one account per ETH address.")
-							: conflict === "client" ? uiText("This copy of KeepKey Vault already created its free Hive account. KeepKey sponsors one account per installation, even with a different KeepKey.")
-							: uiText("A free Hive account was already claimed, either by this KeepKey's Ethereum address or by this copy of KeepKey Vault. KeepKey sponsors one account per ETH address and one per installation.")}
+							: conflict === "client" ? uiText("This copy of KeepKey Desktop already created its free Hive account. KeepKey sponsors one account per installation, even with a different KeepKey.")
+							: uiText("A free Hive account was already claimed, either by this KeepKey's Ethereum address or by this copy of KeepKey Desktop. KeepKey sponsors one account per ETH address and one per installation.")}
 					</Text>
 					{offersExistingAccount(conflict) && (<>
 						<Text fontSize="12px" fontWeight="600" color="var(--text-0)" mt="3">{uiText("Already have a Hive account?")}</Text>

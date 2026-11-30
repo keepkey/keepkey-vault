@@ -157,6 +157,8 @@ async function bring(c: BringCase = {}) {
   if (c.keepApps) await click(box('Apps with posting access'))
   await settle()
   const rows = [...container.querySelectorAll('[data-preflight]')].map(li => li.querySelector('b')?.textContent)
+  const memoLi = [...container.querySelectorAll('[data-preflight]')].find(li => li.querySelector('b')?.textContent === 'Memo key → this KeepKey')
+  const memoRow = memoLi ? { status: memoLi.getAttribute('data-preflight'), detail: memoLi.querySelector('.kk-pf-detail')?.textContent ?? null } : null
   const text = container.textContent || ''
   const signBeforeCheck = !!container.querySelector('[data-hive-sign]')
   await click(container.querySelector('[data-hive-show-keys]')!)
@@ -172,8 +174,43 @@ async function bring(c: BringCase = {}) {
   await act(async () => root.unmount())
   container.remove()
   oldFirmware = false
-  return { bringShown, rows, appsListed: text.includes('Keep ecency.app, peakd.app'), signBeforeCheck, shown: [...shown], refused,
-    op: sign?.getAttribute('data-hive-sign') ?? null, signWith, opened: [...opened], resolved }
+  return { bringShown, rows, memoRow, appsListed: text.includes('Keep ecency.app, peakd.app'), signBeforeCheck, shown: [...shown], refused,
+    op: sign?.getAttribute('data-hive-sign') ?? null, signWith, opened: [...opened], resolved, signTitle: sign?.querySelector('h3')?.textContent ?? null }
+}
+
+// Path B confirmed on one KeepKey, then the page's keys change (another
+// KeepKey or account index) without a remount: the old confirmations must not
+// unlock signing for the new keys.
+async function keysChange() {
+  accountExists = false; opened.length = 0; shown.length = 0; lie = null; oldFirmware = false
+  const { HiveSelfServe } = await import('../../src/mainview/components/HiveSelfServe')
+  const container = document.createElement('div'); document.body.appendChild(container)
+  const root = createRoot(container)
+  const first = { owner: 'STM1', active: 'STM2', posting: 'STM3', memo: 'STM4' }
+  const other = { owner: 'STM1b', active: 'STM2b', posting: 'STM3b', memo: 'STM4b' }
+  const render = async (keys: typeof first) => { await act(async () => root.render(<HiveSelfServe keys={keys} activeKey={keys.active} initialMode="bring" onResolved={() => {}} />)); await settle() }
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!
+  await render(first)
+  const input = container.querySelector('[data-hive-field="account"]') as HTMLInputElement
+  await act(async () => { setter.call(input, '@SopaDev'); input.dispatchEvent(new Event('input', { bubbles: true })) })
+  await settle(500)
+  await click(container.querySelector('[data-hive-show-keys]')!)
+  await settle()
+  const signedFirst = !!container.querySelector('[data-hive-sign]')
+  const saved = { ...DEVICE_KEYS }
+  Object.assign(DEVICE_KEYS, other)
+  await render(other)
+  const signAfterChange = !!container.querySelector('[data-hive-sign]')
+  const showKeysAgain = !!container.querySelector('[data-hive-show-keys]')
+  shown.length = 0
+  const again = container.querySelector('[data-hive-show-keys]')
+  if (again) { await click(again); await settle() }
+  const reshown = [...shown]
+  const signAfterRecheck = !!container.querySelector('[data-hive-sign]')
+  Object.assign(DEVICE_KEYS, saved)
+  await act(async () => root.unmount())
+  container.remove()
+  return { signedFirst, signAfterChange, showKeysAgain, reshown, signAfterRecheck }
 }
 
 const out = {
@@ -190,6 +227,7 @@ const out = {
   bringDeviceDisagrees: await bring({ lieAbout: 'owner' }),
   bringOldFirmware: await bring({ oldFirmware: true }),
   payFeeUnavailable: await selfServe('skatehive', { feeFails: true }),
+  keysChange: await keysChange(),
 }
 console.log(JSON.stringify(out))
 process.exit(0)

@@ -60,7 +60,7 @@ describe('HiveAccountPanel 409 copy', () => {
     expect(out.eth).toMatchObject({ conflict: 'eth-address', nameTaken: false, blamesDevice: false, offersExisting: false })
     expect(out.eth.message).toContain("This KeepKey's Ethereum address already claimed")
     expect(out.client).toMatchObject({ conflict: 'client', nameTaken: false, blamesDevice: false, offersExisting: true, opensBring: true })
-    expect(out.client.message).toContain('This copy of KeepKey Vault already created')
+    expect(out.client.message).toContain('This copy of KeepKey Desktop already created')
     expect(out.production).toMatchObject({ conflict: 'eth-or-client', nameTaken: false, blamesDevice: false, offersExisting: true, opensBring: true })
     expect(out.production.message).toContain('either by this KeepKey')
   }, 60000)
@@ -91,6 +91,9 @@ describe('HiveAccountPanel 409 copy', () => {
     expect(out.bringFlowB).toMatchObject({ bringShown: true, appsListed: false, signBeforeCheck: false, shown: ['owner', 'active', 'memo'], op: 'account_update', signWith: 'owner', refused: null, resolved: true })
     expect(out.bringFlowB.rows).toEqual(expect.arrayContaining(['Owner key → this KeepKey', 'Active key → this KeepKey', 'Posting key stays as it is', 'Memo key → this KeepKey']))
     expect(out.bringFlowB.opened).toEqual([url({})])
+    // Moving the memo key is the default, with a plain warning: KeepKey Desktop can't decrypt memos.
+    expect(out.bringFlowB.memoRow).toEqual({ status: 'warn', detail: "Encrypted memos sent to the old memo key can't be read with the new one." })
+    expect(out.bringFlowB.signTitle).toBe('Sign outside KeepKey Desktop')
 
     // Keeping the old owner is a warned choice; the active key signs then.
     expect(out.bringOldOwner).toMatchObject({ shown: ['active', 'memo'], signWith: 'active' })
@@ -113,6 +116,11 @@ describe('HiveAccountPanel 409 copy', () => {
     expect(out.payFeeUnavailable.op).toBeNull()
     expect(out.payFeeUnavailable.feeRetry).toBe(true)
   }, 60000)
+
+  test('a key change (another KeepKey or account index) needs the keys shown again', () => {
+    const out = harness()
+    expect(out.keysChange).toEqual({ signedFirst: true, signAfterChange: false, showKeysAgain: true, reshown: ['owner', 'active', 'memo'], signAfterRecheck: true })
+  }, 60000)
 })
 
 describe('HiveAccountPanel 409 translations', () => {
@@ -120,7 +128,7 @@ describe('HiveAccountPanel 409 translations', () => {
   const ui = (locale: string) => JSON.parse(readFileSync(join(dir, locale, 'ui.json'), 'utf8')) as Record<string, string>
   const panel = readFileSync(join(import.meta.dir, '../src/mainview/components/HiveAccountPanel.tsx'), 'utf8')
   const SOURCES = [...panel.matchAll(/uiText\("((?:[^"\\]|\\.)*)"\)/g)].map(m => m[1])
-    .filter(s => /Ethereum address already|copy of KeepKey Vault|free Hive account was already|Already have a Hive|Use it with your KeepKey/.test(s))
+    .filter(s => /Ethereum address already|copy of KeepKey Desktop|free Hive account was already|Already have a Hive|Use it with your KeepKey/.test(s))
 
   test('the conflict strings are wired through uiText; the "coming soon" placeholder is gone', () => {
     expect(SOURCES.length).toBe(5)
