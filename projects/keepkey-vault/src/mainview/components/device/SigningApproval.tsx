@@ -734,19 +734,6 @@ function CertifiedVouch({ certified, appName }: {
 
 // ── Solana decoded section ────────────────────────────────────────────
 
-function shortenPubkey(pk: string): string {
-	if (!pk || pk.length <= 12) return pk
-	return pk.slice(0, 4) + '…' + pk.slice(-4)
-}
-
-/** Render a decoded arg value with modest formatting for common types. */
-function formatArgValue(arg: { type: string; value: string }): string {
-	if (arg.type === 'pubkey') return shortenPubkey(arg.value)
-	if ((arg.type === 'string' || arg.type === 'bytes') && arg.value.length > 60) {
-		return arg.value.slice(0, 60) + '…'
-	}
-	return arg.value
-}
 
 function SolanaDecodedSection({ decoded, t, certified }: {
 	decoded: SolanaTxDecodedInfo
@@ -803,7 +790,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 						)}
 					</Flex>
 					{ix.args.length > 0 && ix.args.map((arg, ai) => (
-						<Row key={ai} label={arg.name} value={formatArgValue(arg)} />
+						<Row key={ai} label={arg.name} value={arg.value} />
 					))}
 					{ix.accounts.length > 0 && (
 						<Box pt="1">
@@ -811,7 +798,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 								<Row
 									key={ai}
 									label={acct.label ?? `account[${ai}]`}
-									value={shortenPubkey(acct.pubkey)}
+									value={acct.pubkey}
 								/>
 							))}
 						</Box>
@@ -828,7 +815,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 						{t("signing.solanaAlts", "Address Lookup Tables")}
 					</Text>
 					{decoded.altPubkeys.map((pk) => (
-						<Row key={pk} label="ALT" value={shortenPubkey(pk)} />
+						<Row key={pk} label="ALT" value={pk} />
 					))}
 				</Box>
 			)}
