@@ -4,6 +4,7 @@ import { MULTISIG_POLICY_EVENT } from "../../shared/multisig-policy"
 import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
+import { NftSection } from "./NftSection"
 import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
 import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp, FaPen } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
@@ -1817,13 +1818,16 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 				    empty result renders empty instead of falling back to the legacy
 				    address-wide getDefiPositions RPC, which would surface this
 				    address's positions from OTHER chains on this chain's page. */}
-				{!selectedToken && isEvmChain && address && (activeBalance?.defiPositions?.length ?? 0) > 0 && (
+				{!selectedToken && (isEvmChain || chain.id === 'solana') && address && (activeBalance?.defiPositions?.length ?? 0) > 0 && (
 					<Box mt="6" className="v3-glass-card" p={{ base: "3", md: "4" }}>
 						<Suspense fallback={null}>
 							<DefiPositionsPanel address={address} color={chain.color} positions={activeBalance?.defiPositions ?? []} />
 						</Suspense>
 					</Box>
 				)}
+
+				{/* NFTs (KEEPKEY-215): opt-in scan, cards from the local DB. */}
+				{!selectedToken && (isEvmChain || chain.id === 'solana') && <NftSection chain={chain} />}
 
 				{showAddToken && (
 					<AddTokenDialog
