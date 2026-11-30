@@ -109,7 +109,8 @@ describe('ERC-20 approvals are checked before the device sees them', () => {
   const swapSource = readFileSync(new URL('../src/bun/swap.ts', import.meta.url), 'utf8')
 
   test('every approve signing site runs the gate first', () => {
-    const parts = swapSource.split("stage('approve-signing')")
+    // The stage may carry the transaction for the UI's device mirror: stage('approve-signing', swapSigningTx(...)).
+    const parts = swapSource.split("stage('approve-signing'")
     expect(parts.length - 1).toBe(2)
     for (const before of parts.slice(0, -1)) {
       expect(before.slice(-300)).toMatch(/assert(EvmSignable|Signable)\((result\.)?approveTx\)/)

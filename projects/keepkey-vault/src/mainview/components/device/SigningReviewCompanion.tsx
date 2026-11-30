@@ -4,7 +4,7 @@ import type { SigningRequestInfo } from '../../../shared/types'
 import { emulatorReviewPixels, signingReviewGuide, type SigningRequestKind, type SigningReviewDepth } from '../../../shared/signing-review-guide'
 import { NumberNode, PreflightList, PreflightStyles, TimelineItem, TimelineMark, usePreflightShort } from '../preflight/PreflightConsole'
 import { OledConfirm, OledText, SpinningDevice } from '../v3'
-import { confirmScreens, hiveDeviceMirror, mirrorPosition } from '../../../shared/hive-device-screens'
+import { confirmScreens, hiveDeviceMirror, mirrorPosition, type DeviceMirror } from '../../../shared/hive-device-screens'
 import { useUiTranslation } from '../../i18n/ui'
 import { useSigningReviewPreferences } from '../../lib/signing-review-preferences'
 import { rpcRequest } from '../../lib/rpc'
@@ -57,18 +57,24 @@ export function PairedEmulatorDisplay({ request }: { request: SigningRequestInfo
  *  from the firmware (shared/hive-device-screens): one screen per device
  *  ButtonRequest, following the device as the requests arrive. Null when the
  *  request type has no mirror; the caller then shows its sketch. */
-export function useDeviceMirror(request: SigningRequestInfo) {
-  return useMemo(() => hiveDeviceMirror(request.method, request.rawRequestBody), [request.method, request.rawRequestBody])
+export function useDeviceMirror(request: SigningRequestInfo | undefined) {
+  return useMemo(() => request ? hiveDeviceMirror(request.method, request.rawRequestBody) : null, [request?.method, request?.rawRequestBody])
 }
 
-export function DeviceMirrorPanel({ request, devicePrompts = 0, following = false, scale = 1 }: {
-  request: SigningRequestInfo; devicePrompts?: number
+export function DeviceMirrorPanel({ request, mirror: given, devicePrompts = 0, following = false, scale = 1 }: {
+  request?: SigningRequestInfo
+  /** The KeepKey's own screens, when the caller computes them from the exact
+   *  transaction it hands the device (the swap: shared/eth-device-screens).
+   *  Otherwise they come from the request. */
+  mirror?: DeviceMirror | null
+  devicePrompts?: number
   /** True while the device is reviewing: the shown screen tracks its ButtonRequests. */
   following?: boolean
   scale?: number
 }) {
   const uiText = useUiTranslation()
-  const mirror = useDeviceMirror(request)
+  const own = useDeviceMirror(request)
+  const mirror = given !== undefined ? given : own
   const [pinned, setPinned] = useState<number | null>(null)
   // Each ButtonRequest means the device moved on: stop peeking and follow it.
   useEffect(() => { setPinned(null) }, [devicePrompts])
@@ -80,7 +86,7 @@ export function DeviceMirrorPanel({ request, devicePrompts = 0, following = fals
   const at = Math.min(pinned ?? live, total - 1)
   const onDevice = (i: number) => !!position && !position.beyond && i >= position.from && i <= position.to
   const screen = mirror.screens[at]!
-  const recipient = typeof request.rawRequestBody?.to === 'string' ? request.rawRequestBody.to : undefined
+  const recipient = typeof request?.rawRequestBody?.to === 'string' ? request.rawRequestBody.to : undefined
   return <div data-device-mirror={mirror.exact ? 'exact' : 'approximate'} style={{ display: 'grid', gap: 12, justifyItems: 'start' }}>
     <SpinningDevice motion="still" scale={scale} label={`${screen.title}. ${screen.rows.join(' ')}`} screen={<OledConfirm title={screen.title} rows={screen.rows} />} />
     {total > 1 && <div className="kk-pf-modes" role="group" aria-label={uiText('KeepKey screens')} style={{ flexWrap: 'wrap' }}>
@@ -102,6 +108,9 @@ export function DeviceMirrorPanel({ request, devicePrompts = 0, following = fals
       {recipient
         ? uiText('If @{{account}} is a certified contact on your KeepKey, it shows a “Certified contact” screen first.', { account: recipient })
         : uiText('If a recipient is a certified contact on your KeepKey, it shows a “Certified contact” screen first.')}
+    </p>}
+    {mirror.mayPrepend === 'contact-address' && <p className="kk-pf-detail" style={{ margin: 0 }}>
+      {uiText('If the recipient is a certified contact on your KeepKey, its name replaces the address and a “Contact Address” screen follows.')}
     </p>}
   </div>
 }
