@@ -40,4 +40,7 @@ describe('the amount as the KeepKey prints it (firmware 378cf30)', () => {
     expect(deviceAmountText('1.245000000', { chainFamily: 'ton', decimals: 9, isToken: false, symbol: 'TON' })).toBeNull()
     expect(deviceAmountText('abc', btc)).toBeNull()
   })
+  test('AVAX never claims the device text: 7.14.3 prints it without a unit', () => {
+    expect(deviceAmountText('0.5', { chainFamily: 'evm', decimals: 18, isToken: false, symbol: 'AVAX', chainId: '43114' })).toBeNull()
+  })
 })

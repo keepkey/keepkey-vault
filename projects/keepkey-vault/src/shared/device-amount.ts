@@ -24,7 +24,8 @@ function zcashFormatAmount(zats: bigint): string {
 // ethereumFormatAmount's native suffix by EIP-155 chain id (ethereum.c @ 378cf30),
 // listed only where it is the symbol Desktop shows. Others print something else:
 // Optimism " OP", Polygon " MATIC", Base and Arbitrum no suffix at all.
-const EVM_NATIVE_SUFFIX: Record<string, string> = { '1': 'ETH', '56': 'BNB', '100': 'xDAI', '43114': 'AVAX' }
+// No AVAX: its ' AVAX' suffix arrived in 7.15 (rc28); 7.14.3, still Latest, prints a bare number.
+const EVM_NATIVE_SUFFIX: Record<string, string> = { '1': 'ETH', '56': 'BNB', '100': 'xDAI' }
 // ethereumFormatAmount writes into a 32-byte buffer.
 const EVM_AMOUNT_MAX_CHARS = 31
 
