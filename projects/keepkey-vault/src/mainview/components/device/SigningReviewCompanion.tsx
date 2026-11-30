@@ -4,7 +4,7 @@ import type { SigningRequestInfo } from '../../../shared/types'
 import { emulatorReviewPixels, signingReviewGuide, type SigningRequestKind, type SigningReviewDepth } from '../../../shared/signing-review-guide'
 import { NumberNode, PreflightList, PreflightStyles, TimelineItem, TimelineMark, usePreflightShort } from '../preflight/PreflightConsole'
 import { OledConfirm, OledText, SpinningDevice } from '../v3'
-import { hiveDeviceMirror, mirrorPosition } from '../../../shared/hive-device-screens'
+import { confirmScreens, hiveDeviceMirror, mirrorPosition } from '../../../shared/hive-device-screens'
 import { useUiTranslation } from '../../i18n/ui'
 import { useSigningReviewPreferences } from '../../lib/signing-review-preferences'
 import { rpcRequest } from '../../lib/rpc'
@@ -120,11 +120,21 @@ export function DeviceSketchPanel({ request, devicePrompts = 0, following = fals
   const guide = signingReviewGuide(request)
   const account = guide.fields.find(f => f.label === 'Account')?.value
   const network = guide.fields.find(f => f.label === 'Network')?.value
-  const short = (v?: string) => v && v.length > 18 ? `${v.slice(0, 8)}…${v.slice(-6)}` : v
+  // The account in full, never shortened: wrapped and paged with the
+  // firmware's own body layout, the way the device shows a long value.
+  const pages = useMemo(() => account ? confirmScreens(KIND_OLED[guide.kind], account) : null, [account, guide.kind])
+  const [page, setPage] = useState(0)
+  const at = pages ? Math.min(page, pages.length - 1) : 0
   const seen = following ? devicePrompts : 0
   return <div data-device-sketch style={{ display: 'grid', gap: 12, justifyItems: 'start' }}>
     <SpinningDevice motion="still" scale={scale} label={`${KIND_OLED[guide.kind]} ${account ?? ''}`.trim()}
-      screen={<OledText kicker={KIND_OLED[guide.kind]} headline={short(account)} sub={network} />} />
+      screen={pages
+        ? <OledConfirm title={pages[at]!.title} rows={pages[at]!.rows} />
+        // No account (or one no screen can hold): the network only, never a shortened account.
+        : <OledText kicker={KIND_OLED[guide.kind]} headline={network} />} />
+    {pages && pages.length > 1 && <div className="kk-pf-modes" role="group" aria-label={uiText('KeepKey screens')} style={{ flexWrap: 'wrap' }}>
+      {pages.map((s, i) => <button key={i} type="button" aria-pressed={i === at} title={s.title} onClick={() => setPage(i)}>{i + 1}</button>)}
+    </div>}
     {seen > 0 && <div className="kk-pf-modes" role="list" aria-label={uiText('Confirmations so far')} style={{ flexWrap: 'wrap' }}>
       {Array.from({ length: seen }, (_, i) => <span key={i} role="listitem" aria-current={i === seen - 1 ? 'step' : undefined}
         style={{ fontFamily: 'var(--font-mono)', fontSize: 11, padding: '2px 0', color: i === seen - 1 ? 'var(--text-0)' : 'var(--text-2)',

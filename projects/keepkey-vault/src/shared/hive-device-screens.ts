@@ -296,6 +296,66 @@ export function hiveSignTransferMirror(body: { from?: unknown; to?: unknown; amo
 
 type Op = [string, Record<string, any>]
 
+// ── Wire values (bun/txbuilder/hive-ops.ts serializeOp) ─────────────
+// The KeepKey parses the serialized transaction, so each field is shown as
+// the serializer writes it: objects as JSON text, omitted strings as empty,
+// the legacy percent name, expirations as unix seconds. Throws on an
+// expiration the serializer cannot read (the device never sees that request).
+// __tests__/hive-mirror-wire.test.ts decodes real serializer output to hold
+// these two in step.
+
+const jsonText = (v: unknown, empty: unknown) => typeof v === 'string' ? v : JSON.stringify(v ?? empty)
+const metadataText = (v: unknown) => v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v)
+
+const ISO_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,9})?(Z|[+-]\d{2}:?\d{2})?$/
+
+/** timePointSec(): unix seconds, or ISO 8601 (zone-less = UTC, offsets honoured). */
+function wireTime(v: unknown): number {
+  if (typeof v === 'number' && Number.isInteger(v)) return v
+  if (typeof v === 'string') {
+    const t = v.trim()
+    if (/^\d+$/.test(t)) return Number(t)
+    const m = ISO_TIMESTAMP.exec(t)
+    if (m) {
+      const [, yy, mo, dd, hh, mi, ss, zone] = m
+      const year = Number(yy), month = Number(mo), day = Number(dd), hour = Number(hh), minute = Number(mi), second = Number(ss ?? '0')
+      const dt = new Date(0)
+      dt.setUTCFullYear(year, month - 1, day)
+      dt.setUTCHours(hour, minute, second, 0)
+      // Out-of-range parts roll over in Date; the serializer refuses them.
+      if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day
+        || dt.getUTCHours() !== hour || dt.getUTCMinutes() !== minute || dt.getUTCSeconds() !== second) throw new Error('time')
+      let offset = 0
+      if (zone && zone !== 'Z') {
+        const digits = zone.slice(1).replace(':', '')
+        offset = (zone[0] === '-' ? -1 : 1) * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2, 4)))
+      }
+      return Math.floor(dt.getTime() / 1000) - offset * 60
+    }
+  }
+  throw new Error('time')
+}
+
+function wireOp([type, v]: Op): Op {
+  switch (type) {
+    case 'comment':
+      return [type, { ...v, parent_author: v.parent_author ?? '', title: v.title ?? '', json_metadata: jsonText(v.json_metadata, '') }]
+    case 'custom_json':
+      return [type, { ...v, required_auths: v.required_auths ?? [], required_posting_auths: v.required_posting_auths ?? [], json: jsonText(v.json, {}) }]
+    case 'comment_options':
+      return [type, { ...v, percent_hbd: v.percent_hbd ?? v.percent_steem_dollars }]
+    case 'account_update2':
+      return [type, { ...v, json_metadata: metadataText(v.json_metadata), posting_json_metadata: metadataText(v.posting_json_metadata) }]
+    case 'limit_order_create':
+      return [type, { ...v, expiration: wireTime(v.expiration) }]
+    case 'transfer_to_savings':
+    case 'transfer_from_savings':
+      return [type, { ...v, memo: v.memo ?? '' }]
+    default:
+      return [type, v]
+  }
+}
+
 /** One operation's screens (fsm_msgHiveSignOperations switch). */
 function opScreens(op: Op): { screens: OledScreen[]; active: boolean; contact?: boolean } | null {
   const [type, v] = op
@@ -323,8 +383,12 @@ function opScreens(op: Op): { screens: OledScreen[]; active: boolean; contact?: 
         return { screens: s, active: false }
       }
       case 'custom_json': {
-        const active: string[] = (v.required_auths ?? []).slice().sort()
-        const posting: string[] = (v.required_posting_auths ?? []).slice().sort()
+        // hive.c reads each list in wire order and refuses one that is not
+        // strictly ascending: nothing to show for those.
+        const active: string[] = v.required_auths
+        const posting: string[] = v.required_posting_auths
+        const ascending = (l: string[]) => l.every((a, i) => i === 0 || l[i - 1]! < a)
+        if (!ascending(active) || !ascending(posting)) return null
         const auths = [...active, ...posting]
         const needsActive = active.length > 0
         auths.forEach((a, i) => c('Custom JSON Auth', `${i + 1}/${auths.length}: @${a}\n${needsActive ? 'Active' : 'Posting'} key`))
@@ -342,8 +406,7 @@ function opScreens(op: Op): { screens: OledScreen[]; active: boolean; contact?: 
         return { screens: s, active: true }
       case 'limit_order_create': {
         c('Market Order', `@${v.owner} sells\n${asset(v.amount_to_sell)}\nfor >= ${asset(v.min_to_receive)}`)
-        const exp = typeof v.expiration === 'number' ? v.expiration : Math.floor(Date.parse(`${String(v.expiration).replace(/Z?$/, 'Z')}`) / 1000)
-        c('Order Terms', `Order #${Number(v.orderid) >>> 0}\n${v.fill_or_kill ? 'Fill or kill' : 'Rests on book'}\nExpires ${exp >>> 0}`)
+        c('Order Terms', `Order #${Number(v.orderid) >>> 0}\n${v.fill_or_kill ? 'Fill or kill' : 'Rests on book'}\nExpires ${v.expiration >>> 0}`)
         return { screens: s, active: true }
       }
       case 'limit_order_cancel':
@@ -404,7 +467,10 @@ export function hiveSignOperationsMirror(body: { operations?: unknown; chain_id?
   const contactBefore: number[] = []
   for (const op of body.operations as Op[]) {
     if (!Array.isArray(op) || typeof op[0] !== 'string' || !op[1] || typeof op[1] !== 'object') return null
-    const r = opScreens(op)
+    // The screens come from the values the device parses, not the caller's JSON.
+    let wire: Op | null
+    try { wire = wireOp(op) } catch { wire = null }
+    const r = wire && opScreens(wire)
     if (!r) return { exact: false, screens, reason: `Desktop cannot reproduce the KeepKey screens for "${op[0]}".` }
     // contact_book_confirm_address runs before the op's first screen (mainnet only).
     if (r.contact && mainnet) contactBefore.push(screens.length)

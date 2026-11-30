@@ -77,6 +77,10 @@ expect(mirror()).toBeNull()
 const sketch = container.querySelectorAll('[data-device-sketch]')
 expect(sketch).toHaveLength(1)
 expect(sketch[0]!.closest('.kk-pf-left')).not.toBeNull()
+// The account on the sketch's OLED is the full address, wrapped, never shortened.
+const sketchOled = sketch[0]!.querySelector('[data-oled-screen]')!
+expect([...sketchOled.children].slice(1).map(c => c.textContent).join('')).toBe(contract.from)
+expect(sketchOled.textContent).not.toContain('…')
 expect([...sketch[0]!.querySelectorAll('[role="listitem"]')].map(m => [m.textContent, m.getAttribute('aria-current')])).toEqual([['1', null], ['2', null], ['3', 'step']])
 expect(sketch[0]!.textContent).toContain('Confirmation 3 on your KeepKey.')
 expect(sketch[0]!.textContent).toContain('A sketch, not a readback')

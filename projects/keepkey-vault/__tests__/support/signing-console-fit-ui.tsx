@@ -58,7 +58,7 @@ const result: Record<string, boolean> = {}
 // The shell: the grid row is clamped to the window so its columns scroll.
 await render('approve')
 const css = [...container.querySelectorAll('style')].map(s => s.textContent).join('\n')
-expect(css).toContain('.kk-pf:not(.kk-pf-flat) { max-height: calc(100vh - 32px); grid-template-rows: minmax(0, 1fr); }')
+expect(css).toContain('.kk-pf.kk-pf-sg { grid-template-rows: minmax(0, 1fr); }') // #770: the row is clamped to the dialog's max-height
 expect(css).toContain('@media (max-height: 820px)')
 expect(css).toContain('.kk-pf-scroll[data-more]')
 result.shell = true
