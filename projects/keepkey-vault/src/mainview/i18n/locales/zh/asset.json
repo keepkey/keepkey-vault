@@ -15,6 +15,7 @@
   "markAsSafe": "标记为安全",
   "hideToken": "隐藏代币",
   "renameToken": "重命名代币",
+  "illiquidHint": "流动性不足：价格来自流动性很低的池子，不计入总额",
   "nftsTitle": "NFT",
   "nftScan": "扫描 NFT",
   "nftRescan": "重新扫描",

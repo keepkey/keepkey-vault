@@ -15,6 +15,7 @@
   "markAsSafe": "안전으로 표시",
   "hideToken": "토큰 숨기기",
   "renameToken": "토큰 이름 바꾸기",
+  "illiquidHint": "유동성 부족: 얕은 풀의 가격이며 합계에 포함되지 않습니다",
   "nftsTitle": "NFT",
   "nftScan": "NFT 검색",
   "nftRescan": "다시 검색",

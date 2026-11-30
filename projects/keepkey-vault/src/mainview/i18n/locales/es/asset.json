@@ -15,6 +15,7 @@
   "markAsSafe": "Marcar como seguro",
   "hideToken": "Ocultar token",
   "renameToken": "Renombrar token",
+  "illiquidHint": "Ilíquido: precio de un pool con poca liquidez, no cuenta en los totales",
   "nftsTitle": "NFT",
   "nftScan": "Buscar NFT",
   "nftRescan": "Buscar de nuevo",

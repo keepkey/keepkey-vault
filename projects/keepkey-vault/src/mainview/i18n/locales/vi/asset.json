@@ -16,6 +16,7 @@
   "markAsSafe": "Đánh dấu an toàn",
   "hideToken": "Ẩn token",
   "renameToken": "Đổi tên token",
+  "illiquidHint": "Kém thanh khoản: giá lấy từ một pool mỏng, không tính vào tổng",
   "nftsTitle": "NFT",
   "nftScan": "Quét NFT",
   "nftRescan": "Quét lại",

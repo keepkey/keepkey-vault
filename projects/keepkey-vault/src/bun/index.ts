@@ -669,6 +669,7 @@ function parseTokenEntry(tok: any): TokenBalance {
 		decimals: tok.decimals ?? tok.precision,
 		type: tok.type || 'token',
 		dataSource: tok.dataSource,
+		...(tok.illiquid === true ? { illiquid: true, indicativePriceUsd: Number(tok.indicativePriceUsd ?? 0), indicativeValueUsd: Number(tok.indicativeValueUsd ?? 0) } : {}),
 	})
 }
 

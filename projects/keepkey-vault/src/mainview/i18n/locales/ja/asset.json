@@ -15,6 +15,7 @@
   "markAsSafe": "安全としてマーク",
   "hideToken": "トークンを非表示",
   "renameToken": "トークン名を変更",
+  "illiquidHint": "流動性が低い: 薄いプールの価格で、合計には含まれません",
   "nftsTitle": "NFT",
   "nftScan": "NFTをスキャン",
   "nftRescan": "再スキャン",

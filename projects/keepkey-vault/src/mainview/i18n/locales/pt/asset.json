@@ -37,6 +37,7 @@
   "markAsSafe": "Marcar como seguro",
   "hideToken": "Ocultar token",
   "renameToken": "Renomear token",
+  "illiquidHint": "Ilíquido: preço de um pool raso, não conta nos totais",
   "nftsTitle": "NFTs",
   "nftScan": "Procurar NFTs",
   "nftRescan": "Procurar de novo",

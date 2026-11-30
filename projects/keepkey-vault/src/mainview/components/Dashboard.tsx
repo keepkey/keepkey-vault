@@ -50,6 +50,7 @@ import { canHideNetwork, setNetworkHidden } from "../lib/network-visibility"
 import { DashboardLoading } from "./DashboardLoading"
 import { AssetIcon } from "./AssetIcon"
 import { categorizeTokens } from "../../shared/spamFilter"
+import { IlliquidMark, illiquidValue } from "./IlliquidMark"
 import { useBtcAccounts } from "../hooks/useBtcAccounts"
 import { useEvmAddresses } from "../hooks/useEvmAddresses"
 import { useVaultPortfolios } from "../hooks/useVaultPortfolios"
@@ -597,7 +598,7 @@ function ChainTokenRow({ tok, chain, privateMode, onOpen }: {
 			</Box>
 			<Box textAlign="right" flexShrink={0} fontFamily="var(--font-mono)" style={{ fontVariantNumeric: 'tabular-nums' }}>
 				<Text fontSize="13px" fontWeight="500" color="var(--text-0)" lineHeight="1.25">
-					{privateMode ? '••••' : formatUsd(tok.balanceUsd ?? 0)}
+					{privateMode ? '••••' : illiquidValue(tok) !== null ? <>{formatUsd(illiquidValue(tok)!)}<IlliquidMark /></> : formatUsd(tok.balanceUsd ?? 0)}
 				</Text>
 				<Text fontSize="11px" color="var(--text-2)" lineHeight="1.3">
 					{privateMode ? '••••' : `${formatCompactBalance(tok.balance)} ${tok.symbol}`}
