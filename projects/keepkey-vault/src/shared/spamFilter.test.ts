@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { detectSpamToken } from './spamFilter'
+import { detectSpamToken, categorizeTokens } from './spamFilter'
 
 // The canonical issuer contracts. If the discovery catalog loses one of these,
 // the vault brands a real stablecoin "SCAM" in the user's token list — which is
@@ -45,5 +45,17 @@ describe('detectSpamToken', () => {
 	// The genuine BSC USDT must survive that removal.
 	it('does not flag real BSC USDT', () => {
 		expect(detectSpamToken({ caip: 'eip155:56/erc20:0x55d398326f99059ff775485246999027b3197955' } as any).isSpam).toBe(false)
+	})
+})
+
+describe('categorizeTokens', () => {
+	const unpriced = { caip: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:2kma6VS71GtVthg7eg7nm1r3HCDLEeXWPtVWbsH5dyZg', balance: '2099804', balanceUsd: 0 } as any
+	it('shows a token marked safe even when it has no price', () => {
+		const { clean, spam, zeroValue } = categorizeTokens([unpriced], new Map([[unpriced.caip.toLowerCase(), 'visible' as const]]))
+		expect([clean.length, spam.length, zeroValue.length]).toEqual([1, 0, 0])
+	})
+	it('still files an unmarked unpriced token away', () => {
+		const { clean } = categorizeTokens([unpriced])
+		expect(clean).toHaveLength(0)
 	})
 })
