@@ -499,6 +499,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test src/bun/btc-psbt/multisig-feature-rest.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/passkeys.test.ts src/bun/passkeys-manage.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/pt-keepkey-gender.test.ts
+	cd $(PROJECT_DIR) && bun test src/shared/utxoPreview.test.ts
 	cd $(PROJECT_DIR) && bun run monero:test && bun test __tests__/monero-preview-gates.test.ts src/shared/monero-asset.test.ts && bun test __tests__/monero-asset-ui.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/monero-pending.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-transport-abort.test.ts
