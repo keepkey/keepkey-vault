@@ -16,6 +16,7 @@
   "markAsSafe": "Markeer als veilig",
   "hideToken": "Verberg token",
   "renameToken": "Token hernoemen",
+  "illiquidHint": "Illiquide: prijs uit een dunne pool, telt niet mee in totalen",
   "nftsTitle": "NFT's",
   "nftScan": "Zoek naar NFT's",
   "nftRescan": "Opnieuw zoeken",

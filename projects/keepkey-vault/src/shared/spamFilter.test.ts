@@ -54,6 +54,14 @@ describe('categorizeTokens', () => {
 		const { clean, spam, zeroValue } = categorizeTokens([unpriced], new Map([[unpriced.caip.toLowerCase(), 'visible' as const]]))
 		expect([clean.length, spam.length, zeroValue.length]).toEqual([1, 0, 0])
 	})
+	it('an illiquid token with an indicative value is listed, and its value stays out of the total', () => {
+		const gold = { caip: 'eip155:8453/erc20:0x2218b3908b2f33b75241397a26fb27383cd8b35c', balance: '4199617', balanceUsd: 0, illiquid: true, indicativeValueUsd: 10_000_000 } as any
+		const { clean, zeroValue } = categorizeTokens([gold], new Map([[gold.caip, 'visible' as const]]))
+		expect(clean).toHaveLength(1)
+		expect(clean.reduce((sum, t) => sum + (t.balanceUsd || 0), 0)).toBe(0)
+		expect(categorizeTokens([{ ...gold, illiquid: false }]).zeroValue.length + categorizeTokens([{ ...gold, illiquid: false }]).spam.length).toBe(1)
+		expect(zeroValue).toHaveLength(0)
+	})
 	it('still files an unmarked unpriced token away', () => {
 		const { clean } = categorizeTokens([unpriced])
 		expect(clean).toHaveLength(0)

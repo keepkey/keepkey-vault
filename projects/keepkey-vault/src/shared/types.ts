@@ -742,6 +742,10 @@ export interface TokenBalance {
   type?: string            // [DB] TEXT — "native" | "token" | "unknown"
   pendingBalance?: string  // shielded ZEC only: maturing or not yet scanned; in balanceUsd, not spendable
   dataSource?: string      // data origin: "zapper" | "blockbook" | "cache"
+  /** Thin-market token: a pool's indicative price, shown with an illiquid mark, never in totals (balanceUsd stays 0). */
+  illiquid?: boolean
+  indicativePriceUsd?: number
+  indicativeValueUsd?: number
 }
 
 export interface ChainBalance {

@@ -16,6 +16,7 @@
   "markAsSafe": "Güvenli olarak işaretle",
   "hideToken": "Tokeni gizle",
   "renameToken": "Tokeni yeniden adlandır",
+  "illiquidHint": "Likit değil: sığ bir havuzdan fiyatlandı, toplamlara dahil edilmez",
   "nftsTitle": "NFT'ler",
   "nftScan": "NFT tara",
   "nftRescan": "Yeniden tara",

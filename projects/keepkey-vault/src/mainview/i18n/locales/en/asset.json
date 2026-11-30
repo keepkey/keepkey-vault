@@ -38,6 +38,7 @@
   "markAsSafe": "Mark as safe",
   "hideToken": "Hide token",
   "renameToken": "Rename token",
+  "illiquidHint": "Illiquid: priced from a thin pool, not counted in totals",
   "nftsTitle": "NFTs",
   "nftScan": "Scan for NFTs",
   "nftRescan": "Scan again",

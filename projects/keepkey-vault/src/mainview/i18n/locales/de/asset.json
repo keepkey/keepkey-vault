@@ -15,6 +15,7 @@
   "markAsSafe": "Als sicher markieren",
   "hideToken": "Token ausblenden",
   "renameToken": "Token umbenennen",
+  "illiquidHint": "Illiquide: Preis aus einem dünnen Pool, zählt nicht zu den Summen",
   "nftsTitle": "NFTs",
   "nftScan": "Nach NFTs suchen",
   "nftRescan": "Erneut suchen",

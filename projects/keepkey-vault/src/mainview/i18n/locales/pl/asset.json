@@ -16,6 +16,7 @@
   "markAsSafe": "Oznacz jako bezpieczny",
   "hideToken": "Ukryj token",
   "renameToken": "Zmień nazwę tokena",
+  "illiquidHint": "Niepłynny: cena z płytkiej puli, nie liczy się do sum",
   "nftsTitle": "NFT",
   "nftScan": "Szukaj NFT",
   "nftRescan": "Szukaj ponownie",

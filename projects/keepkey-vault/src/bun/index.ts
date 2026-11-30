@@ -670,6 +670,7 @@ function parseTokenEntry(tok: any): TokenBalance {
 		decimals: tok.decimals ?? tok.precision,
 		type: tok.type || 'token',
 		dataSource: tok.dataSource,
+		...(tok.illiquid === true ? { illiquid: true, indicativePriceUsd: Number(tok.indicativePriceUsd ?? 0), indicativeValueUsd: Number(tok.indicativeValueUsd ?? 0) } : {}),
 	})
 }
 
@@ -7543,13 +7544,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// Sum token USD values into the chain total
 						const tokenUsdTotal = chainTokens?.reduce((sum, t) => sum + t.balanceUsd, 0) || 0
 						const nativeUsd = Number(match?.valueUsd ?? 0)
+						// Non-EVM DeFi (e.g. Solana Meteora positions) folds in like EVM's.
+						const chainDefi = defiByChain.get(entry.chainId)
+						const defiUsdTotal = chainDefi?.reduce((sum, p) => sum + (p.balanceUsd || 0), 0) || 0
 						results.push({
 							chainId: entry.chainId, symbol: entry.symbol,
 							balance: String(match?.balance ?? '0'),
-							balanceUsd: nativeUsd + tokenUsdTotal,
+							balanceUsd: nativeUsd + tokenUsdTotal + defiUsdTotal,
 							nativeBalanceUsd: nativeUsd,
 							address: match?.address || entry.pubkey,
 							tokens: chainTokens && chainTokens.length > 0 ? chainTokens : undefined,
+							defiPositions: chainDefi && chainDefi.length > 0 ? chainDefi : undefined,
 						})
 					}
 
