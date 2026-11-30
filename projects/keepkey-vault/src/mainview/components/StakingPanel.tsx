@@ -366,8 +366,8 @@ function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount
 							</HStack>
 							<HStack justify="space-between" mt="1">
 								<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
-								<Text fontSize="10px" fontFamily="mono" color="kk.textPrimary">
-									{validatorAddress.slice(0, 10)}...{validatorAddress.slice(-6)}
+								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
+									{validatorAddress}
 								</Text>
 							</HStack>
 						</Box>
@@ -706,8 +706,8 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 							{selectedPosition && (
 								<HStack justify="space-between" mt="1">
 									<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
-									<Text fontSize="10px" fontFamily="mono" color="kk.textPrimary">
-										{(selectedPosition.validatorAddress || '').slice(0, 10)}...{(selectedPosition.validatorAddress || '').slice(-6)}
+									<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
+										{selectedPosition.validatorAddress || ''}
 									</Text>
 								</HStack>
 							)}
