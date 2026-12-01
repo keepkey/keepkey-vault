@@ -366,6 +366,16 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 					</>)}
 				</Box>
 			)}
+			{/* Bringing an existing account is offered from the start, not only after the
+			    sponsor refuses (owner 11-30: "dont we put import here?"). */}
+			{!selfServe && !(conflict && offersExistingAccount(conflict)) && (
+				<Box mt="3" textAlign="center">
+					<Text fontSize="12px" color="var(--text-1)">{uiText("Already have a Hive account?")}</Text>
+					<Button mt="1.5" w="100%" size="sm" variant="outline" data-hive-import onClick={() => { setSelfServe(true); setSelfServeMode("bring") }}>
+						{uiText("Use it with your KeepKey")}
+					</Button>
+				</Box>
+			)}
 
 			{selfServe && <HiveSelfServe key={selfServeMode} initialMode={selfServeMode} keys={keys} activeKey={activeKey} initialName={name} onResolved={onCreated} />}
 
