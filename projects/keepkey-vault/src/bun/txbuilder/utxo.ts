@@ -377,9 +377,14 @@ async function fetchUtxosForXpub(
 // told otherwise. Script bytes beyond its 41-byte input base, in vbytes.
 const INPUT_SCRIPT_VBYTES: Record<string, number> = { p2pkh: 107, 'p2sh-p2wpkh': 50, p2wpkh: 27, p2tr: 17 }
 
+// coinselect sizes the change it adds as P2PKH (25 script bytes). A P2TR change
+// script is 34 bytes; the others are smaller, and overpaying them is harmless.
+const P2TR_CHANGE_EXTRA_VBYTES = 34 - 25
+
 /** coinselect / coinselect-split with real input and output sizes, counting the
- * OP_RETURN memo output (removed again from the result: it is added at build). */
-export function selectUtxoCoins(utxos: any[], to: string, satoshis: number, feeRate: number, isMax: boolean, memo?: string) {
+ * OP_RETURN memo output (removed again from the result: it is added at build).
+ * changeScriptType is the account's own script type, which its change pays to. */
+export function selectUtxoCoins(utxos: any[], to: string, satoshis: number, feeRate: number, isMax: boolean, memo?: string, changeScriptType?: string) {
   const original = new Map<any, any>()
   const inputs = utxos.map(u => {
     const sized = { ...u, script: { length: INPUT_SCRIPT_VBYTES[u.scriptType] ?? 107 } }
@@ -395,6 +400,12 @@ export function selectUtxoCoins(utxos: any[], to: string, satoshis: number, feeR
   const result: any = isMax ? coinSelectSplit(inputs, outputs, feeRate) : coinSelect(inputs, outputs, feeRate)
   if (result?.outputs) result.outputs = result.outputs.filter((o: any) => !o.opReturn).map(({ script: _script, ...o }: any) => o)
   if (result?.inputs) result.inputs = result.inputs.map((i: any) => original.get(i) ?? i)
+  // coinselect only adds change above 148 × rate, so it always covers the 9 vB.
+  const change = result?.outputs?.find((o: any) => !o.address)
+  if (change && changeScriptType === 'p2tr') {
+    change.value -= P2TR_CHANGE_EXTRA_VBYTES * feeRate
+    result.fee += P2TR_CHANGE_EXTRA_VBYTES * feeRate
+  }
   return result
 }
 
@@ -506,7 +517,7 @@ export async function estimateUtxoFee(
       ? selectZcashCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo)
       : chain.id === 'dogecoin'
         ? selectDogeCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo)
-        : selectUtxoCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo)
+        : selectUtxoCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo, scriptType)
 
     if (!result?.inputs || result.fee == null) return null
     const totalIn = result.inputs.reduce((s: number, i: any) => s + i.value, 0)
@@ -658,7 +669,7 @@ export async function buildUtxoTx(
       ? selectZcashCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo, isSwapDeposit)
       : chain.id === 'dogecoin'
         ? selectDogeCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo)
-        : selectUtxoCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo)
+        : selectUtxoCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo, scriptType)
 
   if (!result?.inputs) {
     const total = utxos.reduce((s: number, u: any) => s + u.value, 0)
