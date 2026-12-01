@@ -4044,7 +4044,7 @@
       "post": {
         "operationId": "ton_signTransaction",
         "summary": "Sign a TON transaction",
-        "description": "Sign a raw TON transaction on the KeepKey device. The raw_tx is a base64-encoded BOC cell.",
+        "description": "Sign a TON v4R2 transfer on the KeepKey device. raw_tx is the 32-byte hash of the unsigned body cell (bodyHash from /ton/build-transfer); the device signs it blind behind AdvancedMode. Send to_address, amount, seqno and expire_at (bounce, memo and workchain when they differ from the defaults) so KeepKey Desktop can rebuild the body and check it hashes to raw_tx: the approval then shows that recipient and amount, and fields that do not match are refused with 400. Without them the approval is a blind signature.",
         "parameters": [],
         "requestBody": {
           "content": {
@@ -4060,15 +4060,35 @@
                   },
                   "raw_tx": {
                     "type": "string",
-                    "description": "Base64-encoded raw TON transaction (BOC)"
+                    "description": "32-byte hash of the unsigned v4R2 body cell, hex or base64"
                   },
                   "to_address": {
                     "type": "string",
-                    "description": "Destination address (enables clear-signing on device)"
+                    "description": "Recipient. Checked against raw_tx together with amount, seqno and expire_at"
                   },
                   "amount": {
                     "type": "string",
-                    "description": "Transfer amount in nanoTON (enables clear-signing on device)"
+                    "description": "Transfer amount in nanoTON (decimal). Checked against raw_tx"
+                  },
+                  "seqno": {
+                    "type": "integer",
+                    "description": "Wallet seqno signed in the body. Checked against raw_tx"
+                  },
+                  "expire_at": {
+                    "type": "integer",
+                    "description": "Unix time the body expires. Checked against raw_tx"
+                  },
+                  "bounce": {
+                    "type": "boolean",
+                    "description": "Bounce flag. Default: from the to_address tag, as /ton/build-transfer builds it"
+                  },
+                  "memo": {
+                    "type": "string",
+                    "description": "Text comment signed in the body, if any"
+                  },
+                  "workchain": {
+                    "type": "integer",
+                    "description": "Recipient workchain; must match to_address"
                   }
                 },
                 "required": [

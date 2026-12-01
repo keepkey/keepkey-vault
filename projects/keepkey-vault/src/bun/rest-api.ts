@@ -10,6 +10,7 @@ import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
 import { WalletCacheSession, WalletSessionChangedError, WalletSessionMap } from './wallet-session-cache'
 import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo } from '../shared/types'
 import { applyTronSigningPreview } from './tron-preview'
+import { applyTonSigningPreview, checkTonTransfer, tonRawTxBytes } from './ton-preview'
 import { deviceErrorMessage } from '../shared/device-error'
 import { DEFAULT_PIONEER_API_BASE } from '../shared/pioneer-server'
 import type { ClearSignEvent } from '../shared/types'
@@ -1956,9 +1957,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               signingInfo.from = preview.address
               signingInfo.ethMessageDecoded = ethMessagePreview(preview.address, preview.message)
             } else if (path === '/ton/sign-transaction') {
-              // TON: field names differ from EVM (to_address, amount, raw_tx)
-              signingInfo.to = preview.to_address
-              signingInfo.value = preview.amount
+              // raw_tx is a hash the device signs blind. to_address/amount are
+              // shown only when they, seqno and expire_at hash to it; fields
+              // that hash to something else are refused before the card.
+              const parsed = S.TonSignRequest.safeParse(preview)
+              if (!parsed.success) throw new HttpError(400, validationErrorMessage(parsed.error))
+              const check = checkTonTransfer(parsed.data)
+              if (check.kind === 'mismatch') throw new HttpError(400, `TON transfer fields do not match raw_tx: ${check.reason}`)
+              applyTonSigningPreview(signingInfo, check)
             } else if (path === '/tron/sign-transaction') {
               // Only raw_tx is signed. The optional to_address/amount side
               // channel is untrusted, even if it looks like a useful preview.
@@ -3815,11 +3821,18 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.TonSignRequest)
           const addressNList = body.addressNList || body.address_n || [0x8000002C, 0x8000025F, 0x80000000]
+          // Transfer fields reach the device only once they hash to raw_tx
+          // (firmware that checks them refuses a partial set).
+          const check = checkTonTransfer(body)
+          if (check.kind === 'mismatch') throw new HttpError(400, `TON transfer fields do not match raw_tx: ${check.reason}`)
+          const t = check.kind === 'verified' ? check.transfer : undefined
           const result = await emuWrap(() => wallet.tonSignTx({
             addressNList,
-            rawTx: body.raw_tx,
-            toAddress: body.to_address,
-            amount: body.amount,
+            rawTx: tonRawTxBytes(body.raw_tx),
+            ...(t ? {
+              toAddress: t.toAddress, amount: t.amountNano, seqno: t.seqno, expireAt: t.expireAt,
+              bounce: t.bounce, workchain: t.workchain, ...(t.memo ? { memo: t.memo } : {}),
+            } : {}),
           }), { operation: 'tonSignTx', chain: 'TON' })
           if (!result) throw new HttpError(500, 'tonSignTx returned no result')
           return json(result)
@@ -3999,9 +4012,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             seqno: build.seqno,
             expireAt: build.expireAt,
             needsDeploy: build.needsDeploy,
-            // Approximate fees for the UI. Clear-signing makes the exact
-            // figure visible on-device; this is just so the send screen
-            // can surface an estimate before the user commits.
+            // Approximate fees, so the send screen can show an estimate
+            // before the user commits. Released firmware signs bodyHash
+            // blind: nothing on the device confirms this figure.
             feeEstimate: needsDeploy ? '0.01' : '0.005',
           })
         }

@@ -1343,6 +1343,8 @@ export interface SigningRequestInfo {
   /** The device shows tronCall from its own parse (7.17+: an approve of a
    *  table token, staking, votes), so no AdvancedMode. */
   tronCallShown?: boolean
+  /** TON: the comment of a transfer this computer matched to raw_tx. */
+  tonMemo?: string
   /**
    * Populated when a Solana transaction was received but clear-sign decoding
    * failed (malformed wire layout, unsupported message version, RPC outage,
