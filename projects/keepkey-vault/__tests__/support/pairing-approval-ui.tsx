@@ -42,6 +42,9 @@ try {
     && css.includes('.kk-pf-fit > .kk-pf-right.kk-pf-split > .kk-pf-body { flex: 1 1 auto; }')
     && css.includes('.kk-pf-fit > .kk-pf-right, .kk-pf-fit > .kk-pf-left { flex: none; overflow: visible; }')
   result.noOldCopy = !/wants to connect to your KeepKey|^Approve$|^Reject$/m.test(container.textContent || '')
+  // The prompt steals focus when it appears: an Enter typed for another app right then is ignored.
+  await key('Enter'); result.enterIgnoredRightAway = approved === 0
+  await Bun.sleep(1050)
   await key('Enter'); result.enterConnects = approved === 1
   await key('Escape'); result.escDeclines = rejected === 1
   // A site: same origin as the URL it sends, so no warning; its full URL stays in Technical details.
@@ -68,6 +71,7 @@ try {
   const cap = container.querySelector('[data-pairing-warning="capacity"]')?.textContent || ''
   const connect = [...container.querySelectorAll('button')].find(b => b.textContent === 'Connect app') as HTMLButtonElement | undefined
   const before = approved
+  await Bun.sleep(1050)
   await key('Enter')
   result.capacityBlocks = /Too many paired apps/.test(cap) && /Settings → Paired Apps/.test(cap) && !!connect?.disabled && approved === before
 } catch (error: any) {

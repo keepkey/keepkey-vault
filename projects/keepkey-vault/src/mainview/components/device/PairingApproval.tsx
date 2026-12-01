@@ -1,5 +1,5 @@
 import { useUiTranslation } from "../../i18n/ui"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Z } from "../../lib/z-index"
 import { DocsLink } from "../DocsLink"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
@@ -10,6 +10,8 @@ import { pairingOrigin, pairingOriginMismatch } from "../../../shared/pairing-or
 
 /** The product name: not translated. */
 const KEEPKEY = "KeepKey"
+/** Enter is ignored this long after a prompt appears (it steals focus). */
+const ENTER_GRACE_MS = 1000
 
 interface PairingApprovalProps {
 	request: PairingRequestInfo
@@ -40,10 +42,13 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 	// Too many paired apps: Desktop never removes one on its own, so this one can't connect yet.
 	const full = !!request.atCapacity
 
-	// Keyboard: Enter connects, Escape declines.
+	// Keyboard: Enter connects, Escape declines. The prompt takes focus when it appears, so
+	// an Enter typed for another app in that moment must not connect (keyjacking).
+	const shownAt = useRef(0)
+	useEffect(() => { shownAt.current = Date.now() }, [request])
 	useEffect(() => {
 		const handler = (e: KeyboardEvent) => {
-			if (e.key === "Enter") { e.preventDefault(); if (!full) onApprove() }
+			if (e.key === "Enter") { e.preventDefault(); if (!full && Date.now() - shownAt.current >= ENTER_GRACE_MS) onApprove() }
 			if (e.key === "Escape") { e.preventDefault(); onReject() }
 		}
 		document.addEventListener("keydown", handler)

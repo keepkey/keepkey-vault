@@ -481,15 +481,18 @@ function App() {
 		return () => { unsub1(); unsub2() }
 	}, [])
 
+	// The request id ties the click to the request on screen, never to one that replaced it.
 	const handleApprovePairing = useCallback(async () => {
-		try { await rpcRequest("approvePairing") } catch (e) { console.error("approvePairing:", e) }
+		if (!pairRequest) return
+		try { await rpcRequest("approvePairing", { requestId: pairRequest.requestId }) } catch (e) { console.error("approvePairing:", e) }
 		setPairRequest(null)
-	}, [])
+	}, [pairRequest])
 
 	const handleRejectPairing = useCallback(async () => {
-		try { await rpcRequest("rejectPairing") } catch (e) { console.error("rejectPairing:", e) }
+		if (!pairRequest) return
+		try { await rpcRequest("rejectPairing", { requestId: pairRequest.requestId }) } catch (e) { console.error("rejectPairing:", e) }
 		setPairRequest(null)
-	}, [])
+	}, [pairRequest])
 
 	// ── Signing approval overlay ────────────────────────────────────
 	const [signingRequest, setSigningRequest] = useState<SigningRequestInfo | null>(null)

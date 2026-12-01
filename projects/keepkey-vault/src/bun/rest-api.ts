@@ -4,7 +4,7 @@ import type { EngineController } from './engine-controller'
 import { takeDeviceRefusal } from './device-refusal'
 import { withPermit2SpenderName } from './permit2-spender-name'
 import type { AuthStore } from './auth'
-import { HttpError } from './auth'
+import { HttpError, OAUTH_CLIENT_PREFIX } from './auth'
 import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE } from './device-wipe'
 import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
 import { WalletCacheSession, WalletSessionChangedError, WalletSessionMap } from './wallet-session-cache'
@@ -106,7 +106,7 @@ import { measureLiveDeployment, resolveEvmSchema } from './evm-schema-registry'
 import { findContractRating } from './clearsign-review'
 import { formatFeatures } from './features-format'
 import { recordSignedEvmTx, signedTxActivityTxid } from './signed-tx-review'
-import { createOAuth, mcpWwwAuthenticate } from './oauth'
+import { createOAuth, mcpResource, mcpWwwAuthenticate } from './oauth'
 
 export interface EmuSigningDetails {
   operation: string
@@ -145,8 +145,9 @@ export interface RestApiCallbacks {
   resolveChain?: (networkId: string) => import('../shared/chains').ChainDef | undefined
   onSigningRequest: (info: SigningRequestInfo, signal?: AbortSignal) => Promise<SigningApprovalDecision>
   onSigningDismissed?: (id: string) => void
-  /** `oauth` = an MCP OAuth sign-in from a local app (oauth.ts). */
-  onPairRequest: (info: { name: string; url: string; imageUrl: string; origin: string; atCapacity?: boolean; oauth?: boolean }) => void
+  /** `oauth` = an MCP OAuth sign-in from a local app (oauth.ts). `requestId` goes back to
+   *  approvePairing/rejectPairing so a click acts only on what it showed. */
+  onPairRequest: (info: import('../shared/types').PairingRequestInfo) => void
   /** A device policy is being applied (POST /system/apply-policies). */
   onPolicyApplied?: (policy: { policyName?: unknown; enabled?: unknown }) => void
   onPairDismissed?: () => void
@@ -799,7 +800,9 @@ export function getSwaggerUiHtml(): string {
          at user scope so every project shares it:</p>
 <pre><code><span class="kw">claude</span> mcp add --transport http --scope user keepkey http://localhost:1646/mcp</code></pre>
       <p>Then run <code>/mcp</code> in Claude Code to sign in, and approve the
-         request in KeepKey Desktop. The config holds only the URL.</p>
+         request in KeepKey Desktop. The config holds only the URL. The sign-in
+         is a paired app like any other, with the same access as a pairing key;
+         remove it in Settings &rarr; Paired Apps to sign the app out.</p>
       <p>Fallback for clients without MCP OAuth sign-in: pair with
          <code>POST /auth/pair</code> using a fixed <code>name</code> and
          <code>clientId</code> (a re-pair then returns the same key), and send it
@@ -1574,7 +1577,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           } catch (err: any) {
             const status = typeof err?.status === 'number' ? err.status : 401
             // The 401 tells an MCP client where to sign in (RFC 9728); a static Bearer key works as before.
-            return new Response(JSON.stringify({ error: err?.message || 'Unauthorized' }),
+            // Sign-in is issued for localhost only: a client added as 127.0.0.1 or [::1] is told so.
+            const hint = status === 401 && url.hostname !== 'localhost' ? ` (to sign in, add the server as ${mcpResource(server.port ?? port)})` : ''
+            return new Response(JSON.stringify({ error: (err?.message || 'Unauthorized') + hint }),
               { status, headers: { 'Content-Type': 'application/json', ...(status === 401 ? { 'WWW-Authenticate': mcpWwwAuthenticate(server.port ?? port) } : {}) } })
           }
           return handleMcpRequest(req, {})
@@ -1836,6 +1841,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
           if (method === 'POST') {
             const body = await parseRequest(req, S.PairRequest)
+            // oauth:<client_id> names an MCP OAuth sign-in (oauth.ts); nobody else may claim it.
+            if (body.clientId?.startsWith(OAUTH_CLIENT_PREFIX)) return json({ error: `clientId must not start with "${OAUTH_CLIENT_PREFIX}"` }, 400)
             // The Origin header is what the browser says, not the body; a non-browser client can
             // forge it, but a web page cannot. '' = no Origin (a local app such as an SDK or CLI).
             const origin = req.headers.get('origin') || ''
@@ -1854,7 +1861,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             server.timeout(req, 0)
             // Notify UI about the incoming pair request
             // At the cap the prompt still shows (so the user sees who asked) but can't be approved.
-            callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin, atCapacity: auth.wouldExceedCap(info) })
+            callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin, atCapacity: auth.wouldExceedCap(info), requestId: auth.pendingRequestId()! })
             try {
               const { apiKey, reused } = await pending
               return json({ apiKey, reused })

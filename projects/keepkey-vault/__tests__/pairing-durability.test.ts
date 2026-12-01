@@ -236,6 +236,43 @@ test('DELETE /auth/pair tombstones the key; GET /auth/pair and /mcp then explain
   } finally { server.stop(true) }
 })
 
+// ── g) approval is bound to the request on screen ─────────────────────
+test('Connect approves only the request the prompt showed; another one pending is not approved', async () => {
+  const auth = new AuthStore(); auth.reloadPairings()
+  let prompt: any
+  const server = startRestApi(engine(), auth, 0, { onApiLog: () => {}, getVersion: () => 'test', onPairRequest: (i: any) => { prompt = i }, onPairDismissed: () => {} } as any, '127.0.0.1')
+  try {
+    const ac = new AbortController()
+    const first = fetch(`http://127.0.0.1:${server.port}/auth/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Shown app' }), signal: ac.signal }).catch(() => null)
+    while (!prompt) await Bun.sleep(5)
+    const shown = prompt.requestId
+    expect(typeof shown).toBe('string')
+    // The shown request is withdrawn and another app's request takes its place before the click lands.
+    ac.abort(); await first
+    while (auth.getPendingPair()) await Bun.sleep(5)
+    const other = auth.requestPair(app('Unseen app'))
+    other.catch(() => {})
+    expect(auth.approvePairing(shown)).toBeNull()
+    auth.rejectPairing(shown)
+    expect(auth.getPendingPair()?.name).toBe('Unseen app')
+    expect(rows().length).toBe(0)
+    expect(auth.approvePairing(auth.pendingRequestId()!)).toBeTruthy()
+  } finally { server.stop(true) }
+})
+
+// ── h) a web page cannot flood the log with rejected keys ──────────────
+test('random bearers sent to GET /auth/pair write a bounded number of log lines', async () => {
+  const auth = new AuthStore(); auth.reloadPairings()
+  const server = startRestApi(engine(), auth, 0, { onApiLog: () => {}, getVersion: () => 'test' } as any, '127.0.0.1')
+  try {
+    for (let i = 0; i < 50; i++) {
+      const r = await fetch(`http://127.0.0.1:${server.port}/auth/pair`, { headers: { Authorization: `Bearer ${crypto.randomUUID()}`, Origin: 'https://evil.example' } })
+      expect(r.status).toBe(401)
+    }
+    expect(logs.filter(l => l.startsWith('[auth] rejected')).length).toBeLessThanOrEqual(1)
+  } finally { server.stop(true) }
+})
+
 function engine() {
   const e: any = Object.assign(new EventEmitter(), { wallet: {}, isEmulator: false, isPassphraseWallet: false, isSyncing: false,
     getDeviceState: () => ({ state: 'ready', deviceId: 'pairing-durability', firmwareVersion: '7.17.0', capabilities: [] }) })

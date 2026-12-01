@@ -1112,6 +1112,8 @@ export interface PairingRequestInfo {
   atCapacity?: boolean
   /** An MCP OAuth sign-in from a local app (its browser opened /oauth/authorize). */
   oauth?: boolean
+  /** Names this request; Connect/Decline send it back so they act only on what was shown. */
+  requestId: string
 }
 
 export interface PairedAppInfo {

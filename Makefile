@@ -600,6 +600,8 @@ test-unit:
 	cd $(PROJECT_DIR) && bun src/shared/flags.test.ts
 	# Pairing prompt: warnings follow the observed Origin, not the app's URL claim.
 	cd $(PROJECT_DIR) && bun test __tests__/pairing-approval-ui.test.ts
+	# MCP OAuth sign-in and durable pairings: PKCE, single-use codes, redirects, Origin refusal, no expiry, 409 at the cap.
+	cd $(PROJECT_DIR) && bun test __tests__/mcp-oauth.test.ts __tests__/pairing-durability.test.ts __tests__/mcp-setup-docs.test.ts
 
 test-integration: test-rest
 

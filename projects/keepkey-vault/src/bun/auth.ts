@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { getStoredPairings, storePairing, removePairing, touchPairing, storeRevokedPairing, getRevokedPairing, deleteOAuthRefreshToken } from './db'
 import type { PairedAppInfo } from '../shared/types'
 
@@ -77,7 +77,8 @@ function identityKey(info: PairingInfo): string {
 export class AuthStore {
   private keys = new Map<string, PairedClient>()
   private accounts = new Map<string, number[]>()
-  private pendingPair: { info: PairingInfo; waiters: Array<{ resolve: (r: PairResult) => void; reject: (err: Error) => void }>; timer: Timer } | null = null
+  /** `id` names this request to the prompt, so a click approves only what it showed. */
+  private pendingPair: { id: string; info: PairingInfo; waiters: Array<{ resolve: (r: PairResult) => void; reject: (err: Error) => void }>; timer: Timer } | null = null
   private pendingSigningRequests = new Map<string, { resolve: (ok: boolean) => void; timer: Timer }>()
 
   constructor() {
@@ -122,7 +123,9 @@ export class AuthStore {
       }
       return best
     }
-    return pick(identityKey(info)) ?? (info.clientId ? pick(identityKey({ ...info, clientId: undefined })) : null)
+    // An OAuth sign-in never adopts a header-paired key that happens to share its name.
+    const fallback = info.clientId && !info.clientId.startsWith(OAUTH_CLIENT_PREFIX)
+    return pick(identityKey(info)) ?? (fallback ? pick(identityKey({ ...info, clientId: undefined })) : null)
   }
 
   /** True when approving this app would need a new key and the cap is reached. */
@@ -154,7 +157,7 @@ export class AuthStore {
             for (const w of waiters) w.reject(new Error('Pairing request timed out'))
           }
         }, PAIR_TIMEOUT_MS)
-        this.pendingPair = { info, waiters: [waiter], timer }
+        this.pendingPair = { id: randomUUID(), info, waiters: [waiter], timer }
       }
       signal?.addEventListener('abort', () => {
         const pending = this.pendingPair
@@ -174,8 +177,15 @@ export class AuthStore {
     return this.pendingPair?.info ?? null
   }
 
-  approvePairing(): string | null {
-    if (!this.pendingPair) return null
+  /** The id the prompt echoes back to approvePairing/rejectPairing. */
+  pendingRequestId(): string | null {
+    return this.pendingPair?.id ?? null
+  }
+
+  /** Approve the pending request. With `requestId`, only if it is still the one
+   *  the prompt showed (it may have been withdrawn and replaced meanwhile). */
+  approvePairing(requestId?: string): string | null {
+    if (!this.pendingPair || (requestId !== undefined && requestId !== this.pendingPair.id)) return null
     const { info, waiters, timer } = this.pendingPair
     clearTimeout(timer)
     this.pendingPair = null
@@ -224,8 +234,8 @@ export class AuthStore {
     client.persistedOn = i.lastUsedOn ?? i.addedOn
   }
 
-  rejectPairing(): void {
-    if (!this.pendingPair) return
+  rejectPairing(requestId?: string): void {
+    if (!this.pendingPair || (requestId !== undefined && requestId !== this.pendingPair.id)) return
     const { info, waiters, timer } = this.pendingPair
     clearTimeout(timer)
     this.pendingPair = null
@@ -258,22 +268,30 @@ export class AuthStore {
     for (const apiKey of [...this.keys.keys()]) this.revoke(apiKey, reason)
   }
 
-  /** Why a presented key is not valid here, for the 401 body. Logged once per key. */
+  /** Why a presented key is not valid here, for the 401 body. A revoked key is
+   *  logged once; unknown keys (any website can send random ones to GET /auth/pair)
+   *  at most once a minute. */
   rejectionReason(apiKey: string): string {
     const tombstone = getRevokedPairing(keyHash(apiKey))
-    const reason = tombstone
-      ? `This key for '${tombstone.name}' was revoked on ${utcMinute(tombstone.revokedOn)} (${tombstone.reason})`
-      : "This key isn't paired with this KeepKey Desktop (it may belong to another KeepKey Desktop build, e.g. dev vs installed)"
     const tag = keyTag(apiKey)
-    if (!this.loggedRejections.has(tag)) {
-      if (this.loggedRejections.size >= 1000) this.loggedRejections.clear()
-      this.loggedRejections.add(tag)
-      console.log(`[auth] rejected key ${tag}: ${tombstone ? `revoked ('${tombstone.name}')` : 'not paired here'}`)
+    if (tombstone) {
+      if (!this.loggedRevoked.has(tag)) {
+        this.loggedRevoked.add(tag)
+        console.log(`[auth] rejected key ${tag}: revoked ('${tombstone.name}')`)
+      }
+      return `This key for '${tombstone.name}' was revoked on ${utcMinute(tombstone.revokedOn)} (${tombstone.reason})`
     }
-    return reason
+    const now = Date.now()
+    if (now - this.unknownLoggedOn >= 60_000) {
+      this.unknownLoggedOn = now
+      console.log(`[auth] rejected key ${tag}: not paired here`)
+    }
+    return "This key isn't paired with this KeepKey Desktop (it may belong to another KeepKey Desktop build, e.g. dev vs installed)"
   }
 
-  private loggedRejections = new Set<string>()
+  /** Bounded by the number of tombstones. */
+  private loggedRevoked = new Set<string>()
+  private unknownLoggedOn = 0
 
   validate(apiKey: string): PairedClient | null {
     // Constant-time scan: iterate all keys to prevent timing-based key guessing.
@@ -297,11 +315,12 @@ export class AuthStore {
     return found
   }
 
-  /** The live key paired under this clientId (most recently used), without touching recency. */
+  /** The live local key paired under this clientId (most recently used), without
+   *  touching recency. A browser-origin row never counts, whatever clientId it carries. */
   keyForClient(clientId: string): string | null {
     let best: PairedClient | null = null
     for (const entry of this.keys.values()) {
-      if (entry.info.clientId !== clientId) continue
+      if (entry.info.clientId !== clientId || entry.info.origin !== '') continue
       if (!best || (entry.info.lastUsedOn ?? 0) > (best.info.lastUsedOn ?? 0)) best = entry
     }
     return best?.apiKey ?? null

@@ -16,6 +16,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { keyTag, OAUTH_CLIENT_PREFIX, type AuthStore, type PairingInfo } from './auth'
+import type { PairingRequestInfo } from '../shared/types'
 import { getOAuthClient, storeOAuthClient, getOAuthRefreshToken, storeOAuthRefreshToken, deleteOAuthRefreshToken } from './db'
 
 export const MCP_SCOPE = 'mcp'
@@ -26,14 +27,18 @@ const POLL_GRACE_MS = 90_000
 /** Sign-in pages nobody finished are forgotten after this (the prompt itself times out at 10 min). */
 const FLOW_TTL_MS = 15 * 60_000
 const REGISTRATIONS_PER_MINUTE = 10
+/** Desktop prompts one client may raise a minute, as POST /auth/pair allows per origin. */
+const PROMPTS_PER_MINUTE = 3
+/** Unanswered sign-ins one client may have open (each holds a waiter on the prompt). */
+const OPEN_FLOWS_PER_CLIENT = 3
 const LOOPBACK_NAMES = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 export const oauthIssuer = (port: number) => `http://localhost:${port}`
 export const mcpResource = (port: number) => `${oauthIssuer(port)}/mcp`
-export const mcpWwwAuthenticate = (port: number) => `Bearer resource_metadata="${oauthIssuer(port)}/.well-known/oauth-protected-resource/mcp"`
+export const mcpWwwAuthenticate = (port: number) => `Bearer resource_metadata="${oauthIssuer(port)}/.well-known/oauth-protected-resource/mcp", scope="${MCP_SCOPE}"`
 
 export interface OAuthCallbacks {
-  onPairRequest?: (info: { name: string; url: string; imageUrl: string; origin: string; atCapacity?: boolean; oauth?: boolean }) => void
+  onPairRequest?: (info: PairingRequestInfo) => void
   onPairDismissed?: () => void
 }
 
@@ -126,6 +131,7 @@ export function createOAuth(auth: AuthStore, callbacks?: OAuthCallbacks) {
   const flows = new Map<string, Flow>()
   const codes = new Map<string, { clientId: string; redirectUri: string; challenge: string; expires: number }>()
   let registrations: number[] = []
+  const prompts = new Map<string, number[]>()
 
   function redirectTo(to: { redirectUri: string; state: string | null }, params: Record<string, string>, port: number): Response {
     const u = new URL(to.redirectUri)
@@ -143,13 +149,14 @@ export function createOAuth(auth: AuthStore, callbacks?: OAuthCallbacks) {
   function prune(now: number) {
     for (const [id, flow] of flows) if (now - flow.createdOn > FLOW_TTL_MS) { flow.abort.abort(); clearTimeout(flow.watchdog); flows.delete(id) }
     for (const [code, entry] of codes) if (entry.expires < now) codes.delete(code)
+    for (const [id, times] of prompts) if (times.every(t => now - t >= 60_000)) prompts.delete(id)
   }
 
   async function register(req: Request, port: number): Promise<Response> {
-    if (fromWebPage(req, port)) return oauthError('access_denied', 'Registration is not available to web pages', 403)
+    if (fromWebPage(req, port)) return oauthError('invalid_request', 'Registration is not available to web pages', 403)
     const now = Date.now()
     registrations = registrations.filter(t => now - t < 60_000)
-    if (registrations.length >= REGISTRATIONS_PER_MINUTE) return oauthError('too_many_requests', 'Too many registrations, try again in a minute', 429)
+    if (registrations.length >= REGISTRATIONS_PER_MINUTE) return oauthError('invalid_request', 'Too many registrations, try again in a minute', 429)
     const body = await req.json().catch(() => null) as Record<string, unknown> | null
     if (!body || typeof body !== 'object' || Array.isArray(body)) return oauthError('invalid_client_metadata', 'Expected a JSON object')
     const uris = body.redirect_uris
@@ -172,12 +179,18 @@ export function createOAuth(auth: AuthStore, callbacks?: OAuthCallbacks) {
     }, 201)
   }
 
-  function authorize(url: URL, port: number): Response {
+  function authorize(req: Request, url: URL, port: number): Response {
     const p = url.searchParams
+    // An app opening the browser, or a pasted link, is `none`; anything else means a web
+    // page (an <img>, a link, a script) sent the browser here, so no Desktop prompt.
+    const site = req.headers.get('sec-fetch-site')
+    if (site !== null && site !== 'none') return errorPage(403, 'This sign-in link was opened from a web page. Start the sign-in again from your app.')
     // Until the redirect is proven, errors are shown here and never sent anywhere.
     if (repeated(p)) return errorPage(400, 'This sign-in link repeats a parameter. Start the sign-in again from your app.')
     const client = getOAuthClient(p.get('client_id') || '')
-    if (!client) return errorPage(400, 'This app is not registered with this KeepKey Desktop. Start the sign-in again from your app.')
+    // The app holds a registration from another KeepKey Desktop build (dev vs installed) or from
+    // before a reset; signing in again repeats it, so name the step that drops it.
+    if (!client) return errorPage(400, "This KeepKey Desktop doesn't know this app's sign-in (it may come from another KeepKey Desktop build, or from before a reset). In Claude Code, run /mcp, choose keepkey, then Clear authentication, and sign in again. In other apps, remove the KeepKey server and add it again.")
     const requested = loopbackUrl(p.get('redirect_uri'))
     if (!requested || portOf(requested) === String(port) || !client.redirectUris.some(r => sameRedirect(r, requested))) {
       return errorPage(400, "The app's return address doesn't match the one it registered. Start the sign-in again from your app.")
@@ -192,6 +205,12 @@ export function createOAuth(auth: AuthStore, callbacks?: OAuthCallbacks) {
 
     const now = Date.now()
     prune(now)
+    const recent = (prompts.get(client.clientId) || []).filter(t => now - t < 60_000)
+    let open = 0
+    for (const flow of flows.values()) if (flow.clientId === client.clientId && !flow.result) open++
+    if (recent.length >= PROMPTS_PER_MINUTE || open >= OPEN_FLOWS_PER_CLIENT) {
+      return fail('temporarily_unavailable', 'Too many sign-in attempts; finish or close the open ones, then try again in a minute')
+    }
     const info: PairingInfo = { name: client.clientName, url: '', imageUrl: '', clientId: OAUTH_CLIENT_PREFIX + client.clientId, origin: '' }
     const abort = new AbortController()
     let pending: ReturnType<AuthStore['requestPair']>
@@ -200,11 +219,12 @@ export function createOAuth(auth: AuthStore, callbacks?: OAuthCallbacks) {
     } catch (err: any) {
       return fail(err?.status === 429 ? 'temporarily_unavailable' : 'server_error', err?.message || 'Sign-in failed')
     }
+    prompts.set(client.clientId, [...recent, now])
     const id = random()
     const flow: Flow = { ...back, clientId: client.clientId, clientName: client.clientName, challenge, createdOn: now, abort }
     flows.set(id, flow)
     armWatchdog(flow)
-    callbacks?.onPairRequest?.({ name: info.name, url: '', imageUrl: '', origin: '', atCapacity: auth.wouldExceedCap(info), oauth: true })
+    callbacks?.onPairRequest?.({ name: info.name, url: '', imageUrl: '', origin: '', atCapacity: auth.wouldExceedCap(info), oauth: true, requestId: auth.pendingRequestId()! })
     console.log(`[oauth] sign-in for '${client.clientName}' is waiting for approval`)
     pending.then(
       () => { flow.result = { approved: true }; console.log(`[oauth] sign-in for '${client.clientName}' approved`) },
@@ -252,7 +272,7 @@ poll()`)
   }
 
   async function token(req: Request, port: number): Promise<Response> {
-    if (fromWebPage(req, port)) return oauthError('access_denied', 'The token endpoint is not available to web pages', 403)
+    if (fromWebPage(req, port)) return oauthError('invalid_request', 'The token endpoint is not available to web pages', 403)
     if (!(req.headers.get('content-type') || '').toLowerCase().startsWith('application/x-www-form-urlencoded')) {
       return oauthError('invalid_request', 'Send the token request as application/x-www-form-urlencoded')
     }
@@ -279,14 +299,17 @@ poll()`)
     }
 
     if (grant === 'refresh_token') {
+      // An unknown client must hear invalid_client: on invalid_grant the MCP SDK re-authorizes
+      // with the same stale client_id, which can never succeed; on invalid_client it registers again.
+      const client = getOAuthClient(clientId)
+      if (!client) return oauthError('invalid_client', 'Unknown client_id (another KeepKey Desktop build, or before a reset); register again', 401)
       const presented = p.get('refresh_token') || ''
       const row = presented ? getOAuthRefreshToken(sha256(presented)) : null
       if (!row || row.clientId !== clientId) {
-        return oauthError('invalid_grant', "This refresh token isn't valid here (removed, replaced by a newer sign-in, or from another KeepKey Desktop build); sign in again")
+        return oauthError('invalid_grant', "This refresh token isn't valid here (removed, or replaced by a newer sign-in); sign in again")
       }
-      const client = getOAuthClient(clientId)
       const apiKey = auth.keyForClient(OAUTH_CLIENT_PREFIX + clientId)
-      if (!client || !apiKey) {
+      if (!apiKey) {
         deleteOAuthRefreshToken(clientId)
         return oauthError('invalid_grant', 'The pairing for this sign-in was removed in KeepKey Desktop; sign in again')
       }
@@ -325,7 +348,7 @@ poll()`)
     if (method === 'OPTIONS') return new Response(null, { status: 204 }) // deliberately no CORS grant
     if (path === '/oauth/register' && method === 'POST') return register(req, port)
     if (path === '/oauth/token' && method === 'POST') return token(req, port)
-    if (path === '/oauth/authorize' && method === 'GET') return authorize(url, port)
+    if (path === '/oauth/authorize' && method === 'GET') return authorize(req, url, port)
     if (path === '/oauth/authorize/status' && method === 'GET') return status(url)
     if (path === '/oauth/authorize/complete' && method === 'GET') return complete(url, port)
     return json({ error: 'Not found' }, 404)

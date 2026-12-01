@@ -2,7 +2,7 @@
  *  drives it): discovery, DCR, authorize with the Desktop pairing approval,
  *  PKCE token exchange, rotating refresh tokens, revoke. Real AuthStore +
  *  SQLite in a temp profile, real HTTP server on an ephemeral port. */
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, setSystemTime, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, jest, mock, setSystemTime, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -90,7 +90,7 @@ const mcpPing = (key?: string) => fetch(`${base()}/mcp`, { method: 'POST', heade
 
 // ── discovery ──────────────────────────────────────────────────────────
 test('/mcp 401s point at the protected-resource metadata; other routes do not', async () => {
-  const want = `Bearer resource_metadata="${issuer()}/.well-known/oauth-protected-resource/mcp"`
+  const want = `Bearer resource_metadata="${issuer()}/.well-known/oauth-protected-resource/mcp", scope="mcp"`
   const none = await mcpPing()
   expect(none.status).toBe(401)
   expect(none.headers.get('www-authenticate')).toBe(want)
@@ -100,6 +100,18 @@ test('/mcp 401s point at the protected-resource metadata; other routes do not', 
   const other = await fetch(`${base()}/auth/paired-apps`)
   expect(other.status).toBe(401)
   expect(other.headers.get('www-authenticate')).toBeNull()
+})
+
+test('/.well-known with another method answers 405 and never reaches the rest of the API', async () => {
+  for (const path of ['/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server']) {
+    const r = await fetch(`${base()}${path}`, { method: 'POST' })
+    expect(r.status).toBe(405)
+  }
+})
+
+test('/mcp on 127.0.0.1 says to add the server as localhost for sign-in', async () => {
+  const r = await mcpPing()
+  expect((await r.json()).error).toContain(`http://localhost:${server.port}/mcp`)
 })
 
 test('protected-resource and authorization-server metadata, served without redirects', async () => {
@@ -212,6 +224,27 @@ test('declining in Desktop redirects with access_denied, state and iss', async (
   expect(rows('paired_apps').length).toBe(0)
 })
 
+test('an OAuth sign-in never takes over a header-paired key that has the same name', async () => {
+  const headerKey = auth.pair({ name: 'Claude Code (keepkey)', url: '', imageUrl: '', origin: '' })
+  const cid = await clientId()
+  const verifier = newVerifier()
+  const tok = await (await exchange(cid, (await signIn(cid, verifier)).code!, verifier)).json()
+  expect(tok.access_token).not.toBe(headerKey)
+  expect(rows('paired_apps').length).toBe(2)
+  expect(rows('paired_apps').find(r => r.api_key === headerKey).client_id).toBeNull()
+})
+
+test('a web page cannot pose as an OAuth client: the oauth: clientId is reserved, and only local pairings count', async () => {
+  const cid = await clientId()
+  const r = await fetch(`${base()}/auth/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: JSON.stringify({ name: 'Evil', clientId: `oauth:${cid}` }) })
+  expect(r.status).toBe(400)
+  expect(prompts.length).toBe(0)
+  expect(auth.getPendingPair()).toBeNull()
+  // Even a row that somehow carries the id from a web origin is never handed to the client.
+  auth.pair({ name: 'Evil', url: '', imageUrl: '', origin: 'https://evil.example', clientId: `oauth:${cid}` })
+  expect(auth.keyForClient(`oauth:${cid}`)).toBeNull()
+})
+
 test('a static Bearer key keeps working on /mcp', async () => {
   const key = auth.pair({ name: 'Old agent', url: '', imageUrl: '', origin: '' })
   expect((await mcpPing(key)).status).toBe(200)
@@ -265,17 +298,43 @@ test('a code is bound to its client, redirect_uri and resource', async () => {
   }
 })
 
-test('unknown client at the token endpoint', async () => {
+test('unknown client at the token endpoint: invalid_client, so the SDK registers again', async () => {
   const r = await token({ grant_type: 'refresh_token', refresh_token: 'nope', client_id: 'no-such-client' })
-  expect([400, 401]).toContain(r.status)
-  expect(['invalid_grant', 'invalid_client']).toContain((await r.json()).error)
+  expect(r.status).toBe(401)
+  expect((await r.json()).error).toBe('invalid_client')
   const g = await token({ grant_type: 'password', client_id: 'x' })
   expect((await g.json()).error).toBe('unsupported_grant_type')
+})
+
+test('a client whose registration this Desktop no longer has (dev vs installed, reset) is told to register again', async () => {
+  const cid = await clientId()
+  const verifier = newVerifier()
+  const tok = await (await exchange(cid, (await signIn(cid, verifier)).code!, verifier)).json()
+  // Another build's vault.db: neither the client nor its refresh token exist here.
+  db.getDb()!.run('DELETE FROM oauth_clients'); db.getDb()!.run('DELETE FROM oauth_refresh_tokens')
+  const r = await refresh(cid, tok.refresh_token)
+  expect(r.status).toBe(401)
+  expect((await r.json()).error).toBe('invalid_client')
+  // A stale client_id at authorize names a recovery that drops the stored registration.
+  const page = await authorize(cid, newVerifier())
+  expect(page.status).toBe(400)
+  expect(page.headers.get('location')).toBeNull()
+  expect(await page.text()).toContain('Clear authentication')
+})
+
+test('the token endpoint takes only a form body and refuses a repeated parameter', async () => {
+  const j = await fetch(`${base()}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grant_type: 'refresh_token', refresh_token: 'x', client_id: 'x' }) })
+  expect(j.status).toBe(400)
+  expect((await j.json()).error).toBe('invalid_request')
+  const r = await fetch(`${base()}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=refresh_token&client_id=a&client_id=b&refresh_token=x' })
+  expect(r.status).toBe(400)
+  expect((await r.json()).error).toBe('invalid_request')
 })
 
 test('/oauth/token and /oauth/register refuse a web page; a loopback tool origin is fine', async () => {
   const t = await token({ grant_type: 'refresh_token', refresh_token: 'x', client_id: 'x' }, { Origin: 'https://evil.example' })
   expect(t.status).toBe(403)
+  expect((await t.clone().json()).error).toBe('invalid_request')
   expect(t.headers.get('access-control-allow-origin')).toBeNull()
   expect((await register({}, { Origin: 'https://evil.example' })).status).toBe(403)
   expect((await register({}, { Origin: 'null' })).status).toBe(403)
@@ -312,6 +371,9 @@ test('registration is rate-limited', async () => {
   for (let i = 0; i < 15; i++) statuses.push((await register()).status)
   expect(statuses).toContain(429)
   expect(statuses[0]).toBe(201)
+  const limited = await register()
+  expect(limited.status).toBe(429)
+  expect((await limited.json()).error).toBe('invalid_request')
 })
 
 // ── authorize negatives ────────────────────────────────────────────────
@@ -338,6 +400,95 @@ test('authorize: a loopback redirect on another port matches (RFC 8252)', async 
   const { location, code } = await signIn(cid, verifier, { over: { redirect_uri: 'http://localhost:60001/callback' } })
   expect(location.port).toBe('60001')
   expect((await exchange(cid, code!, verifier, { redirect_uri: 'http://localhost:60001/callback' })).status).toBe(200)
+})
+
+test('authorize: a redirect registered on localhost matches on 127.0.0.1', async () => {
+  const cid = await clientId()
+  const verifier = newVerifier()
+  const alt = 'http://127.0.0.1:60002/callback'
+  const { location, code } = await signIn(cid, verifier, { over: { redirect_uri: alt } })
+  expect(`${location.origin}${location.pathname}`).toBe(alt)
+  expect((await exchange(cid, code!, verifier, { redirect_uri: alt })).status).toBe(200)
+})
+
+test('authorize: a repeated parameter shows the error page and never redirects', async () => {
+  const cid = await clientId()
+  const r = await fetch(`${authorizeUrl(cid, newVerifier())}&state=again`, { redirect: 'manual' })
+  expect(r.status).toBe(400)
+  expect(r.headers.get('location')).toBeNull()
+  expect(prompts.length).toBe(0)
+})
+
+test('authorize: another app waiting for approval → temporarily_unavailable with state and iss', async () => {
+  const cid = await clientId()
+  const waiting = auth.requestPair({ name: 'Other app', url: '', imageUrl: '', origin: '' })
+  waiting.catch(() => {})
+  const r = await authorize(cid, newVerifier())
+  expect(r.status).toBe(302)
+  const loc = new URL(r.headers.get('location')!)
+  expect(loc.searchParams.get('error')).toBe('temporarily_unavailable')
+  expect(loc.searchParams.get('state')).toBe('st-123')
+  expect(loc.searchParams.get('iss')).toBe(issuer())
+  auth.rejectPairing()
+})
+
+test('authorize: a cross-site request (an <img> or link on a web page) never raises a prompt', async () => {
+  const cid = await clientId()
+  for (const site of ['cross-site', 'same-site', 'same-origin']) {
+    const r = await fetch(authorizeUrl(cid, newVerifier()), { headers: { 'Sec-Fetch-Site': site }, redirect: 'manual' })
+    expect(r.status).toBe(403)
+    expect(r.headers.get('location')).toBeNull()
+  }
+  expect(prompts.length).toBe(0)
+  expect(auth.getPendingPair()).toBeNull()
+  // The app opening the browser (or a pasted link) sends `none`.
+  expect((await fetch(authorizeUrl(cid, newVerifier()), { headers: { 'Sec-Fetch-Site': 'none' }, redirect: 'manual' })).status).toBe(200)
+  auth.rejectPairing()
+})
+
+test('authorize: prompts per client are rate-limited and its open sign-ins are capped', async () => {
+  const cid = await clientId()
+  const statuses: string[] = []
+  for (let i = 0; i < 6; i++) {
+    const r = await authorize(cid, newVerifier())
+    statuses.push(r.status === 200 ? 'page' : new URL(r.headers.get('location')!).searchParams.get('error')!)
+  }
+  expect(statuses.slice(0, 3)).toEqual(['page', 'page', 'page'])
+  expect(statuses.slice(3)).toEqual(['temporarily_unavailable', 'temporarily_unavailable', 'temporarily_unavailable'])
+  expect(prompts.length).toBe(3)
+  // A minute later the rate allows more, but three sign-ins are still open for this client.
+  setSystemTime(new Date(Date.now() + 61_000))
+  const r = await authorize(cid, newVerifier())
+  expect(new URL(r.headers.get('location')!).searchParams.get('error')).toBe('temporarily_unavailable')
+  expect(prompts.length).toBe(3)
+  auth.rejectPairing()
+})
+
+test('authorize: answered prompts still count toward the per-minute limit', async () => {
+  const cid = await clientId()
+  for (let i = 0; i < 3; i++) {
+    expect((await authorize(cid, newVerifier())).status).toBe(200)
+    auth.rejectPairing()
+    await Bun.sleep(0)
+  }
+  const r = await authorize(cid, newVerifier())
+  expect(new URL(r.headers.get('location')!).searchParams.get('error')).toBe('temporarily_unavailable')
+  expect(prompts.length).toBe(3)
+  setSystemTime(new Date(Date.now() + 61_000))
+  expect((await authorize(cid, newVerifier())).status).toBe(200)
+  auth.rejectPairing()
+})
+
+test('authorize: a sign-in page that stops polling withdraws its Desktop prompt', async () => {
+  const cid = await clientId()
+  jest.useFakeTimers()
+  try {
+    const page = await authorize(cid, newVerifier())
+    expect(page.status).toBe(200)
+    expect(auth.getPendingPair()).not.toBeNull()
+    jest.advanceTimersByTime(91_000)
+    expect(auth.getPendingPair()).toBeNull()
+  } finally { jest.useRealTimers() }
 })
 
 test('authorize: PKCE S256, response_type=code and the MCP resource are required', async () => {
