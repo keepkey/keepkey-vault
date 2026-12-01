@@ -356,6 +356,7 @@ import { decodeEIP712 } from "./eip712-decoder"
 import { withoutErc7730TypedDescription } from "./evm-presign-report"
 import { attachSafeMessagePreimage } from "./safe-message-preimage"
 import { initNftTables, readNfts, saveScan, addManualNft, removeManualNft, readImage, saveImage, gatewayScan, gatewayImage, parseNftId, nftKey, type NftCard } from "./nfts"
+import { NFT_ERRORS } from "../shared/nfts"
 import { initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified } from "./db"
 import { lookupEvmTx, recordSignedEvmTx, txDetails, walletBook } from "./signed-tx-review"
 import { getCentralAssetAuditHistory, getCentralClearSignStatus, getCentralContractAudit, submitCentralAssetReview, submitCentralContractReview } from './clearsign-central-client'
@@ -10456,7 +10457,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			getNfts: async (params) => nftView(params?.chainId),
 			scanNfts: async (params) => {
 				const ctx = nftContext(params?.chainId)
-				if (!ctx) throw new Error('Load this chain\'s balance first, then scan for NFTs')
+				if (!ctx) throw new Error(NFT_ERRORS.scanNeedsBalance)
 				await ensurePioneerQueryKeyRegistered()
 				const items = await gatewayScan(getPioneerApiBase(), getPioneerQueryKey(), ctx.networkId, ctx.owner, params?.force === true)
 				saveScan(ctx.db, ctx.deviceId, ctx.networkId, ctx.owner, items)
@@ -10472,11 +10473,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			addNft: async (params) => {
 				const ctx = nftContext(params?.chainId)
-				if (!ctx) throw new Error('Load this chain\'s balance first, then add an NFT')
+				if (!ctx) throw new Error(NFT_ERRORS.addNeedsBalance)
 				const parsed = parseNftId(ctx.networkId, String(params?.id || ''))
 				const name = String(params?.name || '').trim().slice(0, 100) || undefined
 				const link = String(params?.imageUrl || '').trim()
-				if (link && !/^https:\/\/\S+$/.test(link)) throw new Error('The link must start with https://')
+				if (link && !/^https:\/\/\S+$/.test(link)) throw new Error(NFT_ERRORS.link)
 				const card = { networkId: ctx.networkId, owner: ctx.owner, ...parsed, standard: ctx.networkId.startsWith('solana:') ? 'solana' : 'erc721', name, amount: '1', manual: true, manualImageUrl: link || undefined }
 				addManualNft(ctx.db, ctx.deviceId, card)
 				return nftView(params.chainId)

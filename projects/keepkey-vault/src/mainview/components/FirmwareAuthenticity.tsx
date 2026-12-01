@@ -83,20 +83,20 @@ export function FirmwareAuthenticity({	firmwareHash,
 	const showOfficialInstall = verdict === "unrecognized" && !!onInstallOfficialFirmware
 
 	const headline = passed
-		? "Genuine KeepKey"
-		: verdict === "unrecognized" ? "Firmware not in the release list" : "This KeepKey's firmware is too old to check here"
+		? uiText("Genuine KeepKey")
+		: verdict === "unrecognized" ? uiText("Firmware not in the release list") : uiText("This KeepKey's firmware is too old to check here")
 
 	const subline = verdict === "verified"
 		? firmwareSignaturesVerified
-			? `Firmware${firmwareRelease ? ` ${firmwareRelease}` : ""} is signed by KeepKey. Desktop verified its release signatures.`
-			: `Firmware${firmwareRelease ? ` ${firmwareRelease}` : ""} matches an official KeepKey release.`
+			? firmwareRelease ? uiText("Firmware {{release}} is signed by KeepKey. Desktop verified its release signatures.", { release: firmwareRelease }) : uiText("Firmware is signed by KeepKey. Desktop verified its release signatures.")
+			: firmwareRelease ? uiText("Firmware {{release}} matches an official KeepKey release.", { release: firmwareRelease }) : uiText("Firmware matches an official KeepKey release.")
 		: verdict === "genuine"
-			? `Its bootloader${bootloaderRelease ? ` ${bootloaderRelease}` : ""} matches an official KeepKey release.`
+			? bootloaderRelease ? uiText("Its bootloader {{release}} matches an official KeepKey release.", { release: bootloaderRelease }) : uiText("Its bootloader matches an official KeepKey release.")
 			: verdict === "unrecognized"
-				? "This may be a custom, Bitcoin-only, or modified build. Compare its hash with the build you expected, and confirm the device showed no warning at startup."
+				? uiText("This may be a custom, Bitcoin-only, or modified build. Compare its hash with the build you expected, and confirm the device showed no warning at startup.")
 				// Support ticket 2026-10-01: a returning owner read "can't be checked" as
 				// "my wallet is about to be wiped" and stopped. Say what is and isn't changed.
-				: "Older firmware can't report its fingerprint. Your wallet on the device is not changed by this screen. Next, Desktop updates the firmware (you'll confirm on the device), and then it can be checked."
+				: uiText("Older firmware can't report its fingerprint. Your wallet on the device is not changed by this screen. Next, Desktop updates the firmware (you'll confirm on the device), and then it can be checked.")
 
 	const unlisted = verdict === "unrecognized"
 	const release = firmwareRelease?.replace(/^v/, "")
@@ -109,37 +109,40 @@ export function FirmwareAuthenticity({	firmwareHash,
 		rows.push({ key: "bl", status: "ok", title: uiText("Official bootloader {{version}} · checked by Desktop", { version: bootloaderRelease || "" }) })
 	} else if (bootloaderVerified === false) {
 		rows.push({ key: "bl", status: "warn", title: uiText("Bootloader not in the release list"),
-			detail: "Not in the release list. Compare its hash with the bootloader you expected." })
+			detail: uiText("Not in the release list. Compare its hash with the bootloader you expected.") })
 	}
 	if (verdict === "verified") {
-		rows.push({ key: "fw", status: "ok", title: firmwareSignaturesVerified ? "Firmware signed by KeepKey" : "Firmware",
+		rows.push({ key: "fw", status: "ok", title: firmwareSignaturesVerified ? uiText("Firmware signed by KeepKey") : uiText("Firmware"),
 			detail: firmwareSignaturesVerified
-				? `${firmwareRelease ? `Release ${firmwareRelease} carries` : "Carries"} three valid KeepKey release signatures.`
-				: `Official KeepKey release${firmwareRelease ? ` ${firmwareRelease}` : ""}.` })
+				? firmwareRelease ? uiText("Release {{release}} carries three valid KeepKey release signatures.", { release: firmwareRelease }) : uiText("Carries three valid KeepKey release signatures.")
+				: firmwareRelease ? uiText("Official KeepKey release {{release}}.", { release: firmwareRelease }) : uiText("Official KeepKey release.") })
 	} else if (verdict === "genuine") {
 		// The factory firmware reports nothing to check, but what Desktop is about
 		// to install is in hand: its release signatures are verified right here.
-		const signedInstalls = [
-			installFirmware?.signed && `firmware ${installFirmware.version}`,
-			installBootloader?.signed && `bootloader ${installBootloader.version}`,
-		].filter(Boolean) as string[]
-		rows.push(signedInstalls.length
-			? { key: "fw", status: "ok", title: "Update signed by KeepKey",
-				detail: `Next, Desktop installs ${signedInstalls.join(" and ")}. Their KeepKey release signatures verified.` }
-			: { key: "fw", status: "ok", title: "Firmware",
-				detail: "Your KeepKey ships with factory firmware. Desktop installs the latest official firmware next." })
+		const firmware = installFirmware?.signed ? installFirmware.version : undefined
+		const bootloader = installBootloader?.signed ? installBootloader.version : undefined
+		const signedDetail = firmware && bootloader ? uiText("Next, Desktop installs firmware {{firmware}} and bootloader {{bootloader}}. Their KeepKey release signatures verified.", { firmware, bootloader })
+			: firmware ? uiText("Next, Desktop installs firmware {{firmware}}. Its KeepKey release signatures verified.", { firmware })
+			: bootloader ? uiText("Next, Desktop installs bootloader {{bootloader}}. Its KeepKey release signatures verified.", { bootloader })
+			: undefined
+		rows.push(signedDetail
+			? { key: "fw", status: "ok", title: uiText("Update signed by KeepKey"), detail: signedDetail }
+			: { key: "fw", status: "ok", title: uiText("Firmware"),
+				detail: uiText("Your KeepKey ships with factory firmware. Desktop installs the latest official firmware next.") })
 	} else if (unlisted) {
 		rows.push({ key: "fw", status: "warn", title: uiText("Not in KeepKey's release list"), detail: uiText("Compare its hash with the build you expected.") })
 	}
 	rows.push({ key: "sig", status: passed ? "ok" : "warn", title: uiText("Signature check runs on the device"),
 		detail: uiText("Your KeepKey warns at startup if the firmware isn't signed by KeepKey.") })
 	if (passed && !holdsWallet) {
-		rows.push({ key: "phrase", status: "ok", title: "Recovery phrase",
-			detail: "Created on your KeepKey and shown only on its screen. It never leaves the device." })
+		rows.push({ key: "phrase", status: "ok", title: uiText("Recovery phrase"),
+			detail: uiText("Created on your KeepKey and shown only on its screen. It never leaves the device.") })
 	}
 
 	const continueLabel = unlisted ? uiText("Continue with this build") : verdict === "unreported" ? uiText("Continue to update") : passed && !holdsWallet ? uiText("Set up my KeepKey") : uiText("Continue")
-	const bootloaderLabel = `Bootloader${bootloaderVerified === true ? ` · official${bootloaderRelease ? ` ${bootloaderRelease}` : ""}` : bootloaderVerified === false ? " · unrecognized" : ""}`
+	const bootloaderLabel = bootloaderVerified === true
+		? bootloaderRelease ? uiText("Bootloader · official {{release}}", { release: bootloaderRelease }) : uiText("Bootloader · official")
+		: bootloaderVerified === false ? uiText("Bootloader · unrecognized") : uiText("Bootloader")
 
 	return (
 		<div className="kk-pf kk-pf-flat" role="group" aria-label={title} style={{ width: "100%" }}>

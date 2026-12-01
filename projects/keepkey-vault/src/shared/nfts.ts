@@ -22,6 +22,17 @@ export interface NftCard {
 	manualImageUrl?: string
 }
 
+/** Errors the backend throws for NFT actions. English, as the REST API and logs
+ *  read them; NftSection shows them translated (their text is UI catalog text). */
+export const NFT_ERRORS = {
+	mint: 'Enter the NFT mint address',
+	evmId: 'Enter the contract address and token id, as 0x…:123',
+	network: 'NFTs are not supported on this network',
+	scanNeedsBalance: "Load this chain's balance first, then scan for NFTs",
+	addNeedsBalance: "Load this chain's balance first, then add an NFT",
+	link: 'The link must start with https://',
+} as const
+
 /** The key hide / mark safe / rename use for an NFT (same tables as tokens). */
 export const nftKey = (networkId: string, id: string) => `${networkId}/nft:${id}`.toLowerCase()
 
