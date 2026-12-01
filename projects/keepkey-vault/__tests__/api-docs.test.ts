@@ -20,6 +20,11 @@ describe('/spec/swagger.json', () => {
     expect(Object.keys(served.paths).length).toBeGreaterThan(50)
     expect(served.paths['/api/v2/tx/build']).toBeDefined()
   })
+  test('every documented /admin route has a handler (Audit v9 V9-16)', () => {
+    const routes = src('src/bun/rest-api.ts')
+    const admin = Object.keys(JSON.parse(getSwagger()).paths).filter(path => path.startsWith('/admin/'))
+    expect(admin.filter(path => !routes.includes(`'${path}'`))).toEqual([])
+  })
   test('the spec survives bundling: the built module still serves it once its source folder is gone', async () => {
     // The packaged backend is one bundled index.js. Bun bakes the build machine's source folder into __dirname, so a
     // runtime read of swagger.json works where the app was built and fails on every user's machine. Reproduce that:

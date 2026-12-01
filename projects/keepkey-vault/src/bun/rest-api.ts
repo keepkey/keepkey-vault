@@ -13,6 +13,7 @@ import { applyTronSigningPreview } from './tron-preview'
 import { applyTonSigningPreview, checkTonTransfer, tonRawTxBytes } from './ton-preview'
 import { deviceErrorMessage } from '../shared/device-error'
 import { DEFAULT_PIONEER_API_BASE } from '../shared/pioneer-server'
+import { bnFormat } from '../shared/hive-device-screens'
 import type { ClearSignEvent } from '../shared/types'
 import { createHash } from 'crypto'
 import { networkInterfaces } from 'os'
@@ -475,7 +476,7 @@ async function cosmosAminoSign(
     sequence: signDoc.sequence,
   }
 
-  const { addressNList } = auth.getAccount(signerAddress)
+  const addressNList = await findCosmosAddressNList(wallet, auth, walletMethod.replace(/SignTx$/, '') as CosmosAminoChain, signerAddress)
 
   const input = {
     tx,
@@ -495,11 +496,13 @@ async function cosmosAminoSign(
   }
 }
 
-// ── ETH account scanning (scan first 5 accounts) ──────────────────────
-async function findEthAddressNList(
+// ── Account scanning (cache first, then the first 5 accounts) ─────────
+async function findAddressNList(
   wallet: any,
   auth: AuthStore,
   fromAddress: string,
+  coinType: number,
+  getAddress: string,
 ): Promise<number[]> {
   const lower = fromAddress.toLowerCase()
 
@@ -510,8 +513,8 @@ async function findEthAddressNList(
 
   // Scan first 5 account indices
   for (let i = 0; i < 5; i++) {
-    const addressNList = [0x8000002C, 0x8000003C, 0x80000000 + i, 0, 0]
-    const result = await wallet.ethGetAddress({ addressNList, showDisplay: false })
+    const addressNList = [0x8000002C, 0x80000000 + coinType, 0x80000000 + i, 0, 0]
+    const result = await wallet[getAddress]({ addressNList, showDisplay: false })
     const addr = (typeof result === 'string' ? result : result?.address || '').toLowerCase()
     if (addr) {
       auth.saveAccount(addr, addressNList)
@@ -519,6 +522,18 @@ async function findEthAddressNList(
     }
   }
   throw new HttpError(400, `Could not find addressNList for ${fromAddress} (scanned 5 accounts)`)
+}
+
+function findEthAddressNList(wallet: any, auth: AuthStore, fromAddress: string): Promise<number[]> {
+  return findAddressNList(wallet, auth, fromAddress, 60, 'ethGetAddress')
+}
+
+/** SLIP-44 coin type per amino route family (chains.ts defaultPath). */
+const COSMOS_AMINO_COIN_TYPE = { cosmos: 118, osmosis: 118, thorchain: 931, mayachain: 931 } as const
+type CosmosAminoChain = keyof typeof COSMOS_AMINO_COIN_TYPE
+
+function findCosmosAddressNList(wallet: any, auth: AuthStore, chain: CosmosAminoChain, signerAddress: string): Promise<number[]> {
+  return findAddressNList(wallet, auth, signerAddress, COSMOS_AMINO_COIN_TYPE[chain], `${chain}GetAddress`)
 }
 
 // ── Serve swagger.json (bundled with the backend, see api-docs-spec.ts) ──
@@ -1167,8 +1182,47 @@ const startTime = Date.now()
 function zcashActivity(activityType: 'broadcast' | 'shield' | 'unshield', result: any, amountZat?: number, to?: string): RestActivityTag | undefined {
   const txid = typeof result?.txid === 'string' && result.txid ? result.txid : undefined
   if (!txid) return undefined
-  const value = typeof amountZat === 'number' ? (amountZat / 1e8).toFixed(8).replace(/\.?0+$/, '') : undefined
+  const value = typeof amountZat === 'number' ? zatToZec(amountZat) : undefined
   return { txid, chain: 'ZEC', activityType, meta: { value, to, chainId: 'zcash', chainSymbol: 'ZEC', shielded: true } }
+}
+
+/** Zatoshis as a ZEC decimal string (1 ZEC = 1e8 zatoshis), trailing zeros dropped. */
+function zatToZec(zat: number): string {
+  return (zat / 1e8).toFixed(8).replace(/\.?0+$/, '')
+}
+
+const ZCASH_SHIELD_ROUTE = '/api/zcash/shielded/shield'
+
+/** Why a shielded send / deshield / shield body would be refused, or undefined.
+ *  Checked before the approval card and again by each handler. amount is
+ *  zatoshis, capped at the 21M ZEC supply so a near-u64::MAX value never
+ *  reaches the sidecar's `amount + fee` add (REST-01). The sidecar/FVK/scan
+ *  state is single-account, so a non-zero account would silently spend from
+ *  account 0's state. */
+function zcashShieldedRequestError(path: string, body: any): string | undefined {
+  const amountOk = typeof body?.amount === 'number' && Number.isInteger(body.amount) && body.amount > 0 && body.amount <= 2_100_000_000_000_000
+  if (path === ZCASH_SHIELD_ROUTE) {
+    if (!amountOk) return 'amount (positive integer zatoshis, <= 21M ZEC) is required'
+  } else if (!body?.recipient || !amountOk) {
+    return 'recipient (string) and amount (positive integer zatoshis, <= 21M ZEC) are required'
+  }
+  if ((body.account ?? 0) !== 0) return 'Only account 0 is supported; multi-account shielded sends are not implemented'
+  return undefined
+}
+
+/** The approval card for a shielded send / deshield / shield: the amount in
+ *  ZEC, the full recipient and the memo. A shield pays this wallet itself. */
+function zcashSigningPreview(path: string, body: any): Pick<SigningRequestInfo, 'chain' | 'to' | 'value' | 'data'> {
+  const value = `${zatToZec(body.amount)} ZEC`
+  if (path === ZCASH_SHIELD_ROUTE) {
+    const to = "This wallet's shielded (Orchard) address"
+    return { chain: 'zcash', to, value, data: `Zcash shield (transparent to shielded)\namount: ${value}\nto: ${to}` }
+  }
+  const to = String(body.recipient)
+  if (path === '/api/zcash/shielded/deshield') {
+    return { chain: 'zcash', to, value, data: `Zcash unshield (shielded to transparent)\namount: ${value}\nto: ${to}` }
+  }
+  return { chain: 'zcash', to, value, data: `Zcash shielded send\namount: ${value}\nto: ${to}\nmemo: ${body.memo || '(none)'}` }
 }
 
 const ROUTE_TO_CHAIN: Record<string, string> = {
@@ -1776,15 +1830,19 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // requestPair requires user approval via UI — NOT auto-granted.
             // Idempotent: an already-paired identity (same name AND origin) reuses its key
             // (reused:true) after the user re-approves, instead of minting a duplicate.
-            const pending = auth.requestPair(info)
+            // A client that closes its connection withdraws its prompt (req.signal).
+            const pending = auth.requestPair(info, req.signal)
+            // The user may take minutes: don't let the idle timeout close the socket.
+            server.timeout(req, 0)
             // Notify UI about the incoming pair request
             callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin })
             try {
               const { apiKey, reused } = await pending
               return json({ apiKey, reused })
             } finally {
-              // Dismiss UI overlay + restore window level on approve, reject, or timeout
-              callbacks?.onPairDismissed?.()
+              // Dismiss UI overlay + restore window level on approve, reject, timeout,
+              // or the last waiting client going away — not while another still waits.
+              if (!auth.getPendingPair()) callbacks?.onPairDismissed?.()
             }
           }
           if (method === 'DELETE') {
@@ -1916,7 +1974,29 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             if (!parsed.success) return json({ error: validationErrorMessage(parsed.error) }, 400)
           }
 
-          await requireWallet(engine)
+          // Zcash shielded sends: the feature flag, firmware and body checks the
+          // handler would refuse with, run before the card opens.
+          if (ZCASH_SEND_ROUTES.has(path)) {
+            if (getSetting('zcash_privacy_enabled') !== '1') return json({ error: 'Zcash privacy feature is disabled' }, 403)
+            const zcashDef = CHAINS.find(c => c.id === 'zcash-shielded')
+            if (!zcashDef || !isChainSupported(zcashDef, engine.getDeviceState().firmwareVersion)) {
+              return json({ error: `Zcash requires firmware >= ${zcashDef?.minFirmware ?? 'unknown'}` }, 503)
+            }
+            const invalid = zcashShieldedRequestError(path, probeCheckBody)
+            if (invalid) return json({ error: invalid }, 400)
+          }
+
+          const gateWallet = await requireWallet(engine)
+
+          // The signing key of a message or amino request must be this wallet's
+          // (cached, or one of its first 5 accounts) before the card opens, not
+          // found missing after the user approved.
+          const aminoChain = path.match(/^\/(cosmos|osmosis|thorchain|mayachain)\/sign-amino/)?.[1] as CosmosAminoChain | undefined
+          const signer = path === '/eth/sign' ? probeCheckBody.address : aminoChain ? probeCheckBody.signerAddress : undefined
+          if (typeof signer === 'string' && signer) {
+            if (aminoChain) await findCosmosAddressNList(gateWallet, auth, aminoChain, signer)
+            else await findEthAddressNList(gateWallet, auth, signer)
+          }
 
           const { appName, paired: appPaired, origin: appOrigin } = resolveAppInfo()
           const id = crypto.randomUUID()
@@ -2197,6 +2277,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 `to (router/inbound): ${preview.router || preview.inboundAddress}\n` +
                 `expected out: ${preview.expectedOutput} ${preview.toCaip}\n` +
                 `memo: ${preview.memo || '(none)'}`
+            } else if (ZCASH_SEND_ROUTES.has(path)) {
+              Object.assign(signingInfo, zcashSigningPreview(path, preview))
+            } else if (path === '/hive/sign-transfer') {
+              // amount is integer milli-units (1.000 HIVE = 1000): shown the way
+              // the device shows it ("Send 1.5 HIVE to @bob?").
+              signingInfo.from = preview.from
+              signingInfo.to = preview.to
+              if (Number.isSafeInteger(preview.amount)) {
+                signingInfo.value = `${bnFormat(BigInt(preview.amount), 3)} ${preview.asset_symbol === 'HBD' ? 'HBD' : 'HIVE'}`
+              }
             } else {
               signingInfo.from = preview.from || preview.signerAddress
               signingInfo.to = preview.to
@@ -3379,7 +3469,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.EthSignRequest)
-          const { addressNList } = auth.getAccount(body.address)
+          const addressNList = await findEthAddressNList(wallet, auth, body.address)
           // hdwallet expects message as a hex string (isHexString check), not Buffer
           const result = await emuWrap(() => wallet.ethSignMessage({ addressNList, message: body.message }), { operation: 'ethSignMessage', chain: 'Ethereum' })
           return json(result)
@@ -5292,22 +5382,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/api/zcash/shielded/send' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
-          const body = await req.json() as { recipient?: string; amount?: number; memo?: string; account?: number }
+          const body = await req.json() as { recipient: string; amount: number; memo?: string; account?: number }
           // amount is ZATOSHIS (integer) — it goes straight to the sidecar's
           // build_pczt, which parses u64. The Rust side rejects fractions, so
           // 0.01 would 400 and `1` would send 1 zatoshi, not 1 ZEC.
-          // Upper-bound the amount at the Zcash money-supply cap (21M ZEC in
-          // zatoshis), matching ZcashBuildRequest. Without it a near-u64::MAX value
-          // reaches the sidecar's `amount + fee` add (REST-01).
-          if (!body?.recipient || typeof body.amount !== 'number' || !Number.isInteger(body.amount) || body.amount <= 0 || body.amount > 2_100_000_000_000_000) {
-            throw new HttpError(400, 'recipient (string) and amount (positive integer zatoshis, <= 21M ZEC) are required')
-          }
+          const invalid = zcashShieldedRequestError(path, body)
+          if (invalid) throw new HttpError(400, invalid)
           const account = body.account ?? 0
-          // The sidecar/FVK/scan state is global (single-account). ensureFvkLoaded
-          // and ensureZcashDeviceMatch key off "any FVK loaded" / "any account
-          // verified", so a non-zero account would silently spend from account 0's
-          // state. Reject until the Zcash state is genuinely account-scoped.
-          if (account !== 0) throw new HttpError(400, 'Only account 0 is supported; multi-account shielded sends are not implemented')
           await ensureFvkLoaded(wallet, account)
           // FAIL-CLOSED preflight (device-FVK match + fresh scan) before signing.
           if (!callbacks?.zcashPreSendGate) throw new HttpError(503, 'Zcash pre-send gate unavailable')
@@ -5331,19 +5412,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/api/zcash/shielded/deshield' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
-          const body = await req.json() as { recipient?: string; amount?: number; account?: number }
-          // Upper-bound the amount at the Zcash money-supply cap (21M ZEC in
-          // zatoshis), matching ZcashBuildRequest. Without it a near-u64::MAX value
-          // reaches the sidecar's `amount + fee` add (REST-01).
-          if (!body?.recipient || typeof body.amount !== 'number' || !Number.isInteger(body.amount) || body.amount <= 0 || body.amount > 2_100_000_000_000_000) {
-            throw new HttpError(400, 'recipient (string) and amount (positive integer zatoshis, <= 21M ZEC) are required')
-          }
+          const body = await req.json() as { recipient: string; amount: number; account?: number }
+          const invalid = zcashShieldedRequestError(path, body)
+          if (invalid) throw new HttpError(400, invalid)
           const account = body.account ?? 0
-          // The sidecar/FVK/scan state is global (single-account). ensureFvkLoaded
-          // and ensureZcashDeviceMatch key off "any FVK loaded" / "any account
-          // verified", so a non-zero account would silently spend from account 0's
-          // state. Reject until the Zcash state is genuinely account-scoped.
-          if (account !== 0) throw new HttpError(400, 'Only account 0 is supported; multi-account shielded sends are not implemented')
           await ensureFvkLoaded(wallet, account)
           // FAIL-CLOSED preflight (device-FVK match + fresh scan) before signing.
           if (!callbacks?.zcashPreSendGate) throw new HttpError(503, 'Zcash pre-send gate unavailable')
@@ -5352,10 +5424,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             operation: 'zcashDeshieldZec', chain: 'Zcash', to: body.recipient, value: String(body.amount),
           }
           const { deshieldZec } = await import('./txbuilder/zcash-deshield')
-          const result = await deshieldZec(wallet, { recipient: body.recipient!, amount: body.amount!, account },
+          const result = await deshieldZec(wallet, { recipient: body.recipient, amount: body.amount, account },
             { signWrap: <T,>(fn: () => Promise<T>) => emuWrap(fn, details) })
           callbacks?.zcashSchedulePostTxRescans?.()
-          return json(result, 200, zcashActivity('unshield', result, body.amount! - (result.unsentZat ?? 0), body.recipient))
+          return json(result, 200, zcashActivity('unshield', result, body.amount - (result.unsentZat ?? 0), body.recipient))
         }
 
         // Headless SHIELD (t→z): move transparent funds into a fresh shielded note.
@@ -5363,17 +5435,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/api/zcash/shielded/shield' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
-          const body = await req.json() as { amount?: number; account?: number }
-          if (typeof body.amount !== 'number' || !Number.isInteger(body.amount) || body.amount <= 0 || body.amount > 2_100_000_000_000_000) {
-            throw new HttpError(400, 'amount (positive integer zatoshis, <= 21M ZEC) is required')
-          }
+          const body = await req.json() as { amount: number; account?: number }
+          const invalid = zcashShieldedRequestError(path, body)
+          if (invalid) throw new HttpError(400, invalid)
           if (!callbacks?.getPioneer) throw new HttpError(503, 'Pioneer client unavailable')
           const account = body.account ?? 0
-          // The sidecar/FVK/scan state is global (single-account). ensureFvkLoaded
-          // and ensureZcashDeviceMatch key off "any FVK loaded" / "any account
-          // verified", so a non-zero account would silently spend from account 0's
-          // state. Reject until the Zcash state is genuinely account-scoped.
-          if (account !== 0) throw new HttpError(400, 'Only account 0 is supported; multi-account shielded sends are not implemented')
           await ensureFvkLoaded(wallet, account)
           // FAIL-CLOSED preflight (device-FVK match + fresh scan) before signing.
           if (!callbacks?.zcashPreSendGate) throw new HttpError(503, 'Zcash pre-send gate unavailable')
@@ -5383,7 +5449,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
           const pioneer = await callbacks.getPioneer()
           const { shieldZec } = await import('./txbuilder/zcash-shield')
-          const result = await shieldZec(wallet, pioneer, { amount: body.amount!, account },
+          const result = await shieldZec(wallet, pioneer, { amount: body.amount, account },
             { signWrap: <T,>(fn: () => Promise<T>) => emuWrap(fn, details) })
           callbacks?.zcashSchedulePostTxRescans?.()
           return json(result, 200, zcashActivity('shield', result, body.amount))
