@@ -15,7 +15,7 @@ async function fixture() {
   const manifest = { files: { 'darwin-arm64': { filename: 'libmonero_core_verify.dylib', sha256: sha(bytes), size: bytes.length, minimumMacosVersion: '13.0', minimumDarwinMajor: 22 },
     'win32-x64': { filename: 'monero_core_verify.dll', sha256: sha(bytes), size: bytes.length } } }
   const entry = join(root, 'entry.ts')
-  writeFileSync(entry, ['../src/bun/monero-core-verifier-artifact.ts', '../scripts/stage-monero-core-verifier.ts', '../scripts/sign-monero-core-verifier.ts']
+  writeFileSync(entry, ['../src/bun/monero-core-verifier-artifact.ts', '../scripts/stage-monero-core-verifier.ts', '../scripts/sign-monero-core-verifier.ts', '../scripts/monero-core-verifier-signing-receipt.ts']
     .map(p => `export * from ${JSON.stringify(resolve(import.meta.dir, p))};`).join('\n'))
   const built = await Bun.build({ entrypoints: [entry], target: 'bun', outdir: root, naming: 'fixture.mjs',
     plugins: [{ name: 'public-core-pin', setup(build) {
@@ -87,4 +87,21 @@ test('Windows stages the reviewed DLL under its manifest name and never accepts 
   writeFileSync(join(output, 'core-verifier-receipt.json'), JSON.stringify(f.api.moneroCoreVerifierReceipt(sha(readFileSync(staged)), 'win32-x64')))
   // Raw-hash policy: changed bytes fail unless an outer seal was verified, which Windows never has.
   expect(f.api.checkMoneroCoreVerifierDirectory(output, 'win32-x64')).toBeNull()
+})
+
+test('sign-macos-app.sh receipt: reviewed raw bytes pass, re-signed bytes need the recorded receipt, tampering fails', async () => {
+  const f = await fixture(), bundle = join(f.root, 'monero-device'), library = join(bundle, 'libmonero_core_verify.dylib')
+  mkdirSync(bundle); writeFileSync(library, f.bytes, { mode: 0o755 })
+  expect(f.api.checkBundledVerifier(bundle, f.platform)).toBe(true)
+  // codesign rewrote the bytes: no longer the raw pin, and no receipt yet.
+  writeFileSync(library, Buffer.concat([f.bytes, Buffer.from(' SIGNED')]), { mode: 0o755 })
+  expect(f.api.checkBundledVerifier(bundle, f.platform)).toBe(false)
+  f.api.recordSignedVerifier(bundle, f.platform)
+  expect(f.api.checkBundledVerifier(bundle, f.platform)).toBe(true)
+  expect(JSON.parse(readFileSync(join(bundle, 'core-verifier-receipt.json'), 'utf8')).sourceSha256).toBe(sha(f.bytes))
+  // Any later change to the signed bytes breaks the receipt.
+  writeFileSync(library, Buffer.concat([f.bytes, Buffer.from(' TAMPERED')]), { mode: 0o755 })
+  expect(f.api.checkBundledVerifier(bundle, f.platform)).toBe(false)
+  // A platform with no reviewed pin never qualifies.
+  expect(f.api.checkBundledVerifier(bundle, 'linux-x64')).toBe(false)
 })

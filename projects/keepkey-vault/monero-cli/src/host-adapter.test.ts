@@ -38,8 +38,8 @@ describe('Monero host adapter admission', () => {
     expect(stageMoneroAdapter({ directory, platform: 'darwin-arm64', ifAvailable: true }).staged).toBe(false)
     expect(() => stageMoneroAdapter({ directory, platform: 'darwin-arm64' })).toThrow('reviewed bytes')
     expect(() => stageMoneroAdapter({ directory, platform: 'darwin-arm64', sha256: '0'.repeat(64), ifAvailable: true })).toThrow('reviewed platform pin')
-    expect(stageMoneroAdapter({ directory, platform: 'linux-x64', ifAvailable: true }).staged).toBe(false)
-    expect(() => stageMoneroAdapter({ directory, platform: 'linux-x64' })).toThrow('No reviewed')
+    expect(stageMoneroAdapter({ directory, platform: 'linux-arm64', ifAvailable: true }).staged).toBe(false)
+    expect(() => stageMoneroAdapter({ directory, platform: 'linux-arm64' })).toThrow('No reviewed')
   })
 
   test('corrupt bytes are rejected even in optional mode; metadata cannot approve another executable', async () => {
