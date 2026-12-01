@@ -697,5 +697,7 @@
   "m82879cd7": "Kurtarma ifadeniz KeepKey'den asla çıkmaz.",
   "me76958ec": "Onayı 0'a sıfırlama (önce imzalanır)",
   "m7bc73577": "Çok fazla eşleşmiş uygulama var",
-  "mf03910ab": "Kullanmadıklarınızı KeepKey Desktop → Ayarlar → Eşleşmiş uygulamalar bölümünden kaldırın, sonra {{app}} uygulamasından yeniden bağlanmasını isteyin."
+  "mf03910ab": "Kullanmadıklarınızı KeepKey Desktop → Ayarlar → Eşleşmiş uygulamalar bölümünden kaldırın, sonra {{app}} uygulamasından yeniden bağlanmasını isteyin.",
+  "m6c285a50": "Bu bilgisayardaki bir uygulamadan oturum açma",
+  "m52cca673": "{{app}} bu oturum açma işlemini tarayıcınızda açtı. Yalnızca az önce bu uygulamadan KeepKey'de oturum açtıysanız bağlanın."
 }

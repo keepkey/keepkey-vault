@@ -687,5 +687,7 @@
   "m82879cd7": "Je herstelzin verlaat de KeepKey nooit.",
   "me76958ec": "Goedkeuring terugzetten naar 0 (eerst ondertekend)",
   "m7bc73577": "Te veel gekoppelde apps",
-  "mf03910ab": "Verwijder ongebruikte apps in KeepKey Desktop → Instellingen → Gekoppelde apps en vraag {{app}} daarna opnieuw te verbinden."
+  "mf03910ab": "Verwijder ongebruikte apps in KeepKey Desktop → Instellingen → Gekoppelde apps en vraag {{app}} daarna opnieuw te verbinden.",
+  "m6c285a50": "Aanmelding vanuit een app op deze computer",
+  "m52cca673": "{{app}} heeft deze aanmelding in je browser geopend. Verbind alleen als je je net vanuit die app bij KeepKey hebt aangemeld."
 }

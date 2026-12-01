@@ -60,6 +60,9 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 	if (origin.kind === 'extension') rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'extension' },
 		title: uiText("KeepKey Desktop can’t verify this extension"),
 		detail: uiText("The name and icon come from the extension itself. Connect only if you just asked {{app}} to connect.", { app: name }) })
+	else if (request.oauth) rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'oauth' },
+		title: uiText("Sign-in from an app on this computer"),
+		detail: uiText("{{app}} opened this sign-in in your browser. Connect only if you just signed in to KeepKey from it.", { app: name }) })
 	else if (origin.kind === 'none') rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'local' },
 		title: uiText("KeepKey Desktop can’t verify this app"),
 		detail: uiText("It came from a program on this computer, not a website or extension. Connect only if you just asked {{app}} to connect.", { app: name }) })

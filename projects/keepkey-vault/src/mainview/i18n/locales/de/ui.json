@@ -686,5 +686,7 @@
   "m82879cd7": "Deine Wiederherstellungsphrase verlässt die KeepKey nie.",
   "me76958ec": "Freigabe auf 0 zurücksetzen (wird zuerst signiert)",
   "m7bc73577": "Zu viele gekoppelte Apps",
-  "mf03910ab": "Entferne nicht genutzte unter KeepKey Desktop → Einstellungen → Gekoppelte Apps und bitte {{app}} dann, sich erneut zu verbinden."
+  "mf03910ab": "Entferne nicht genutzte unter KeepKey Desktop → Einstellungen → Gekoppelte Apps und bitte {{app}} dann, sich erneut zu verbinden.",
+  "m6c285a50": "Anmeldung von einer App auf diesem Computer",
+  "m52cca673": "{{app}} hat diese Anmeldung in deinem Browser geöffnet. Verbinde nur, wenn du dich gerade darüber bei KeepKey angemeldet hast."
 }

@@ -60,6 +60,9 @@ try {
   // No origin: a program on this computer.
   await render({ name: 'CLI', url: '', imageUrl: '', origin: '' })
   result.localWarned = warning() === 'local' && observed() === 'Request from a local app (no web origin)'
+  // An MCP OAuth sign-in (e.g. Claude Code's /mcp): marked as a sign-in, not a generic local app.
+  await render({ name: 'Claude Code (keepkey)', url: '', imageUrl: '', origin: '', oauth: true })
+  result.oauthMarked = warning() === 'oauth' && /Sign-in from an app on this computer/.test(container.textContent || '') && /Claude Code \(keepkey\) opened this sign-in in your browser/.test(container.textContent || '')
   // Too many paired apps: the prompt says how to make room and cannot be approved.
   await render({ name: 'CLI', url: '', imageUrl: '', origin: '', atCapacity: true })
   const cap = container.querySelector('[data-pairing-warning="capacity"]')?.textContent || ''
