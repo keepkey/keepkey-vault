@@ -146,6 +146,26 @@ describe('/ton/sign-transaction card', () => {
     }
   })
 
+  test('a recipient padded with hidden, look-alike or extra characters is refused, never shown', async () => {
+    // Buffer's base64 decoder skips what it cannot read, so these all decoded
+    // to TO's account and the card showed the padded text as the recipient.
+    const padded = [
+      `\u202e${TO.slice(0, 16)}  \u00b7\u00b7 \u0410\u0412${TO.slice(16)}\u200b`,
+      ` ${TO}`,
+      `${TO}\n`,
+      `${TO}==`,
+      `${TO.slice(0, 24)}.${TO.slice(24)}`,
+    ]
+    for (const to_address of padded) {
+      const f = fixture()
+      const { status, data } = await f.post({ raw_tx: build.bodyHash, ...verifiedFields, to_address })
+      expect(status).toBe(400)
+      expect(data.error).toContain('to_address')
+      expect(f.state.cards).toHaveLength(0)
+      expect(f.state.signed).toHaveLength(0)
+    }
+  })
+
   test('a complete field set over a raw_tx that is not 32 bytes stays blind and sends raw_tx alone', async () => {
     const f = fixture()
     const { status } = await f.post({ raw_tx: 'ab'.repeat(40), ...verifiedFields })

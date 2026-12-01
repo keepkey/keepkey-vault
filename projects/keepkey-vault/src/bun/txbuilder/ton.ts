@@ -88,16 +88,12 @@ export function parseTonAddress(addr: string): { workchain: number; hash: Buffer
     return { workchain: parseInt(rawMatch[1], 10), hash: Buffer.from(rawMatch[2], 'hex') }
   }
 
-  // User-friendly: base64url or base64 encoded, 48 chars → 36 bytes
-  let b64 = addr
-  if (b64.includes('-') || b64.includes('_')) {
-    // Convert base64url → standard base64
-    b64 = b64.replace(/-/g, '+').replace(/_/g, '/')
-  }
-  // Add padding if needed
-  while (b64.length % 4 !== 0) b64 += '='
-
-  const raw = Buffer.from(b64, 'base64')
+  // User-friendly: exactly 48 base64url or base64 characters → 36 bytes.
+  // Buffer's decoder skips characters it cannot read, so without this check
+  // hidden, look-alike or extra characters decode to the same account while
+  // the string shown as the recipient reads differently.
+  if (!/^[A-Za-z0-9_-]{48}$|^[A-Za-z0-9+/]{48}$/.test(addr)) throw new Error('Invalid TON address format')
+  const raw = Buffer.from(addr.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
   if (raw.length !== 36) throw new Error(`Invalid TON address length: ${raw.length}`)
 
   // Byte 0: tag (0x11=bounceable, 0x51=non-bounceable, +0x80 for testnet)
