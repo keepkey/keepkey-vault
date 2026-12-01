@@ -6,6 +6,7 @@
  *  balanceErrorMessage, so the text the builder throws and the pattern the UI
  *  reads back cannot drift apart. send-balance-errors.test.ts fails if a builder
  *  throws an "Insufficient …" text of its own. */
+import { CHAINS } from './chains'
 import { validNumberLocale } from './locale'
 import { formatBaseUnits } from './utxo-dust-errors'
 
@@ -131,6 +132,8 @@ export function describeBalanceError(message: string, t: (key: any, options?: an
   for (const [name, value] of Object.entries(parsed.params)) {
     values[name] = AMOUNTS.has(name) ? localizeAmount(value, locale) : value
   }
+  // Thrown with the route id ("cosmos"); shown by the network's name.
+  if (parsed.params.chain) values.chain = CHAINS.find(c => c.id === parsed.params.chain)?.coin ?? parsed.params.chain
   // The ZIP-317 fee comes in zats; people read it in ZEC.
   if (parsed.params.zats) values.fee = localizeAmount(formatBaseUnits(Number(parsed.params.zats), 8), locale)
   return t(KEYS[parsed.kind], { ns: 'send', ...values })

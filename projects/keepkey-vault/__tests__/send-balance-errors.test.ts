@@ -125,6 +125,12 @@ describe('builder input errors are translated', () => {
     expect(describeBalanceError(balanceErrorMessage('invalidAmount', { amount: '1 000' }), t)).toBe('invalidAmountValue|amount=1 000')
     expect(describeBalanceError(balanceErrorMessage('balanceUnverified', { context: 'RUNE send' }), t)).toBe('balanceUnverified|context=RUNE send')
   })
+
+  test('the UI names the network, never the route id; the thrown English is unchanged', async () => {
+    const message = (await thrown(() => buildCosmosNameRegTx(noPioneer, atom, { name: 'kk', years: 1, fromAddress: 'cosmos1x' })))!
+    expect(message).toBe('Name registration not supported for chain: cosmos')
+    expect(describeBalanceError(message, t)).toBe('nameRegistrationUnsupported|chain=Cosmos')
+  })
 })
 
 describe('Cosmos amount + fee while typing', () => {
