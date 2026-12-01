@@ -53,7 +53,8 @@ beforeAll(async () => {
 
   // Pair to get API key (requires device button confirm)
   console.log('Pairing with vault... (confirm on device if prompted)')
-  const pair = await post('/auth/pair', { name: 'rest-api-test', url: 'http://localhost' })
+  // A fixed clientId: every rerun gets the same key back instead of minting a new pairing.
+  const pair = await post('/auth/pair', { name: 'rest-api-test', url: 'http://localhost', clientId: 'keepkey-vault-rest-api-test' })
   if (pair.status !== 200 || !pair.body?.apiKey) {
     throw new Error(`Pairing failed: ${JSON.stringify(pair.body)}`)
   }

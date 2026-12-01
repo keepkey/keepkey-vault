@@ -13,6 +13,8 @@ import { join } from 'node:path'
 mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: class {} }))
 const dir = mkdtempSync(join(tmpdir(), 'vault-tx-build-'))
 mock.module('electrobun/bun', () => ({ Utils: { paths: { userData: dir } } }))
+// db.ts resolves its folder through this entry: without it the pairing lands in the real app-support vault.db.
+mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('../src/bun/db')
 const { AuthStore } = await import('../src/bun/auth')
 const { startRestApi } = await import('../src/bun/rest-api')
@@ -65,7 +67,12 @@ beforeEach(() => { globalThis.fetch = (async (input: any, init: any) => {
  if (url.includes('ripple.com')) return Response.json({ result: { state: { validated_ledger: {reserve_base:1000000,reserve_inc:200000} } } });
  throw Error('Unexpected external test request: '+url);
 }) as unknown as typeof fetch })
-beforeAll(() => { db.initDb(); db.storePairing(KEY, { name: 'QA BEX', url: 'chrome-extension://qa', imageUrl: '', addedOn: Date.now(), lastUsedOn: Date.now() }) })
+const { paths } = await import('electrobun/main/utils')
+beforeAll(() => {
+  // Checked before initDb so a broken mock never touches the real profile.
+  if (paths.userData !== dir) throw new Error('tx/build test DB is not in its temp folder')
+  db.initDb()
+  db.storePairing(KEY, { name: 'QA BEX', url: 'chrome-extension://qa', imageUrl: '', addedOn: Date.now(), lastUsedOn: Date.now() }) })
 afterEach(() => { globalThis.fetch = originalFetch; db.setSetting('offline_mode', '0') })
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
 
