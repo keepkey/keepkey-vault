@@ -12,12 +12,12 @@ describe('readable signing guide', () => {
     const text = 'Review every character.\n' + 'long message '.repeat(120)
     const guide = signingReviewGuide(request({ method: '/eth/sign', ethMessageDecoded: { address: 'account', messageRaw: '0x1234', messageText: text, isUtf8Text: true } }))
     expect(guide.fields.find(f => f.label === 'Message')?.value).toBe(text)
-    expect(guide.warnings.some(w => w.includes('authorize actions'))).toBe(true)
+    expect(guide.warnings.some(w => w.text.includes('authorize actions'))).toBe(true)
     expect(guide.raw).toBe('0x1234')
   })
   test('hidden Unicode and transaction-shaped Solana messages remain explicit', () => {
-    expect(signingReviewGuide(request({ method: '/eth/sign', ethMessageDecoded: { address: 'a', messageRaw: 'hex', messageText: 'hello\u202eworld', isUtf8Text: true } })).warnings.join()).toContain('direction-changing')
-    expect(signingReviewGuide(request({ method: '/solana/sign-message', solanaMessageDecoded: { messageRaw: 'raw', messageHex: '0102', encoding: 'hex', byteLength: 2, classification: 'solana-transaction' } })).warnings.join()).toContain('authorize a Solana transaction')
+    expect(signingReviewGuide(request({ method: '/eth/sign', ethMessageDecoded: { address: 'a', messageRaw: 'hex', messageText: 'hello\u202eworld', isUtf8Text: true } })).warnings.map(w => w.text).join()).toContain('direction-changing')
+    expect(signingReviewGuide(request({ method: '/solana/sign-message', solanaMessageDecoded: { messageRaw: 'raw', messageHex: '0102', encoding: 'hex', byteLength: 2, classification: 'solana-transaction' } })).warnings.map(w => w.text).join()).toContain('authorize a Solana transaction')
   })
   test('a token transfer compares the actual recipient rather than the token contract', () => {
     const token = `0x${'33'.repeat(20)}`, recipient = '11'.repeat(20)
@@ -31,7 +31,7 @@ describe('readable signing guide', () => {
     const guide = signingReviewGuide(request({ to, data: `0x095ea7b3${'0'.repeat(24)}${spender}${'f'.repeat(64)}` }))
     expect(guide.fields).toContainEqual({ label: 'Allowance', value: 'Unlimited' })
     expect(guide.fields).toContainEqual({ label: 'Spender', value: `0x${spender}` })
-    expect(guide.warnings.join()).toContain('unlimited allowance')
+    expect(guide.warnings.map(w => w.text).join()).toContain('unlimited allowance')
     const malformed = signingReviewGuide(request({ to, data: `0x095ea7b3${'f'.repeat(24)}${spender}${'f'.repeat(64)}` }))
     expect(malformed.fields.some(f => f.label === 'Spender')).toBe(false)
     expect(malformed.fields).toContainEqual({ label: 'Contract', value: to })
@@ -46,8 +46,8 @@ describe('readable signing guide', () => {
   })
   test('all external UTXO outputs and exact fee remain available in a payment review', () => {
     const guide = signingReviewGuide(request({ method: '/utxo/sign-transaction', rawRequestBody: { coin: 'Bitcoin', inputs: [{ amount: '3000' }], outputs: [{ address: 'first', amount: '1000' }, { address: 'second', amount: '1000' }, { amount: '500', isChange: true }] } }))
-    expect(guide.fields).toContainEqual({ label: 'Output 1 address', value: 'first' })
-    expect(guide.fields).toContainEqual({ label: 'Output 2 address', value: 'second' })
+    expect(guide.fields).toContainEqual({ label: 'Output {{n}} address', value: 'first', values: { n: 1 } })
+    expect(guide.fields).toContainEqual({ label: 'Output {{n}} address', value: 'second', values: { n: 2 } })
     expect(guide.fields).toContainEqual({ label: 'Network fee', value: '0.00000500 BTC' })
   })
   test('a zero XRP destination tag is distinct from no tag', () => {

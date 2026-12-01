@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { utxoPreview } from './utxoPreview'
+import { utxoPreview, type UtxoPreview } from './utxoPreview'
+
+/** The warnings as English with their values filled in. */
+const warningText = (preview?: UtxoPreview) => preview?.warnings.map(w => w.text.replace(/{{(\w+)}}/g, (_, name: string) => String(w.values?.[name]))).join(' ')
 
 describe('UTXO signing preview', () => {
   test('shows all economic effects and signed swap memo without claiming vault verification', () => {
@@ -15,7 +18,7 @@ describe('UTXO signing preview', () => {
     expect(preview?.fee).toBe('0.00002712 BTC')
     expect(preview?.swap?.minimum).toBe('1.98939164 ETH')
     expect(preview?.swap?.affiliate).toBe('0.30%')
-    expect(preview?.warning).toContain('not independently verified')
+    expect(warningText(preview)).toContain('not independently verified')
   })
 
   test('does not invent a fee or readable memo from missing or binary input', () => {
@@ -24,7 +27,7 @@ describe('UTXO signing preview', () => {
     ] })
     expect(preview?.fee).toBeUndefined()
     expect(preview?.memo).toBeUndefined()
-    expect(preview?.warning).toContain('cannot be shown')
+    expect(warningText(preview)).toContain('cannot be shown')
   })
   test('uses Litecoin units for a two-output vault deposit', () => {
     const memo = '=:ETH.ETH:0x1111111111111111111111111111111111111111:100000000'
@@ -35,7 +38,7 @@ describe('UTXO signing preview', () => {
     expect(preview?.coin).toBe('Litecoin')
     expect(preview?.sends[0].amount).toBe('0.12000000 LTC')
     expect(preview?.fee).toBe('0.00001152 LTC')
-    expect(preview?.warning).toContain('LTC vault address')
+    expect(warningText(preview)).toContain('LTC vault address')
   })
 })
 
@@ -47,7 +50,7 @@ describe('change must be derived by the KeepKey (KEEPKEY-156)', () => {
     ] })
     expect(preview?.change).toEqual(['0.93990000 BTC'])
     expect(preview?.sends).toEqual([{ address: 'bc1dest', amount: '0.06000000 BTC' }])
-    expect(preview?.warning).toBeUndefined()
+    expect(preview?.warnings).toEqual([])
   })
 
   test('a "change" output without addressNList is listed as an unverified send, with its address and a warning', () => {
@@ -60,7 +63,7 @@ describe('change must be derived by the KeepKey (KEEPKEY-156)', () => {
       { address: 'bc1dest', amount: '0.06000000 BTC' },
       { address: 'bc1attacker', amount: '0.93990000 BTC', unverified: true },
     ])
-    expect(preview?.warning).toContain('unverified')
+    expect(warningText(preview)).toContain('unverified')
   })
 
   test('an empty addressNList is not a derivation path', () => {
@@ -79,7 +82,7 @@ describe('change must be derived by the KeepKey (KEEPKEY-156)', () => {
     const preview = utxoPreview({ coin: 'Bitcoin', inputs: [{ amount: '3' }], outputs: [
       { address: 'bc1vault', amount: '1' }, { address: 'bc1x', addressType: 'change', amount: '1' }, { amount: '0', opReturnData: btoa(memo) },
     ] })
-    expect(preview?.warning).toContain('not independently verified')
-    expect(preview?.warning).toContain('unverified')
+    expect(warningText(preview)).toContain('not independently verified')
+    expect(warningText(preview)).toContain('unverified')
   })
 })

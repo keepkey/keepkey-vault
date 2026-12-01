@@ -223,7 +223,7 @@ export function SigningReviewCompanion({ request, phase = 'preview', devicePromp
       <Text fontSize={font} color="var(--text-0)" fontWeight="600">{uiText('Compare with your KeepKey')}</Text>
       <Text fontSize={font} color="var(--text-1)" lineHeight="1.6">{uiText('Use the physical screen to make your final decision. The app’s guide is a reference, not a readback of that screen.')}</Text>
     </Box>}
-    {showWarnings && guide.warnings.length > 0 && <PreflightList rows={guide.warnings.map(w => ({ key: w, status: 'warn' as const, title: uiText(w), attrs: { 'data-review-warning': '' } }))} />}
+    {showWarnings && guide.warnings.length > 0 && <PreflightList rows={guide.warnings.map((w, i) => ({ key: `w${i}`, status: 'warn' as const, title: uiText(w.text, w.values), attrs: { 'data-review-warning': '' } }))} />}
     {/* With the KeepKey in the left column, its marks already count these. */}
     {devicePrompts > 0 && showDevice && <Text fontSize="12px" color="var(--text-2)">{uiText('Device confirmation requests: {{count}}', { count: devicePrompts })}</Text>}
     {/* Simple shows the three essential steps; Guided/Audit the full screen guide. */}
@@ -238,7 +238,7 @@ export function SigningReviewCompanion({ request, phase = 'preview', devicePromp
       </div>}
     {guide.fields.length > 0 && <dl className="kk-pf-facts" style={{ fontSize: font }}>
       {guide.fields.map((field, i) => <div key={`${field.label}:${i}`}>
-        <dt>{uiText(field.label)}</dt>
+        <dt>{uiText(field.label, field.values)}</dt>
         <dd style={{ whiteSpace: 'pre-wrap', unicodeBidi: 'plaintext' }}>{field.value}</dd>
       </div>)}
     </dl>}

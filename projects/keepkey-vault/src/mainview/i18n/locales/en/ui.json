@@ -2853,5 +2853,21 @@
   "m3718243b": "These come from the app's request. KeepKey Desktop doesn’t verify these.",
   "m6b18f2b1": "You can disconnect it",
   "m933b9849": "You review each one here and confirm it on the device.",
-  "m82879cd7": "Your recovery phrase never leaves the KeepKey."
+  "m82879cd7": "Your recovery phrase never leaves the KeepKey.",
+  "mff79dcf5": "Swap terms come from the signed memo. The {{unit}} vault address and output outcome are not independently verified here.",
+  "m2f3945ff": "OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.",
+  "madfb6db4": "An output is marked as change without a KeepKey path, so it is listed as a send (unverified). Check the address before you sign.",
+  "m4e654105": "{{n}} outputs are marked as change without a KeepKey path, so they are listed as a send (unverified). Check the address before you sign.",
+  "m7068d0e6": "Output {{n}} address",
+  "md572bbbe": "Output {{n}} address (unverified change)",
+  "m47354792": "Output {{n}} amount",
+  "mfca190b1": "Action {{n}}",
+  "m40194321": "Send {{n}}",
+  "mc67ce95d": "Send {{n}} (unverified)",
+  "m6b4fa2b3": "Change {{n}}",
+  "mecc21e1b": "{{chain}} Sign Transaction",
+  "mfec5f5b5": "Allowance",
+  "m2c0e574a": "Token amount",
+  "md3e20c7f": "Native value",
+  "m18a3e752": "Native value (raw)"
 }
