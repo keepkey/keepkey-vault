@@ -77,6 +77,7 @@ async function run(response: any) {
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!
   await act(async () => { setter.call(input, 'sopatest'); input.dispatchEvent(new Event('input', { bubbles: true })) })
   await settle(450) // past the availability debounce
+  const importBeforeCreate = !!container.querySelector('[data-hive-import]')
   await click([...container.querySelectorAll('button')].find(b => b.textContent === 'Create account')!)
   await settle()
   const box = container.querySelector('[data-hive-conflict]')
@@ -89,6 +90,7 @@ async function run(response: any) {
     offersExisting: !!useExisting,
     opensBring: false,
     choiceShown: !!container.querySelector('[data-hive-selfserve="choose"]'),
+    importBeforeCreate,
   }
   if (useExisting) { await click(useExisting); result.opensBring = !!container.querySelector('[data-hive-selfserve="bring"]') }
   await act(async () => root.unmount())

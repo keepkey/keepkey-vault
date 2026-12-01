@@ -56,7 +56,9 @@ describe('HiveAccountPanel 409 copy', () => {
   test('the real wizard shows the right message per conflict and never blames the device', () => {
     const out = harness()
 
-    expect(out.name).toEqual({ conflict: null, message: null, nameTaken: true, blamesDevice: false, offersExisting: false, opensBring: false, choiceShown: true })
+    expect(out.name).toEqual({ conflict: null, message: null, nameTaken: true, blamesDevice: false, offersExisting: false, opensBring: false, choiceShown: true, importBeforeCreate: true })
+    // Bringing an existing account is offered before any create attempt (owner 11-30).
+    expect([out.eth, out.client, out.production].every((r: any) => r.importBeforeCreate)).toBe(true)
     expect(out.eth).toMatchObject({ conflict: 'eth-address', nameTaken: false, blamesDevice: false, offersExisting: false })
     expect(out.eth.message).toContain("This KeepKey's Ethereum address already claimed")
     expect(out.client).toMatchObject({ conflict: 'client', nameTaken: false, blamesDevice: false, offersExisting: true, opensBring: true })
@@ -127,8 +129,9 @@ describe('HiveAccountPanel 409 translations', () => {
   const dir = join(import.meta.dir, '../src/mainview/i18n/locales')
   const ui = (locale: string) => JSON.parse(readFileSync(join(dir, locale, 'ui.json'), 'utf8')) as Record<string, string>
   const panel = readFileSync(join(import.meta.dir, '../src/mainview/components/HiveAccountPanel.tsx'), 'utf8')
-  const SOURCES = [...panel.matchAll(/uiText\("((?:[^"\\]|\\.)*)"\)/g)].map(m => m[1])
-    .filter(s => /Ethereum address already|copy of KeepKey Desktop|free Hive account was already|Already have a Hive|Use it with your KeepKey/.test(s))
+  // Unique: the import entry reuses "Already have a Hive account?" / "Use it with your KeepKey".
+  const SOURCES = [...new Set([...panel.matchAll(/uiText\("((?:[^"\\]|\\.)*)"\)/g)].map(m => m[1])
+    .filter(s => /Ethereum address already|copy of KeepKey Desktop|free Hive account was already|Already have a Hive|Use it with your KeepKey/.test(s)))]
 
   test('the conflict strings are wired through uiText; the "coming soon" placeholder is gone', () => {
     expect(SOURCES.length).toBe(5)
