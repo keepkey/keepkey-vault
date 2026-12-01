@@ -35,6 +35,9 @@ export const SIGNING_ROUTES = new Set([
   // every other raw-sign route (and WalletConnect) shows the swap (amount,
   // destination, memo) before the device is touched.
   '/api/v2/swap/execute',
+  // Headless Zcash shielded send / deshield (z→t) / shield (t→z). Each signs
+  // on the device; the card shows the ZEC amount, full recipient and memo.
+  '/api/zcash/shielded/send', '/api/zcash/shielded/deshield', '/api/zcash/shielded/shield',
 ])
 
 /**
@@ -76,6 +79,9 @@ export function requiredSigningFields(path: string): string[] | null {
     '/ton/sign-message':        ['message'],
     '/solana/sign-offchain-message': ['message'],
     '/api/v2/swap/execute':     ['fromCaip', 'toCaip', 'amount', 'inboundAddress'],
+    '/api/zcash/shielded/send':     ['recipient', 'amount'],
+    '/api/zcash/shielded/deshield': ['recipient', 'amount'],
+    '/api/zcash/shielded/shield':   ['amount'],
   }
   if (exact[path]) return exact[path]
   // All Cosmos-family amino sign endpoints (cosmos/osmosis/thorchain/
