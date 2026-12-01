@@ -17,5 +17,6 @@
 	"addresses": "Indirizzi",
 	"swap": "Scambia",
 	"mobileApp": "App mobile",
-	"walletConnect": "WalletConnect"
+	"walletConnect": "WalletConnect",
+	"offlineBannerServer": "{{host}} non risponde — la tua connessione internet funziona. Dispositivo, indirizzi, ricezione e firma PSBT (trascina qui un PSBT) funzionano ancora; saldi, cronologia e invii sono in pausa."
 }

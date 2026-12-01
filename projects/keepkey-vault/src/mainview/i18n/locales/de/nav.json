@@ -17,5 +17,6 @@
 	"addresses": "Adressen",
 	"swap": "Tauschen",
 	"mobileApp": "Mobile App",
-	"walletConnect": "WalletConnect"
+	"walletConnect": "WalletConnect",
+	"offlineBannerServer": "{{host}} antwortet nicht — deine Internetverbindung funktioniert. Gerät, Adressen, Empfangen und PSBT-Signieren (PSBT hier ablegen) funktionieren weiter; Guthaben, Verlauf und Senden sind pausiert."
 }

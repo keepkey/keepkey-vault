@@ -3,9 +3,10 @@ import { useTranslation } from "react-i18next"
 import { Z } from "../lib/z-index"
 
 /** Persistent bottom strip shown whenever the app is offline (airplane-mode
- *  setting OR no network reachable). Tells the user plainly what still works and
- *  what's paused — the header OFFLINE badge is the compact echo of this. */
-export function OfflineBanner({ airplane }: { airplane?: boolean }) {
+ *  setting, no network reachable, or the KeepKey server not answering while the
+ *  network is up). Tells the user plainly what still works and what's paused —
+ *  the header OFFLINE badge is the compact echo of this. */
+export function OfflineBanner({ airplane, unreachableServer }: { airplane?: boolean; unreachableServer?: string }) {
   const { t } = useTranslation("nav")
   return (
     <Flex
@@ -35,6 +36,8 @@ export function OfflineBanner({ airplane }: { airplane?: boolean }) {
       <Text fontSize="11px" fontWeight="600" letterSpacing="0.01em" textAlign="center">
         {airplane
           ? t("offlineBannerAirplane", { defaultValue: "Offline mode on — no network. Device, addresses, receiving & PSBT signing (drop a PSBT here) work; balances, history & sending are paused." })
+          : unreachableServer
+          ? t("offlineBannerServer", { host: unreachableServer, defaultValue: "{{host}} is not responding — your internet connection works. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })
           : t("offlineBannerNoNet", { defaultValue: "No network — Vault is offline. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })}
       </Text>
     </Flex>
