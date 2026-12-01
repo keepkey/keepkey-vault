@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -259,11 +260,12 @@ def linux_elf_report(path):
     dynamic = subprocess.check_output(["readelf", "-d", str(path)], text=True)
     needed = sorted(line.split("[", 1)[1].split("]", 1)[0] for line in dynamic.splitlines() if "(NEEDED)" in line)
     symbols = subprocess.check_output(["objdump", "-T", str(path)], text=True)
-    versions = sorted({tuple(int(part) for part in word[len("GLIBC_"):].split(".")) for word in symbols.split()
-                       if word.startswith("GLIBC_") and word[len("GLIBC_"):].replace(".", "").isdigit()})
+    versions = sorted({tuple(int(part) for part in match.split(".")) for match in re.findall(r"GLIBC_(\d+(?:\.\d+)*)", symbols)})
     exports = sorted(line.split()[-1] for line in subprocess.check_output(
         ["nm", "-D", "--defined-only", str(path)], text=True).splitlines() if line.split())
-    return {"x86_64": "Advanced Micro Devices X86-64" in header, "needed": needed,
+    program = subprocess.check_output(["readelf", "-lW", str(path)], text=True)
+    stack = [line.split() for line in program.splitlines() if line.strip().startswith("GNU_STACK")]
+    return {"x86_64": "Advanced Micro Devices X86-64" in header and len(stack) == 1 and "E" not in stack[0][-2], "needed": needed,
             "glibcMax": ".".join(map(str, versions[-1])) if versions else None,
             "glibcOk": not versions or versions[-1] <= LINUX_GLIBC_MAX, "exports": exports}
 
@@ -278,8 +280,12 @@ def linux_link_command(cache, target_name, work):
     if len(lines) != 1:
         raise ValueError("Expected exactly one link command for " + target_name)
     command, dropped, inside = [], [], Path(work).resolve()
-    for arg in lines[0]:
+    output = lines[0].index("-o") + 1
+    for index, arg in enumerate(lines[0]):
         library = None
+        if index == output:
+            command.append(arg)  # the target's own output path, replaced by the caller
+            continue
         if arg.startswith("-Wl,-rpath"):
             dropped.append(arg)
             continue
@@ -328,7 +334,7 @@ def build_linux(work, output, jobs, run, artifact, adapter, core, boost, sodium,
         ' add_executable(monero_host_adapter "' + str(adapter) + '")',
         " target_link_libraries(monero_host_adapter PRIVATE wallet version)",
         ' set_target_properties(monero_host_adapter PROPERTIES CXX_STANDARD 14 OUTPUT_NAME monero-host-adapter RUNTIME_OUTPUT_DIRECTORY "' + str(work / "intermediate") + '")',
-        " target_link_options(monero_host_adapter PRIVATE -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none)",
+        " target_link_options(monero_host_adapter PRIVATE -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,noexecstack)",
         "endfunction()", "cmake_language(DEFER CALL keepkey_host_adapter)", ""]))
     cache = work / "core-build"
     mappings = " ".join(common + ["-ffile-prefix-map=" + str(NATIVE) + "=/monero-host-adapter-source"])

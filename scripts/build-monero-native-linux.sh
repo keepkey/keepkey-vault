@@ -29,7 +29,8 @@ deb https://snapshot.ubuntu.com/ubuntu/${SNAPSHOT} jammy main universe
 deb https://snapshot.ubuntu.com/ubuntu/${SNAPSHOT} jammy-updates main universe
 deb https://snapshot.ubuntu.com/ubuntu/${SNAPSHOT} jammy-security main universe
 EOF
-apt-get update -qq
+# --error-on=any: an unreachable snapshot must stop the build, not fall back to nothing.
+apt-get update -qq --error-on=any
 # zeromq, sodium and unbound satisfy Core's configure only.
 apt-get install -y -qq --no-install-recommends \
   build-essential cmake perl python3 pkg-config \
