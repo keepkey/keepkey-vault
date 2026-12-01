@@ -290,6 +290,12 @@ function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null;
 		})
 	}
 
+	// One screen: name, keys, one button. The per-key choices (defaults are the
+	// recommended ones) live under Options (owner 11-30: "too much text and noise").
+	const OPTION_ROWS = new Set(["owner", "active", "posting", "memo", "apps", "activeAccounts"])
+	const main = rows.filter(r => !OPTION_ROWS.has(r.key))
+	const options = rows.filter(r => OPTION_ROWS.has(r.key))
+
 	return (<>
 		<DeviceHeader title={uiText("Bring your Hive account")} sub={uiText("Your money and account recovery move to your KeepKey. Posting can stay in the wallet you use today.")} />
 		<label className="kk-pf-facts" style={{ gap: 6 }}>
@@ -297,7 +303,7 @@ function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null;
 			<Input {...fieldStyle} value={input} onChange={e => setInput(e.target.value)} placeholder="@" autoCapitalize="none" autoCorrect="off" spellCheck={false} data-hive-field="account" />
 		</label>
 		{lookup.state === "loading" && <Spinner size="sm" />}
-		{rows.length > 0 && <PreflightList rows={rows} />}
+		{main.length > 0 && <PreflightList rows={main} />}
 		{op && keys && <KeyList keys={keys} roles={roles} confirmed={confirmed} onConfirmed={confirm} onMismatch={mismatch} />}
 		{op && account && keys && !roles.some(r => isConfirmed(mismatched, keys, r)) && (<>
 			<p className="kk-pf-sub" style={{ margin: 0 }}>{moveOwner
@@ -305,6 +311,12 @@ function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null;
 				: uiText("Sign it with the account's current active key.")}</p>
 			<SignPanel op={op} signer={account.name} activeKey={activeKey} onResolved={onResolved} />
 		</>)}
+		{options.length > 0 && (
+			<details data-hive-options>
+				<summary className="kk-pf-link">{uiText("Options")}</summary>
+				<PreflightList rows={options} />
+			</details>
+		)}
 		{plan?.alreadyOnKeepKey && <ResolveWatcher activeKey={activeKey} onResolved={onResolved} />}
 	</>)
 }
@@ -348,12 +360,12 @@ function SignPanel({ op, signer, activeKey, onResolved, watch = true }: { op: Hi
 	}
 	return (
 		<div data-hive-sign={op[0]} style={{ display: "grid", gap: 12 }}>
-			<h3 className="kk-pf-h">{uiText("Sign outside KeepKey Desktop")}</h3>
-			<div className="kk-pf-actions kk-pf-wrap">
-				<button type="button" className="kk-pf-go" data-hive-open-hivesigner
-					onClick={() => rpcRequest("openUrl", { url: hiveSignerUrl(op) }).catch(() => {})}>{uiText("Open in HiveSigner")}</button>
-				<button type="button" className="kk-pf-outline" data-hive-copy-op onClick={() => copy("op")}>{copied === "op" ? uiText("Copied") : uiText("Copy operation")}</button>
-			</div>
+			<button type="button" className="kk-pf-go" style={{ justifySelf: "start" }} data-hive-open-hivesigner
+				onClick={() => rpcRequest("openUrl", { url: hiveSignerUrl(op) }).catch(() => {})}>{uiText("Open in HiveSigner")}</button>
+			<details data-hive-sign-details>
+			<summary className="kk-pf-link">{uiText("Details")}</summary>
+			<div style={{ display: "grid", gap: 12, marginTop: 8 }}>
+			<button type="button" className="kk-pf-outline" style={{ justifySelf: "start" }} data-hive-copy-op onClick={() => copy("op")}>{copied === "op" ? uiText("Copied") : uiText("Copy operation")}</button>
 			{qr && (
 				<div style={{ display: "grid", justifyItems: "center", gap: 8 }}>
 					<div data-hive-qr style={{ width: 200, maxWidth: "100%", borderRadius: 10, overflow: "hidden", lineHeight: 0 }}
@@ -365,6 +377,8 @@ function SignPanel({ op, signer, activeKey, onResolved, watch = true }: { op: Hi
 				<div><dt>{uiText("Signer")}</dt><dd>@{signer}</dd></div>
 				<div><dt>{uiText("Operation")}</dt><dd>{op[0]}</dd></div>
 			</dl>
+			</div>
+			</details>
 			{watch && <ResolveWatcher activeKey={activeKey} onResolved={onResolved} />}
 		</div>
 	)

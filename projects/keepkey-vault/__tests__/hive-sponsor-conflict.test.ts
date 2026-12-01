@@ -95,7 +95,8 @@ describe('HiveAccountPanel 409 copy', () => {
     expect(out.bringFlowB.opened).toEqual([url({})])
     // Moving the memo key is the default, with a plain warning: KeepKey Desktop can't decrypt memos.
     expect(out.bringFlowB.memoRow).toEqual({ status: 'warn', detail: "Encrypted memos sent to the old memo key can't be read with the new one." })
-    expect(out.bringFlowB.signTitle).toBe('Sign outside KeepKey Desktop')
+    // One button on the screen; copy, QR and facts sit under Details.
+    expect(out.bringFlowB.signTitle).toBeNull()
 
     // Keeping the old owner is a warned choice; the active key signs then.
     expect(out.bringOldOwner).toMatchObject({ shown: ['active', 'memo'], signWith: 'active' })
