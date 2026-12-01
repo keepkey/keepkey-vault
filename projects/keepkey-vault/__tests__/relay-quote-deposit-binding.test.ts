@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { parseQuoteResponse, assertRelayOrderRecipient } from '../src/bun/swap-parsing'
 import { CHAINS } from '../src/shared/chains'
 import { validateAddress } from '../src/shared/address-validation'
@@ -89,16 +90,66 @@ describe('Relay tracking id and deposit id are separate', () => {
 })
 
 describe('Relay from non-EVM sources (audit v8 N3)', () => {
-  test('a Solana-source order has no calldata to bind and is checked by recipient only', () => {
-    const r: any = response()
-    r.quote.txs = [{ type: 'SOLANA', chain: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', txParams: { serializedTx: 'AQID', recipientAddress: 'SoLRelayDeposit1111111111111111111111111111' } }]
-    r.quote.raw.steps = [{ id: 'deposit', requestId, items: [{ data: { instructions: [] } }] }]
-    const quote = parseQuoteResponse([r], { ...params, fromCaip: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501' })
-    expect(assertRelayOrderRecipient(quote, recipient)).toBe(recipient)
-  })
   test('a string chainId from the provider still binds an EVM deposit', () => {
     const r: any = response()
     r.quote.raw.steps[0].items[0].data.chainId = '8453'
     expect(assertRelayOrderRecipient(parse(r), recipient)).toBe(recipient)
+  })
+})
+
+// Audit v9 V9-4: a Solana deposit is Relay's instructions compiled into a
+// transaction. The signed bytes must compile exactly the order's instructions.
+describe('Relay Solana deposit is bound to the order (audit v9 V9-4)', () => {
+  const live = JSON.parse(readFileSync(new URL('./fixtures/relay/solana-deposit-quote.json', import.meta.url), 'utf8'))
+  const payout = live.raw.details.recipient
+  const solanaResponse = (serializedTx: string = live.serializedTx) => {
+    const raw = structuredClone(live.raw)
+    return { integration: 'relay', quote: {
+      source: 'relay', swapper: 'Relay', amountOut: '0.03', amountOutMin: '0.029', relayRequestId: raw.requestId,
+      txs: [{ type: 'SOLANA', chain: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', txParams: { serializedTx, senderAddress: raw.details.sender, recipientAddress: payout } }],
+      raw,
+    } }
+  }
+  const solanaParams = { ...params, fromCaip: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501' }
+  const check = (r: any) => assertRelayOrderRecipient(parseQuoteResponse([r], solanaParams), payout)
+  const deposit = (r: any) => r.quote.raw.steps[0].items[0].data
+
+  test('accepts the live quote compiled with every account inline', () => {
+    expect(check(solanaResponse())).toBe(payout)
+  })
+  test('accepts the lookup-table form when the table is one Relay named', () => {
+    expect(check(solanaResponse(live.serializedTxLookup))).toBe(payout)
+  })
+  test('refuses a transaction for another order (instruction data differs)', () => {
+    const r = solanaResponse()
+    const ix = deposit(r).instructions[0]
+    ix.data = ix.data.slice(0, -2) + (ix.data.endsWith('00') ? '01' : '00')
+    expect(() => check(r)).toThrow(/different Relay order/)
+  })
+  test('refuses a transaction paying a different account', () => {
+    const r = solanaResponse()
+    deposit(r).instructions[0].keys[3].pubkey = '11111111111111111111111111111112'
+    expect(() => check(r)).toThrow(/different Relay order/)
+  })
+  test('refuses a transaction calling a different program', () => {
+    const r = solanaResponse()
+    deposit(r).instructions[0].programId = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'
+    expect(() => check(r)).toThrow(/different Relay order/)
+  })
+  test('refuses a transaction with fewer instructions than the order', () => {
+    const r = solanaResponse()
+    deposit(r).instructions.push(deposit(r).instructions[0])
+    expect(() => check(r)).toThrow(/different Relay order/)
+  })
+  test('refuses accounts loaded from a lookup table Relay did not name', () => {
+    const r = solanaResponse(live.serializedTxLookup)
+    deposit(r).addressLookupTableAddresses = []
+    expect(() => check(r)).toThrow(/different Relay order/)
+  })
+  test('refuses an unreadable transaction and an ambiguous order body', () => {
+    expect(() => check(solanaResponse('AQID'))).toThrow(/different Relay order/)
+    const r = solanaResponse()
+    r.quote.raw.steps[0].items.push(structuredClone(r.quote.raw.steps[0].items[0]))
+    expect(() => check(r)).toThrow(/different Relay order/)
   })
 })
