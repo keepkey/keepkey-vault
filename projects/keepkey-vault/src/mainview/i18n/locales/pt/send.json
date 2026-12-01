@@ -123,5 +123,14 @@
 	"buildNeedsAmount": "Informe um valor.",
 	"insufficientStakingFee": "{{symbol}} insuficiente para o valor em staking e a taxa de rede.",
 	"insufficientRegistrationFee": "{{symbol}} insuficiente para o registro e a taxa de rede.",
-	"insufficientSolanaMaxSwap": "SOL insuficiente para cobrir a taxa de rede da Solana."
+	"insufficientSolanaMaxSwap": "SOL insuficiente para cobrir a taxa de rede da Solana.",
+	"balanceUnverified": "Não foi possível verificar o saldo de {{context}}: o servidor de saldos não retornou o saldo.",
+	"amountNotPositive": "O valor deve ser maior que zero.",
+	"invalidAmountValue": "Valor inválido: {{amount}}",
+	"validatorRequired": "Informe o endereço de um validador.",
+	"undelegateMaxUnsupported": "Informe o valor delegado para remover a delegação.",
+	"nameRegistrationUnsupported": "O registro de nomes não é suportado em {{chain}}.",
+	"nameInvalid": "Nome inválido: use de 1 a 30 caracteres: a-z, A-Z, 0-9, +, _ ou -.",
+	"nameYearsInvalid": "O número de anos deve ser um número inteiro, 1 ou mais.",
+	"registrationAmountZero": "O valor de registro calculado é zero."
 }

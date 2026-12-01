@@ -54,7 +54,13 @@ for(const language of SUPPORTED_LANGUAGES)for(const namespace of namespaces) {
 for(const [key,value]of Object.entries(catalogs.en.ui||{}))if(messageKey(value)!==key)errors.push(`en/ui:${key}: content key mismatch`)
 const baselineData=fs.existsSync(baselineFile)?JSON.parse(fs.readFileSync(baselineFile,'utf8')):{}
 const baseline:Record<string,string>=baselineData.missing||{}
-for(const [key,languages]of Object.entries(missing))for(const language of languages)if(!(baseline[key]||'').split(',').includes(language))errors.push(`New untranslated string: ${language}/${key}`)
+// Complete catalogs stay complete: a new English string brings these translations
+// in the same change, and the baseline cannot record them as debt (Audit v9 V9-13).
+const COMPLETE=new Set(['pt'])
+for(const [key,languages]of Object.entries(missing))for(const language of languages) {
+  if(COMPLETE.has(language))errors.push(`Missing translation in a complete catalog: ${language}/${key}`)
+  else if(!(baseline[key]||'').split(',').includes(language))errors.push(`New untranslated string: ${language}/${key}`)
+}
 const sourceHashes: Record<string,string>={}
 for(const [namespace,values]of Object.entries(catalogs.en))if(namespace!=='ui')for(const [key,value]of Object.entries(values)) {
   const id=`${namespace}:${key}`

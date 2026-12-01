@@ -266,20 +266,20 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 			// them apart — see hive-sponsor-conflict.ts.
 			else if (r.status === 409) {
 				const kind = classifyHiveSponsorConflict(r.error)
-				if (kind === "name-taken") { setError("That name was just taken — pick another."); setAvail({ success: true, available: false, reason: "taken", name }) }
+				if (kind === "name-taken") { setError(uiText("That name was just taken — pick another.")); setAvail({ success: true, available: false, reason: "taken", name }) }
 				else setConflict(kind)
 			}
-			else if (r.status === 401) setError("Device confirmation didn't verify. Try again.")
-			else if (r.status === 503) setError(`Sponsor is busy. Try again in ${r.retryAfter ?? 60}s.`)
-			else if (r.status === 400) setError("Request rejected (invalid). This is a client bug — don't retry.")
-			else setError(r.error || "Account creation failed. Try again later.")
+			else if (r.status === 401) setError(uiText("Device confirmation didn't verify. Try again."))
+			else if (r.status === 503) setError(uiText("Sponsor is busy. Try again in {{seconds}}s.", { seconds: r.retryAfter ?? 60 }))
+			else if (r.status === 400) setError(uiText("Request rejected (invalid). This is a client bug — don't retry."))
+			else setError(r.error || uiText("Account creation failed. Try again later."))
 		} catch (e) {
 			// Surface the real backend reason instead of blaming device/network — a
 			// bare "device or network error" here masked a missing hdwallet binding
 			// (wallet.hiveSignAccountCreate is not a function) and sent us hunting Pioneer.
 			const m = (e as any)?.message
 			setSelfServe(true)
-			setError(m ? `Account creation failed — ${m}` : "Account creation failed — device or network error.")
+			setError(m ? uiText("Account creation failed — {{reason}}", { reason: m }) : uiText("Account creation failed — device or network error."))
 		} finally { setCreating(false) }
 	}
 

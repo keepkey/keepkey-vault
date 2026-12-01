@@ -6,7 +6,7 @@ const SOLANA_DECIMALS = 9
 function decimalAmountToBaseUnits(amount: string, decimals: number): bigint {
   const normalized = String(amount || '').trim()
   if (!/^\d*(?:\.\d*)?$/.test(normalized) || normalized === '' || normalized === '.') {
-    throw new Error(`Invalid amount: ${amount}`)
+    throw new Error(balanceErrorMessage('invalidAmount', { amount }))
   }
   const parts = normalized.split('.')
   const whole = parts[0] || '0'

@@ -429,7 +429,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 					})
 					.catch(() => { /* contact detection is best-effort; never block sending */ })
 				})
-				.catch(e => { if (alive) setVaultDestinationError(e.message || 'Could not verify vault destination') })
+				.catch(e => { if (alive) setVaultDestinationError(e.message || uiText('Could not verify vault destination')) })
 				.finally(() => { if (alive) setCheckingVaultDestination(false) })
 		}, 300)
 		return () => { alive = false; clearTimeout(handle) }
@@ -449,7 +449,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 		if (!isMax && (invalidAmountInput || canonicalAmount === null || !Number.isFinite(amountNum) || amountNum <= 0)) {
 			setError(t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })); return
 		}
-		if (checkingVaultDestination || !destinationReady || vaultDestinationError) { setError(vaultDestinationError || 'Checking vault destination…'); return }
+		if (checkingVaultDestination || !destinationReady || vaultDestinationError) { setError(vaultDestinationError || uiText('Checking vault destination…')); return }
 		if (addressValidation && !addressValidation.valid) { setError(t(addressValidation.error!)); return }
 		if (exceedsBalance) { setError(t("exceedsBalanceShort")); return }
 		const assetDecimals = isTokenSend ? token?.decimals : chain.decimals
@@ -511,7 +511,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 		} finally {
 			if (operationIsCurrent(generation)) setLoading(false)
 		}
-	}, [chain, recipient, amount, canonicalAmount, amountNum, invalidAmountInput, locale, i18n.language, t, memo, feeLevel, feeMode, supportsCustomFee, customGasPrice, customGasLimit, customSatPerVByte, isMax, addressValidation, exceedsBalance, isTokenSend, token, balance?.balance, xpubOverride, scriptTypeOverride, evmAddressIndex, checkingVaultDestination, destinationReady, vaultDestinationError, requestKey, displaySymbol, displayBalance, activeCaip, address, balanceLoading, activeAssetUnverified, senderReady, zcashSupport.canSend, isSelfSend, selfSendConfirmed, recipientNeedsAck, riskConfirmed, recipientRisk?.kind])
+	}, [chain, recipient, amount, canonicalAmount, amountNum, invalidAmountInput, locale, i18n.language, t, memo, feeLevel, feeMode, supportsCustomFee, customGasPrice, customGasLimit, customSatPerVByte, isMax, addressValidation, exceedsBalance, isTokenSend, token, balance?.balance, xpubOverride, scriptTypeOverride, evmAddressIndex, checkingVaultDestination, destinationReady, vaultDestinationError, requestKey, displaySymbol, displayBalance, activeCaip, address, balanceLoading, activeAssetUnverified, senderReady, zcashSupport.canSend, isSelfSend, selfSendConfirmed, recipientNeedsAck, riskConfirmed, recipientRisk?.kind, uiText])
 
 	const handleSign = useCallback(async () => {
 		if (!senderReady || !zcashSupport.canSend() || !buildResult || !currentSigningContext) return
@@ -1130,8 +1130,15 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 						<Text fontSize="xs" color="kk.textMuted" mb="2">{t("transactionReady")}</Text>
 						<Flex justify="space-between" mb="1">
 							<Text fontSize="xs" color="kk.textSecondary">{t("to")}</Text>
-							{/* Full address, never truncated: this is what the user checks against the device. */}
-							<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" flex="1" minW="0" ml="3" textAlign="right" wordBreak="break-all">{currentSigningContext.recipient}</Text>
+							{/* Full address, never truncated: this is what the user checks against the device.
+							    Fixed 4-character groups that never break inside, so a line wraps only
+							    between groups; no spaces are added, so a copy is the address itself. */}
+							<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" flex="1" minW="0" ml="3" textAlign="right" data-send-review-recipient>
+								{(currentSigningContext.recipient.match(/.{1,4}/gu) ?? []).map((group, i) => <Fragment key={i}>
+									{i > 0 && <wbr />}
+									<span data-address-group style={{ whiteSpace: 'nowrap', marginInlineStart: i > 0 ? '0.4ch' : undefined }}>{group}</span>
+								</Fragment>)}
+							</Text>
 						</Flex>
 						<Flex justify="space-between" mb="1">
 							{/* KEEPKEY-126: claim the KeepKey's text only when it is known to be what the device prints. */}

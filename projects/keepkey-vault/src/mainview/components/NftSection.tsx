@@ -4,6 +4,7 @@ import { Box, Flex, Text, Button, HStack, VStack, IconButton, Input, SimpleGrid,
 import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaPen, FaTrash, FaExternalLinkAlt, FaCopy, FaCheck } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { getDateLocale } from "../lib/date-locale"
+import { useUiTranslation } from "../i18n/ui"
 import type { ChainDef } from "../../shared/chains"
 import { nftKey, type NftCard, type NftView } from "../../shared/nfts"
 
@@ -11,6 +12,7 @@ import { nftKey, type NftCard, type NftView } from "../../shared/nfts"
  *  everything shown comes from the local DB (images too, once loaded). */
 export function NftSection({ chain }: { chain: ChainDef }) {
 	const { t } = useTranslation("asset")
+	const uiText = useUiTranslation()
 	const [view, setView] = useState<NftView | null>(null)
 	const [scanning, setScanning] = useState(false)
 	const [error, setError] = useState<string | null>(null)
@@ -32,8 +34,14 @@ export function NftSection({ chain }: { chain: ChainDef }) {
 	const run = useCallback(async (method: 'scanNfts' | 'addNft' | 'removeNft', params: Record<string, unknown>) => {
 		setError(null)
 		try { setView(await rpcRequest<NftView>(method, { chainId: chain.id, ...params }, method === 'scanNfts' ? 120000 : 10000)); return true }
-		catch (e: any) { setError(e?.message || String(e)); return false }
-	}, [chain.id])
+		catch (e: any) {
+			// The backend throws English; its NFT errors are UI catalog text.
+			const message = String(e?.message || e)
+			const failed = /^NFT scan failed \((\d+)\)$/.exec(message)
+			setError(failed ? uiText("NFT scan failed ({{status}})", { status: failed[1] }) : uiText(message))
+			return false
+		}
+	}, [chain.id, uiText])
 
 	const scan = async () => { setScanning(true); await run('scanNfts', {}); setScanning(false) }
 	const setVis = async (card: NftCard, status: 'visible' | 'hidden' | null) => {

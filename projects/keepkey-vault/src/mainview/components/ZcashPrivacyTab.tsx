@@ -1056,7 +1056,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 										<span className="lbl">{uiText("Memo")}</span>
 										<input
 											type="text"
-											placeholder={publicRecipient ? 'Not available for transparent recipients' : 'Optional, encrypted to recipient'}
+											placeholder={publicRecipient ? uiText('Not available for transparent recipients') : uiText('Optional, encrypted to recipient')}
 											value={memo}
 											onChange={e => setMemo(e.target.value)}
 										/>
@@ -1065,7 +1065,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 									{publicRecipient && memo.trim() && <div className="field-err">{uiText("Remove the memo: transparent recipients cannot receive encrypted memos.")}</div>}
 								</div>
 
-								<TxFlowStatus step={sendStep} scanProgress={scanProgress} batch={sendBatch} awaitingButton={awaitingButton} deviceProgress={deviceProgress} kind="send" intent={publicRecipient ? 'unshield to a public recipient' : 'shielded send'} />
+								<TxFlowStatus step={sendStep} scanProgress={scanProgress} batch={sendBatch} awaitingButton={awaitingButton} deviceProgress={deviceProgress} kind="send" intent={publicRecipient ? uiText('unshield to a public recipient') : uiText('shielded send')} />
 								{texPending.length > 0 && (
 									<div className="tex-pending">
 										<div className="tex-pending-title">{uiText("Unfinished TEX payments")}</div>
@@ -1250,11 +1250,11 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 											className="max"
 											onClick={() => setShieldAmount(formatZec(shieldMaxZatoshis))}
 											disabled={shieldMaxZatoshis === 0}
-											title={`Reserves ${formatZec(SHIELD_FEE_ZAT)} ZEC for the network fee`}
+											title={uiText('Reserves {{amount}} ZEC for the network fee', { amount: formatZec(SHIELD_FEE_ZAT) })}
 										>{uiText("Max")}</button>
 									</div>
 								</div>
-								<TxFlowStatus step={shieldStep} scanProgress={scanProgress} batch={shieldBatch} awaitingButton={awaitingButton} deviceProgress={deviceProgress} kind="shield" intent="shield transaction" />
+								<TxFlowStatus step={shieldStep} scanProgress={scanProgress} batch={shieldBatch} awaitingButton={awaitingButton} deviceProgress={deviceProgress} kind="shield" intent={uiText("shield transaction")} />
 
 								{!shielding && (
 									<div className="submit-row">
@@ -1339,7 +1339,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 										>{uiText("Max")}</button>
 									</div>
 								</div>
-								<TxFlowStatus step={deshieldStep} scanProgress={scanProgress} batch={deshieldBatch} awaitingButton={awaitingButton} deviceProgress={deviceProgress} kind="unshield" intent="unshield transaction" />
+								<TxFlowStatus step={deshieldStep} scanProgress={scanProgress} batch={deshieldBatch} awaitingButton={awaitingButton} deviceProgress={deviceProgress} kind="unshield" intent={uiText("unshield transaction")} />
 
 								{!deshielding && (
 									<div className="submit-row">
@@ -1603,7 +1603,7 @@ function TxFlowStatus({ step, batch = null, awaitingButton, kind, intent, scanPr
 	// A modal over the whole app, below only the PIN and signing prompts.
 	return createPortal(
 		<Flex position="fixed" inset={0} bg="blackAlpha.800" zIndex={Z.overlay} align="center" justify="center" p="4"
-			role="dialog" aria-modal="true" aria-label={`${intent} in progress`}>
+			role="dialog" aria-modal="true" aria-label={uiText('{{intent}} in progress', { intent })}>
 		<div className="zcash-v2 tx-flow-modal">
 		<div className={`tx-flow tx-flow-${accent}`}>
 			{label && (
@@ -1668,7 +1668,7 @@ function TxFlowStatus({ step, batch = null, awaitingButton, kind, intent, scanPr
 					<div className="tx-flow-headline">{uiText("Press the button on your KeepKey →")}</div>
 					<p>{step === "syncing"
 						? uiText("Approve the Zcash view key export on the device screen, then press the round button.")
-						: `Confirm the ${intent} on the device screen, then press the round button.`}</p>
+						: uiText('Confirm the {{intent}} on the device screen, then press the round button.', { intent })}</p>
 				</div>
 			)}
 
