@@ -1,4 +1,5 @@
 /** Managed, watch-only Monero CLI worker. Private IPC payloads are never logged. */
+import { MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from '../shared/monero-sidecar-error'
 import { lstatSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { verifiedHostAdapterIn } from '../../monero-cli/src/host-adapter'
@@ -52,7 +53,7 @@ export function workerCommand(): string[] {
   }
   const source = resolve(import.meta.dir, '../../monero-cli/src/main.ts')
   if (safe(source)) return [process.execPath, source]
-  throw new Error('The Monero sidecar is unavailable; build monero-cli first')
+  throw new Error(MONERO_SIDECAR_UNAVAILABLE)
 }
 
 /** Capability check only; does not spawn a process or request wallet keys. */
@@ -143,7 +144,14 @@ export function createMoneroSidecarManager(options: {
       let proc: WorkerProcess
       try {
         proc = options.spawn ? options.spawn() : Bun.spawn(workerCommand(), { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' }) as unknown as WorkerProcess
-      } catch { status = { ...status, state: 'error', error: 'The Monero sidecar is unavailable' }; throw new Error(status.error) }
+      } catch (error) {
+        // The cause stays in the log. Only "not found" says monero-cli is missing; a binary that exists but could not
+        // start (unsafe MONERO_CLI_BIN, spawn error) gets the generic message. The settings drawer translates both.
+        const message = error instanceof Error ? error.message : String(error)
+        console.warn('[monero] Sidecar could not start:', message)
+        status = { ...status, state: 'error', error: message === MONERO_SIDECAR_UNAVAILABLE ? MONERO_SIDECAR_UNAVAILABLE : MONERO_SIDECAR_START_FAILED }
+        throw new Error(status.error)
+      }
       let resolveReady!: () => void, rejectReady!: (error: Error) => void
       const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject })
       const current: Runtime = { proc, pending: new Map(), readyResolve: resolveReady, readyReject: rejectReady,
