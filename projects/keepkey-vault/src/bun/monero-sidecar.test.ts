@@ -244,3 +244,23 @@ describe('exact money and local Digest RPC', () => {
     expect(() => validateConfiguration({ ...config, viewKey: '0'.repeat(64) })).toThrow()
   })
 })
+
+describe('Monero worker lookup (Audit v9 V9-5)', () => {
+  test('never runs a monero-cli planted in the launch directory', () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = require('node:fs') as typeof import('node:fs')
+    const { join } = require('node:path') as typeof import('node:path')
+    const cwd = realpathSync(mkdtempSync(join(require('node:os').tmpdir(), 'monero-cwd-')))
+    try {
+      mkdirSync(join(cwd, 'monero-cli/dist'), { recursive: true }); mkdirSync(join(cwd, 'monero-cli/src'), { recursive: true })
+      writeFileSync(join(cwd, 'monero-cli/dist/monero-cli'), '#!/bin/sh\n', { mode: 0o755 })
+      writeFileSync(join(cwd, 'monero-cli/src/main.ts'), '', { mode: 0o644 })
+      const env = { ...process.env }; delete env.MONERO_CLI_BIN
+      const run = Bun.spawnSync([process.execPath, '-e',
+        `const m = await import(${JSON.stringify(new URL('./monero-sidecar.ts', import.meta.url).pathname)}); let c = []; try { c = m.workerCommand() } catch {} console.log(JSON.stringify(c))`],
+      { cwd, env, stdout: 'pipe', stderr: 'pipe' })
+      const command: string[] = JSON.parse(run.stdout.toString().trim().split('\n').at(-1) || 'null')
+      expect(Array.isArray(command)).toBe(true)
+      expect(command.some(part => part.startsWith(cwd))).toBe(false)
+    } finally { rmSync(cwd, { recursive: true, force: true }) }
+  })
+})
