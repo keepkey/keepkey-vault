@@ -1130,8 +1130,15 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 						<Text fontSize="xs" color="kk.textMuted" mb="2">{t("transactionReady")}</Text>
 						<Flex justify="space-between" mb="1">
 							<Text fontSize="xs" color="kk.textSecondary">{t("to")}</Text>
-							{/* Full address, never truncated: this is what the user checks against the device. */}
-							<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" flex="1" minW="0" ml="3" textAlign="right" wordBreak="break-all">{currentSigningContext.recipient}</Text>
+							{/* Full address, never truncated: this is what the user checks against the device.
+							    Fixed 4-character groups that never break inside, so a line wraps only
+							    between groups; no spaces are added, so a copy is the address itself. */}
+							<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" flex="1" minW="0" ml="3" textAlign="right" data-send-review-recipient>
+								{(currentSigningContext.recipient.match(/.{1,4}/gu) ?? []).map((group, i) => <Fragment key={i}>
+									{i > 0 && <wbr />}
+									<span data-address-group style={{ whiteSpace: 'nowrap', marginInlineStart: i > 0 ? '0.4ch' : undefined }}>{group}</span>
+								</Fragment>)}
+							</Text>
 						</Flex>
 						<Flex justify="space-between" mb="1">
 							{/* KEEPKEY-126: claim the KeepKey's text only when it is known to be what the device prints. */}
