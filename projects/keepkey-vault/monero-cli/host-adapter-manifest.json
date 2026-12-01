@@ -223,6 +223,24 @@
         ],
         "reproducedBy": "two independent builds of scripts/build-monero-native-linux.sh in the pinned image, byte-identical; CI monero-native-linux-x64 must match"
       }
+    },
+    "darwin-x64": {
+      "filename": "monero-host-adapter",
+      "sha256": "9af8bafe0166e459c358ff675c9d18be980fd65b0137b4e2e9e72b06ddfd6ae4",
+      "size": 11429424,
+      "minimumMacosVersion": "13.0",
+      "minimumDarwinMajor": 22,
+      "dependencies": [
+        "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
+        "/usr/lib/libc++.1.dylib",
+        "/usr/lib/libSystem.B.dylib"
+      ],
+      "qualification": {
+        "compiler": "Apple clang version 17.0.0 (clang-1700.0.13.5)",
+        "sdkVersion": "15.5",
+        "runner": "macos-15-intel",
+        "ciRun": "https://github.com/keepkey/keepkey-vault/actions/runs/46717559064"
+      }
     }
   },
   "qualification": {
