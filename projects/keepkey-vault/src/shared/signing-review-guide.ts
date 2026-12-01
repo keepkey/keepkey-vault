@@ -28,7 +28,9 @@ export interface SigningReviewGuide {
 
 /** The network by name: the request's chain arrives as a route id ("eth", "cosmos", "utxo"). */
 export function signingNetworkName(request: SigningRequestInfo): string | undefined {
-  if (request.method.startsWith('/eth/') && request.chainId !== undefined) return evmChainLabel(request.chainId)?.name || `Chain ${request.chainId}`
+  // EVM: only the request's own chainId names a network. Without one (personal_sign,
+  // typed data with no domain chainId) none is claimed; "eth" is the route, not Ethereum.
+  if (request.method.startsWith('/eth/')) return request.chainId !== undefined ? evmChainLabel(request.chainId)?.name || `Chain ${request.chainId}` : undefined
   const key = (request.chain || '').toLowerCase()
   const chain = key ? CHAINS.find(c => c.id === key || c.symbol.toLowerCase() === key || c.coin.toLowerCase() === key) : undefined
   const coin = request.method === '/utxo/sign-transaction' && typeof request.rawRequestBody?.coin === 'string' ? request.rawRequestBody.coin : undefined

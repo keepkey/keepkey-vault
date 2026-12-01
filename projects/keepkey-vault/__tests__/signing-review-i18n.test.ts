@@ -64,7 +64,12 @@ describe('signing review guide is translated', () => {
   })
   test('the network is named, never a route id', () => {
     const network = (r: SigningRequestInfo) => signingReviewGuide(r).fields.find(f => f.label === 'Network')?.value
-    expect(network(requests[4]!)).toBe('Ethereum')
+    // An EVM message or typed-data request with no chainId is bound to no
+    // network: never claim one (the route id "eth" matches Ethereum's symbol).
+    expect(network(requests[4]!)).toBeUndefined()
+    expect(network(request({ method: '/eth/sign-typed-data', chain: 'eth' }))).toBeUndefined()
+    expect(network(request({ method: '/eth/sign', chain: 'eth', chainId: 8453 }))).toBe('Base')
+    expect(network(requests[5]!)).toBe('Ethereum')
     expect(network(requests[0]!)).toBe('Litecoin')
     expect(network(request({ method: '/cosmos/sign-amino', chain: 'cosmos' }))).toBe('Cosmos')
     expect(network(request({ method: '/xrp/sign-transaction', chain: 'xrp' }))).toBe('Ripple')
