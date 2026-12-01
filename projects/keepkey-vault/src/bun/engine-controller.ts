@@ -1,4 +1,5 @@
 import { EventEmitter } from 'events'
+import { pollsForDevice } from './platform-policy'
 import { bootloaderTooOldForFirmware } from '../shared/bootloader-compat'
 import { existsSync, readFileSync } from 'fs'
 import { classifyFirmwareImage, type EmbeddedBootloader, type FirmwareImageKind } from './firmware-image-kind'
@@ -162,6 +163,7 @@ export class EngineController extends EventEmitter {
   // without an app restart. See docs/WINDOWS-USB-AUDIT.md (Cause A).
   private discoveryPollTimer: ReturnType<typeof setInterval> | null = null
   private discoveryPollCount = 0
+  private keepKeyOnBus = false
   private static readonly DISCOVERY_POLL_MS = 1500
   private static readonly MAX_DISCOVERY_POLLS = 12 // ~18s of post-attach grace
   // Linux: KeepKey was enumerated on the bus but neither transport could open
@@ -1065,6 +1067,7 @@ export class EngineController extends EventEmitter {
       // Track transitions so we can force a state-change emit when the flag
       // flips while the device-state itself stays "disconnected" — without
       // this the UI never learns the udev rule is missing.
+      this.keepKeyOnBus = result.keepKeyOnBus
       const prevLinuxUdevDenied = this.linuxUdevPermissionDenied
       this.linuxUdevPermissionDenied =
         process.platform === 'linux' &&
@@ -1305,13 +1308,11 @@ export class EngineController extends EventEmitter {
    * window. The existing `syncing` guard prevents concurrent runs.
    * See docs/WINDOWS-USB-AUDIT.md (Cause A) and docs/WINDOWS-USB-FIX-PLAN.md (FIX-1).
    *
-   * Windows-only: this works around a WinUSB binding race that does not exist on
-   * macOS/Linux, where attach→syncState() already sees the device. Gating here
-   * avoids ~18s of redundant USB enumeration + log churn at every device-less
-   * startup on those platforms.
+   * Windows always; Linux only while a KeepKey is on the bus but not paired (see
+   * pollsForDevice). macOS and device-less Linux startups skip ~18s of enumeration.
    */
   private startDiscoveryPoll() {
-    if (process.platform !== 'win32') return
+    if (!pollsForDevice(process.platform, this.keepKeyOnBus)) return
     if (this.discoveryPollTimer) return
     this.discoveryPollCount = 0
     console.log('[Engine] Starting discovery poll (1.5s interval, ~18s grace)')
