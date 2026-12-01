@@ -209,6 +209,23 @@ describe('/ton/sign-message card', () => {
     }
   })
 
+  test('32 bytes sent as text (is_text omitted) that are not plain ASCII also carry the warning', async () => {
+    // Text is signed as its UTF-8 bytes. An app can vary expire_at until a
+    // transfer's body hash is valid UTF-8 and send it as text.
+    const bytes = Buffer.from('\x01\x02\x1f\x7f'.repeat(4) + 'abcdefgh' + 'é'.repeat(4), 'utf8')
+    expect(bytes.length).toBe(32)
+    for (const extra of [{}, { is_text: true }]) {
+      const info = await card({ message: bytes.toString('utf8'), ...extra })
+      expect(reasons(info)).toContain('This signature can authorize a TON transfer.')
+    }
+  })
+
+  test('a 32-byte plain-text message carries no transfer warning', async () => {
+    const message = 'Sign in to example.com: 12345678'
+    expect(Buffer.byteLength(message)).toBe(32)
+    expect(reasons(await card({ message }))).not.toContain('TON transfer')
+  })
+
   test('text, and bytes of another length, carry no transfer warning', async () => {
     expect(reasons(await card({ message: 'Sign in to example.com' }))).not.toContain('TON transfer')
     expect(reasons(await card({ message: 'ab'.repeat(31), is_text: false }))).not.toContain('TON transfer')

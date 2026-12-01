@@ -1404,11 +1404,16 @@ function evmMessage(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => v
   return 'unknown'
 }
 
-/** A TON message sent as bytes (is_text false) of exactly 32 bytes: what
- *  /ton/sign-transaction signs, a v4R2 body hash, under the same bare Ed25519 key. */
+/** A TON message of exactly 32 bytes: what /ton/sign-transaction signs, a
+ *  v4R2 body hash, under the same bare Ed25519 key. Sent as bytes (is_text
+ *  false) it is hex; sent as text it is signed as its UTF-8 bytes, and a body
+ *  hash can be made valid UTF-8 by varying expire_at. One that is all plain
+ *  ASCII cannot be found, so plain 32-byte text is not flagged. */
 function tonTransferSizedMessage(req: SigningRequestInfo): boolean {
   const body = req.rawRequestBody as { message?: unknown; is_text?: unknown } | undefined
-  return body?.is_text === false && /^(0x)?[0-9a-fA-F]{64}$/i.test(String(body.message ?? ''))
+  const message = String(body?.message ?? '')
+  if (body?.is_text === false) return /^(0x)?[0-9a-fA-F]{64}$/i.test(message)
+  return new TextEncoder().encode(message).length === 32 && !/^[\x20-\x7e\t\n\r]*$/.test(message)
 }
 
 /** TRON: the firmware shows a plain TRX or TRC-20 transfer (tronDecoded),
