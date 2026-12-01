@@ -475,7 +475,7 @@ async function cosmosAminoSign(
     sequence: signDoc.sequence,
   }
 
-  const { addressNList } = auth.getAccount(signerAddress)
+  const addressNList = await findCosmosAddressNList(wallet, auth, walletMethod.replace(/SignTx$/, '') as CosmosAminoChain, signerAddress)
 
   const input = {
     tx,
@@ -495,11 +495,13 @@ async function cosmosAminoSign(
   }
 }
 
-// ── ETH account scanning (scan first 5 accounts) ──────────────────────
-async function findEthAddressNList(
+// ── Account scanning (cache first, then the first 5 accounts) ─────────
+async function findAddressNList(
   wallet: any,
   auth: AuthStore,
   fromAddress: string,
+  coinType: number,
+  getAddress: string,
 ): Promise<number[]> {
   const lower = fromAddress.toLowerCase()
 
@@ -510,8 +512,8 @@ async function findEthAddressNList(
 
   // Scan first 5 account indices
   for (let i = 0; i < 5; i++) {
-    const addressNList = [0x8000002C, 0x8000003C, 0x80000000 + i, 0, 0]
-    const result = await wallet.ethGetAddress({ addressNList, showDisplay: false })
+    const addressNList = [0x8000002C, 0x80000000 + coinType, 0x80000000 + i, 0, 0]
+    const result = await wallet[getAddress]({ addressNList, showDisplay: false })
     const addr = (typeof result === 'string' ? result : result?.address || '').toLowerCase()
     if (addr) {
       auth.saveAccount(addr, addressNList)
@@ -519,6 +521,18 @@ async function findEthAddressNList(
     }
   }
   throw new HttpError(400, `Could not find addressNList for ${fromAddress} (scanned 5 accounts)`)
+}
+
+function findEthAddressNList(wallet: any, auth: AuthStore, fromAddress: string): Promise<number[]> {
+  return findAddressNList(wallet, auth, fromAddress, 60, 'ethGetAddress')
+}
+
+/** SLIP-44 coin type per amino route family (chains.ts defaultPath). */
+const COSMOS_AMINO_COIN_TYPE = { cosmos: 118, osmosis: 118, thorchain: 931, mayachain: 931 } as const
+type CosmosAminoChain = keyof typeof COSMOS_AMINO_COIN_TYPE
+
+function findCosmosAddressNList(wallet: any, auth: AuthStore, chain: CosmosAminoChain, signerAddress: string): Promise<number[]> {
+  return findAddressNList(wallet, auth, signerAddress, COSMOS_AMINO_COIN_TYPE[chain], `${chain}GetAddress`)
 }
 
 // ── Serve swagger.json (bundled with the backend, see api-docs-spec.ts) ──
@@ -1971,7 +1985,17 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             if (invalid) return json({ error: invalid }, 400)
           }
 
-          await requireWallet(engine)
+          const gateWallet = await requireWallet(engine)
+
+          // The signing key of a message or amino request must be this wallet's
+          // (cached, or one of its first 5 accounts) before the card opens, not
+          // found missing after the user approved.
+          const aminoChain = path.match(/^\/(cosmos|osmosis|thorchain|mayachain)\/sign-amino/)?.[1] as CosmosAminoChain | undefined
+          const signer = path === '/eth/sign' ? probeCheckBody.address : aminoChain ? probeCheckBody.signerAddress : undefined
+          if (typeof signer === 'string' && signer) {
+            if (aminoChain) await findCosmosAddressNList(gateWallet, auth, aminoChain, signer)
+            else await findEthAddressNList(gateWallet, auth, signer)
+          }
 
           const { appName, paired: appPaired, origin: appOrigin } = resolveAppInfo()
           const id = crypto.randomUUID()
@@ -3439,7 +3463,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.EthSignRequest)
-          const { addressNList } = auth.getAccount(body.address)
+          const addressNList = await findEthAddressNList(wallet, auth, body.address)
           // hdwallet expects message as a hex string (isHexString check), not Buffer
           const result = await emuWrap(() => wallet.ethSignMessage({ addressNList, message: body.message }), { operation: 'ethSignMessage', chain: 'Ethereum' })
           return json(result)
