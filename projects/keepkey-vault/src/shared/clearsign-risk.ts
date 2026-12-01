@@ -1404,6 +1404,13 @@ function evmMessage(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => v
   return 'unknown'
 }
 
+/** A TON message sent as bytes (is_text false) of exactly 32 bytes: what
+ *  /ton/sign-transaction signs, a v4R2 body hash, under the same bare Ed25519 key. */
+function tonTransferSizedMessage(req: SigningRequestInfo): boolean {
+  const body = req.rawRequestBody as { message?: unknown; is_text?: unknown } | undefined
+  return body?.is_text === false && /^(0x)?[0-9a-fA-F]{64}$/i.test(String(body.message ?? ''))
+}
+
 /** TRON: the firmware shows a plain TRX or TRC-20 transfer (tronDecoded),
  *  and from 7.17 an approve of a table token, staking and votes
  *  (tronCallShown); everything else it shows as raw data, so this reads it
@@ -1702,6 +1709,8 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
     recognition = cosmosAmino(req, add)
   } else if (req.solanaDecodeError || /^\/solana\/sign-(transaction|and-send)/.test(req.method)) {
     add('high', 'KeepKey cannot read this transaction at all. You would be signing blind.')
+  } else if (req.method === '/ton/sign-message' && tonTransferSizedMessage(req)) {
+    add('high', 'This signature can authorize a TON transfer. A TON transaction is signed as 32 bytes like these, with the same key, so an app could use it to send TON from your wallet.')
   } else {
     return null
   }

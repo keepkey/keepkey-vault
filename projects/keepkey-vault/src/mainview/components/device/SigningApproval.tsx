@@ -1541,6 +1541,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 									<SelfTransferNote from={request.from} to={request.to} />
 									<Row label={uiText("Value")} value={request.method === '/eth/sign-transaction'
 										? (evmNativeValue(request.value, request.chainId) ?? request.value) : request.value} />
+									<Row label={uiText("Memo")} value={request.tonMemo} />
 									{request.method === '/eth/sign-transaction' && <Row label={uiText("Max network fee")} value={evmMaxFee(request.rawRequestBody, request.chainId) ?? undefined} />}
 									{request.chainId !== undefined && <Row label={uiText("ChainID")} value={String(request.chainId)} />}
 									{request.data && (!decoded || decoded.source === 'none') && (

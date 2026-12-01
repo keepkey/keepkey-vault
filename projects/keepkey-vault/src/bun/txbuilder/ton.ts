@@ -568,6 +568,38 @@ export function tonSendAmountNano(amount: string, isMax: boolean, balanceNano: s
   return String(nano)
 }
 
+/** The bounce flag Desktop's builder gives a transfer to this address. */
+export function tonAddressBounceable(to: string): boolean {
+  // Detect bounce flag from the address tag byte:
+  //   0x11 = bounceable, 0x51 = non-bounceable (+0x80 variants for testnet)
+  // Raw "workchain:hex" format has no tag → default bounceable
+  // Falls back to string prefix check if decoding fails
+  try {
+    const rawMatch = to.match(/^(-?\d+):([0-9a-fA-F]{64})$/)
+    if (rawMatch) {
+      // Raw format has no bounce info — default to bounceable
+      return true
+    } else {
+      let b64 = to
+      if (b64.includes('-') || b64.includes('_')) {
+        b64 = b64.replace(/-/g, '+').replace(/_/g, '/')
+      }
+      while (b64.length % 4 !== 0) b64 += '='
+      const raw = Buffer.from(b64, 'base64')
+      if (raw.length === 36) {
+        const tag = raw[0] & 0x3F // mask off testnet bit
+        return tag === 0x11
+      } else {
+        // Invalid length — fall back to string prefix
+        return to.startsWith('EQ')
+      }
+    }
+  } catch {
+    // Decoding failed — fall back to string prefix heuristic
+    return to.startsWith('EQ') || to.includes(':')
+  }
+}
+
 /** Build a TON v4r2 wallet transfer. Returns unsigned body hash + data for signing. */
 export function buildTonTransfer(params: {
   fromAddress: string
@@ -583,37 +615,7 @@ export function buildTonTransfer(params: {
   const from = parseTonAddress(params.fromAddress)
   const dest = parseTonAddress(params.to)
 
-  // Detect bounce flag from the address tag byte:
-  //   0x11 = bounceable, 0x51 = non-bounceable (+0x80 variants for testnet)
-  // Raw "workchain:hex" format has no tag → default bounceable
-  // Falls back to string prefix check if decoding fails
-  let bounce: boolean
-  if (params.bounce !== undefined) {
-    bounce = params.bounce
-  } else try {
-    const rawMatch = params.to.match(/^(-?\d+):([0-9a-fA-F]{64})$/)
-    if (rawMatch) {
-      // Raw format has no bounce info — default to bounceable
-      bounce = true
-    } else {
-      let b64 = params.to
-      if (b64.includes('-') || b64.includes('_')) {
-        b64 = b64.replace(/-/g, '+').replace(/_/g, '/')
-      }
-      while (b64.length % 4 !== 0) b64 += '='
-      const raw = Buffer.from(b64, 'base64')
-      if (raw.length === 36) {
-        const tag = raw[0] & 0x3F // mask off testnet bit
-        bounce = tag === 0x11
-      } else {
-        // Invalid length — fall back to string prefix
-        bounce = params.to.startsWith('EQ')
-      }
-    }
-  } catch {
-    // Decoding failed — fall back to string prefix heuristic
-    bounce = params.to.startsWith('EQ') || params.to.includes(':')
-  }
+  const bounce = params.bounce ?? tonAddressBounceable(params.to)
 
   const amountNano = BigInt(params.amountNano)
   if (amountNano <= 0n) throw new Error('TON transfer amount must be greater than zero')
