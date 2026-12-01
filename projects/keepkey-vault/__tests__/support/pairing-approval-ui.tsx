@@ -66,14 +66,6 @@ try {
   // An MCP OAuth sign-in (e.g. Claude Code's /mcp): marked as a sign-in, not a generic local app.
   await render({ name: 'Claude Code (keepkey)', url: '', imageUrl: '', origin: '', oauth: true })
   result.oauthMarked = warning() === 'oauth' && /Sign-in from an app on this computer/.test(container.textContent || '') && /Claude Code \(keepkey\) opened this sign-in in your browser/.test(container.textContent || '')
-  // Too many paired apps: the prompt says how to make room and cannot be approved.
-  await render({ name: 'CLI', url: '', imageUrl: '', origin: '', atCapacity: true })
-  const cap = container.querySelector('[data-pairing-warning="capacity"]')?.textContent || ''
-  const connect = [...container.querySelectorAll('button')].find(b => b.textContent === 'Connect app') as HTMLButtonElement | undefined
-  const before = approved
-  await Bun.sleep(1050)
-  await key('Enter')
-  result.capacityBlocks = /Too many paired apps/.test(cap) && /Settings → Paired Apps/.test(cap) && !!connect?.disabled && approved === before
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

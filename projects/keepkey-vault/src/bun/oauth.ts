@@ -224,7 +224,7 @@ export function createOAuth(auth: AuthStore, callbacks?: OAuthCallbacks) {
     const flow: Flow = { ...back, clientId: client.clientId, clientName: client.clientName, challenge, createdOn: now, abort }
     flows.set(id, flow)
     armWatchdog(flow)
-    callbacks?.onPairRequest?.({ name: info.name, url: '', imageUrl: '', origin: '', atCapacity: auth.wouldExceedCap(info), oauth: true, requestId: auth.pendingRequestId()! })
+    callbacks?.onPairRequest?.({ name: info.name, url: '', imageUrl: '', origin: '', oauth: true, requestId: auth.pendingRequestId()! })
     console.log(`[oauth] sign-in for '${client.clientName}' is waiting for approval`)
     pending.then(
       () => { flow.result = { approved: true }; console.log(`[oauth] sign-in for '${client.clientName}' approved`) },

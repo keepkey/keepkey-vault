@@ -1861,7 +1861,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             server.timeout(req, 0)
             // Notify UI about the incoming pair request
             // At the cap the prompt still shows (so the user sees who asked) but can't be approved.
-            callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin, atCapacity: auth.wouldExceedCap(info), requestId: auth.pendingRequestId()! })
+            callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin, requestId: auth.pendingRequestId()! })
             try {
               const { apiKey, reused } = await pending
               return json({ apiKey, reused })

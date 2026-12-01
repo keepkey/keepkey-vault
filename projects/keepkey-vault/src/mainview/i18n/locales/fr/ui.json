@@ -687,8 +687,6 @@
   "m933b9849": "Vous vérifiez chacune ici et la confirmez sur l’appareil.",
   "m82879cd7": "Votre phrase de récupération ne quitte jamais la KeepKey.",
   "me76958ec": "Remise à 0 de l'approbation (signée en premier)",
-  "m7bc73577": "Trop d’applications appairées",
-  "mf03910ab": "Supprimez celles que vous n’utilisez plus dans KeepKey Desktop → Paramètres → Applications appairées, puis demandez à {{app}} de se reconnecter.",
   "m6c285a50": "Connexion depuis une app de cet ordinateur",
   "m52cca673": "{{app}} a ouvert cette connexion dans votre navigateur. Connectez-la seulement si vous venez de vous connecter à KeepKey depuis cette app."
 }

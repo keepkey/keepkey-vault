@@ -45,9 +45,8 @@ export interface PairResult {
 }
 
 /** A key the user approved is valid until the user (or the app) removes it:
- *  no idle expiry, no eviction. At this many pairings a NEW app is refused. */
-export const MAX_PAIRED_APPS = 200
-export const TOO_MANY_PAIRED_APPS = 'Too many paired apps — remove unused ones in KeepKey Desktop → Settings → Paired Apps'
+ *  no idle expiry, no eviction, no count limit (owner 12-01: every pairing is
+ *  already an explicit approval, so the user bounds the list). */
 /** Pending-pair auto-reject window. Matches the SDK's POST /auth/pair timeout
  *  (SIGNING_TIMEOUT_MS = 600s) so a slow-to-approve user isn't dropped while
  *  the client is still waiting. */
@@ -128,11 +127,6 @@ export class AuthStore {
     return pick(identityKey(info)) ?? (fallback ? pick(identityKey({ ...info, clientId: undefined })) : null)
   }
 
-  /** True when approving this app would need a new key and the cap is reached. */
-  wouldExceedCap(info: PairingInfo): boolean {
-    return this.keys.size >= MAX_PAIRED_APPS && !this.findByIdentity(info)
-  }
-
   /** Queue a pairing request — must be approved via approvePairing().
    *  Concurrent requests for the SAME identity coalesce onto one prompt and
    *  resolve with the same key; a different identity while one is pending is
@@ -144,7 +138,6 @@ export class AuthStore {
       throw new HttpError(429, 'A pairing request is already pending')
     }
     if (signal?.aborted) throw new HttpError(499, 'Pairing request cancelled')
-    if (!this.pendingPair && this.wouldExceedCap(info)) console.log(`[auth] pairing '${info.name}' can't be approved: too many paired apps (${this.keys.size}/${MAX_PAIRED_APPS})`)
     return new Promise((resolve, reject) => {
       const waiter = { resolve, reject }
       if (this.pendingPair) {
@@ -216,10 +209,6 @@ export class AuthStore {
       console.log(`[auth] reused pairing '${existing.info.name}' ${keyTag(existing.apiKey)}`)
       return { apiKey: existing.apiKey, reused: true }
     }
-    if (this.keys.size >= MAX_PAIRED_APPS) {
-      console.log(`[auth] refused pairing '${info.name}': too many paired apps (${this.keys.size}/${MAX_PAIRED_APPS})`)
-      throw new HttpError(409, TOO_MANY_PAIRED_APPS)
-    }
     const apiKey = crypto.randomUUID()
     const client: PairedClient = { apiKey, info: { ...info, addedOn: now, lastUsedOn: now } }
     this.keys.set(apiKey, client)
@@ -239,10 +228,8 @@ export class AuthStore {
     const { info, waiters, timer } = this.pendingPair
     clearTimeout(timer)
     this.pendingPair = null
-    // A prompt that could not be approved anyway tells the app the real reason.
-    const tooMany = this.wouldExceedCap(info)
-    console.log(`[auth] pairing '${info.name}' declined${tooMany ? ' (too many paired apps)' : ''}`)
-    for (const w of waiters) w.reject(tooMany ? new HttpError(409, TOO_MANY_PAIRED_APPS) : new Error('Pairing rejected by user'))
+    console.log(`[auth] pairing '${info.name}' declined`)
+    for (const w of waiters) w.reject(new Error('Pairing rejected by user'))
   }
 
   /** Direct pair — only for internal/trusted callers (NOT exposed via REST) */

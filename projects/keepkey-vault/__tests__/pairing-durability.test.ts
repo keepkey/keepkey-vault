@@ -13,7 +13,7 @@ mock.module('electrobun/main', () => ({ Utils: { paths: { userData: dir } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 mock.module('electrobun/bun', () => ({ Utils: { paths: { userData: dir } } }))
 const db = await import('../src/bun/db')
-const { AuthStore, MAX_PAIRED_APPS, TOO_MANY_PAIRED_APPS } = await import('../src/bun/auth')
+const { AuthStore } = await import('../src/bun/auth')
 const { startRestApi } = await import('../src/bun/rest-api')
 
 const DAY = 24 * 60 * 60 * 1000
@@ -69,53 +69,16 @@ test('a browser origin stays allowed for CORS however long it sat unused', () =>
   expect(auth.hasPairedOrigin('https://swaps.pro')).toBe(true)
 })
 
-// ── b) no silent eviction: refuse at the cap ───────────────────────────
-function fillToCap() {
+// ── b) no count limit, no eviction ─────────────────────────────────────
+test('there is no pairing limit: 250 apps stay paired and a new one still connects', async () => {
   const now = Date.now()
-  for (let i = 0; i < MAX_PAIRED_APPS; i++) db.storePairing(`cap-key-${i}`, { name: `app ${i}`, url: '', imageUrl: '', addedOn: now - i * DAY, lastUsedOn: now - i * DAY, origin: '' })
-  const auth = new AuthStore(); auth.reloadPairings(); return auth
-}
-
-test('the cap is generous and a new app at the cap is refused, never evicting anyone', async () => {
-  expect(MAX_PAIRED_APPS).toBeGreaterThanOrEqual(200)
-  const auth = fillToCap()
-  expect(auth.wouldExceedCap(app('newcomer'))).toBe(true)
-  const pending = auth.requestPair(app('newcomer'))
-  expect(() => auth.approvePairing()).toThrow(TOO_MANY_PAIRED_APPS)
-  await expect(pending).rejects.toMatchObject({ status: 409, message: TOO_MANY_PAIRED_APPS })
-  expect(rows().length).toBe(MAX_PAIRED_APPS)
-  for (let i = 0; i < MAX_PAIRED_APPS; i++) expect(auth.validate(`cap-key-${i}`)).not.toBeNull()
-  expect(TOO_MANY_PAIRED_APPS).toContain('Settings → Paired Apps')
-  expect(logs.some(l => l.includes("'newcomer'") && /too many paired apps/i.test(l))).toBe(true)
-})
-
-test('declining a prompt that is at the cap tells the app why', async () => {
-  const auth = fillToCap()
-  const pending = auth.requestPair(app('newcomer'))
-  auth.rejectPairing()
-  await expect(pending).rejects.toMatchObject({ status: 409, message: TOO_MANY_PAIRED_APPS })
-})
-
-test('an already-paired app can still re-pair at the cap (its key is reused)', async () => {
-  const auth = fillToCap()
-  expect(auth.wouldExceedCap(app('app 7'))).toBe(false)
-  expect(await approve(auth, app('app 7'))).toEqual({ apiKey: 'cap-key-7', reused: true })
-})
-
-test('POST /auth/pair at the cap: the prompt says so, approving answers 409 with the reason', async () => {
-  const auth = fillToCap()
-  let prompt: any
-  const server = startRestApi(engine(), auth, 0, { onApiLog: () => {}, getVersion: () => 'test', onPairRequest: (i: any) => { prompt = i }, onPairDismissed: () => {} } as any, '127.0.0.1')
-  try {
-    const res = fetch(`http://127.0.0.1:${server.port}/auth/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'newcomer' }) })
-    while (!prompt) await Bun.sleep(5)
-    expect(prompt.atCapacity).toBe(true)
-    expect(() => auth.approvePairing()).toThrow()
-    const r = await res
-    expect(r.status).toBe(409)
-    expect((await r.json()).error).toBe(TOO_MANY_PAIRED_APPS)
-    expect(rows().length).toBe(MAX_PAIRED_APPS)
-  } finally { server.stop(true) }
+  for (let i = 0; i < 250; i++) db.storePairing(`many-key-${i}`, { name: `app ${i}`, url: '', imageUrl: '', addedOn: now - i * DAY, lastUsedOn: now - i * DAY, origin: '' })
+  const auth = new AuthStore(); auth.reloadPairings()
+  const r = await approve(auth, app('newcomer'))
+  expect(r.reused).toBe(false)
+  expect(auth.validate(r.apiKey)).not.toBeNull()
+  expect(rows().length).toBe(251)
+  for (let i = 0; i < 250; i++) expect(auth.validate(`many-key-${i}`)).not.toBeNull()
 })
 
 // ── c) startup keeps every live key ────────────────────────────────────
