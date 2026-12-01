@@ -65,7 +65,7 @@ export function checkTonTransfer(body: TonSignFields): TonTransferCheck {
     return { kind: 'mismatch', reason: e.message }
   }
   if (recomputed !== hash.toString('hex')) return { kind: 'mismatch', reason: 'to_address, amount, seqno, expire_at, bounce and memo do not hash to raw_tx' }
-  return { kind: 'verified', transfer: { toAddress: to, amountNano: amount, seqno, expireAt, bounce, memo, workchain: dest.workchain } }
+  return { kind: 'verified', transfer: { toAddress: to, amountNano: BigInt(amount).toString(), seqno, expireAt, bounce, memo, workchain: dest.workchain } }
 }
 
 function tonAmount(nano: string): string {

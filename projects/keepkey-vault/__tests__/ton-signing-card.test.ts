@@ -166,6 +166,14 @@ describe('/ton/sign-transaction card', () => {
     }
   })
 
+  test('an amount with a leading zero reaches the device as the number the card shows', async () => {
+    const f = fixture()
+    const { status } = await f.post({ raw_tx: build.bodyHash, ...verifiedFields, amount: '01500000000' })
+    expect(status).toBe(200)
+    expect(f.state.cards[0].value).toBe('1.5 TON')
+    expect(f.state.signed[0].amount).toBe('1500000000')
+  })
+
   test('a complete field set over a raw_tx that is not 32 bytes stays blind and sends raw_tx alone', async () => {
     const f = fixture()
     const { status } = await f.post({ raw_tx: 'ab'.repeat(40), ...verifiedFields })
