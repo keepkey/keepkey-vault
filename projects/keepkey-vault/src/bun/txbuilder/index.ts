@@ -115,7 +115,7 @@ export function assertTronPayload(rawHex: string, expected: {
 // each user IP at 3 rps, which a single TRC-20 build preview exceeds. TronGrid
 // direct stays as the fallback for a Pioneer that is down or predates the route.
 // The response is verified before signing either way (assertTronPayload).
-async function tronWalletFetch(method: string, body: unknown = {}): Promise<Response> {
+export async function tronWalletFetch(method: string, body: unknown = {}): Promise<Response> {
   const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
   try {
     const resp = await fetch(`${getPioneerApiBase()}/api/v1/tron/wallet/${method}`, { ...init, signal: AbortSignal.timeout(15_000) })
