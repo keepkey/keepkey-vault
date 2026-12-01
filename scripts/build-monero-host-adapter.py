@@ -2,6 +2,9 @@
 """Build the read-only Monero export decoder for one platform key.
 
 darwin-arm64: macOS 13.0 or later, Apple clang (the reviewed recipe, unchanged).
+darwin-x64: the same recipe for x86_64 (baseline x86-64, never -march=native).
+linux-x64: GCC inside the pinned ubuntu:22.04 image (glibc 2.35, the Desktop's Linux
+floor), static libstdc++/libgcc, needing only glibc's own libraries.
 win32-x64: native MSYS2 UCRT64 (MinGW-w64 GCC) build of a fully static .exe that
 imports only Windows/UCRT system DLLs. Run it with the UCRT64 Python inside an
 MSYS2 UCRT64 shell, so msys perl/make/sh and the UCRT64 gcc/cmake are on PATH.
@@ -29,7 +32,7 @@ SYSTEM_DEPENDENCIES = {
     "/System/Library/Frameworks/Kerberos.framework/Versions/A/Kerberos",
     "/usr/lib/libmd.dylib", "/usr/lib/libc++.1.dylib", "/usr/lib/libSystem.B.dylib",
 }
-TARGETS = {"darwin-arm64": "darwin", "win32-x64": "win32"}
+TARGETS = {"darwin-arm64": "darwin", "darwin-x64": "darwin", "linux-x64": "linux", "win32-x64": "win32"}
 
 
 def digest(path):
@@ -239,6 +242,135 @@ def build_windows(work, output, jobs, run, artifact, adapter, core, boost, sodiu
             **windows_toolchain()}
 
 
+# --- linux-x64: GCC in ubuntu:22.04, static libstdc++ and libgcc ------------------
+# Runs only for --target linux-x64, inside the pinned ubuntu:22.04 image. The shipped
+# ELF may need only glibc's own libraries and no GLIBC_ symbol version above 2.35, the
+# floor the Desktop's Linux bundle audit enforces. Everything else (Boost, OpenSSL,
+# sodium code, libstdc++) is linked in statically from pinned sources or the image.
+LINUX_SYSTEM_LIBRARIES = {"libc.so.6", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1", "ld-linux-x86-64.so.2"}
+LINUX_LINK_LIBRARIES = {"pthread", "dl", "rt", "m", "c"}
+LINUX_GLIBC_MAX = (2, 35)
+LINUX_TOOLCHAIN_PACKAGES = ["gcc-11", "g++-11", "binutils", "cmake", "make", "perl", "libc6-dev", "libstdc++-11-dev"]
+
+
+def linux_elf_report(path):
+    """readelf/objdump: the machine, NEEDED libraries, newest GLIBC_ version and exported names."""
+    header = subprocess.check_output(["readelf", "-h", str(path)], text=True)
+    dynamic = subprocess.check_output(["readelf", "-d", str(path)], text=True)
+    needed = sorted(line.split("[", 1)[1].split("]", 1)[0] for line in dynamic.splitlines() if "(NEEDED)" in line)
+    symbols = subprocess.check_output(["objdump", "-T", str(path)], text=True)
+    versions = sorted({tuple(int(part) for part in word[len("GLIBC_"):].split(".")) for word in symbols.split()
+                       if word.startswith("GLIBC_") and word[len("GLIBC_"):].replace(".", "").isdigit()})
+    exports = sorted(line.split()[-1] for line in subprocess.check_output(
+        ["nm", "-D", "--defined-only", str(path)], text=True).splitlines() if line.split())
+    return {"x86_64": "Advanced Micro Devices X86-64" in header, "needed": needed,
+            "glibcMax": ".".join(map(str, versions[-1])) if versions else None,
+            "glibcOk": not versions or versions[-1] <= LINUX_GLIBC_MAX, "exports": exports}
+
+
+def linux_link_command(cache, target_name, work):
+    """CMake's final link line with every library from outside this build (the image's
+    -dev packages, found only to satisfy Core's configure) removed, except glibc's own.
+    The dropped inputs are reported, so a review sees exactly what was cut."""
+    text = (cache / "CMakeFiles" / (target_name + ".dir") / "link.txt").read_text()
+    lines = [shlex.split(line) for line in text.splitlines() if line.strip()]
+    lines = [line for line in lines if line and "-o" in line and Path(line[0]).name.endswith("++")]
+    if len(lines) != 1:
+        raise ValueError("Expected exactly one link command for " + target_name)
+    command, dropped, inside = [], [], Path(work).resolve()
+    for arg in lines[0]:
+        library = None
+        if arg.startswith("-Wl,-rpath"):
+            dropped.append(arg)
+            continue
+        if arg.startswith("-l"):
+            library = arg[2:]
+        elif arg.endswith(".a") or ".so" in Path(arg).name:
+            if (cache / arg).resolve().is_relative_to(inside) and arg.endswith(".a"):
+                library = None
+            else:
+                library = Path(arg).name
+        if library is not None and library not in LINUX_LINK_LIBRARIES:
+            dropped.append(arg)
+            continue
+        command.append(arg)
+    return command, sorted(set(dropped))
+
+
+def linux_toolchain():
+    packages = subprocess.check_output(["dpkg-query", "-W", "-f", "${Package} ${Version}\\n"] + LINUX_TOOLCHAIN_PACKAGES, text=True)
+    return {"compiler": subprocess.check_output(["gcc", "--version"], text=True).splitlines()[0],
+            "glibc": subprocess.check_output(["ldd", "--version"], text=True).splitlines()[0],
+            "image": os.environ.get("KEEPKEY_BUILD_IMAGE", "unrecorded"),
+            "debPackages": sorted(packages.splitlines())}
+
+
+def build_linux(work, output, jobs, run, artifact, adapter, core, boost, sodium, openssl, pins):
+    prefix = "-ffile-prefix-map=" + str(work) + "=/monero-host-adapter-build"
+    common = ["-fPIC", "-ffunction-sections", "-fdata-sections", prefix]
+    run(["perl", "./Configure", "linux-x86_64", "no-shared", "no-tests", "no-module", "no-engine", "no-legacy", "no-dso"] + common,
+        "openssl-configure.log", openssl)
+    run(["make", "-j" + str(jobs), "build_libs"], "openssl-build.log", openssl)
+    run(["./bootstrap.sh", "--with-libraries=" + ",".join(BOOST_LIBRARIES), "--with-toolset=gcc"], "boost-bootstrap.log", boost)
+    run(["./b2"] + ["--with-" + name for name in BOOST_LIBRARIES] + [
+        "--layout=system", "toolset=gcc", "variant=release", "link=static", "runtime-link=shared", "threading=multi",
+        "target-os=linux", "architecture=x86", "address-model=64", "boost.locale.icu=off", "boost.locale.iconv=off",
+        "cxxflags=" + " ".join(common), "stage", "-j" + str(jobs)], "boost-build.log", boost)
+    objects = []
+    for name, relative in [("sodium-verify.o", "src/libsodium/crypto_verify/verify.c"),
+                           ("sodium-siphash.o", "src/libsodium/crypto_shorthash/siphash24/ref/shorthash_siphash24_ref.c")]:
+        objects.append(work / name)
+        run(["gcc", "-c", "-O2"] + common + ["-I" + str(sodium / "src/libsodium/include/sodium"),
+             str(sodium / relative), "-o", str(work / name)], name + ".log")
+    hook = work / "host-adapter.cmake"
+    hook.write_text("\n".join([
+        "function(keepkey_host_adapter)",
+        ' add_executable(monero_host_adapter "' + str(adapter) + '")',
+        " target_link_libraries(monero_host_adapter PRIVATE wallet version)",
+        ' set_target_properties(monero_host_adapter PROPERTIES CXX_STANDARD 14 OUTPUT_NAME monero-host-adapter RUNTIME_OUTPUT_DIRECTORY "' + str(work / "intermediate") + '")',
+        " target_link_options(monero_host_adapter PRIVATE -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none)",
+        "endfunction()", "cmake_language(DEFER CALL keepkey_host_adapter)", ""]))
+    cache = work / "core-build"
+    mappings = " ".join(common + ["-ffile-prefix-map=" + str(NATIVE) + "=/monero-host-adapter-source"])
+    stage = boost / "stage/lib"
+    # ARCH=x86-64: Monero's default is -march=native, which is neither reproducible nor portable.
+    run(["cmake", "-S", str(core), "-B", str(cache), "-DMANUAL_SUBMODULES=ON", "-DBUILD_TESTS=OFF",
+         "-DBUILD_DOCUMENTATION=OFF", "-DBUILD_GUI_DEPS=OFF", "-DUSE_DEVICE_TREZOR=OFF", "-DCMAKE_DISABLE_FIND_PACKAGE_HIDAPI=TRUE",
+         "-DMONERO_WALLET_CRYPTO_LIBRARY=cn", "-DCMAKE_BUILD_TYPE=Release", "-DARCH=x86-64", "-DBUILD_64=ON",
+         "-DCMAKE_POSITION_INDEPENDENT_CODE=ON", "-DUSE_READLINE=OFF", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+         "-DCMAKE_C_FLAGS=" + mappings, "-DCMAKE_CXX_FLAGS=" + mappings,
+         "-DBOOST_IGNORE_SYSTEM_PATHS=ON", "-DBOOST_ROOT=" + str(boost), "-DBoost_INCLUDE_DIR=" + str(boost),
+         "-DBoost_USE_STATIC_LIBS=ON", "-DBoost_LIBRARY_DIR_RELEASE=" + str(stage), "-DBoost_LIBRARY_DIR_DEBUG=" + str(stage),
+         "-DOPENSSL_ROOT_DIR=" + str(openssl), "-DOPENSSL_INCLUDE_DIR=" + str(openssl / "include"),
+         "-DOPENSSL_SSL_LIBRARY=" + str(openssl / "libssl.a"), "-DOPENSSL_CRYPTO_LIBRARY=" + str(openssl / "libcrypto.a"),
+         "-DOPENSSL_USE_STATIC_LIBS=TRUE", "-DCMAKE_PROJECT_monero_INCLUDE=" + str(hook)] + [
+             "-DBoost_" + name.upper() + "_LIBRARY_" + variant + "=" + str(stage / ("libboost_" + name + ".a"))
+             for name in BOOST_LIBRARIES for variant in ["RELEASE", "DEBUG"]], "core-configure.log")
+    # Core's own link of this target may pull in the image's libunbound/libzmq; that binary
+    # is discarded. make -k still builds every object and library, and the final link
+    # below, which keeps only glibc, is the real check.
+    run(["cmake", "--build", str(cache), "--target", "monero_host_adapter", "-j" + str(jobs), "--", "-k"], "core-build.log", check=False)
+    used_boost_headers = validate_used_boost_headers(cache, boost)
+    command, dropped = linux_link_command(cache, "monero_host_adapter", work)
+    missing = windows_missing_link_inputs(cache, command)
+    if missing:
+        raise RuntimeError("Core build did not produce " + ", ".join(missing[:5]) + "; inspect " + str(work / "core-build.log"))
+    command[command.index("-o") + 1] = str(output)
+    command += [str(path) for path in objects] + [str(windows_unreachable_archive(work, run, common))]
+    run(command, "final-link.log", cache)
+    elf = linux_elf_report(output)
+    disallowed = [name for name in elf["needed"] if name not in LINUX_SYSTEM_LIBRARIES]
+    if not elf["x86_64"] or disallowed or not elf["glibcOk"]:
+        raise ValueError("Adapter must be an x86-64 ELF needing only glibc <= 2.35; needs " + ", ".join(elf["needed"]) +
+                         "; newest GLIBC_" + str(elf["glibcMax"]))
+    return {"status": "pass", "target": "linux-x64", "path": str(output), "sha256": digest(output), "size": output.stat().st_size,
+            "architecture": "x86_64", "dependencies": elf["needed"], "glibcMax": elf["glibcMax"], "droppedLinkInputs": dropped,
+            "abortingStubsAvailable": UNBOUND_UNREACHABLE,
+            "matchesReviewedArtifact": bool(artifact) and digest(output) == artifact["sha256"], "archivesSha256": pins,
+            "usedBoostHeaders": used_boost_headers, "sourceSha256": digest(adapter), "buildScriptSha256": digest(Path(__file__)),
+            **linux_toolchain()}
+
+
 def build(archives, work, output, jobs, target="darwin-arm64"):
     manifest = json.loads(MANIFEST.read_text())
     source = manifest["source"]
@@ -291,22 +423,29 @@ def build(archives, work, output, jobs, target="darwin-arm64"):
         result = build_windows(work, output, jobs, run, artifact, adapter, core, boost, sodium, openssl, pins)
         (work / "result.json").write_text(json.dumps(result, indent=2) + "\n")
         return result
+    if target == "linux-x64":
+        result = build_linux(work, output, jobs, run, artifact, adapter, core, boost, sodium, openssl, pins)
+        (work / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        return result
 
-    flags = "-arch arm64 -mmacosx-version-min=13.0 -ffile-prefix-map=" + str(work) + "=/monero-host-adapter-build"
-    run(["/usr/bin/perl", "./Configure", "darwin64-arm64-cc", "no-shared", "no-tests", "no-module", "no-engine", "no-legacy", "no-dso",
+    # darwin-arm64 keeps its reviewed recipe byte for byte; darwin-x64 swaps only the
+    # architecture and pins ARCH=x86-64 (Core's default -march=native would follow the runner).
+    arch = "arm64" if target == "darwin-arm64" else "x86_64"
+    flags = "-arch " + arch + " -mmacosx-version-min=13.0 -ffile-prefix-map=" + str(work) + "=/monero-host-adapter-build"
+    run(["/usr/bin/perl", "./Configure", "darwin64-" + arch + "-cc", "no-shared", "no-tests", "no-module", "no-engine", "no-legacy", "no-dso",
          "-mmacosx-version-min=13.0", "-ffile-prefix-map=" + str(work) + "=/monero-host-adapter-build"], "openssl-configure.log", openssl)
     run(["make", "-j" + str(jobs), "build_libs"], "openssl-build.log", openssl)
     run(["./bootstrap.sh", "--with-libraries=" + ",".join(BOOST_LIBRARIES), "--with-toolset=clang"], "boost-bootstrap.log", boost)
     run(["./b2"] + ["--with-" + name for name in BOOST_LIBRARIES] + [
         "variant=release", "link=static", "runtime-link=shared", "threading=multi", "target-os=darwin",
-        "architecture=arm", "address-model=64", "boost.locale.icu=off", "boost.locale.iconv=off",
-        "cxxflags=" + flags, "linkflags=-arch arm64 -mmacosx-version-min=13.0", "stage", "-j" + str(jobs)], "boost-build.log", boost)
+        "architecture=" + ("arm" if arch == "arm64" else "x86"), "address-model=64", "boost.locale.icu=off", "boost.locale.iconv=off",
+        "cxxflags=" + flags, "linkflags=-arch " + arch + " -mmacosx-version-min=13.0", "stage", "-j" + str(jobs)], "boost-build.log", boost)
     sodium_object = work / "sodium-verify.o"
-    run(["/usr/bin/clang", "-c", "-arch", "arm64", "-mmacosx-version-min=13.0", "-O2", "-fPIC",
+    run(["/usr/bin/clang", "-c", "-arch", arch, "-mmacosx-version-min=13.0", "-O2", "-fPIC",
          "-I" + str(sodium / "src/libsodium/include/sodium"), str(sodium / "src/libsodium/crypto_verify/verify.c"),
          "-o", str(sodium_object)], "sodium-build.log")
     siphash_object = work / "sodium-siphash.o"
-    run(["/usr/bin/clang", "-c", "-arch", "arm64", "-mmacosx-version-min=13.0", "-O2", "-fPIC",
+    run(["/usr/bin/clang", "-c", "-arch", arch, "-mmacosx-version-min=13.0", "-O2", "-fPIC",
          "-I" + str(sodium / "src/libsodium/include/sodium"), str(sodium / "src/libsodium/crypto_shorthash/siphash24/ref/shorthash_siphash24_ref.c"),
          "-o", str(siphash_object)], "sodium-siphash-build.log")
     hook = work / "host-adapter.cmake"
@@ -322,7 +461,7 @@ def build(archives, work, output, jobs, target="darwin-arm64"):
     run(["cmake", "-S", str(core), "-B", str(cache), "-DMANUAL_SUBMODULES=ON", "-DBUILD_TESTS=OFF",
          "-DBUILD_DOCUMENTATION=OFF", "-DBUILD_GUI_DEPS=OFF", "-DUSE_DEVICE_TREZOR=OFF", "-DCMAKE_DISABLE_FIND_PACKAGE_HIDAPI=TRUE",
          "-DMONERO_WALLET_CRYPTO_LIBRARY=cn", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
-         "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+         "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0", "-DCMAKE_OSX_ARCHITECTURES=" + arch] + (["-DARCH=x86-64"] if arch == "x86_64" else []) + [
          "-DCMAKE_C_FLAGS=" + mappings, "-DCMAKE_CXX_FLAGS=" + mappings,
          "-DBOOST_IGNORE_SYSTEM_PATHS=ON", "-DBOOST_ROOT=" + str(boost), "-DBoost_INCLUDE_DIR=" + str(boost),
          "-DBoost_USE_STATIC_LIBS=ON", "-DBoost_LIBRARY_DIR_RELEASE=" + str(boost / "stage/lib"),
@@ -338,8 +477,10 @@ def build(archives, work, output, jobs, target="darwin-arm64"):
     # Dead-strip the read-only entry point and use only pinned static Boost,
     # OpenSSL and sodium code; never ship Homebrew runtime dylibs.
     command = shlex.split((cache / "CMakeFiles/monero_host_adapter.dir/link.txt").read_text())
-    command = [arg for arg in command if not (arg.startswith("/opt/homebrew/") and arg.endswith(".dylib"))]
-    if any(arg.startswith("/opt/homebrew/") and arg.endswith(".a") for arg in command):
+    # Homebrew lives in /opt/homebrew on Apple silicon and /usr/local on Intel.
+    brew = ("/opt/homebrew/", "/usr/local/")
+    command = [arg for arg in command if not (arg.startswith(brew) and arg.endswith(".dylib"))]
+    if any(arg.startswith(brew) and arg.endswith(".a") for arg in command):
         raise ValueError("The final adapter must not link unpinned Homebrew static archives")
     command[command.index("-o") + 1] = str(output)
     command += [str(sodium_object), str(siphash_object)]
@@ -348,9 +489,9 @@ def build(archives, work, output, jobs, target="darwin-arm64"):
                     subprocess.check_output(["otool", "-L", str(output)], text=True).splitlines()[1:]]
     load_commands = subprocess.check_output(["otool", "-l", str(output)], text=True)
     architecture = subprocess.check_output(["lipo", "-archs", str(output)], text=True).strip()
-    if not set(dependencies) <= SYSTEM_DEPENDENCIES or architecture != "arm64" or "minos 13.0" not in load_commands or "LC_UUID" not in load_commands:
+    if not set(dependencies) <= SYSTEM_DEPENDENCIES or architecture != arch or "minos 13.0" not in load_commands or "LC_UUID" not in load_commands:
         raise ValueError("Adapter dependency, architecture, minimum OS or UUID contract failed")
-    result = {"status": "pass", "path": str(output), "sha256": digest(output), "size": output.stat().st_size,
+    result = {"status": "pass", "target": target, "path": str(output), "sha256": digest(output), "size": output.stat().st_size,
               "minimumMacosVersion": "13.0", "architecture": architecture, "dependencies": dependencies,
               "matchesReviewedArtifact": bool(artifact) and digest(output) == artifact["sha256"], "archivesSha256": pins,
               "usedBoostHeaders": used_boost_headers,

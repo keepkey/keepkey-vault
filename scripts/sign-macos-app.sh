@@ -47,6 +47,9 @@ MONERO_DAEMON="$RESOURCES_DIR/app/monero-tools/monerod"
 MONERO_METADATA="$RESOURCES_DIR/app/monero-tools/monero-tools.json"
 MONERO_WORKER="$RESOURCES_DIR/app/monero-cli"
 MONERO_ADAPTER="$RESOURCES_DIR/app/monero-tools/monero-host-adapter"
+MONERO_VERIFIER_DIR="$RESOURCES_DIR/app/monero-device"
+MONERO_VERIFIER_PLATFORM=""
+MONERO_RECEIPT_TOOL="$SIGNING_SCRIPTS_DIR/../projects/keepkey-vault/scripts/monero-core-verifier-signing-receipt.ts"
 ZCASH_WORKER="$RESOURCES_DIR/app/zcash-cli"
 EMULATOR_LIBRARY="$RESOURCES_DIR/app/emulator/libkkemu.dylib"
 EMULATOR_REVIEWED_SOURCE_SHA=""
@@ -83,6 +86,18 @@ if [ -e "$MONERO_RPC" ] || [ -e "$MONERO_METADATA" ] || [ -e "$MONERO_WORKER" ] 
   fi
 fi
 
+# The Core verifier is a dylib, so the Resources pass below re-signs it. Check it now,
+# while its bytes are still the reviewed ones (or a receipted signed copy), and record
+# the signed-byte receipt after signing; the outer app signature then seals it.
+if compgen -G "$MONERO_VERIFIER_DIR/*.dylib" > /dev/null; then
+  case "$(lipo -archs "$MONERO_VERIFIER_DIR"/*.dylib)" in
+    arm64) MONERO_VERIFIER_PLATFORM=darwin-arm64 ;;
+    x86_64) MONERO_VERIFIER_PLATFORM=darwin-x64 ;;
+    *) echo "ERROR: unexpected Monero Core verifier architecture"; exit 1 ;;
+  esac
+  "${BUN_EXECUTABLE:-bun}" "$MONERO_RECEIPT_TOOL" --check "$MONERO_VERIFIER_DIR" "$MONERO_VERIFIER_PLATFORM"
+fi
+
 if [ -f "$ZCASH_WORKER" ]; then
   "${BUN_EXECUTABLE:-bun}" "$SIGNING_SCRIPTS_DIR/../projects/keepkey-vault/scripts/write-zcash-nu7-manifest.ts" --verify "$ZCASH_WORKER"
 fi
@@ -103,6 +118,12 @@ if [ -d "$RESOURCES_DIR" ]; then
     echo "    $(basename "$f")"
     sign_file "$f"
   done < <(find "$RESOURCES_DIR" -type f \( -name "*.node" -o -name "*.dylib" -o -name "*.so" \) -print0 2>/dev/null)
+fi
+
+if [ -n "$MONERO_VERIFIER_PLATFORM" ]; then
+  echo "  Recording the signed Monero Core verifier receipt..."
+  codesign --verify --strict "$MONERO_VERIFIER_DIR"/*.dylib
+  "${BUN_EXECUTABLE:-bun}" "$MONERO_RECEIPT_TOOL" --record "$MONERO_VERIFIER_DIR" "$MONERO_VERIFIER_PLATFORM"
 fi
 
 # Extensionless executables in Resources are not included in the addon glob.
