@@ -146,7 +146,7 @@ describe('review guide reads Hive message text', () => {
     const g = signingReviewGuide({ id: '1', method: '/hive/sign-message', appName: 'KeepKey Client', rawRequestBody: { message: 'Login to peakd.com 1732600000' } } as any)
     expect(g.fields).toContainEqual({ label: 'Message', value: 'Login to peakd.com 1732600000' })
     expect(g.fields).toContainEqual({ label: 'Network', value: 'Hive' })
-    expect(g.warnings.join(' ')).not.toMatch(/Readable message text is unavailable/)
+    expect(g.warnings.map(w => w.text).join(' ')).not.toMatch(/Readable message text is unavailable/)
     expect(g.noFundsMove).toBe(true)
     expect(hiveMessageText({ message: Buffer.from('hello').toString('hex'), is_text: false })).toBe('hello')
     expect(hiveMessageText({ message: 'ff', is_text: false })).toBeNull()

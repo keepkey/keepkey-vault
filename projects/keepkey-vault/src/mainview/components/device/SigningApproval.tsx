@@ -1211,8 +1211,8 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		? evmChainLabel(request.chainId)?.name
 		: undefined
 	const methodLabel = request.method === '/utxo/sign-transaction' && utxo
-		? `${utxo.coin} Sign Transaction`
-		: evmChainName ? `${evmChainName} Sign Transaction`
+		? uiText("{{chain}} Sign Transaction", { chain: utxo.coin })
+		: evmChainName ? uiText("{{chain}} Sign Transaction", { chain: evmChainName })
 		: labelKey ? t(labelKey) : cosmosTx?.title ?? request.method
 	const remaining = Math.max(0, 120 - elapsed)
 	const timeStr = `${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, "0")}`
@@ -1298,7 +1298,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	if (firmwareCannotSign) preflight.push({ key: 'fw', status: 'block', tag: uiText("blocks"), title: t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this") })
 	if (advancedModeBlocked) preflight.push({ key: 'adv', status: 'block', tag: uiText("blocks"), title: t("signing.turnOnAdvancedMode", "Turn on Advanced Mode"), detail: t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") })
 	if (blindSigningConsentBlocked) preflight.push({ key: 'consent', status: 'block', tag: uiText("blocks"), title: t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve") })
-	guide.warnings.forEach((w, i) => preflight.push({ key: `w${i}`, status: 'warn', title: uiText(w), attrs: { 'data-review-warning': '' } }))
+	guide.warnings.forEach((w, i) => preflight.push({ key: `w${i}`, status: 'warn', title: uiText(w.text, w.values), attrs: { 'data-review-warning': '' } }))
 	if (guide.noFundsMove) preflight.push({ key: 'funds', status: 'ok', title: uiText("No funds move now"), detail: uiText("A message signature, not a transaction.") })
 	// The app name is self-declared; the origin is what the browser reported when it paired. Neutral, not a check.
 	if (request.appPaired) preflight.push({ key: 'paired', status: 'info', title: uiText("Paired app"), detail: request.appOrigin === undefined
@@ -1497,12 +1497,12 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					{utxo && (
 						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
 							<Text fontSize="xs" fontWeight="700" color="white">{utxo.coin}{" "}{uiText("transaction")}</Text>
-							{utxo.sends.map((send, index) => <Box key={index}><Row label={send.unverified ? `Send ${index + 1} (unverified)` : `Send ${index + 1}`} value={send.amount} /><Row label={uiText("To")} value={send.address} /></Box>)}
-							{utxo.change.map((amount, index) => <Row key={index} label={`Change ${index + 1}`} value={amount} />)}
+							{utxo.sends.map((send, index) => <Box key={index}><Row label={send.unverified ? uiText("Send {{n}} (unverified)", { n: index + 1 }) : uiText("Send {{n}}", { n: index + 1 })} value={send.amount} /><Row label={uiText("To")} value={send.address} /></Box>)}
+							{utxo.change.map((amount, index) => <Row key={index} label={uiText("Change {{n}}", { n: index + 1 })} value={amount} />)}
 							<Row label={uiText("Network fee")} value={utxo.fee} />
 							{utxo.swap && <><Row label={uiText("Memo output asset")} value={utxo.swap.asset} /><Row label={uiText("Memo destination")} value={utxo.swap.destination} /><Row label={uiText("Memo minimum")} value={utxo.swap.minimum} /><Row label={uiText("Memo affiliate fee")} value={utxo.swap.affiliate} /></>}
 							<Row label={uiText("OP_RETURN memo")} value={utxo.memo} />
-							{utxo.warning && <Text fontSize="2xs" color="var(--rose)">{utxo.warning}</Text>}
+							{utxo.warnings.map((w, i) => <Text key={i} fontSize="2xs" color="var(--rose)">{uiText(w.text, w.values)}</Text>)}
 						</VStack>
 					)}
 					{relayBridgeDeposit && (
@@ -1535,12 +1535,13 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 							<Box minW="0">
 								<VStack gap="1.5" w="100%" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
 									<Text fontSize="2xs" fontWeight="600" color="kk.textSecondary" alignSelf="flex-start">{uiText("Transaction")}</Text>
-									<Row label={uiText("Chain")} value={evmChainName ?? request.chain?.toUpperCase()} />
+									<Row label={uiText("Chain")} value={evmChainName ?? networkName} />
 									<Row label={uiText("From")} value={request.from} />
 									<Row label={uiText("To")} value={request.to} />
 									<SelfTransferNote from={request.from} to={request.to} />
 									<Row label={uiText("Value")} value={request.method === '/eth/sign-transaction'
 										? (evmNativeValue(request.value, request.chainId) ?? request.value) : request.value} />
+									<Row label={uiText("Memo")} value={request.tonMemo} />
 									{request.method === '/eth/sign-transaction' && <Row label={uiText("Max network fee")} value={evmMaxFee(request.rawRequestBody, request.chainId) ?? undefined} />}
 									{request.chainId !== undefined && <Row label={uiText("ChainID")} value={String(request.chainId)} />}
 									{request.data && (!decoded || decoded.source === 'none') && (

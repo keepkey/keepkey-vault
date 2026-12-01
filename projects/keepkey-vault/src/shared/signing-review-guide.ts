@@ -1,8 +1,8 @@
 import type { SigningRequestInfo } from './types'
-import { isVerifiedChange, utxoPreview } from './utxoPreview'
+import { isVerifiedChange, utxoPreview, type UiMessage } from './utxoPreview'
 import { cosmosTxPreview } from './cosmosTxPreview'
 import { evmMaxFee, evmNativeValue } from './evmFeePreview'
-import { evmChainLabel } from './chains'
+import { CHAINS, evmChainLabel } from './chains'
 import { hiveMessageText } from './hive-device-screens'
 
 export type SigningReviewDepth = 'essentials' | 'guided' | 'audit'
@@ -12,11 +12,12 @@ export function signingReviewPreferences(value: unknown): SigningReviewPreferenc
   const v = value as Partial<SigningReviewPreferences> | null
   return { depth: v && ['essentials', 'guided', 'audit'].includes(v.depth || '') ? v.depth! : 'guided', largeText: v?.largeText === true }
 }
-export interface SigningReviewField { label: string; value: string }
+/** `label` is English UI text; `values` fill its {{placeholders}}. */
+export interface SigningReviewField { label: string; value: string; values?: Record<string, string | number> }
 export interface SigningReviewStep { title: string; why: string; compare: string }
 export type SigningRequestKind = 'message' | 'typed' | 'contract' | 'transaction'
 export interface SigningReviewGuide {
-  title: string; purpose: string; warnings: string[]; fields: SigningReviewField[]; steps: SigningReviewStep[]; raw?: string
+  title: string; purpose: string; warnings: UiMessage[]; fields: SigningReviewField[]; steps: SigningReviewStep[]; raw?: string
   kind: SigningRequestKind
   /** True only when the request TYPE guarantees the signature itself moves no
    *  funds: a plain message signature (never typed data, a typed hash, or a
@@ -25,11 +26,22 @@ export interface SigningReviewGuide {
   noFundsMove: boolean
 }
 
+/** The network by name: the request's chain arrives as a route id ("eth", "cosmos", "utxo"). */
+export function signingNetworkName(request: SigningRequestInfo): string | undefined {
+  // EVM: only the request's own chainId names a network. Without one (personal_sign,
+  // typed data with no domain chainId) none is claimed; "eth" is the route, not Ethereum.
+  if (request.method.startsWith('/eth/')) return request.chainId !== undefined ? evmChainLabel(request.chainId)?.name || `Chain ${request.chainId}` : undefined
+  const key = (request.chain || '').toLowerCase()
+  const chain = key ? CHAINS.find(c => c.id === key || c.symbol.toLowerCase() === key || c.coin.toLowerCase() === key) : undefined
+  const coin = request.method === '/utxo/sign-transaction' && typeof request.rawRequestBody?.coin === 'string' ? request.rawRequestBody.coin : undefined
+  return chain?.coin || coin || (request.method.startsWith('/hive/') ? 'Hive' : undefined) || (request.chainId ? `Chain ${request.chainId}` : undefined) || request.chain
+}
+
 /** Advice for reading a request, never an assertion that a device page was
  * observed or that a host-decoded claim has been authenticated by firmware. */
 export function signingReviewGuide(request: SigningRequestInfo): SigningReviewGuide {
   const fields: SigningReviewField[] = []
-  const add = (label: string, value: unknown) => { if (typeof value === 'string' && value) fields.push({ label, value }) }
+  const add = (label: string, value: unknown, values?: SigningReviewField['values']) => { if (typeof value === 'string' && value) fields.push({ label, value, ...(values ? { values } : {}) }) }
   // Hive signBuffer messages arrive as plain text (or hex) in the REST body.
   const hiveText = request.method === '/hive/sign-message' ? hiveMessageText(request.rawRequestBody) : null
   const message = request.ethMessageDecoded || request.solanaMessageDecoded || (hiveText !== null ? { messageText: hiveText } : undefined)
@@ -37,13 +49,14 @@ export function signingReviewGuide(request: SigningRequestInfo): SigningReviewGu
   const messageMethod = !!message || /sign-message|sign-offchain-message|sign-typed-hash/.test(request.method) || request.method === '/eth/sign'
   const data = typeof request.data === 'string' ? request.data : typeof request.rawRequestBody?.data === 'string' ? request.rawRequestBody.data : ''
   const contract = request.method === '/eth/sign-transaction' && !/^(0x)?$/.test(data)
-  const warnings: string[] = []
-  if (request.firmwareCannotSign) warnings.push('The connected firmware cannot sign this request. Do not try to approve it through a different review setting.')
-  if (request.needsBlindSigning || request.requiresBlindSigningConsent || request.requiresAdvancedMode) warnings.push('The device cannot independently explain every part of this payload. Review the warning and raw data before deciding whether to continue.')
-  if (messageMethod || typed) warnings.push('A signature can authorize actions now or later. Confirm the requesting app and the complete message or permissions.')
+  const warnings: UiMessage[] = []
+  const warn = (text: string) => { warnings.push({ text }) }
+  if (request.firmwareCannotSign) warn('The connected firmware cannot sign this request. Do not try to approve it through a different review setting.')
+  if (request.needsBlindSigning || request.requiresBlindSigningConsent || request.requiresAdvancedMode) warn('The device cannot independently explain every part of this payload. Review the warning and raw data before deciding whether to continue.')
+  if (messageMethod || typed) warn('A signature can authorize actions now or later. Confirm the requesting app and the complete message or permissions.')
   add('Requesting app', request.appName)
   add('Account', request.from || request.ethMessageDecoded?.address || request.solanaMessageDecoded?.signer)
-  add('Network', request.method.startsWith('/eth/') && request.chainId !== undefined ? evmChainLabel(request.chainId)?.name || `Chain ${request.chainId}` : request.chain || (request.method.startsWith('/hive/') ? 'Hive' : undefined) || (request.chainId ? `Chain ${request.chainId}` : undefined))
+  add('Network', signingNetworkName(request))
   if (typed) {
     add('Request type', typed.primaryType)
     add('Domain name', typed.domain.name)
@@ -54,10 +67,10 @@ export function signingReviewGuide(request: SigningRequestInfo): SigningReviewGu
   } else if (messageMethod) {
     add('Message', message?.messageText)
     if (message?.messageText && /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(message.messageText)) {
-      warnings.push('This message contains hidden or direction-changing characters. Inspect the byte view before signing.')
+      warn('This message contains hidden or direction-changing characters. Inspect the byte view before signing.')
     }
     if (message?.messageText === '') add('Message length', '0 characters')
-    if (message?.messageText === undefined) warnings.push('Readable message text is unavailable. Compare the full bytes or digest shown by your KeepKey.')
+    if (message?.messageText === undefined) warn('Readable message text is unavailable. Compare the full bytes or digest shown by your KeepKey.')
   } else {
     let recipient = request.to
     let destinationLabel = contract ? 'Contract' : 'Recipient'
@@ -70,26 +83,26 @@ export function signingReviewGuide(request: SigningRequestInfo): SigningReviewGu
       add('Token contract', request.to)
       const units = BigInt(`0x${data.slice(74)}`)
       add(approve ? 'Allowance' : 'Token amount', approve && units === (1n << 256n) - 1n ? 'Unlimited' : `${units} token base units`)
-      if (approve && units === (1n << 256n) - 1n) warnings.push('This approval grants an unlimited allowance. Check the spender and whether a smaller limit would meet your intent.')
+      if (approve && units === (1n << 256n) - 1n) warn('This approval grants an unlimited allowance. Check the spender and whether a smaller limit would meet your intent.')
     }
     add(destinationLabel, recipient)
     if (request.method !== '/eth/sign-transaction') add('Requested value', request.value)
   }
   const utxo = request.method === '/utxo/sign-transaction' ? utxoPreview(request.rawRequestBody) : undefined
   if (utxo) {
-    utxo.sends.forEach((output, i) => { add(`Output ${i + 1} address${output.unverified ? ' (unverified change)' : ''}`, output.address); add(`Output ${i + 1} amount`, output.amount) })
+    utxo.sends.forEach((output, i) => { add(output.unverified ? 'Output {{n}} address (unverified change)' : 'Output {{n}} address', output.address, { n: i + 1 }); add('Output {{n}} amount', output.amount, { n: i + 1 }) })
     add('Network fee', utxo.fee); add('Memo', utxo.memo)
-    if (utxo.warning) warnings.push(utxo.warning)
+    warnings.push(...utxo.warnings)
   } else if (request.method === '/utxo/sign-transaction' && Array.isArray(request.rawRequestBody?.outputs)) {
     request.rawRequestBody.outputs.forEach((output: any, i: number) => {
       if (isVerifiedChange(output)) return
-      add(`Output ${i + 1} address`, output?.address)
-      if (typeof output?.amount === 'string' && /^[0-9]+$/.test(output.amount)) add(`Output ${i + 1} amount`, `${output.amount} base units`)
+      add('Output {{n}} address', output?.address, { n: i + 1 })
+      if (typeof output?.amount === 'string' && /^[0-9]+$/.test(output.amount)) add('Output {{n}} amount', `${output.amount} base units`, { n: i + 1 })
     })
   }
   const cosmos = cosmosTxPreview(request.method, request.rawRequestBody)
   if (cosmos) {
-    cosmos.messages.forEach((message, i) => { add(`Action ${i + 1}`, message.type); message.rows.forEach(row => add(row.label, row.value)) })
+    cosmos.messages.forEach((message, i) => { add('Action {{n}}', message.type, { n: i + 1 }); message.rows.forEach(row => add(row.label, row.value)) })
     add('Network fee', cosmos.fee); add('Memo', cosmos.memo)
   }
   if (request.tronDecoded) {
@@ -105,7 +118,7 @@ export function signingReviewGuide(request: SigningRequestInfo): SigningReviewGu
     add(value ? 'Native value' : 'Native value (raw)', value || request.value)
     add('Maximum network fee', evmMaxFee(request.rawRequestBody, request.chainId))
   }
-  if (request.solanaMessageDecoded?.classification.startsWith('solana-transaction')) warnings.push('This payload has transaction structure. The signature may authorize a Solana transaction.')
+  if (request.solanaMessageDecoded?.classification.startsWith('solana-transaction')) warn('This payload has transaction structure. The signature may authorize a Solana transaction.')
   const title = typed ? 'Review structured data' : messageMethod ? 'Review a message signature' : contract ? 'Review a contract action' : 'Review a transaction'
   const purpose = typed ? 'Check the domain and every permission or action before creating this signature.'
     : messageMethod ? 'Read the complete message and decide whether you intend to authorize it.'

@@ -37,6 +37,7 @@ import { resolveEnsContact } from './addressbook-ens'
 import { previewCertificationEntries, selectCertificationContacts } from './addressbook-clearsign'
 import { singleFlight } from './single-flight'
 import { PasswordBank } from './password-bank'
+import { secretClipboard } from './secret-clipboard'
 import { createDesktopVolumeStore, openExternalVolume, scanVolumeInventory } from './volumes'
 import { openVolumeEncryptionSettings } from './volume-finder'
 import { deriveVolumePassword } from './volume-key'
@@ -295,7 +296,8 @@ import { createTxWatch, MAX_WATCH_MS, UNSEEN_GIVE_UP_MS } from "./tx-watch"
 import { activityBalanceTarget, createPostTxBalanceRefresh, sameBalanceRefreshScope, type BalanceRefreshScope } from "./post-tx-balance"
 import { getRequiredConfs } from "../shared/confirmations"
 import { addSessionActivity, getSessionActivity, clearSessionActivity } from "./session-activity"
-import { buildTx, broadcastTx, canonicalizeTronTokenCaip } from "./txbuilder"
+import { buildTx, broadcastTx, canonicalizeTronTokenCaip, tronWalletFetch } from "./txbuilder"
+import { readFailedAccountTxs } from "./txbuilder/confirm-account-tx"
 import { signUtxoTx, configureZcashNu7WalletAuthorizer } from './txbuilder/zcash-transparent'
 import { isQualifiedNu7AlphaEmulator } from './zcash-nu7-emulator'
 import { isAdmittedNu7PhysicalAlpha } from './zcash-nu7-physical'
@@ -356,7 +358,8 @@ import { decodeEIP712 } from "./eip712-decoder"
 import { withoutErc7730TypedDescription } from "./evm-presign-report"
 import { attachSafeMessagePreimage } from "./safe-message-preimage"
 import { initNftTables, readNfts, saveScan, addManualNft, removeManualNft, readImage, saveImage, gatewayScan, gatewayImage, parseNftId, nftKey, type NftCard } from "./nfts"
-import { initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified } from "./db"
+import { NFT_ERRORS } from "../shared/nfts"
+import { initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
 import { lookupEvmTx, recordSignedEvmTx, txDetails, walletBook } from "./signed-tx-review"
 import { getCentralAssetAuditHistory, getCentralClearSignStatus, getCentralContractAudit, submitCentralAssetReview, submitCentralContractReview } from './clearsign-central-client'
 import { buildCentralAssetReview, buildCentralContractReview } from './clearsign-central-review'
@@ -1227,6 +1230,11 @@ const passwordBank = new PasswordBank({
 })
 // Clean expired session secrets even when the password tab is not visible.
 setInterval(() => { passwordBank.view() }, 1000).unref()
+const passwordClipboard = secretClipboard({
+	write: text => Utils.clipboardWriteText(text),
+	read: () => Utils.clipboardReadText(),
+	clear: () => Utils.clipboardClear(),
+})
 const multisigRegistry = new MultisigRegistry(getSetting, setSetting, () => ({
 	hidden: engine.isPassphraseWallet,
 	epoch: activitySessionEpoch,
@@ -3688,7 +3696,24 @@ const txWatch = createTxWatch({
 	// forceRefresh is false while the chain backs off after a failure (KEEPKEY-207).
 	scanChain: async (chainId,txids=[],{forceRefresh=true}={forceRefresh:true}) => {
         const chain=getAllChains().find(row=>row.id===chainId)
-        if(chain?.chainFamily!=='evm')return (await scanOneChain(chainId,forceRefresh,()=>true,'automatic')).rows
+        if(chain?.chainFamily!=='evm'){
+            const epoch=activitySessionEpoch,scope=getWalletDbScope()
+            const rows=(await scanOneChain(chainId,forceRefresh,()=>true,'automatic')).rows
+            if(!chain||!['cosmos','xrp','tron','solana'].includes(chain.chainFamily))return rows
+            // Accepted is not executed: read each watched tx's included result so a
+            // revert (Tron out of energy, Cosmos code != 0, XRP tec*, Solana err) reads Failed.
+            const failed=await readFailedAccountTxs(chain,txids,{tronWallet:tronWalletFetch,solanaEndpoint:getSetting('solana_rpc_endpoint')||'https://api.mainnet-beta.solana.com'})
+            if(!failed.size||epoch!==activitySessionEpoch||scope?.walletId!==getWalletDbScope()?.walletId||engine.getDeviceState().state!=='ready')return rows
+            for(const [txid,message] of failed){
+                console.warn(`[tx-watch] ${message}`)
+                if(engine.isPassphraseWallet){
+                    const prior=getSessionActivity().find(item=>item.txid===txid&&item.chainId===chainId)
+                    if(prior)addSessionActivity([{...prior,status:'failed'}])
+                }else if(scope)markApiLogTxFailed(txid,chain.symbol,scope.deviceId,scope.walletId)
+            }
+            notifyActivityChanged()
+            return rows.map(row=>row.txid&&failed.has(row.txid)?{...row,status:'failed' as const}:row)
+        }
         const source=getEvmRpcSource(chain)
         if(!source)throw Error('EVM confirmation RPC is not configured')
         const epoch=activitySessionEpoch,scope=getWalletDbScope()
@@ -9220,15 +9245,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			openExternalVolume: params => openExternalVolume(params),
 			openVolumeEncryptionSettings: () => openVolumeEncryptionSettings(),
 			passwordBankUnlock: async (params) => passwordBank.unlock(params?.create === true, undefined, params?.recoverLegacy === true),
-			passwordBankLock: async () => { passwordBank.lock(); return passwordBank.view() },
+			passwordBankLock: async () => { passwordBank.lock(); passwordClipboard.clear(); return passwordBank.view() },
 			passwordBankGenerate: async (params) => passwordBank.generate(params.count, params.ttlMinutes),
 			passwordBankAssign: async (params) => passwordBank.assign(params.origin, params.account, params.reviewDays),
 			passwordBankRehydrate: async (params) => passwordBank.rehydrate(params.id, params.ttlMinutes),
 			passwordBankReveal: async (params) => passwordBank.reveal(params.id),
 			passwordBankCopy: async (params) => {
-				const { password } = passwordBank.reveal(params.id)
-				Utils.clipboardWriteText(password)
-				if (Utils.clipboardReadText() !== password) throw new Error('Clipboard unavailable')
+				passwordClipboard.copy(passwordBank.reveal(params.id).password)
 			},
 			passwordBankChange: async (params) => passwordBank.change(params.id),
 			passwordBankImport: async (params) => passwordBank.unlock(false, params.json),
@@ -9661,6 +9684,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!engine.wallet) throw new Error('No device connected')
 				requireAddressBookClearsignFirmware()
 				if (engine.isPassphraseWallet) throw new Error('Address Book certification is unavailable in a passphrase session')
+				// A certificate is only used on the KeepKey that signed it (certificateForDevice).
+				const deviceId = engine.getDeviceState().deviceId
+				if (!deviceId) throw new Error('Wait for KeepKey Desktop to identify the connected KeepKey, then try again')
 				// The review dialog can drop contacts; it can never add one.
 				const contacts = selectCertificationContacts(vaultCertificationEntries(), allChainContactsSupported(), params ? params.only : undefined)
 				if (!contacts.length) throw new Error('Add at least one labeled contact on a supported network before certifying')
@@ -9686,7 +9712,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (publicKey.length !== 66 || signature.length !== 128) throw new Error('Device returned an invalid address-book attestation')
 				const certification: AddressBookCertification = {
 					version: 1, revision, contacts, root: built.root.toString('hex'),
-					publicKey, signature, certifiedAt: Date.now(), deviceId: engine.getDeviceState().deviceId || undefined,
+					publicKey, signature, certifiedAt: Date.now(), deviceId,
 				}
 				setSetting('addressbook_clearsign_certification', JSON.stringify(certification))
 				setSetting('addressbook_clearsign_revision', String(revision))
@@ -10456,7 +10482,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			getNfts: async (params) => nftView(params?.chainId),
 			scanNfts: async (params) => {
 				const ctx = nftContext(params?.chainId)
-				if (!ctx) throw new Error('Load this chain\'s balance first, then scan for NFTs')
+				if (!ctx) throw new Error(NFT_ERRORS.scanNeedsBalance)
 				await ensurePioneerQueryKeyRegistered()
 				const items = await gatewayScan(getPioneerApiBase(), getPioneerQueryKey(), ctx.networkId, ctx.owner, params?.force === true)
 				saveScan(ctx.db, ctx.deviceId, ctx.networkId, ctx.owner, items)
@@ -10472,11 +10498,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			addNft: async (params) => {
 				const ctx = nftContext(params?.chainId)
-				if (!ctx) throw new Error('Load this chain\'s balance first, then add an NFT')
+				if (!ctx) throw new Error(NFT_ERRORS.addNeedsBalance)
 				const parsed = parseNftId(ctx.networkId, String(params?.id || ''))
 				const name = String(params?.name || '').trim().slice(0, 100) || undefined
 				const link = String(params?.imageUrl || '').trim()
-				if (link && !/^https:\/\/\S+$/.test(link)) throw new Error('The link must start with https://')
+				if (link && !/^https:\/\/\S+$/.test(link)) throw new Error(NFT_ERRORS.link)
 				const card = { networkId: ctx.networkId, owner: ctx.owner, ...parsed, standard: ctx.networkId.startsWith('solana:') ? 'solana' : 'erc721', name, amount: '1', manual: true, manualImageUrl: link || undefined }
 				addManualNft(ctx.db, ctx.deviceId, card)
 				return nftView(params.chainId)
@@ -12797,6 +12823,7 @@ function cleanupAndQuit() {
 	localMoneroNode.shutdown()
 	// Zero the Studio provider key: the window (and its close effect) is going away.
 	try { providerKeySession.clear() } catch { /* nothing to zero */ }
+	try { passwordClipboard.clear() } catch { /* clipboard already gone */ }
 
 	// Force-exit safety net — if cleanup blocks (e.g. FFI busy-wait), exit anyway.
 	// stopEmulator() below disarms the emulator-owned watchdog.

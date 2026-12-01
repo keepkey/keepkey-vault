@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { addressToScriptPubKeyHex, buildUtxoTx, enforceDogeMinFee, selectUtxoCoins, witnessScriptPubKeyHex } from './utxo'
+import { addressToScriptPubKeyHex, buildUtxoTx, enforceDogeMinFee, estimateUtxoFee, selectUtxoCoins, witnessScriptPubKeyHex } from './utxo'
 import { changeDustLimit, foldDustChange, outputDustLimit } from './utxo-dust'
 import { describeDustError, dustErrorMessage, formatBaseUnits } from '../../shared/utxo-dust-errors'
 
@@ -316,13 +316,42 @@ describe('DOGE 1-DOGE minimum fee (audit v8 B1/B2)', () => {
 		expect(() => enforceDogeMinFee(outputs, 20_000, false)).toThrow(/minimum 1 DOGE/)
 		expect(outputs[0].value).toBe(500_000_000)
 	})
-	it('change pays first; MAX and swap deposits may shrink the spend', () => {
+	it('change pays first; only MAX may shrink the spend', () => {
 		const withChange = [spend(500_000_000), { value: 300_000_000 }]
 		expect(enforceDogeMinFee(withChange, 20_000, false)).toBe(100_000_000)
 		expect(withChange).toEqual([spend(500_000_000), { value: 200_020_000 }])
 		const max = [spend(500_000_000)]
 		expect(enforceDogeMinFee(max, 20_000, true)).toBe(100_000_000)
 		expect(max[0].value).toBe(400_020_000)
+	})
+})
+
+// Audit v9 V9-3: a swap deposit was cut by the fee when its change could not pay
+// the 1-DOGE minimum, so the router received less than the quoted amount.
+describe('DOGE swap deposit pays the quoted amount (audit v9 V9-3)', () => {
+	const DOGE = { id: 'dogecoin', coin: 'Dogecoin', symbol: 'DOGE', networkId: 'bip122:00000000001a91e3dace36e2be3bf030', decimals: 8, scriptType: 'p2pkh' } as any
+	const VAULT = 'DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L'
+	const dogeUtxo = (value: number, vout: number) => ({ ...legacyUtxo(value), vout, path: "m/44'/3'/0'/0/0" })
+	const request = { to: VAULT, amount: '100', memo: '=:ETH.ETH:0x000000000000000000000000000000000000dEaD', xpub: LEGACY_XPUB,
+		accountPath: [0x80000000 + 44, 0x80000000 + 3, 0x80000000], scriptTypeOverride: 'p2pkh' }
+	// 100.5 DOGE covers 100 + the rate fee, leaving ~0.5 DOGE change: less than the 1-DOGE floor needs.
+	const coins = () => [dogeUtxo(10_050_000_000, 0), dogeUtxo(500_000_000, 1)]
+
+	it('selects another coin instead of cutting the deposit', async () => {
+		const tx = await buildUtxoTx(pioneerWith(coins()), DOGE, { ...request, isSwapDeposit: true })
+		expect(tx.outputs.find((o: any) => o.address === VAULT)?.amount).toBe('10000000000')
+		expect(tx.inputs).toHaveLength(2)
+		expect(tx.fee).toBe('1')
+	})
+
+	it('refuses when the wallet cannot pay the deposit and the 1-DOGE fee', async () => {
+		const build = buildUtxoTx(pioneerWith([dogeUtxo(10_050_000_000, 0)]), DOGE, { ...request, isSwapDeposit: true })
+		await expect(build).rejects.toThrow(/minimum 1 DOGE/)
+	})
+
+	it('the estimate quotes the same 1-DOGE fee as the build', async () => {
+		const estimate = await estimateUtxoFee(pioneerWith(coins()), DOGE, request)
+		expect(estimate?.feeSat).toBe(100_000_000)
 	})
 })
 

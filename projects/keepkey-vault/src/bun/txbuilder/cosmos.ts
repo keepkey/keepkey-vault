@@ -27,7 +27,7 @@ const TAG = '[txbuilder:cosmos]'
 export function readCosmosBalance(resp: any, context: string): string {
   const raw = resp?.data?.balances?.[0]?.balance
   if (raw === undefined || raw === null || String(raw).trim() === '') {
-    throw new Error(`Unable to verify ${context} balance: the balance server returned no balance field`)
+    throw new Error(balanceErrorMessage('balanceUnverified', { context }))
   }
   return String(raw)
 }
@@ -274,10 +274,10 @@ export async function buildCosmosStakingTx(
 ) {
   const { validatorAddress, memo = '', fromAddress, type, isMax = false } = params
 
-  if (!validatorAddress) throw new Error('Validator address is required')
+  if (!validatorAddress) throw new Error(balanceErrorMessage('validatorRequired'))
   if (!isMax) {
     const amountNum = parseFloat(params.amount)
-    if (!amountNum || amountNum <= 0) throw new Error('Amount must be greater than zero')
+    if (!amountNum || amountNum <= 0) throw new Error(balanceErrorMessage('amountNotPositive'))
   }
 
   const denom = chain.denom || chain.symbol.toLowerCase()
@@ -307,10 +307,10 @@ export async function buildCosmosStakingTx(
   const spendable = await getCosmosSpendable(chain.id, fromAddress)
   const balance = spendable.get(denom) ?? 0n
   const feeBase = toBaseUnits(feeInDisplay, chain.decimals)
-  if (isMax && type === 'undelegate') throw new Error('Enter the delegated amount to undelegate')
+  if (isMax && type === 'undelegate') throw new Error(balanceErrorMessage('undelegateMax'))
   const baseAmount = isMax ? balance - maxFeeReserveBase(chain, BigInt(fee.amount[0]?.amount || '0'))
     : toBaseUnits(params.amount, chain.decimals)
-  if (baseAmount <= 0n) throw new Error('Amount must be greater than zero')
+  if (baseAmount <= 0n) throw new Error(balanceErrorMessage('amountNotPositive'))
   if (feeBase + (type === 'delegate' ? baseAmount : 0n) > balance) {
     throw new Error(balanceErrorMessage('staking', { symbol: chain.symbol }))
   }
@@ -370,12 +370,12 @@ export async function buildCosmosNameRegTx(
   const { name, years, fromAddress } = params
 
   if (chain.id !== 'thorchain' && chain.id !== 'mayachain') {
-    throw new Error(`Name registration not supported for chain: ${chain.id}`)
+    throw new Error(balanceErrorMessage('nameUnsupported', { chain: chain.id }))
   }
   if (!NAME_RE.test(name)) {
-    throw new Error('Invalid name: use 1-30 chars of a-z, A-Z, 0-9, +, _, -')
+    throw new Error(balanceErrorMessage('invalidName'))
   }
-  if (!Number.isInteger(years) || years < 1) throw new Error('years must be a positive integer')
+  if (!Number.isInteger(years) || years < 1) throw new Error(balanceErrorMessage('nameYears'))
 
   // 1. Live registration cost constants (base units) from Pioneer.
   console.log(`${TAG} Fetching name registration quote for ${chain.coin}...`)
@@ -389,7 +389,7 @@ export async function buildCosmosNameRegTx(
   const feePerBlock = BigInt(String(quote.feePerBlockBase))
   const blocksPerYear = BigInt(String(quote.blocksPerYear))
   const baseAmount = registerFee + feePerBlock * blocksPerYear * BigInt(years)
-  if (baseAmount <= 0n) throw new Error('Computed registration amount is zero')
+  if (baseAmount <= 0n) throw new Error(balanceErrorMessage('registrationZero'))
 
   // 2. Account info (account_number + sequence).
   console.log(`${TAG} Fetching account info for ${chain.coin} (name reg)...`)

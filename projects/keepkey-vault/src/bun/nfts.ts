@@ -9,7 +9,7 @@
  * Hide / mark safe / rename reuse the token tables with the key nftKey().
  */
 import type { Database } from 'bun:sqlite'
-import type { NftCard } from '../shared/nfts'
+import { NFT_ERRORS, type NftCard } from '../shared/nfts'
 export { nftKey, type NftCard } from '../shared/nfts'
 
 const SOLANA_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/
@@ -19,16 +19,16 @@ const EVM_NFT = /^0x[0-9a-fA-F]{40}:\d{1,78}$/
 export function parseNftId(networkId: string, raw: string): { id: string; contract?: string; tokenId?: string } {
 	const value = raw.trim()
 	if (networkId.startsWith('solana:')) {
-		if (!SOLANA_MINT.test(value)) throw new Error('Enter the NFT mint address')
+		if (!SOLANA_MINT.test(value)) throw new Error(NFT_ERRORS.mint)
 		return { id: value }
 	}
 	if (networkId.startsWith('eip155:')) {
 		const [contract, tokenId] = value.replace(/\s+/g, '').replace(/[#/]/, ':').split(':')
 		const id = `${contract?.toLowerCase()}:${tokenId}`
-		if (!EVM_NFT.test(id)) throw new Error('Enter the contract address and token id, as 0x…:123')
+		if (!EVM_NFT.test(id)) throw new Error(NFT_ERRORS.evmId)
 		return { id, contract: contract.toLowerCase(), tokenId }
 	}
-	throw new Error('NFTs are not supported on this network')
+	throw new Error(NFT_ERRORS.network)
 }
 
 export function initNftTables(db: Database): void {

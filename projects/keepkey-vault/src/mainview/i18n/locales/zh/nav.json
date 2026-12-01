@@ -17,5 +17,6 @@
 	"addresses": "地址",
 	"swap": "兑换",
 	"mobileApp": "移动应用",
-	"walletConnect": "WalletConnect"
+	"walletConnect": "WalletConnect",
+	"offlineBannerServer": "{{host}} 没有响应 — 您的互联网连接正常。设备、地址、接收和 PSBT 签名（将 PSBT 拖到这里）仍可使用；余额、历史记录和发送已暂停。"
 }

@@ -1343,6 +1343,8 @@ export interface SigningRequestInfo {
   /** The device shows tronCall from its own parse (7.17+: an approve of a
    *  table token, staking, votes), so no AdvancedMode. */
   tronCallShown?: boolean
+  /** TON: the comment of a transfer this computer matched to raw_tx. */
+  tonMemo?: string
   /**
    * Populated when a Solana transaction was received but clear-sign decoding
    * failed (malformed wire layout, unsupported message version, RPC outage,
@@ -2164,6 +2166,12 @@ export interface SwapAsset {
   contractAddress?: string // for ERC-20 tokens
 }
 
+/** A Solana deposit step from Relay's /quote body, as Relay ships it. */
+export interface RelaySolanaDeposit {
+  instructions: Array<{ programId: string; keys: Array<{ pubkey: string }>; data: string }>
+  addressLookupTableAddresses: string[]
+}
+
 /** Pre-built EVM transaction from relay/bridge integrations (no memo needed) */
 export interface RelayTxParams {
   to: string
@@ -2294,6 +2302,9 @@ export interface SwapQuote {
     /** Relay's own source transaction. Its deposit id can differ from the
      * status API requestId; bind the complete transaction instead. */
     deposit?: Pick<RelayTxParams, 'to' | 'data' | 'value' | 'chainId'> | null
+    /** Relay's own Solana deposit: the instructions the signed transaction
+     * must compile, and the lookup tables it may load accounts from. */
+    solanaDeposit?: RelaySolanaDeposit | null
   }
   /** Relay routes: the order's payout address, checked equal to the entered recipient. */
   relayOrderRecipient?: string
@@ -2673,6 +2684,7 @@ export interface SwapUiState {
    *  populated for ERC-20 source swaps so the UI can show "approval needed"
    *  vs "✓ already approved" without ambiguity. */
   previewBuild: {
+    resetApproveTx?: any
     approveTx?: any
     unsignedTx: any
     allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }

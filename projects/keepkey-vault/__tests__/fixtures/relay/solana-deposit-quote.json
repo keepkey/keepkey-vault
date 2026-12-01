@@ -1,0 +1,65 @@
+{
+  "_comment": "Live Relay /quote for 0.1 SOL (Solana) -> ETH (Ethereum), captured 2026-11-30 from api.relay.link with a throwaway sender key generated for the capture and a burn-address recipient. serializedTx is Relay's instructions compiled the way Pioneer's relay integration does (TransactionMessage.compileToV0Message, accounts inlined) with a fixed blockhash; serializedTxLookup is Pioneer's lookup-table fallback, against a fixture table holding two of the order's accounts.",
+  "raw": {
+    "requestId": "0x179609891708216b4dc57f86dd9953b266cb2f5685d2b799e2d0266c50c78bb6",
+    "details": {
+      "sender": "3Yk5iGGkCqXA4FzTCunjceBmEEeR3ve6doEmuuRBTkgA",
+      "recipient": "0x000000000000000000000000000000000000dEaD"
+    },
+    "steps": [
+      {
+        "id": "deposit",
+        "kind": "transaction",
+        "requestId": "0x179609891708216b4dc57f86dd9953b266cb2f5685d2b799e2d0266c50c78bb6",
+        "items": [
+          {
+            "data": {
+              "instructions": [
+                {
+                  "keys": [
+                    {
+                      "pubkey": "Dodg2HifwU8rmaVVyMyUZDGTRbqAJTyVYxXPwcbNpBKc",
+                      "isSigner": false,
+                      "isWritable": false
+                    },
+                    {
+                      "pubkey": "3Yk5iGGkCqXA4FzTCunjceBmEEeR3ve6doEmuuRBTkgA",
+                      "isSigner": true,
+                      "isWritable": true
+                    },
+                    {
+                      "pubkey": "3Yk5iGGkCqXA4FzTCunjceBmEEeR3ve6doEmuuRBTkgA",
+                      "isSigner": false,
+                      "isWritable": false
+                    },
+                    {
+                      "pubkey": "7uTT8Xi5RWXzy7h9XL244GRgEycDYDhLjr3ZyNdXi8pZ",
+                      "isSigner": false,
+                      "isWritable": true
+                    },
+                    {
+                      "pubkey": "11111111111111111111111111111111",
+                      "isSigner": false,
+                      "isWritable": false
+                    }
+                  ],
+                  "programId": "99vQwtBwYtrqqD9YSXbdum3KBdxPAVxYTaQ3cfnJSrN2",
+                  "data": "0d9e0ddf5fd51c0600e1f505000000005514e6fa7d9df81fb6248aa24cc0b3e21323457d8208cfe3458d11c639a1f9ed"
+                }
+              ],
+              "addressLookupTableAddresses": [
+                "Hm9fUgcn7qwDaiNTFiGh6pNtVATgnaRcmK6Bbx6EMZfP"
+              ]
+            },
+            "check": {
+              "endpoint": "/intents/status?requestId=0x179609891708216b4dc57f86dd9953b266cb2f5685d2b799e2d0266c50c78bb6",
+              "method": "GET"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "serializedTx": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQADBSXZF05DmOVmg/CiaTQb/zMbNiwvRLRn7tRuwyBthnybZpY7N+WB3BSg9XPu7ejlSiV9g9CCxUqyCMv/0dwqcMp5Jok3js1R2AQG6wyqO2J5W+sQtsXclrwuDfA8v+4av74+bShdLuljNRtt7rCh6WyIFDXM1FCyZF8kzCeWC+5HAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADjMtr5L6vs6LY/96RABeX9/Zr6FYdWthxalfkEs7jQgQECBQMAAAEEMA2eDd9f1RwGAOH1BQAAAABVFOb6fZ34H7YkiqJMwLPiEyNFfYIIz+NFjRHGOaH57QA=",
+  "serializedTxLookup": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQACAyXZF05DmOVmg/CiaTQb/zMbNiwvRLRn7tRuwyBthnybeSaJN47NUdgEBusMqjtieVvrELbF3Ja8Lg3wPL/uGr8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOMy2vkvq+zotj/3pEAF5f39mvoVh1a2HFqV+QSzuNCBAQEFBAAAAwIwDZ4N31/VHAYA4fUFAAAAAFUU5vp9nfgftiSKokzAs+ITI0V9ggjP40WNEcY5ofntAfkKV5fSnVbYTQHA0Lrj+cWMRpdO65XKDk/VJ/rh/+8CAQABAQ=="
+}

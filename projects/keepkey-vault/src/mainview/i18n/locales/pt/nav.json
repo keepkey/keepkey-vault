@@ -38,6 +38,7 @@
 	"importWatchOnlyHint": "Arquivo de carteira Electrum ou xpub / ypub / zpub",
 	"offlineBannerAirplane": "Modo offline ativado — sem rede. Dispositivo, endereços, recebimento e assinatura de PSBT (solte um PSBT aqui) funcionam; saldos, histórico e envios estão pausados.",
 	"offlineBannerNoNet": "Sem rede — o KeepKey Desktop está offline. Dispositivo, endereços, recebimento e assinatura de PSBT (solte um PSBT aqui) continuam funcionando; saldos, histórico e envios estão pausados.",
+	"offlineBannerServer": "{{host}} não está respondendo — sua conexão com a internet funciona. Dispositivo, endereços, recebimento e assinatura de PSBT (solte um PSBT aqui) continuam funcionando; saldos, histórico e envios estão pausados.",
 	"offlineHint": "Sem rede — o KeepKey Desktop está offline. Dispositivo, endereços e assinatura continuam funcionando.",
 	"offline": "Offline",
 	"deviceErrorInUse": "Outro app está usando sua KeepKey",

@@ -206,7 +206,21 @@ describe('proof delivery shares the signer lock', () => {
       else expect(await signing).toEqual({ signature: 'unchanged' })
       expect(calls.filter(n => n === Messages.MessageType.MESSAGETYPE_ETHEREUMTXMETADATA)).toHaveLength(proofs)
     }
-    expect(certificateForDevice(certificate(), 'any-device')).toBeDefined()
+  })
+  test('a certificate that names no KeepKey is skipped, so another device never blocks the send (Audit v9 S4)', async () => {
+    expect(certificateForDevice(certificate(), 'any-device')).toBeUndefined()
+    expect(certificateForDevice({ ...certificate(), deviceId: 'device-a' }, null)).toBeUndefined()
+    expect(certificateForDevice({ ...certificate(), deviceId: 'device-a' }, undefined)).toBeUndefined()
+    const { wallet, calls } = walletFixture(2)
+    installNativeContactProof(wallet, () => ({ enabled: true, passphrase: false, capabilities: [32], certificate: certificateForDevice(certificate(), 'device-b') }))
+    expect(await wallet.cosmosSignTx({ to_address: 'cosmos1CaseSensitive' })).toEqual({ signature: 'unchanged' })
+    expect(calls).not.toContain(Messages.MessageType.MESSAGETYPE_ETHEREUMTXMETADATA)
+  })
+  test('Desktop refuses to certify before it knows which KeepKey is connected', () => {
+    const index = require('fs').readFileSync(new URL('./index.ts', import.meta.url), 'utf8') as string
+    const certify = index.slice(index.indexOf('certifyAddressBook: async'), index.indexOf('clearsignAttestorSign(new Uint8Array(built.payload))'))
+    expect(certify).toMatch(/const deviceId = engine\.getDeviceState\(\)\.deviceId\s*\n\s*if \(!deviceId\) throw/)
+    expect(index).toContain('publicKey, signature, certifiedAt: Date.now(), deviceId,')
   })
   test('hidden sessions do not preload saved contacts', async () => {
     const { wallet, calls } = walletFixture()

@@ -156,3 +156,20 @@ describe('balance-server paths out of range', () => {
 		expect(change.addressNList).toEqual([0x80000000 + 86, 0x80000000, 0x80000000, 1, 5])
 	})
 })
+
+// Audit v9 V9-11: coinselect sizes its change output as 34 bytes (P2PKH), but a
+// BIP86 account's change is P2TR (43 vB), so the fee ran 9 vB short of the rate.
+describe('Taproot change is sized as P2TR', () => {
+	it('pays the full rate for a 1-in P2TR, P2WPKH recipient + P2TR change tx (142 vB)', async () => {
+		const tx = await buildUtxoTx(pioneerWith([taprootUtxo()]), BITCOIN, {
+			to: TO,
+			amount: '0.001',
+			xpub: TAPROOT_XPUB,
+			accountPath: TAPROOT_ACCOUNT_PATH,
+			scriptTypeOverride: 'p2tr',
+			satPerVByte: 10,
+		})
+		expect(tx.outputs.find((o: any) => o.isChange)?.scriptType).toBe('p2tr')
+		expect(tx.fee).toBe(String(1420 / 1e8))
+	})
+})

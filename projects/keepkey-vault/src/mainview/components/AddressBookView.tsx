@@ -208,7 +208,7 @@ export function AddressBookView() {
         </Button>}
         {clearSignEnabled && clearSignSupported && <Button size="sm" variant="outline" borderColor="var(--teal)" color="var(--teal)" borderRadius="10px" px="3" h="34px"
                 onClick={reviewCertify} disabled={certifying || !clearSignSupported || certifyUnsupported}
-                title={certifyUnsupported ? "This firmware build cannot certify contacts" : undefined}>{certifying ? uiText("Review on device…") : uiText("Certify contacts")}</Button>}
+                title={certifyUnsupported ? uiText("This firmware build cannot certify contacts") : undefined}>{certifying ? uiText("Review on device…") : uiText("Certify contacts")}</Button>}
         <Button size="sm" variant="outline" borderColor="var(--gold)" color="var(--gold)" borderRadius="10px" px="3" h="34px"
                 _hover={{ bg: "rgba(233,196,106,0.10)" }} onClick={() => setAddOpen(true)} flexShrink={0} title={t("addAddressHint", { defaultValue: "Add an address to your Address Book" })}>
           <Flex align="center" gap="1.5">
@@ -437,7 +437,7 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
           <Text fontSize="11px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all" lineHeight="1.4">
             {entry.address}
           </Text>
-          {isVault && <Text fontSize="10px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all">{uiText("Vault ·")}{" "}{entry.networkId} · {entry.vault!.threshold}{" "}{uiText("of")}{" "}{entry.vault!.cosigners.length}{" "}{uiText("cosigners")}{!entry.vault!.receiveEnabled ? ` · ${entry.vault!.fundingBlockedReason || 'Not deployed'} · do not fund` : ''}</Text>}
+          {isVault && <Text fontSize="10px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all">{uiText("Vault ·")}{" "}{chain?.coin || evmChainLabel(entry.networkId.split(":")[1])?.name || entry.networkId} · {entry.vault!.threshold}{" "}{uiText("of")}{" "}{entry.vault!.cosigners.length}{" "}{uiText("cosigners")}{!entry.vault!.receiveEnabled && <> · {entry.vault!.fundingBlockedReason ? uiText(entry.vault!.fundingBlockedReason) : uiText("Not deployed")} · {uiText("do not fund")}</>}</Text>}
           {!isOwn && entry.savedAt && (
             <Text fontSize="10px" color="var(--text-3)">
               {t("addedOn", { defaultValue: "Added {{date}}", date: new Date(entry.savedAt).toLocaleDateString(getDateLocale()) })}

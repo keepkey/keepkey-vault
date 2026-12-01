@@ -22,7 +22,7 @@ import { canonicalTronAddress, decodeTronTransfer } from '../tron-preview'
 import { getPioneerApiBase } from '../pioneer'
 import { ARBITRUM_ONE_RPC } from '../evm-rpc'
 import { broadcastHttpRejectionReason, broadcastRejectionReason } from './broadcast-error'
-import { assertTronEnergyAffordable } from './tron-energy'
+import { assertTronFeeAffordable, tronTrc20BurnSun, tronTxBandwidthBytes } from './tron-energy'
 import { balanceErrorMessage } from '../../shared/send-balance-errors'
 
 /** BTC mainnet — the only UTXO chain that broadcasts via a self-host node. */
@@ -115,7 +115,7 @@ export function assertTronPayload(rawHex: string, expected: {
 // each user IP at 3 rps, which a single TRC-20 build preview exceeds. TronGrid
 // direct stays as the fallback for a Pioneer that is down or predates the route.
 // The response is verified before signing either way (assertTronPayload).
-async function tronWalletFetch(method: string, body: unknown = {}): Promise<Response> {
+export async function tronWalletFetch(method: string, body: unknown = {}): Promise<Response> {
   const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
   try {
     const resp = await fetch(`${getPioneerApiBase()}/api/v1/tron/wallet/${method}`, { ...init, signal: AbortSignal.timeout(15_000) })
@@ -521,43 +521,46 @@ export async function buildTx(
         // Estimate the REAL fee for display — showing the 100 TRX ceiling as
         // "the fee" would 4-10x overstate a typical transfer. Simulate the
         // call for its energy cost and price it at the chain's getEnergyFee.
+        // The balance, resources and chain prices are required: without them
+        // the TRX-affordability check below cannot run, so the build stops.
+        const [sim, chainParams, balanceSun, resources] = await Promise.all([
+          tronWalletFetch('triggerconstantcontract', {
+            owner_address: params.fromAddress,
+            contract_address: tokenContractFromCaip,
+            function_selector: 'transfer(address,uint256)',
+            parameter,
+            visible: true,
+          }).then(r => r.json() as any).catch((e: any) => {
+            console.warn(`[buildTx] TRON energy simulation failed, counting the whole fee_limit: ${e.message}`)
+            return undefined
+          }),
+          tronWalletFetch('getchainparameters').then(r => r.json() as any),
+          fetchTronNativeBalanceSun(params.fromAddress),
+          tronWalletFetch('getaccountresource', { address: params.fromAddress, visible: true }).then(r => r.json() as any),
+        ]).catch((e: any) => { throw new Error(`Cannot verify TRX balance for the energy fee: ${e.message}`) })
+        const chainParam = (key: string) => Number(chainParams?.chainParameter?.find((p: any) => p.key === key)?.value)
+        // energy_penalty is the dynamic-energy surcharge on hot contracts
+        // (USDT is always over getDynamicEnergyThreshold) — it's what made
+        // the real cost exceed energy_used × price. It moves every
+        // maintenance cycle, so this is an estimate, not a quote.
+        const energyUsed = Number(sim?.energy_used) + (Number(sim?.energy_penalty) || 0)
+        const energyPriceSun = chainParam('getEnergyFee')
         let energyEstimate: { used: number; priceSun: number } | undefined
         let displayFeeTrx = String(FEE_LIMIT_SUN / 1_000_000) // ponytail: fallback = ceiling (upper bound, honest as "max fee")
-        try {
-          const [simResp, chainParamsResp] = await Promise.all([
-            tronWalletFetch('triggerconstantcontract', {
-              owner_address: params.fromAddress,
-              contract_address: tokenContractFromCaip,
-              function_selector: 'transfer(address,uint256)',
-              parameter,
-              visible: true,
-            }),
-            tronWalletFetch('getchainparameters'),
-          ])
-          const sim = await simResp.json() as any
-          const chainParams = await chainParamsResp.json() as any
-          // energy_penalty is the dynamic-energy surcharge on hot contracts
-          // (USDT is always over getDynamicEnergyThreshold) — it's what made
-          // the real cost exceed energy_used × price. It moves every
-          // maintenance cycle, so this is an estimate, not a quote.
-          const energyUsed = Number(sim?.energy_used) + (Number(sim?.energy_penalty) || 0)
-          const energyPriceSun = Number(chainParams?.chainParameter?.find((p: any) => p.key === 'getEnergyFee')?.value)
-          if (energyUsed > 0 && energyPriceSun > 0) {
-            displayFeeTrx = String(Math.min(energyUsed * energyPriceSun, FEE_LIMIT_SUN) / 1_000_000)
-            energyEstimate = { used: energyUsed, priceSun: energyPriceSun }
-          }
-        } catch (e: any) {
-          console.warn(`[buildTx] TRON fee estimate failed, displaying fee_limit: ${e.message}`)
+        if (energyUsed > 0 && energyPriceSun > 0) {
+          displayFeeTrx = String(Math.min(energyUsed * energyPriceSun, FEE_LIMIT_SUN) / 1_000_000)
+          energyEstimate = { used: energyUsed, priceSun: energyPriceSun }
         }
-        // Refuse before signing when the energy burn would exceed the TRX balance.
-        if (energyEstimate) {
-          const [balanceSun, resources] = await Promise.all([
-            fetchTronNativeBalanceSun(params.fromAddress),
-            tronWalletFetch('getaccountresource', { address: params.fromAddress, visible: true }).then(r => r.json() as any),
-          ]).catch((e: any) => { throw new Error(`Cannot verify TRX balance for the energy fee: ${e.message}`) })
-          const energyAvailable = (Number(resources?.EnergyLimit) || 0) - (Number(resources?.EnergyUsed) || 0)
-          assertTronEnergyAffordable(energyEstimate.used, energyEstimate.priceSun, energyAvailable, balanceSun)
-        }
+        // Refuse before signing when the possible burn (energy with a margin,
+        // or the whole fee_limit without an estimate, plus bandwidth) exceeds
+        // the TRX balance: a short account reverts and still burns its TRX.
+        assertTronFeeAffordable(tronTrc20BurnSun({
+          estimate: energyEstimate,
+          feeLimitSun: FEE_LIMIT_SUN,
+          txBytes: tronTxBandwidthBytes(tronGridTx.raw_data_hex),
+          bytePriceSun: chainParam('getTransactionFee'),
+          resources,
+        }), balanceSun)
 
         // Firmware 7.15+ parses TriggerSmartContract directly from raw_data,
         // including the TRC-20 recipient, uint256 amount, owner, fee limit, and

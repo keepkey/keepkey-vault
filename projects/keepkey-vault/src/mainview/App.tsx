@@ -170,7 +170,7 @@ function App() {
 	const [nodeDialogOpen, setNodeDialogOpen] = useState(false)
 	// Skip the reachability probe when airplane mode is on — we already know we're
 	// offline and must make zero network calls.
-	const online = useOnline(!offlineModeSetting)
+	const { online, unreachableServer } = useOnline(!offlineModeSetting)
 	// Self-host node status for the bottom bar (skip while offline — no point probing).
 	const nodeStatus = useBtcNodeStatus(btcNodeEnabledSetting && !(offlineModeSetting || !online))
 	const [pendingAppUrl, setPendingAppUrl] = useState<string | null>(null)
@@ -1305,7 +1305,7 @@ function App() {
 
 	return (
 		<>{resizeHandles}{updateBanner}{incomingTxToast}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-			{offline && <OfflineBanner airplane={offlineModeSetting} />}
+			{offline && <OfflineBanner airplane={offlineModeSetting} unreachableServer={unreachableServer} />}
 			{showNodeBar && nodeStatus && <NodeStatusBar status={nodeStatus} />}
 			{nodeDialogOpen && <NodeConnectedDialog onClose={() => setNodeDialogOpen(false)} />}
 			{networkPickerOpen && (
@@ -1351,6 +1351,7 @@ function App() {
 					passphraseActive={deviceState.isHiddenWallet}
 					isBitcoinOnly={splashBitcoinOnly}
 					offline={offline}
+					unreachableServer={unreachableServer}
 					onExitToDeviceSelect={deviceState.isEmulator ? () => { rpcRequest("emulatorStop").catch(() => {}) } : undefined}
 					connectedDeviceId={deviceState.deviceId || null}
 					watchingDeviceId={null}

@@ -165,6 +165,7 @@
   "zcashPrivateScanNeeded": "Ainda não escaneado. Seu saldo blindado pode estar incompleto.",
   "zcashPrivatePending": "+ {{amount}} ZEC pendente / aguardando confirmações",
   "zcashSeparateSync": "A atualização transparente não escaneia pagamentos blindados.",
+  "zcashShield": "Blindar",
   "zcashShieldGuide": "Como blindar, desblindar e sincronizar",
   "zcashPrivacySettings": "Configurações de privacidade",
   "zcashTransparentOnly": "Somente saldo transparente",

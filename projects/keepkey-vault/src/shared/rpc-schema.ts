@@ -438,8 +438,10 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       executeSwap: { params: ExecuteSwapParams; response: SwapResult }
       /** Build the unsigned swap tx(s) without signing — used to surface the
        *  hdwallet payload on the Confirm Quote screen for auditing. Returns
-       *  `approveTx` only when an ERC-20 allowance bump is required. */
+       *  `approveTx` only when an ERC-20 allowance bump is required, and
+       *  `resetApproveTx` (approve 0, signed first) when a smaller allowance is left over. */
       previewSwapBuild: { params: ExecuteSwapParams; response: {
+        resetApproveTx?: any
         approveTx?: any
         unsignedTx: any
         allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }
@@ -625,7 +627,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       applyUpdate: { params: void; response: void }
       getUpdateInfo: { params: void; response: UpdateInfo | null }
       getAppVersion: { params: void; response: { version: string; channel: string } }
-      pingPioneer: { params: void; response: { online: boolean } }
+      pingPioneer: { params: void; response: { online: boolean; host?: string; networkUp?: boolean } }
       // ── REST API UI-active gate ────────────────────────────────
       // Frontend signals whether the Vault UI window is open so the REST API
       // (port 1646) won't serve pubkeys/addresses to 3rd-party apps unless

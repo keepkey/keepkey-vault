@@ -87,6 +87,10 @@ const FIXED_ROUTES = [
   '/solana/sign-offchain-message',
   // headless swap execute (BEX) — now routed through the same approval overlay
   '/api/v2/swap/execute',
+  // Zcash shielded send / deshield / shield (Audit v9 V9-2)
+  '/api/zcash/shielded/send',
+  '/api/zcash/shielded/deshield',
+  '/api/zcash/shielded/shield',
 ]
 
 describe('previously-headless sign routes are in SIGNING_ROUTES', () => {

@@ -457,7 +457,8 @@ export function hiveMessageShown(bytes: Buffer): boolean {
  */
 export function observeSigningInfo(info: SigningRequestInfo, msgs?: unknown): ClearSignObservationDraft | undefined {
   const route = String(info.method || '')
-  const chain = CHAIN_BY_ROUTE[route.split('/')[1]]
+  // The REST shielded send / shield / deshield routes live under /api/zcash/.
+  const chain = route.startsWith('/api/zcash/') ? 'Zcash' : CHAIN_BY_ROUTE[route.split('/')[1]]
   if (!chain) return undefined
   const body = info.rawRequestBody as any
   if (MESSAGE_ROUTE.test(route)) {

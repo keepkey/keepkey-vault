@@ -25,10 +25,10 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
-const calls: Array<{ method: string; timeout?: number; pending: ReturnType<typeof deferred> }> = []
+const calls: Array<{ method: string; timeout?: number; isCurrent?: () => boolean; pending: ReturnType<typeof deferred> }> = []
 const SIGNERS = ['cosmosSignTx', 'thorchainSignTx']
-mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: string, _params: any, timeout?: number) => {
-  calls.push({ method, timeout, pending: deferred() })
+mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: string, _params: any, timeout?: number, isCurrent?: () => boolean) => {
+  calls.push({ method, timeout, isCurrent, pending: deferred() })
   if (method === 'getStakingPositions') return []
   if (method === 'getNameQuote') return { registerFeeBase: '1000000000', feePerBlockBase: '2', blocksPerYear: 5256000, currentBlockHeight: 1 }
   if (method === 'lookupName') return { found: false, name: 'fixture' }
@@ -78,6 +78,20 @@ const waitAndCancel = async (signer: string) => {
   expect(text()).toContain('KeepKey request cancelled'); expect(text()).not.toContain('waitingForDevice')
   expect(button('sign').disabled).toBe(false)
 }
+// S5: closing the dialog (backdrop) or leaving the panel while signing ends the
+// wait and cancels the device prompt, so no prompt outlives the screen.
+const signAndLeave = async (signer: string, leave: () => Promise<void>) => {
+  await click('sign')
+  const sign = calls.at(-1)!
+  expect(sign.method).toBe(signer); expect(sign.isCurrent?.()).toBe(true)
+  await leave(); await settle()
+  expect(sign.isCurrent?.()).toBe(false)
+  expect(calls.slice(calls.indexOf(sign)).some(call => call.method === 'cancelForegroundDeviceOperation')).toBe(true)
+}
+const backdrop = async (title: string) => {
+  const heading = [...container.querySelectorAll('span')].find(node => node.textContent === title)!
+  await act(async () => heading.parentElement!.previousElementSibling!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })))
+}
 const summary: Record<string, boolean> = {}
 
 const cosmos = CHAINS.find(c => c.id === 'cosmos')!
@@ -87,6 +101,8 @@ await setInput('input[placeholder="cosmosvaloper..."]', 'cosmosvaloper1fixture')
 await setInput('input[placeholder="0.00"]', '1')
 await click('build')
 await waitAndCancel('cosmosSignTx')
+await signAndLeave('cosmosSignTx', () => backdrop('delegateTitle'))
+expect(text()).not.toContain('delegateTitle')
 summary.staking = true
 await unmount()
 
@@ -96,8 +112,8 @@ await setInput('input[placeholder="namePlaceholder"]', 'fixture')
 await settle(450) // past the availability lookup debounce
 await click('registerButton')
 await waitAndCancel('thorchainSignTx')
+await signAndLeave('thorchainSignTx', unmount)
 summary.names = true
-await unmount()
 
 console.log(JSON.stringify(summary))
 process.exit(0)
