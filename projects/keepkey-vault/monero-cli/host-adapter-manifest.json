@@ -170,6 +170,59 @@
         ],
         "ciRun": "https://github.com/keepkey/keepkey-vault/actions/runs/45925971574"
       }
+    },
+    "linux-x64": {
+      "filename": "monero-host-adapter",
+      "sha256": "d0a207eb15f5a788a9750a98997edd529b637fde9f65d601f6f715adf929d30e",
+      "size": 13551744,
+      "dependencies": [
+        "ld-linux-x86-64.so.2",
+        "libc.so.6",
+        "libm.so.6"
+      ],
+      "qualification": {
+        "compiler": "gcc (Ubuntu 11.4.0-1ubuntu1~22.04.3) 11.4.0",
+        "glibc": "ldd (Ubuntu GLIBC 2.35-0ubuntu3.18) 2.35",
+        "glibcMax": "2.34",
+        "image": "ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb",
+        "debPackages": [
+          "binutils 2.38-4ubuntu2.14",
+          "cmake 3.22.1-1ubuntu1.22.04.2",
+          "g++-11 11.4.0-1ubuntu1~22.04.3",
+          "gcc-11 11.4.0-1ubuntu1~22.04.3",
+          "libc6-dev 2.35-0ubuntu3.18",
+          "libstdc++-11-dev 11.4.0-1ubuntu1~22.04.3",
+          "make 4.3-4.1build1",
+          "perl 5.34.0-3ubuntu1.10"
+        ],
+        "droppedLinkInputs": [
+          "-lbsd",
+          "/usr/lib/x86_64-linux-gnu/libgssapi_krb5.so",
+          "/usr/lib/x86_64-linux-gnu/libmd.so",
+          "/usr/lib/x86_64-linux-gnu/libnorm.so",
+          "/usr/lib/x86_64-linux-gnu/libpgm.so",
+          "/usr/lib/x86_64-linux-gnu/libprotokit.a",
+          "/usr/lib/x86_64-linux-gnu/librt.a",
+          "/usr/lib/x86_64-linux-gnu/libsodium.so",
+          "/usr/lib/x86_64-linux-gnu/libunbound.so",
+          "/usr/lib/x86_64-linux-gnu/libzmq.so"
+        ],
+        "abortingStubsAvailable": [
+          "ub_ctx_add_ta",
+          "ub_ctx_async",
+          "ub_ctx_create",
+          "ub_ctx_delete",
+          "ub_ctx_hosts",
+          "ub_ctx_resolvconf",
+          "ub_ctx_set_fwd",
+          "ub_ctx_set_option",
+          "ub_ctx_zone_add",
+          "ub_resolve",
+          "ub_resolve_free",
+          "ub_strerror"
+        ],
+        "reproducedBy": "two independent builds of scripts/build-monero-native-linux.sh in the pinned image, byte-identical; CI monero-native-linux-x64 must match"
+      }
     }
   },
   "qualification": {
