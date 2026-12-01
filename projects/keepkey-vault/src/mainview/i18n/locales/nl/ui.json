@@ -685,5 +685,7 @@
   "m6b18f2b1": "Je kunt de koppeling verbreken",
   "m933b9849": "Je controleert ze hier één voor één en bevestigt ze op het apparaat.",
   "m82879cd7": "Je herstelzin verlaat de KeepKey nooit.",
-  "me76958ec": "Goedkeuring terugzetten naar 0 (eerst ondertekend)"
+  "me76958ec": "Goedkeuring terugzetten naar 0 (eerst ondertekend)",
+  "m7bc73577": "Te veel gekoppelde apps",
+  "mf03910ab": "Verwijder ongebruikte apps in KeepKey Desktop → Instellingen → Gekoppelde apps en vraag {{app}} daarna opnieuw te verbinden."
 }

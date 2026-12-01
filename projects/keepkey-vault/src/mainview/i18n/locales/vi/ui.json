@@ -695,5 +695,7 @@
   "m6b18f2b1": "Bạn có thể ngắt kết nối",
   "m933b9849": "Bạn xem từng chữ ký ở đây và xác nhận trên thiết bị.",
   "m82879cd7": "Cụm từ khôi phục không bao giờ rời KeepKey.",
-  "me76958ec": "Đặt lại phê duyệt về 0 (ký trước)"
+  "me76958ec": "Đặt lại phê duyệt về 0 (ký trước)",
+  "m7bc73577": "Quá nhiều ứng dụng đã ghép nối",
+  "mf03910ab": "Xóa các ứng dụng không dùng trong KeepKey Desktop → Cài đặt → Ứng dụng đã ghép nối, rồi yêu cầu {{app}} kết nối lại."
 }

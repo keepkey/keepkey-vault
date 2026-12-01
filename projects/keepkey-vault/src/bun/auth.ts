@@ -1,4 +1,5 @@
-import { getStoredPairings, storePairing, removePairing, clearPairings, touchPairing } from './db'
+import { createHash } from 'node:crypto'
+import { getStoredPairings, storePairing, removePairing, touchPairing, storeRevokedPairing, getRevokedPairing } from './db'
 import type { PairedAppInfo } from '../shared/types'
 
 /** HTTP-aware error with status code — caught by rest-api error handler.
@@ -22,7 +23,7 @@ export interface PairingInfo {
   addedOn?: number
   /** Stable per-install id; preferred over (name,url,imageUrl) for identity. */
   clientId?: string
-  /** Last successful auth — drives LRU eviction + sliding-TTL expiry. */
+  /** Last successful auth (shown to the user; never expires a key). */
   lastUsedOn?: number
   /** Request Origin captured by the server at pair time ('' = sent no Origin, a
    *  local app). Undefined only for pairings made before origins were stored. */
@@ -32,6 +33,8 @@ export interface PairingInfo {
 interface PairedClient {
   apiKey: string
   info: PairingInfo
+  /** When lastUsedOn was last written to the DB (recency write throttle). */
+  persistedOn?: number
 }
 
 /** Result of an approved pairing. `reused` = an existing live key for the same
@@ -41,10 +44,10 @@ export interface PairResult {
   reused: boolean
 }
 
-const MAX_KEYS = 20
-/** API key TTL: keys idle longer than this expire. Measured against last use
- *  (sliding expiry), so an actively-used key never ages out. */
-const KEY_TTL_MS = 30 * 24 * 60 * 60 * 1000
+/** A key the user approved is valid until the user (or the app) removes it:
+ *  no idle expiry, no eviction. At this many pairings a NEW app is refused. */
+export const MAX_PAIRED_APPS = 200
+export const TOO_MANY_PAIRED_APPS = 'Too many paired apps — remove unused ones in KeepKey Desktop → Settings → Paired Apps'
 /** Pending-pair auto-reject window. Matches the SDK's POST /auth/pair timeout
  *  (SIGNING_TIMEOUT_MS = 600s) so a slow-to-approve user isn't dropped while
  *  the client is still waiting. */
@@ -53,11 +56,18 @@ const PAIR_TIMEOUT_MS = 600_000
  *  every request. In-memory recency is always current; the DB lags by ≤1h. */
 const RECENCY_PERSIST_MS = 60 * 60 * 1000
 
+/** Log tag for a key: a sha256 prefix, never the key. */
+const keyHash = (apiKey: string) => createHash('sha256').update(apiKey).digest('hex')
+const keyTag = (apiKey: string) => `sha256:${keyHash(apiKey).slice(0, 8)}`
+const utcMinute = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
+
 /** Identity key for dedup: a clientId is authoritative; otherwise fall back to
  *  the (name,url,imageUrl) triple the client self-reports. */
 function identityKey(info: PairingInfo): string {
-  // The origin is part of identity: the same name from another origin never gets the existing key.
-  const origin = info.origin === undefined ? 'unknown' : `o:${info.origin}`
+  // A browser origin is part of identity: the same name from another origin never
+  // gets the existing key. No origin recorded (pairings made before origins were
+  // stored) and '' (a non-browser caller) are the same local identity.
+  const origin = info.origin ? `o:${info.origin}` : 'local'
   if (info.clientId) return `cid:${info.clientId}\0${origin}`
   return `app:${info.name}\0${info.url}\0${info.imageUrl}\0${origin}`
 }
@@ -72,48 +82,50 @@ export class AuthStore {
     this.reloadPairings()
   }
 
-  /** Reload persisted pairings from DB. Safe to call multiple times.
-   *  Collapses duplicate rows for the same identity (keeping the most recently
-   *  used / added), so historical churn doesn't leave the list unbounded. */
+  /** Reload persisted pairings from DB. Safe to call multiple times. Every row
+   *  is kept: duplicates for one identity are harmless, and deleting one would
+   *  revoke a key some client may still hold. Legacy rows without timestamps get
+   *  them here; they stay valid. */
   reloadPairings() {
     try {
       const stored = getStoredPairings()
-      // One-time dedup sweep: group by identity, keep the freshest, drop the rest.
-      const best = new Map<string, PairedAppInfo>()
-      const recency = (r: PairedAppInfo) => Math.max(r.lastUsedOn ?? 0, r.addedOn ?? 0)
+      const now = Date.now()
       for (const row of stored) {
-        const id = identityKey(row)
-        const prev = best.get(id)
-        if (!prev || recency(row) > recency(prev)) best.set(id, row)
-      }
-      const keep = new Set([...best.values()].map(r => r.apiKey))
-      for (const row of stored) {
-        if (!keep.has(row.apiKey)) { removePairing(row.apiKey); continue }
-        if (!this.keys.has(row.apiKey)) {
-          this.keys.set(row.apiKey, {
-            apiKey: row.apiKey,
-            info: { name: row.name, url: row.url, imageUrl: row.imageUrl, addedOn: row.addedOn, clientId: row.clientId, lastUsedOn: row.lastUsedOn, origin: row.origin },
-          })
+        if (this.keys.has(row.apiKey)) continue
+        const info: PairingInfo = { name: row.name, url: row.url, imageUrl: row.imageUrl, addedOn: row.addedOn, clientId: row.clientId, lastUsedOn: row.lastUsedOn, origin: row.origin }
+        const client: PairedClient = { apiKey: row.apiKey, info, persistedOn: row.lastUsedOn }
+        if (!info.addedOn || !info.lastUsedOn) {
+          info.addedOn ||= now
+          info.lastUsedOn ||= info.addedOn
+          this.persistPairing(client)
         }
+        this.keys.set(row.apiKey, client)
       }
-      const dropped = stored.length - keep.size
-      if (stored.length) console.log(`[auth] Loaded ${keep.size} persisted pairings${dropped ? ` (collapsed ${dropped} duplicate(s))` : ''}`)
+      if (stored.length) console.log(`[auth] Loaded ${stored.length} persisted pairings`)
     } catch {
       // Expected before DB init — silent
     }
   }
 
-  /** Find a live (non-expired) pairing matching this identity, if any. */
-  private findLiveByIdentity(info: PairingInfo): PairedClient | null {
-    const id = identityKey(info)
-    const now = Date.now()
-    for (const entry of this.keys.values()) {
-      if (identityKey(entry.info) !== id) continue
-      const last = entry.info.lastUsedOn ?? entry.info.addedOn ?? 0
-      if (!last || now - last > KEY_TTL_MS) continue
-      return entry
+  /** The pairing to reuse for this identity: an exact match, else (for a client
+   *  that now sends a clientId) a name-matched row that never had one. Most
+   *  recently used wins when several rows share the identity. */
+  private findByIdentity(info: PairingInfo): PairedClient | null {
+    // An entry with a clientId has a cid: identity, so the name fallback only ever matches rows without one.
+    const pick = (id: string) => {
+      let best: PairedClient | null = null
+      for (const entry of this.keys.values()) {
+        if (identityKey(entry.info) !== id) continue
+        if (!best || (entry.info.lastUsedOn ?? 0) > (best.info.lastUsedOn ?? 0)) best = entry
+      }
+      return best
     }
-    return null
+    return pick(identityKey(info)) ?? (info.clientId ? pick(identityKey({ ...info, clientId: undefined })) : null)
+  }
+
+  /** True when approving this app would need a new key and the cap is reached. */
+  wouldExceedCap(info: PairingInfo): boolean {
+    return this.keys.size >= MAX_PAIRED_APPS && !this.findByIdentity(info)
   }
 
   /** Queue a pairing request — must be approved via approvePairing().
@@ -127,6 +139,7 @@ export class AuthStore {
       throw new HttpError(429, 'A pairing request is already pending')
     }
     if (signal?.aborted) throw new HttpError(499, 'Pairing request cancelled')
+    if (!this.pendingPair && this.wouldExceedCap(info)) console.log(`[auth] pairing '${info.name}' can't be approved: too many paired apps (${this.keys.size}/${MAX_PAIRED_APPS})`)
     return new Promise((resolve, reject) => {
       const waiter = { resolve, reject }
       if (this.pendingPair) {
@@ -165,71 +178,98 @@ export class AuthStore {
     clearTimeout(timer)
     this.pendingPair = null
 
-    // Idempotent: if this identity already has a live key, reuse it (refreshing
-    // recency) instead of minting a duplicate. User still approved, so this is
-    // safe — it just stops the paired-apps list from growing without bound.
-    const existing = this.findLiveByIdentity(info)
+    let result: PairResult
+    try {
+      result = this.issueKey(info)
+    } catch (err: any) {
+      for (const w of waiters) w.reject(err)
+      throw err
+    }
+    for (const w of waiters) w.resolve(result)
+    return result.apiKey
+  }
+
+  /** Reuse this identity's key, or mint a new one. Never evicts: at the cap a
+   *  new app is refused (409) and every existing key stays valid. */
+  private issueKey(info: PairingInfo): PairResult {
+    const now = Date.now()
+    // Idempotent: if this identity already has a key, reuse it (refreshing
+    // recency) instead of minting a duplicate. The user still approved.
+    const existing = this.findByIdentity(info)
     if (existing) {
-      existing.info.lastUsedOn = Date.now()
-      // If the client supplied a clientId this time but the stored row predates
-      // it, adopt it so future matches are by stable id.
+      existing.info.lastUsedOn = now
+      // A client that now sends a clientId adopts it, so future matches are by stable id.
       if (info.clientId && !existing.info.clientId) existing.info.clientId = info.clientId
       this.persistPairing(existing)
-      for (const w of waiters) w.resolve({ apiKey: existing.apiKey, reused: true })
-      return existing.apiKey
+      console.log(`[auth] reused pairing '${existing.info.name}' ${keyTag(existing.apiKey)}`)
+      return { apiKey: existing.apiKey, reused: true }
     }
-
-    this.evictIfFull()
+    if (this.keys.size >= MAX_PAIRED_APPS) {
+      console.log(`[auth] refused pairing '${info.name}': too many paired apps (${this.keys.size}/${MAX_PAIRED_APPS})`)
+      throw new HttpError(409, TOO_MANY_PAIRED_APPS)
+    }
     const apiKey = crypto.randomUUID()
-    const now = Date.now()
-    const enriched: PairingInfo = { ...info, addedOn: now, lastUsedOn: now }
-    const client = { apiKey, info: enriched }
+    const client: PairedClient = { apiKey, info: { ...info, addedOn: now, lastUsedOn: now } }
     this.keys.set(apiKey, client)
     this.persistPairing(client)
-    for (const w of waiters) w.resolve({ apiKey, reused: false })
-    return apiKey
+    console.log(`[auth] paired '${info.name}' (${info.origin || 'local'}) ${keyTag(apiKey)}`)
+    return { apiKey, reused: false }
   }
 
   private persistPairing(client: PairedClient) {
     const i = client.info
     storePairing(client.apiKey, { name: i.name, url: i.url, imageUrl: i.imageUrl, addedOn: i.addedOn!, clientId: i.clientId, lastUsedOn: i.lastUsedOn ?? i.addedOn, origin: i.origin })
+    client.persistedOn = i.lastUsedOn ?? i.addedOn
   }
 
   rejectPairing(): void {
     if (!this.pendingPair) return
-    const { waiters, timer } = this.pendingPair
+    const { info, waiters, timer } = this.pendingPair
     clearTimeout(timer)
     this.pendingPair = null
-    for (const w of waiters) w.reject(new Error('Pairing rejected by user'))
+    // A prompt that could not be approved anyway tells the app the real reason.
+    const tooMany = this.wouldExceedCap(info)
+    console.log(`[auth] pairing '${info.name}' declined${tooMany ? ' (too many paired apps)' : ''}`)
+    for (const w of waiters) w.reject(tooMany ? new HttpError(409, TOO_MANY_PAIRED_APPS) : new Error('Pairing rejected by user'))
   }
 
   /** Direct pair — only for internal/trusted callers (NOT exposed via REST) */
   pair(info: PairingInfo): string {
-    const existing = this.findLiveByIdentity(info)
-    if (existing) {
-      existing.info.lastUsedOn = Date.now()
-      this.persistPairing(existing)
-      return existing.apiKey
+    return this.issueKey(info).apiKey
+  }
+
+  /** Remove a key. A tombstone (sha256 of the key, name, reason, time) lets a
+   *  later 401 say what happened. */
+  revoke(apiKey: string, reason: string): boolean {
+    const entry = this.keys.get(apiKey)
+    if (!entry) return false
+    this.keys.delete(apiKey)
+    removePairing(apiKey)
+    storeRevokedPairing(keyHash(apiKey), entry.info.name, reason, Date.now())
+    console.log(`[auth] revoked '${entry.info.name}' ${keyTag(apiKey)} (${reason})`)
+    return true
+  }
+
+  revokeAll(reason: string): void {
+    for (const apiKey of [...this.keys.keys()]) this.revoke(apiKey, reason)
+  }
+
+  /** Why a presented key is not valid here, for the 401 body. Logged once per key. */
+  rejectionReason(apiKey: string): string {
+    const tombstone = getRevokedPairing(keyHash(apiKey))
+    const reason = tombstone
+      ? `This key for '${tombstone.name}' was revoked on ${utcMinute(tombstone.revokedOn)} (${tombstone.reason})`
+      : "This key isn't paired with this KeepKey Desktop (it may belong to another KeepKey Desktop build, e.g. dev vs installed)"
+    const tag = keyTag(apiKey)
+    if (!this.loggedRejections.has(tag)) {
+      if (this.loggedRejections.size >= 1000) this.loggedRejections.clear()
+      this.loggedRejections.add(tag)
+      console.log(`[auth] rejected key ${tag}: ${tombstone ? `revoked ('${tombstone.name}')` : 'not paired here'}`)
     }
-    this.evictIfFull()
-    const apiKey = crypto.randomUUID()
-    const now = Date.now()
-    const client = { apiKey, info: { ...info, addedOn: now, lastUsedOn: now } }
-    this.keys.set(apiKey, client)
-    this.persistPairing(client)
-    return apiKey
+    return reason
   }
 
-  revoke(apiKey: string): boolean {
-    const deleted = this.keys.delete(apiKey)
-    if (deleted) removePairing(apiKey)
-    return deleted
-  }
-
-  revokeAll(): void {
-    this.keys.clear()
-    clearPairings()
-  }
+  private loggedRejections = new Set<string>()
 
   validate(apiKey: string): PairedClient | null {
     // Constant-time scan: iterate all keys to prevent timing-based key guessing.
@@ -241,33 +281,22 @@ export class AuthStore {
       }
     }
     if (!found) return null
-    // Sliding TTL — expire keys idle longer than KEY_TTL_MS, measured against
-    // last use. Legacy pairings without any timestamp are treated as expired
-    // (fail-closed) to prevent permanently grandfathered trust.
+    // A user-approved key never expires. Refresh recency in memory always; the
+    // DB write is throttled against the last write (not the last use), so a key
+    // used every few minutes is still written once an hour.
     const now = Date.now()
-    const last = found.info.lastUsedOn ?? found.info.addedOn
-    if (!last || now - last > KEY_TTL_MS) {
-      this.keys.delete(found.apiKey)
-      removePairing(found.apiKey)
-      return null
-    }
-    // Refresh recency (in-memory always; persist throttled so the hot path
-    // doesn't write SQLite on every request). Keeps active keys alive and feeds
-    // LRU eviction.
-    const prevPersisted = found.info.lastUsedOn ?? 0
     found.info.lastUsedOn = now
-    if (now - prevPersisted > RECENCY_PERSIST_MS) touchPairing(found.apiKey, now)
+    if (now - (found.persistedOn ?? 0) > RECENCY_PERSIST_MS) {
+      touchPairing(found.apiKey, now)
+      found.persistedOn = now
+    }
     return found
   }
 
-  /** True when a live pairing was made from this browser Origin (CORS allowlist). */
+  /** True when a pairing was made from this browser Origin (CORS allowlist). */
   hasPairedOrigin(origin: string): boolean {
     if (!origin) return false
-    const now = Date.now()
-    for (const entry of this.keys.values()) {
-      const last = entry.info.lastUsedOn ?? entry.info.addedOn ?? 0
-      if (entry.info.origin === origin && last && now - last <= KEY_TTL_MS) return true
-    }
+    for (const entry of this.keys.values()) if (entry.info.origin === origin) return true
     return false
   }
 
@@ -284,22 +313,6 @@ export class AuthStore {
       let result = 0
       for (let i = 0; i < bufA.length; i++) result |= bufA[i] ^ bufB[i]
       return result === 0
-    }
-  }
-
-  /** Evict the least-recently-used key when at capacity. LRU (not FIFO) so an
-   *  actively-used key is never dropped just because it was paired first. */
-  private evictIfFull() {
-    if (this.keys.size < MAX_KEYS) return
-    let lruKey: string | null = null
-    let lruRecency = Infinity
-    for (const entry of this.keys.values()) {
-      const r = entry.info.lastUsedOn ?? entry.info.addedOn ?? 0
-      if (r < lruRecency) { lruRecency = r; lruKey = entry.apiKey }
-    }
-    if (lruKey) {
-      this.keys.delete(lruKey)
-      removePairing(lruKey)
     }
   }
 
@@ -347,7 +360,7 @@ export class AuthStore {
     const token = this.extractBearerToken(req)
     if (!token) throw new HttpError(401, 'No bearer token — pair first via POST /auth/pair')
     const entry = this.validate(token)
-    if (!entry) throw new HttpError(401, 'Invalid or expired API key — re-pair via POST /auth/pair')
+    if (!entry) throw new HttpError(401, this.rejectionReason(token))
     return entry
   }
 

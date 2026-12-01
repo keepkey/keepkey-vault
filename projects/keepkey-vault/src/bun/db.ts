@@ -156,6 +156,17 @@ export function initDb() {
       )
     `)
 
+    // A removed pairing leaves a tombstone so a later 401 can say why. Only the
+    // key's sha256 is stored, never the key.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS revoked_pairings (
+        key_hash   TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        reason     TEXT NOT NULL,
+        revoked_on INTEGER NOT NULL
+      )
+    `)
+
     db.exec(`
       CREATE TABLE IF NOT EXISTS settings (
         key   TEXT PRIMARY KEY,
@@ -1236,6 +1247,26 @@ export function removePairing(apiKey: string) {
     db.run('DELETE FROM paired_apps WHERE api_key = ?', [apiKey])
   } catch (e: any) {
     console.warn('[db] removePairing failed:', e.message)
+  }
+}
+
+export function storeRevokedPairing(keyHash: string, name: string, reason: string, revokedOn: number) {
+  try {
+    if (!db) return
+    db.run('INSERT OR REPLACE INTO revoked_pairings (key_hash, name, reason, revoked_on) VALUES (?, ?, ?, ?)', [keyHash, name, reason, revokedOn])
+  } catch (e: any) {
+    console.warn('[db] storeRevokedPairing failed:', e.message)
+  }
+}
+
+export function getRevokedPairing(keyHash: string): { name: string; reason: string; revokedOn: number } | null {
+  try {
+    if (!db) return null
+    const row = db.query('SELECT name, reason, revoked_on FROM revoked_pairings WHERE key_hash = ?').get(keyHash) as { name: string; reason: string; revoked_on: number } | null
+    return row ? { name: row.name, reason: row.reason, revokedOn: row.revoked_on } : null
+  } catch (e: any) {
+    console.warn('[db] getRevokedPairing failed:', e.message)
+    return null
   }
 }
 

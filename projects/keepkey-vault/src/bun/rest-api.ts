@@ -144,7 +144,7 @@ export interface RestApiCallbacks {
   resolveChain?: (networkId: string) => import('../shared/chains').ChainDef | undefined
   onSigningRequest: (info: SigningRequestInfo, signal?: AbortSignal) => Promise<SigningApprovalDecision>
   onSigningDismissed?: (id: string) => void
-  onPairRequest: (info: { name: string; url: string; imageUrl: string; origin: string }) => void
+  onPairRequest: (info: { name: string; url: string; imageUrl: string; origin: string; atCapacity?: boolean }) => void
   /** A device policy is being applied (POST /system/apply-policies). */
   onPolicyApplied?: (policy: { policyName?: unknown; enabled?: unknown }) => void
   onPairDismissed?: () => void
@@ -1119,7 +1119,7 @@ export function getSwaggerUiHtml(): string {
             setKey(key)
           }else{
             res.className='pair-result err'
-            res.textContent='Invalid or expired key'
+            res.textContent=d.message||'This key is not paired'
           }
         })
         .catch(function(e){
@@ -1550,9 +1550,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         }
         if (method === 'OPTIONS') return new Response(null, { status: 204 }) // deliberately no CORS grant
         if (method === 'POST') {
-          // Require a valid pairing bearer token — configure the agent with
-          //   claude mcp add keepkey --transport http http://localhost:1646/mcp \
-          //     --header "Authorization: Bearer <pairing-key>"
+          // Require a valid pairing bearer token. A 401 body names the reason
+          // (revoked when/why, or not paired with this build).
           //
           // requireAuth signals failure by THROWING HttpError, and this whole
           // /mcp block runs before the try/catch further down that turns an
@@ -1813,7 +1812,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             const token = auth.extractBearerToken(req)
             if (!token) return json({ paired: false, message: 'No bearer token provided' }, 401)
             const entry = auth.validate(token)
-            if (!entry) return json({ paired: false, message: 'Token expired or invalid' }, 401)
+            if (!entry) return json({ paired: false, message: auth.rejectionReason(token) }, 401)
             return json({ paired: true, ...entry.info })
           }
           if (method === 'POST') {
@@ -1835,7 +1834,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // The user may take minutes: don't let the idle timeout close the socket.
             server.timeout(req, 0)
             // Notify UI about the incoming pair request
-            callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin })
+            // At the cap the prompt still shows (so the user sees who asked) but can't be approved.
+            callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin, atCapacity: auth.wouldExceedCap(info) })
             try {
               const { apiKey, reused } = await pending
               return json({ apiKey, reused })
@@ -1849,7 +1849,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // Revoke the caller's own key (clean reset / explicit unpair).
             const token = auth.extractBearerToken(req)
             if (!token) return json({ revoked: false, message: 'No bearer token provided' }, 401)
-            const revoked = auth.revoke(token)
+            const revoked = auth.revoke(token, 'the app unpaired itself')
             return json({ revoked })
           }
         }

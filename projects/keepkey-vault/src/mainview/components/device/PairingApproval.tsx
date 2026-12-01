@@ -37,16 +37,18 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 	const claimed = pairingOrigin(request.url)
 	const mismatch = pairingOriginMismatch(request.url, request.origin)
 	const name = (request.name || '').trim() || uiText("An app")
+	// Too many paired apps: Desktop never removes one on its own, so this one can't connect yet.
+	const full = !!request.atCapacity
 
 	// Keyboard: Enter connects, Escape declines.
 	useEffect(() => {
 		const handler = (e: KeyboardEvent) => {
-			if (e.key === "Enter") { e.preventDefault(); onApprove() }
+			if (e.key === "Enter") { e.preventDefault(); if (!full) onApprove() }
 			if (e.key === "Escape") { e.preventDefault(); onReject() }
 		}
 		document.addEventListener("keydown", handler)
 		return () => document.removeEventListener("keydown", handler)
-	}, [onApprove, onReject])
+	}, [onApprove, onReject, full])
 
 	// One status mark per row, most severe first (PreflightList sorts).
 	const rows: PreflightRow[] = [
@@ -61,6 +63,9 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 	else if (origin.kind === 'none') rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'local' },
 		title: uiText("KeepKey Desktop can’t verify this app"),
 		detail: uiText("It came from a program on this computer, not a website or extension. Connect only if you just asked {{app}} to connect.", { app: name }) })
+	if (full) rows.push({ key: 'capacity', status: 'block', attrs: { 'data-pairing-warning': 'capacity' },
+		title: uiText("Too many paired apps"),
+		detail: uiText("Remove unused ones in KeepKey Desktop → Settings → Paired Apps, then ask {{app}} to connect again.", { app: name }) })
 	if (mismatch) rows.push({ key: 'mismatch', status: 'warn', attrs: { 'data-pairing-warning': 'mismatch' },
 		title: uiText("The app’s address doesn’t match where the request came from"),
 		detail: uiText("The app says it is at {{claimed}}, but the request came from somewhere else. Trust the origin KeepKey Desktop saw, not the app’s claim.", { claimed: request.url.trim() }) })
@@ -120,7 +125,7 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 					<div className="kk-pf-foot">
 						<div className="kk-pf-actions">
 							<button type="button" className="kk-pf-cancel" onClick={onReject}>{uiText("Decline")}</button>
-							<button type="button" className="kk-pf-go" onClick={onApprove}>{uiText("Connect app")}</button>
+							<button type="button" className="kk-pf-go" onClick={onApprove} disabled={full}>{uiText("Connect app")}</button>
 						</div>
 						<div className="kk-pf-hint">{uiText("Enter to connect · Esc to decline")}</div>
 					</div>

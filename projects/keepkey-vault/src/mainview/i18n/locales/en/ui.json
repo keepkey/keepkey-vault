@@ -2927,5 +2927,7 @@
   "m63cbe402": "Load this chain's balance first, then scan for NFTs",
   "m2087381d": "Load this chain's balance first, then add an NFT",
   "m35a6a48e": "The link must start with https://",
-  "mdf1fb41e": "NFT scan failed ({{status}})"
+  "mdf1fb41e": "NFT scan failed ({{status}})",
+  "m7bc73577": "Too many paired apps",
+  "mf03910ab": "Remove unused ones in KeepKey Desktop → Settings → Paired Apps, then ask {{app}} to connect again."
 }

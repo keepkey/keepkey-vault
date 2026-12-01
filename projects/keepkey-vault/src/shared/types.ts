@@ -1108,6 +1108,8 @@ export interface PairingRequestInfo {
   imageUrl: string
   /** Request Origin seen by the server ('' = none sent, a local app). */
   origin: string
+  /** Too many paired apps: this new app can't be approved until one is removed. */
+  atCapacity?: boolean
 }
 
 export interface PairedAppInfo {
@@ -1118,7 +1120,7 @@ export interface PairedAppInfo {
   addedOn: number
   /** Stable per-install id sent by the client; preferred identity for dedup. */
   clientId?: string
-  /** Last successful auth — drives LRU eviction + sliding TTL. */
+  /** Last successful auth (display only; keys never expire). */
   lastUsedOn?: number
   /** Request Origin at pair time ('' = none, a local app); undefined = paired before origins were stored. */
   origin?: string

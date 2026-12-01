@@ -684,5 +684,7 @@
   "m6b18f2b1": "Du kannst sie trennen",
   "m933b9849": "Du prüfst jede hier und bestätigst sie am Gerät.",
   "m82879cd7": "Deine Wiederherstellungsphrase verlässt die KeepKey nie.",
-  "me76958ec": "Freigabe auf 0 zurücksetzen (wird zuerst signiert)"
+  "me76958ec": "Freigabe auf 0 zurücksetzen (wird zuerst signiert)",
+  "m7bc73577": "Zu viele gekoppelte Apps",
+  "mf03910ab": "Entferne nicht genutzte unter KeepKey Desktop → Einstellungen → Gekoppelte Apps und bitte {{app}} dann, sich erneut zu verbinden."
 }

@@ -8995,7 +8995,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			revokePairing: async (params) => {
 				if (!params.apiKey) throw new Error('apiKey required')
-				auth.revoke(params.apiKey)
+				auth.revoke(params.apiKey, 'removed in KeepKey Desktop')
 			},
 
 			// ── Mobile pairing (relay via vault.keepkey.com) ─────────

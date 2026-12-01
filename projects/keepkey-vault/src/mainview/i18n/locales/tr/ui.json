@@ -695,5 +695,7 @@
   "m6b18f2b1": "Bağlantısını kesebilirsiniz",
   "m933b9849": "Her birini burada inceler ve cihazda onaylarsınız.",
   "m82879cd7": "Kurtarma ifadeniz KeepKey'den asla çıkmaz.",
-  "me76958ec": "Onayı 0'a sıfırlama (önce imzalanır)"
+  "me76958ec": "Onayı 0'a sıfırlama (önce imzalanır)",
+  "m7bc73577": "Çok fazla eşleşmiş uygulama var",
+  "mf03910ab": "Kullanmadıklarınızı KeepKey Desktop → Ayarlar → Eşleşmiş uygulamalar bölümünden kaldırın, sonra {{app}} uygulamasından yeniden bağlanmasını isteyin."
 }

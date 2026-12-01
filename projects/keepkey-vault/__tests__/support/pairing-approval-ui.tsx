@@ -60,6 +60,13 @@ try {
   // No origin: a program on this computer.
   await render({ name: 'CLI', url: '', imageUrl: '', origin: '' })
   result.localWarned = warning() === 'local' && observed() === 'Request from a local app (no web origin)'
+  // Too many paired apps: the prompt says how to make room and cannot be approved.
+  await render({ name: 'CLI', url: '', imageUrl: '', origin: '', atCapacity: true })
+  const cap = container.querySelector('[data-pairing-warning="capacity"]')?.textContent || ''
+  const connect = [...container.querySelectorAll('button')].find(b => b.textContent === 'Connect app') as HTMLButtonElement | undefined
+  const before = approved
+  await key('Enter')
+  result.capacityBlocks = /Too many paired apps/.test(cap) && /Settings → Paired Apps/.test(cap) && !!connect?.disabled && approved === before
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

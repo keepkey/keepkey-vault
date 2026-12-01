@@ -3,6 +3,7 @@
  *  Real HTTP routing with an in-memory engine and isolated SQLite. */
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +16,7 @@ const { AuthStore } = await import('../src/bun/auth')
 const { startRestApi } = await import('../src/bun/rest-api')
 const nativeFetch = globalThis.fetch
 
-const PAIRED = 'synthetic-health-paired', EXPIRED = 'synthetic-health-expired'
+const PAIRED = 'synthetic-health-paired', REVOKED = 'synthetic-health-revoked'
 // What a website must never read: which chains sync, timings, failures and connectivity probes.
 const DIAGNOSTICS = {
  balanceSync: { id: 'sync-1', status: 'running', stage: 'balances', tasks: [{ label: 'bitcoin', elapsedMs: 12 }] },
@@ -29,8 +30,8 @@ let stop: (() => void) | undefined
 beforeAll(() => {
  db.initDb()
  db.storePairing(PAIRED, { name: 'QA app', url: 'https://app.example.invalid', imageUrl: '', addedOn: Date.now(), lastUsedOn: Date.now() })
- const old = Date.now() - 31 * 24 * 60 * 60 * 1000
- db.storePairing(EXPIRED, { name: 'Stale app', url: 'https://stale.example.invalid', imageUrl: '', addedOn: old, lastUsedOn: old })
+ // Paired keys never expire; a removed one leaves only a tombstone.
+ db.storeRevokedPairing(createHash('sha256').update(REVOKED).digest('hex'), 'Stale app', 'removed in KeepKey Desktop', Date.now())
 })
 afterEach(() => { stop?.(); stop = undefined })
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
@@ -86,9 +87,9 @@ describe('N5: /api/health shows sync diagnostics only to a paired key or a local
   }
  })
 
- test('from a browser, an unknown, expired or malformed key is treated as public, never as an error', async () => {
+ test('from a browser, an unknown, revoked or malformed key is treated as public, never as an error', async () => {
   const request = vault()
-  for (const authorization of [`Bearer ${EXPIRED}`, 'Bearer not-a-paired-key', `Basic ${PAIRED}`, 'Bearer']) {
+  for (const authorization of [`Bearer ${REVOKED}`, 'Bearer not-a-paired-key', `Basic ${PAIRED}`, 'Bearer']) {
    const health = await request('/api/health', { ...WEBSITE, Authorization: authorization })
    expect(health.status).toBe(200)
    expect(Object.keys(health.data).sort()).toEqual(PUBLIC_FIELDS)

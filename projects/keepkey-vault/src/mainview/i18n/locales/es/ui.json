@@ -691,5 +691,7 @@
   "m6b18f2b1": "Puedes desconectarla",
   "m933b9849": "Revisas cada una aquí y la confirmas en el dispositivo.",
   "m82879cd7": "Tu frase de recuperación nunca sale de la KeepKey.",
-  "me76958ec": "Restablecer la aprobación a 0 (se firma primero)"
+  "me76958ec": "Restablecer la aprobación a 0 (se firma primero)",
+  "m7bc73577": "Demasiadas aplicaciones vinculadas",
+  "mf03910ab": "Quita las que no uses en KeepKey Desktop → Configuración → Aplicaciones vinculadas y pide a {{app}} que se conecte de nuevo."
 }
