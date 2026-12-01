@@ -793,8 +793,16 @@ export function getSwaggerUiHtml(): string {
       <h2>AI Agents (MCP)</h2>
       <p>AI agents connect over the Model Context Protocol at
          <code>POST /mcp</code> (JSON-RPC, not REST) to inspect wallet state and
-         drive the KeepKey browser extension. Same pairing key as the REST API:</p>
-<pre><code><span class="kw">claude</span> mcp add --transport http keepkey http://localhost:1646/mcp \\
+         drive the KeepKey browser extension. Add it once, without a header and
+         at user scope so every project shares it:</p>
+<pre><code><span class="kw">claude</span> mcp add --transport http --scope user keepkey http://localhost:1646/mcp</code></pre>
+      <p>Then run <code>/mcp</code> in Claude Code to sign in, and approve the
+         request in KeepKey Desktop. The config holds only the URL.</p>
+      <p>Fallback for clients without MCP OAuth sign-in: pair with
+         <code>POST /auth/pair</code> using a fixed <code>name</code> and
+         <code>clientId</code> (a re-pair then returns the same key), and send it
+         as a header:</p>
+<pre><code><span class="kw">claude</span> mcp add --transport http --scope user keepkey http://localhost:1646/mcp \\
   --header <span class="str">"Authorization: Bearer YOUR_API_KEY"</span></code></pre>
       <p>The tool catalog is served live from the extension &mdash; call
          <code>tools/list</code> for the source of truth. Full docs:
