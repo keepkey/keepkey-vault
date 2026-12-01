@@ -10,7 +10,7 @@ import { Z } from "../lib/z-index"
 import { describeSigningError } from "../lib/signing-errors"
 import { describeBalanceError } from "../../shared/send-balance-errors"
 import { getNumberLocale } from '../lib/number-locale'
-import { cancelDeviceSigning, signOnDevice } from "../lib/device-signing"
+import { cancelDeviceSigning, useDialogSigning } from "../lib/device-signing"
 
 interface NameRegistrationPanelProps {
 	chain: ChainDef
@@ -57,6 +57,7 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 	const [quote, setQuote] = useState<NameQuote | null>(null)
 	const [quoteError, setQuoteError] = useState<string | null>(null)
 
+	const signOnDevice = useDialogSigning()
 	const [phase, setPhase] = useState<TxPhase>("input")
 	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
 	const [signedTx, setSignedTx] = useState<any>(null)

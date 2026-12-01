@@ -13,7 +13,7 @@ import { Z } from "../lib/z-index"
 import { describeSigningError } from "../lib/signing-errors"
 import { describeBalanceError } from "../../shared/send-balance-errors"
 import { getNumberLocale } from '../lib/number-locale'
-import { cancelDeviceSigning, signOnDevice } from "../lib/device-signing"
+import { cancelDeviceSigning, useDialogSigning } from "../lib/device-signing"
 
 interface StakingPanelProps {
 	chain: ChainDef
@@ -68,6 +68,7 @@ function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount
 	const [amount, setAmount] = useState("")
 	const [isMax, setIsMax] = useState(false)
 	const [memo, setMemo] = useState(t('defaultDelegationMemo'))
+	const signOnDevice = useDialogSigning(isOpen)
 	const [phase, setPhase] = useState<TxPhase>("input")
 	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
 	const [signedTx, setSignedTx] = useState<any>(null)
@@ -486,6 +487,7 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 	const [selected, setSelected] = useState("")
 	const [amount, setAmount] = useState("")
 	const [memo, setMemo] = useState(t('defaultUndelegationMemo'))
+	const signOnDevice = useDialogSigning(isOpen)
 	const [phase, setPhase] = useState<TxPhase>("input")
 	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
 	const [signedTx, setSignedTx] = useState<any>(null)
