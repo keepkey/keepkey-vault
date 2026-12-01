@@ -9665,6 +9665,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!engine.wallet) throw new Error('No device connected')
 				requireAddressBookClearsignFirmware()
 				if (engine.isPassphraseWallet) throw new Error('Address Book certification is unavailable in a passphrase session')
+				// A certificate is only used on the KeepKey that signed it (certificateForDevice).
+				const deviceId = engine.getDeviceState().deviceId
+				if (!deviceId) throw new Error('Wait for KeepKey Desktop to identify the connected KeepKey, then try again')
 				// The review dialog can drop contacts; it can never add one.
 				const contacts = selectCertificationContacts(vaultCertificationEntries(), allChainContactsSupported(), params ? params.only : undefined)
 				if (!contacts.length) throw new Error('Add at least one labeled contact on a supported network before certifying')
@@ -9690,7 +9693,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (publicKey.length !== 66 || signature.length !== 128) throw new Error('Device returned an invalid address-book attestation')
 				const certification: AddressBookCertification = {
 					version: 1, revision, contacts, root: built.root.toString('hex'),
-					publicKey, signature, certifiedAt: Date.now(), deviceId: engine.getDeviceState().deviceId || undefined,
+					publicKey, signature, certifiedAt: Date.now(), deviceId,
 				}
 				setSetting('addressbook_clearsign_certification', JSON.stringify(certification))
 				setSetting('addressbook_clearsign_revision', String(revision))

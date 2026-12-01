@@ -32,10 +32,12 @@ export interface AddressBookCertification {
   deviceId?: string
 }
 
-/** A certificate only works on the KeepKey that signed it. On another device
- *  the contact is sent as an ordinary, uncertified one until re-certified. */
+/** A certificate only works on the KeepKey that signed it. On another device the
+ *  contact is sent as an ordinary, uncertified one until re-certified. One that
+ *  names no KeepKey (made before deviceId was recorded) can't be matched, so it is
+ *  skipped too: a stale one would make the device reject the proof and block the send. */
 export function certificateForDevice(cert: AddressBookCertification | undefined, deviceId: string | null | undefined): AddressBookCertification | undefined {
-  return cert && (!cert.deviceId || cert.deviceId === deviceId) ? cert : undefined
+  return cert?.deviceId && cert.deviceId === deviceId ? cert : undefined
 }
 
 const u32 = (value: number) => {
