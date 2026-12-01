@@ -161,7 +161,9 @@ jobs:
 
   build:
     name: Build (${{ matrix.name }})
-    needs: devkit
+    # The Monero native jobs only produce helper artifacts; a leg stages them once its
+    # platform is pinned in both manifests, and until then builds without them.
+    needs: [devkit, monero-native-linux-x64, monero-native-darwin-x64]
     # Each leg needs only its own devkit (the download fails if it is missing),
     # so one platform's devkit failure does not hide the others' results. The
     # release job still requires every job to succeed.
@@ -182,6 +184,7 @@ jobs:
             runner: ubuntu-24.04
             devkit: linux-x64
             artifact-suffix: linux-x64
+            monero-native: linux-x64
             tests: true
 
           # Apple Silicon is built and signed locally (make build-signed); this
@@ -199,6 +202,7 @@ jobs:
             devkit: macos-x64
             artifact-suffix: macos-x64
             expected-arch: x86_64
+            monero-native: darwin-x64
             tests: false
 
     env:
@@ -335,10 +339,34 @@ jobs:
           bun scripts/stage-monero-core-verifier.ts --source "$GITHUB_WORKSPACE/.reviewed-monero/libmonero_core_verify.dylib"
           echo "MONERO_CORE_VERIFY_DIR=$PWD/monero-device-bundle" >> "$GITHUB_ENV"
 
-      - name: Stage optional Monero adapter on other platforms
+      - name: Download Monero native helpers (${{ matrix.monero-native }})
+        if: (matrix.monero-native == 'linux-x64' && needs.monero-native-linux-x64.result == 'success') || (matrix.monero-native == 'darwin-x64' && needs.monero-native-darwin-x64.result == 'success')
+        uses: actions/download-artifact@v4
+        with:
+          name: monero-native-${{ matrix.monero-native }}
+          path: .reviewed-monero
+
+      # Once both manifests pin this platform, the reviewed helpers are required, exactly
+      # as on macOS arm64 and Windows. Until then the leg ships the wallet tools and
+      # Desktop reports Monero signing as unavailable.
+      - name: Stage reviewed Monero signing helpers (${{ matrix.monero-native }})
         if: matrix.expected-arch != 'arm64'
-        run: cd projects/keepkey-vault && bun scripts/stage-monero-adapter.ts --if-available
         shell: bash
+        env:
+          MONERO_PLATFORM: ${{ matrix.monero-native }}
+        run: |
+          set -euo pipefail
+          cd projects/keepkey-vault
+          if bun -e "const p=process.env.MONERO_PLATFORM,a=require('./monero-cli/host-adapter-manifest.json'),v=require('./monero-cli/core-verifier-manifest.json');process.exit(a.files[p]&&v.files[p]?0:1)"; then
+            VERIFIER=$(bun -e "console.log(require('./monero-cli/core-verifier-manifest.json').files[process.env.MONERO_PLATFORM].filename)")
+            chmod 755 "$GITHUB_WORKSPACE/.reviewed-monero/monero-host-adapter" "$GITHUB_WORKSPACE/.reviewed-monero/$VERIFIER"
+            bun scripts/stage-monero-adapter.ts --require --source "$GITHUB_WORKSPACE/.reviewed-monero/monero-host-adapter"
+            bun scripts/stage-monero-core-verifier.ts --source "$GITHUB_WORKSPACE/.reviewed-monero/$VERIFIER"
+            echo "MONERO_CORE_VERIFY_DIR=$PWD/monero-device-bundle" >> "$GITHUB_ENV"
+          else
+            echo "::warning::The manifests have no $MONERO_PLATFORM Monero helper pins yet; this build keeps Monero signing unavailable"
+            bun scripts/stage-monero-adapter.ts --if-available
+          fi
 
       - name: Verify and build Monero CLI sidecar
         shell: bash
@@ -1043,6 +1071,154 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  monero-native-linux-x64:
+    # Builds the Linux Monero helpers (monero-host-adapter, libmonero_core_verify.so) in
+    # the pinned ubuntu:22.04 image with scripts/build-monero-native-linux.sh. A local
+    # check runs the same command and image and must get the same bytes. The first
+    # reviewed run's values get pinned as the manifests' linux-x64 entries; every later
+    # build must reproduce them. Cached on the exact build inputs. The artifact name
+    # must never match the release job's keepkey-vault-* pattern.
+    name: Monero native helpers (linux-x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      IMAGE: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache built helpers
+        id: native-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/xmr/out
+          key: monero-native-linux-x64-${{ env.IMAGE }}-${{ hashFiles('scripts/build-monero-native-linux.sh', 'scripts/build-monero-host-adapter.py', 'scripts/build-monero-core-verifier.py', 'projects/keepkey-vault/native/monero-host-adapter/**', 'projects/keepkey-vault/native/monero-core-verifier/**', 'projects/keepkey-vault/monero-cli/host-adapter-manifest.json', 'projects/keepkey-vault/monero-cli/core-verifier-manifest.json') }}
+
+      - name: Build host adapter and Core verifier in the pinned image
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/xmr"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/xmr:/xmr" -e JOBS=4 -e KEEPKEY_BUILD_IMAGE="$IMAGE" \
+            "$IMAGE" bash /src/scripts/build-monero-native-linux.sh
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monero-native-linux-x64-logs
+          path: |
+            ${{ runner.temp }}/xmr/ha/*.log
+            ${{ runner.temp }}/xmr/vf/*.log
+            ${{ runner.temp }}/xmr/ha/core-build/CMakeFiles/monero_host_adapter.dir/link.txt
+            ${{ runner.temp }}/xmr/vf/core-build/CMakeFiles/monero_core_verify.dir/link.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Report hashes and check them against the reviewed pins
+        run: python3 scripts/report-monero-native.py linux-x64 "$RUNNER_TEMP/xmr/out"
+
+      - name: Upload Monero native helpers
+        uses: actions/upload-artifact@v4
+        with:
+          name: monero-native-linux-x64
+          path: |
+            ${{ runner.temp }}/xmr/out/monero-host-adapter
+            ${{ runner.temp }}/xmr/out/libmonero_core_verify.so
+            ${{ runner.temp }}/xmr/out/host-adapter-result.json
+            ${{ runner.temp }}/xmr/out/core-verifier-result.json
+          if-no-files-found: error
+          retention-days: 14
+
+  monero-native-darwin-x64:
+    # Builds the Intel Mac Monero helpers natively on macos-15-intel with the macOS
+    # recipe for x86_64 (baseline x86-64, pinned OpenSSL and Boost). Homebrew's zeromq,
+    # libsodium and unbound only satisfy Core's configure; the final links drop every
+    # Homebrew library and the checks allow only system libraries. Same pinning and
+    # artifact rules as the linux-x64 job.
+    name: Monero native helpers (darwin-x64)
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cache built helpers
+        id: native-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/xmr/out
+          key: monero-native-darwin-x64-${{ hashFiles('scripts/build-monero-host-adapter.py', 'scripts/build-monero-core-verifier.py', 'projects/keepkey-vault/native/monero-host-adapter/**', 'projects/keepkey-vault/native/monero-core-verifier/**', 'projects/keepkey-vault/monero-cli/host-adapter-manifest.json', 'projects/keepkey-vault/monero-cli/core-verifier-manifest.json') }}
+
+      - name: Install configure-only dependencies
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: |
+          brew install zeromq libsodium unbound pkg-config
+          xcodebuild -version
+          /usr/bin/clang++ --version
+
+      - name: Fetch and verify the pinned source archives
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        shell: python3 {0}
+        run: |
+          import hashlib, json, os, pathlib, urllib.request
+          root = pathlib.Path("projects/keepkey-vault/monero-cli")
+          pins, sources = {}, {}
+          for name in ["host-adapter-manifest.json", "core-verifier-manifest.json"]:
+              source = json.loads((root / name).read_text())["source"]
+              pins.update(source["archivesSha256"]); sources.update(source.get("archiveSources", {}))
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "xmr/archives"; out.mkdir(parents=True, exist_ok=True)
+          for name, expected in sorted(pins.items()):
+              path = out / name
+              urllib.request.urlretrieve(sources[name], path)
+              actual = hashlib.sha256(path.read_bytes()).hexdigest()
+              if actual != expected:
+                  raise SystemExit(f"{name}: sha256 {actual} is not the pinned {expected}")
+              print("ok", expected, name)
+
+      - name: Build host adapter and Core verifier
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          X="$RUNNER_TEMP/xmr"; mkdir -p "$X/out"
+          python3 scripts/build-monero-host-adapter.py --target darwin-x64 --jobs 4 \
+            --archive-dir "$X/archives" --work-dir "$X/ha" --output "$X/out/monero-host-adapter"
+          cp "$X/ha/result.json" "$X/out/host-adapter-result.json"
+          python3 scripts/build-monero-core-verifier.py --target darwin-x64 --jobs 4 \
+            --archive-dir "$X/archives" --work-dir "$X/vf" --output "$X/out/libmonero_core_verify.dylib"
+          cp "$X/vf/result.json" "$X/out/core-verifier-result.json"
+
+      - name: Upload build logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monero-native-darwin-x64-logs
+          path: |
+            ${{ runner.temp }}/xmr/ha/*.log
+            ${{ runner.temp }}/xmr/vf/*.log
+            ${{ runner.temp }}/xmr/ha/core-build/CMakeFiles/monero_host_adapter.dir/link.txt
+            ${{ runner.temp }}/xmr/vf/core-build/CMakeFiles/monero_core_verify.dir/link.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Report hashes and check them against the reviewed pins
+        run: python3 scripts/report-monero-native.py darwin-x64 "$RUNNER_TEMP/xmr/out"
+
+      - name: Upload Monero native helpers
+        uses: actions/upload-artifact@v4
+        with:
+          name: monero-native-darwin-x64
+          path: |
+            ${{ runner.temp }}/xmr/out/monero-host-adapter
+            ${{ runner.temp }}/xmr/out/libmonero_core_verify.dylib
+            ${{ runner.temp }}/xmr/out/host-adapter-result.json
+            ${{ runner.temp }}/xmr/out/core-verifier-result.json
+          if-no-files-found: error
+          retention-days: 14
+
   windows-unsigned:
     # Runs scripts/build-windows-production.ps1 -SkipSign, as the Windows box
     # does minus signing, so a broken Windows build shows up before the box.
@@ -1268,7 +1444,7 @@ jobs:
     # dispatched). A dispatch on any other branch builds and tests without
     # creating a draft release.
     # Explicit results, not success(): success() also counts the indirect
-    # monero-native-win32-x64 job, which must not block a release before its pins exist.
+    # monero-native-* jobs, which must not block a release before their pins exist.
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.intel-smoke.result == 'success' && needs.windows-unsigned.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/')) }}
     runs-on: ubuntu-latest
     permissions:
