@@ -12,6 +12,7 @@ import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo } from '../shar
 import { applyTronSigningPreview } from './tron-preview'
 import { deviceErrorMessage } from '../shared/device-error'
 import { DEFAULT_PIONEER_API_BASE } from '../shared/pioneer-server'
+import { bnFormat } from '../shared/hive-device-screens'
 import type { ClearSignEvent } from '../shared/types'
 import { createHash } from 'crypto'
 import { networkInterfaces } from 'os'
@@ -2244,6 +2245,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 `memo: ${preview.memo || '(none)'}`
             } else if (ZCASH_SEND_ROUTES.has(path)) {
               Object.assign(signingInfo, zcashSigningPreview(path, preview))
+            } else if (path === '/hive/sign-transfer') {
+              // amount is integer milli-units (1.000 HIVE = 1000): shown the way
+              // the device shows it ("Send 1.5 HIVE to @bob?").
+              signingInfo.from = preview.from
+              signingInfo.to = preview.to
+              if (Number.isSafeInteger(preview.amount)) {
+                signingInfo.value = `${bnFormat(BigInt(preview.amount), 3)} ${preview.asset_symbol === 'HBD' ? 'HBD' : 'HIVE'}`
+              }
             } else {
               signingInfo.from = preview.from || preview.signerAddress
               signingInfo.to = preview.to
