@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { getStoredPairings, storePairing, removePairing, touchPairing, storeRevokedPairing, getRevokedPairing } from './db'
+import { getStoredPairings, storePairing, removePairing, touchPairing, storeRevokedPairing, getRevokedPairing, deleteOAuthRefreshToken } from './db'
 import type { PairedAppInfo } from '../shared/types'
 
 /** HTTP-aware error with status code — caught by rest-api error handler.
@@ -58,7 +58,9 @@ const RECENCY_PERSIST_MS = 60 * 60 * 1000
 
 /** Log tag for a key: a sha256 prefix, never the key. */
 const keyHash = (apiKey: string) => createHash('sha256').update(apiKey).digest('hex')
-const keyTag = (apiKey: string) => `sha256:${keyHash(apiKey).slice(0, 8)}`
+export const keyTag = (apiKey: string) => `sha256:${keyHash(apiKey).slice(0, 8)}`
+/** A pairing made by an MCP OAuth sign-in has clientId `oauth:<client_id>`. */
+export const OAUTH_CLIENT_PREFIX = 'oauth:'
 const utcMinute = (t: number) => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
 
 /** Identity key for dedup: a clientId is authoritative; otherwise fall back to
@@ -246,6 +248,8 @@ export class AuthStore {
     this.keys.delete(apiKey)
     removePairing(apiKey)
     storeRevokedPairing(keyHash(apiKey), entry.info.name, reason, Date.now())
+    // An OAuth sign-in's refresh token dies with its pairing.
+    if (entry.info.clientId?.startsWith(OAUTH_CLIENT_PREFIX)) deleteOAuthRefreshToken(entry.info.clientId.slice(OAUTH_CLIENT_PREFIX.length))
     console.log(`[auth] revoked '${entry.info.name}' ${keyTag(apiKey)} (${reason})`)
     return true
   }
@@ -291,6 +295,16 @@ export class AuthStore {
       found.persistedOn = now
     }
     return found
+  }
+
+  /** The live key paired under this clientId (most recently used), without touching recency. */
+  keyForClient(clientId: string): string | null {
+    let best: PairedClient | null = null
+    for (const entry of this.keys.values()) {
+      if (entry.info.clientId !== clientId) continue
+      if (!best || (entry.info.lastUsedOn ?? 0) > (best.info.lastUsedOn ?? 0)) best = entry
+    }
+    return best?.apiKey ?? null
   }
 
   /** True when a pairing was made from this browser Origin (CORS allowlist). */

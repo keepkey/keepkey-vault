@@ -106,6 +106,7 @@ import { measureLiveDeployment, resolveEvmSchema } from './evm-schema-registry'
 import { findContractRating } from './clearsign-review'
 import { formatFeatures } from './features-format'
 import { recordSignedEvmTx, signedTxActivityTxid } from './signed-tx-review'
+import { createOAuth, mcpWwwAuthenticate } from './oauth'
 
 export interface EmuSigningDetails {
   operation: string
@@ -144,7 +145,8 @@ export interface RestApiCallbacks {
   resolveChain?: (networkId: string) => import('../shared/chains').ChainDef | undefined
   onSigningRequest: (info: SigningRequestInfo, signal?: AbortSignal) => Promise<SigningApprovalDecision>
   onSigningDismissed?: (id: string) => void
-  onPairRequest: (info: { name: string; url: string; imageUrl: string; origin: string; atCapacity?: boolean }) => void
+  /** `oauth` = an MCP OAuth sign-in from a local app (oauth.ts). */
+  onPairRequest: (info: { name: string; url: string; imageUrl: string; origin: string; atCapacity?: boolean; oauth?: boolean }) => void
   /** A device policy is being applied (POST /system/apply-policies). */
   onPolicyApplied?: (policy: { policyName?: unknown; enabled?: unknown }) => void
   onPairDismissed?: () => void
@@ -1261,6 +1263,7 @@ export interface RestApiServer {
  *  Tests pass '127.0.0.1'. */
 export function startRestApi(engine: EngineController, auth: AuthStore, port = 1646, callbacks?: RestApiCallbacks, hostname?: string): RestApiServer {
   const corsHeaders = (req?: Request) => buildCorsHeaders(req, origin => auth.hasPairedOrigin(origin))
+  const oauth = createOAuth(auth, callbacks)
   /** Pair prompts per origin in the last minute (a page cannot flood the user with prompts). */
   const pairAttempts = new Map<string, number[]>()
   // Split-flow shielded sends: the sidecar's /broadcast reply carries no reliable
@@ -1569,14 +1572,22 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           try {
             auth.requireAuth(req)
           } catch (err: any) {
+            const status = typeof err?.status === 'number' ? err.status : 401
+            // The 401 tells an MCP client where to sign in (RFC 9728); a static Bearer key works as before.
             return new Response(JSON.stringify({ error: err?.message || 'Unauthorized' }),
-              { status: typeof err?.status === 'number' ? err.status : 401,
-                headers: { 'Content-Type': 'application/json' } })
+              { status, headers: { 'Content-Type': 'application/json', ...(status === 401 ? { 'WWW-Authenticate': mcpWwwAuthenticate(server.port ?? port) } : {}) } })
           }
           return handleMcpRequest(req, {})
         }
         return new Response(JSON.stringify({ error: 'POST only' }),
           { status: 405, headers: { 'Content-Type': 'application/json' } })
+      }
+
+      // MCP OAuth sign-in and its discovery documents (oauth.ts). Reachable from a
+      // browser for the sign-in page; never logged (bodies carry codes and tokens).
+      if (path.startsWith('/oauth/') || path.startsWith('/.well-known/')) {
+        const response = await oauth.handle(req, url, server.port ?? port)
+        if (response) return response
       }
 
       // CORS preflight (all other paths — bearer-token-authed API)

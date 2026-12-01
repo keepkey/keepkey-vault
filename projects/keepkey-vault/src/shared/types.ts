@@ -1110,6 +1110,8 @@ export interface PairingRequestInfo {
   origin: string
   /** Too many paired apps: this new app can't be approved until one is removed. */
   atCapacity?: boolean
+  /** An MCP OAuth sign-in from a local app (its browser opened /oauth/authorize). */
+  oauth?: boolean
 }
 
 export interface PairedAppInfo {
