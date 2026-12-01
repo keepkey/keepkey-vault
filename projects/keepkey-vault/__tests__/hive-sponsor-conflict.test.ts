@@ -73,7 +73,7 @@ describe('HiveAccountPanel 409 copy', () => {
     const keys = { owner: 'STM1', active: 'STM2', posting: 'STM3', memo: 'STM4' }
 
     // No sign link until all four keys were shown on the KeepKey and matched.
-    expect(out.payWithHive).toMatchObject({ panelShown: true, prefilledName: 'sopatest', signBeforeCheck: false, shown: ['owner', 'active', 'posting', 'memo'], op: 'account_create', qr: true, waiting: true, resolved: true })
+    expect(out.payWithHive).toMatchObject({ panelShown: true, prefilledName: 'sopatest', signBeforeCheck: true, shown: ['owner', 'active', 'posting', 'memo'], op: 'account_create', qr: true, waiting: true, resolved: true })
     expect(out.payWithHive.opened).toEqual([hiveSignerUrl(buildAccountCreateOp({ creator: 'skatehive', newAccountName: 'sopatest', keys, fee: '3.000 HIVE' }))])
 
     // A payer holding account-creation tokens spends one instead of HIVE (default on).
@@ -90,7 +90,7 @@ describe('HiveAccountPanel 409 copy', () => {
       posting: { weight_threshold: 1, account_auths: [['peakd.app', '1'], ['ecency.app', 1]], key_auths: [['STM7old', 1]] } })
     const url = (opts: Partial<typeof DEFAULT_KEY_ROTATION>) => hiveSignerUrl(buildKeyRotationOp(account, keys, { ...DEFAULT_KEY_ROTATION, ...opts }))
 
-    expect(out.bringFlowB).toMatchObject({ bringShown: true, appsListed: false, signBeforeCheck: false, shown: ['owner', 'active', 'memo'], op: 'account_update', signWith: 'owner', refused: null, resolved: true })
+    expect(out.bringFlowB).toMatchObject({ bringShown: true, appsListed: false, signBeforeCheck: true, shown: ['owner', 'active', 'memo'], op: 'account_update', signWith: 'owner', refused: null, resolved: true })
     expect(out.bringFlowB.rows).toEqual(expect.arrayContaining(['Owner key → this KeepKey', 'Active key → this KeepKey', 'Posting key stays as it is', 'Memo key → this KeepKey']))
     expect(out.bringFlowB.opened).toEqual([url({})])
     // Moving the memo key is the default, with a plain warning: KeepKey Desktop can't decrypt memos.
@@ -110,18 +110,18 @@ describe('HiveAccountPanel 409 copy', () => {
     // The KeepKey shows a different owner key than the page: nothing to sign.
     expect(out.bringDeviceDisagrees).toMatchObject({ op: null, opened: [], shown: ['owner'] })
     expect(out.bringDeviceDisagrees.refused).toContain("Don't sign anything")
-    // Firmware below 7.16 cuts keys short on screen: nothing is shown or offered for signing.
+    // Firmware below 7.16 can't show keys in full: the optional check says so; signing stays offered.
     expect(out.bringOldFirmware.refused).toContain('firmware 7.16')
-    expect(out.bringOldFirmware.op).toBeNull()
+    expect(out.bringOldFirmware.op).toBe('account_update')
     expect(out.bringOldFirmware.shown).toEqual([])
     // No live creation fee, no HIVE-paid op (never a guessed 3.000 HIVE); a retry is offered.
     expect(out.payFeeUnavailable.op).toBeNull()
     expect(out.payFeeUnavailable.feeRetry).toBe(true)
   }, 60000)
 
-  test('a key change (another KeepKey or account index) needs the keys shown again', () => {
+  test('a key change (another KeepKey or account index) offers the optional check again', () => {
     const out = harness()
-    expect(out.keysChange).toEqual({ signedFirst: true, signAfterChange: false, showKeysAgain: true, reshown: ['owner', 'active', 'memo'], signAfterRecheck: true })
+    expect(out.keysChange).toEqual({ signedFirst: true, signAfterChange: true, showKeysAgain: true, reshown: ['owner', 'active', 'memo'], signAfterRecheck: true })
   }, 60000)
 })
 

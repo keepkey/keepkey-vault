@@ -7,8 +7,9 @@
  *   B) Bring your Hive account   — account_update moving owner/active/memo,
  *      posting kept by default (flow B)
  *
- * No sign link appears until every key the operation installs has been shown
- * on the KeepKey and matches (DeviceKeyCheck).
+ * The keys the operation installs are listed in full; showing them on the
+ * KeepKey is optional (owner 11-30: "just show the keys"). If the KeepKey ever
+ * shows a different key, the sign link is withdrawn (KeyList).
  *
  * Preflight-console vocabulary (PreflightConsole) and the still SpinningDevice;
  * no new visual language. Hive's mark comes from ChainNode (official logo).
@@ -113,26 +114,25 @@ function DeviceHeader({ title, sub }: { title: string; sub: string }) {
 const ALL_ROLES: Role[] = ["owner", "active", "posting", "memo"]
 
 /**
- * Shows each key the operation installs on the KeepKey (full key, paged, then
- * QR) and checks the device derived the same key this page holds. Keys from
- * hiveGetRoleKeys are host-reported; an operation built from them is signed by
- * an outside wallet and, for owner, can't be undone — so nothing is offered
- * for signing until every role is confirmed.
+ * Lists each key the operation installs, in full. "Show keys on KeepKey" is an
+ * optional check (full key, paged, then QR on the device): keys from
+ * hiveGetRoleKeys are host-reported, so a device that disagrees withdraws the
+ * sign link (onMismatch).
+ * ponytail: optional check, owner's call 11-30; gate signing on it again if malware-swapped keys become a concern.
  */
-function DeviceKeyCheck({ keys, roles, confirmed, onConfirmed }: {
-	keys: HiveRoleKeys; roles: Role[]; confirmed: ConfirmedKeys; onConfirmed: (role: Role, key: string) => void
+function KeyList({ keys, roles, confirmed, onConfirmed, onMismatch }: {
+	keys: HiveRoleKeys; roles: Role[]; confirmed: ConfirmedKeys; onConfirmed: (role: Role, key: string) => void; onMismatch: (role: Role, key: string) => void
 }) {
 	const uiText = useUiTranslation()
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState("")
 	const pending = roles.filter(r => !isConfirmed(confirmed, keys, r))
-	if (!pending.length) return null
 	const run = async () => {
 		setBusy(true); setError("")
 		try {
 			for (const role of pending) {
 				const { publicKey } = await rpcRequest<{ publicKey: string }>("hiveShowRoleKey", { role }, 180000)
-				if (publicKey !== keys[role]) { setError(uiText("Your KeepKey showed a different key than this page. Don't sign anything.")); return }
+				if (publicKey !== keys[role]) { onMismatch(role, keys[role]); setError(uiText("Your KeepKey showed a different key than this page. Don't sign anything.")); return }
 				onConfirmed(role, publicKey)
 			}
 		} catch (e: any) {
@@ -142,11 +142,12 @@ function DeviceKeyCheck({ keys, roles, confirmed, onConfirmed }: {
 	}
 	return (
 		<div data-hive-keycheck style={{ display: "grid", gap: 10 }}>
-			<PreflightList rows={[{ key: "keycheck", status: "warn", title: uiText("Check the keys on your KeepKey"),
-				detail: uiText("Your KeepKey shows each key this operation installs. Before you sign, check that the wallet you sign with shows the same keys.") }]} />
-			<button type="button" className="kk-pf-go" style={{ justifySelf: "start" }} disabled={busy} onClick={run} data-hive-show-keys>
+			<dl className="kk-pf-facts" style={{ margin: 0 }} data-hive-keys>
+				{roles.map(r => <div key={r}><dt>{r}</dt><dd style={{ wordBreak: "break-all" }}>{keys[r]}{isConfirmed(confirmed, keys, r) ? " ✓" : ""}</dd></div>)}
+			</dl>
+			{pending.length > 0 && <button type="button" className="kk-pf-outline" style={{ justifySelf: "start" }} disabled={busy} onClick={run} data-hive-show-keys>
 				{busy ? uiText("Confirm on your KeepKey…") : uiText("Show keys on KeepKey")}
-			</button>
+			</button>}
 			{error && <p className="kk-pf-sub" role="alert" style={{ margin: 0 }}>{error}</p>}
 		</div>
 	)
@@ -158,14 +159,16 @@ type ConfirmedKeys = ReadonlySet<string>
 const isConfirmed = (confirmed: ConfirmedKeys, keys: HiveRoleKeys, role: Role) => confirmed.has(`${role}:${keys[role]}`)
 const useConfirmedRoles = () => {
 	const [confirmed, setConfirmed] = useState<ConfirmedKeys>(new Set())
-	return [confirmed, (role: Role, key: string) => setConfirmed(prev => new Set(prev).add(`${role}:${key}`))] as const
+	const [mismatched, setMismatched] = useState<ConfirmedKeys>(new Set())
+	return [confirmed, (role: Role, key: string) => setConfirmed(prev => new Set(prev).add(`${role}:${key}`)),
+		mismatched, (role: Role, key: string) => setMismatched(prev => new Set(prev).add(`${role}:${key}`))] as const
 }
 
 const fieldStyle = { bg: "var(--surface-1)", border: "1px solid", borderColor: "var(--border)", fontSize: "14px" } as const
 
 function PayPath({ keys, fee, feeFailed, onRetryFee, initialName, activeKey, onResolved }: { keys: HiveRoleKeys | null; fee: string | null; feeFailed: boolean; onRetryFee: () => void; initialName?: string; activeKey: string; onResolved: () => void }) {
 	const uiText = useUiTranslation()
-	const [confirmed, confirm] = useConfirmedRoles()
+	const [confirmed, confirm, mismatched, mismatch] = useConfirmedRoles()
 	const [nameInput, setNameInput] = useState(initialName ?? "")
 	const [payerInput, setPayerInput] = useState("")
 	const [useToken, setUseToken] = useState(true)
@@ -229,8 +232,8 @@ function PayPath({ keys, fee, feeFailed, onRetryFee, initialName, activeKey, onR
 			<PreflightCheck checked={useToken} onChange={setUseToken}>{uiText("Use an account creation token (no HIVE spent)")}</PreflightCheck>
 		)}
 		<PreflightList rows={rows} />
-		{op && keys && <DeviceKeyCheck keys={keys} roles={ALL_ROLES} confirmed={confirmed} onConfirmed={confirm} />}
-		{op && keys && ALL_ROLES.every(r => isConfirmed(confirmed, keys, r)) && <SignPanel op={op} signer={payer.name} activeKey={activeKey} onResolved={onResolved} />}
+		{op && keys && <KeyList keys={keys} roles={ALL_ROLES} confirmed={confirmed} onConfirmed={confirm} onMismatch={mismatch} />}
+		{op && keys && !ALL_ROLES.some(r => isConfirmed(mismatched, keys, r)) && <SignPanel op={op} signer={payer.name} activeKey={activeKey} onResolved={onResolved} />}
 	</>)
 }
 
@@ -241,7 +244,7 @@ function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null;
 	const [moveOwner, setMoveOwner] = useState(DEFAULT_KEY_ROTATION.moveOwner)
 	const [keepApps, setKeepApps] = useState(DEFAULT_KEY_ROTATION.keepPostingAccountAuths)
 	const [keepActiveAccounts, setKeepActiveAccounts] = useState(DEFAULT_KEY_ROTATION.keepActiveAccountAuths)
-	const [confirmed, confirm] = useConfirmedRoles()
+	const [confirmed, confirm, mismatched, mismatch] = useConfirmedRoles()
 	const lookup = useAccountLookup(input)
 	const account = lookup.state === "found" ? lookup.account! : null
 	const choice = { keepPosting, moveOwner }
@@ -295,8 +298,8 @@ function BringPath({ keys, activeKey, onResolved }: { keys: HiveRoleKeys | null;
 		</label>
 		{lookup.state === "loading" && <Spinner size="sm" />}
 		{rows.length > 0 && <PreflightList rows={rows} />}
-		{op && keys && <DeviceKeyCheck keys={keys} roles={roles} confirmed={confirmed} onConfirmed={confirm} />}
-		{op && account && keys && roles.every(r => isConfirmed(confirmed, keys, r)) && (<>
+		{op && keys && <KeyList keys={keys} roles={roles} confirmed={confirmed} onConfirmed={confirm} onMismatch={mismatch} />}
+		{op && account && keys && !roles.some(r => isConfirmed(mismatched, keys, r)) && (<>
 			<p className="kk-pf-sub" style={{ margin: 0 }}>{moveOwner
 				? uiText("Sign it with the account's owner key or master password, for example on HiveSigner.")
 				: uiText("Sign it with the account's current active key.")}</p>
@@ -336,11 +339,11 @@ function ResolveWatcher({ activeKey, onResolved }: { activeKey: string; onResolv
 /** QR (hive-uri) + HiveSigner link + copy, then wait for the account to appear. */
 function SignPanel({ op, signer, activeKey, onResolved, watch = true }: { op: HiveOperation; signer: string; activeKey: string; onResolved: () => void; watch?: boolean }) {
 	const uiText = useUiTranslation()
-	const [copied, setCopied] = useState<"op" | "uri" | null>(null)
+	const [copied, setCopied] = useState<"op" | null>(null)
 	const uri = hiveSignUri(op, signer)
 	const qr = useMemo(() => { try { return generateQRSvg(uri, 3, 2) } catch { return "" } }, [uri])
-	const copy = (what: "op" | "uri") => {
-		navigator.clipboard?.writeText(what === "op" ? operationJson(op) : uri).catch(() => {})
+	const copy = (what: "op") => {
+		navigator.clipboard?.writeText(operationJson(op)).catch(() => {})
 		setCopied(what); setTimeout(() => setCopied(null), 1200)
 	}
 	return (
@@ -350,7 +353,6 @@ function SignPanel({ op, signer, activeKey, onResolved, watch = true }: { op: Hi
 				<button type="button" className="kk-pf-go" data-hive-open-hivesigner
 					onClick={() => rpcRequest("openUrl", { url: hiveSignerUrl(op) }).catch(() => {})}>{uiText("Open in HiveSigner")}</button>
 				<button type="button" className="kk-pf-outline" data-hive-copy-op onClick={() => copy("op")}>{copied === "op" ? uiText("Copied") : uiText("Copy operation")}</button>
-				<button type="button" className="kk-pf-outline" data-hive-copy-uri onClick={() => copy("uri")}>{copied === "uri" ? uiText("Copied") : uiText("Copy hive:// link")}</button>
 			</div>
 			{qr && (
 				<div style={{ display: "grid", justifyItems: "center", gap: 8 }}>
