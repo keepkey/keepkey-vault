@@ -118,6 +118,13 @@ describe('builder input errors are translated', () => {
     }
     expect(describeBalanceError('Invalid amount: 1,5', t)).toBe('invalidAmountValue|amount=1,5')
   })
+
+  test('an empty value, or one with spaces, still reads back (Audit v9 S11)', async () => {
+    expect(parseBalanceError((await thrown(() => solanaTransferLamportsForAmount('')))!)?.kind).toBe('invalidAmount')
+    expect(describeBalanceError(balanceErrorMessage('invalidAmount', { amount: '' }), t)).toBe('invalidAmountValue|amount=')
+    expect(describeBalanceError(balanceErrorMessage('invalidAmount', { amount: '1 000' }), t)).toBe('invalidAmountValue|amount=1 000')
+    expect(describeBalanceError(balanceErrorMessage('balanceUnverified', { context: 'RUNE send' }), t)).toBe('balanceUnverified|context=RUNE send')
+  })
 })
 
 describe('Cosmos amount + fee while typing', () => {

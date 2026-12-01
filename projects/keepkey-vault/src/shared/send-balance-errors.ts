@@ -88,7 +88,8 @@ export function balanceErrorMessage(kind: BalanceErrorKind, params: Params = {})
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-/** The template as an anchored pattern; a placeholder used twice must match the same text. */
+/** The template as an anchored pattern; a placeholder used twice must match the same text.
+ *  A value may be empty or hold spaces (an empty amount, a multi-word context). */
 function pattern(template: string): RegExp {
   const seen = new Set<string>()
   const source = template.split(/(\{\w+\})/).map(part => {
@@ -96,7 +97,7 @@ function pattern(template: string): RegExp {
     if (!name) return escape(part)
     if (seen.has(name)) return `\\k<${name}>`
     seen.add(name)
-    return `(?<${name}>\\S+?)`
+    return `(?<${name}>.*?)`
   }).join('')
   return new RegExp(`^${source}$`)
 }
@@ -106,7 +107,8 @@ const PATTERNS = (Object.keys(BALANCE_ERRORS) as BalanceErrorKind[]).map(kind =>
 /** Which balance error a message is, with its values, or null. */
 export function parseBalanceError(message: string): { kind: BalanceErrorKind; params: Record<string, string> } | null {
   for (const { kind, re } of PATTERNS) {
-    const match = re.exec(message.trim())
+    // Untrimmed first: trimming 'Invalid amount: ' would drop the space before its empty value.
+    const match = re.exec(message) || re.exec(message.trim())
     if (match) return { kind, params: { ...match.groups } }
   }
   return null
