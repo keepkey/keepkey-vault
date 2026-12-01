@@ -1,13 +1,14 @@
+import { MONERO_ERRORS, moneroNodeHttpError } from '../shared/monero-errors'
 /** Public daemon configuration; wallet keys never cross this boundary. */
 export function validateMoneroNode(input: { daemonUrl: string; restoreHeight: number }) {
-  if (!input || typeof input.daemonUrl !== 'string' || input.daemonUrl.length > 2048) throw new Error('Enter a valid Monero daemon URL')
+  if (!input || typeof input.daemonUrl !== 'string' || input.daemonUrl.length > 2048) throw new Error(MONERO_ERRORS.daemonUrl)
   let url: URL
-  try { url = new URL(input.daemonUrl.trim()) } catch { throw new Error('Enter a valid Monero daemon URL') }
+  try { url = new URL(input.daemonUrl.trim()) } catch { throw new Error(MONERO_ERRORS.daemonUrl) }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
   if ((url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw new Error('Use HTTPS for a remote daemon, or HTTP for a local daemon, without embedded credentials')
+    throw new Error(MONERO_ERRORS.daemonScheme)
   }
-  if (!Number.isSafeInteger(input.restoreHeight) || input.restoreHeight < 0) throw new Error('Restore height must be a nonnegative whole number')
+  if (!Number.isSafeInteger(input.restoreHeight) || input.restoreHeight < 0) throw new Error(MONERO_ERRORS.restoreHeight)
   return { daemonUrl: url.toString().replace(/\/$/, ''), restoreHeight: input.restoreHeight }
 }
 
@@ -46,13 +47,13 @@ export async function checkMoneroNode(daemonUrl: string,
     if (info.synchronized !== true || info.busy_syncing === true) throw new Error('syncing')
     return { height: info.height }
   } catch (error) {
-    if (error instanceof Error && error.message === 'syncing') throw new Error('This node is still syncing. Choose another node or try again later.')
-    if (error instanceof Error && ['TimeoutError','AbortError'].includes(error.name)) throw new Error('The node did not respond within 10 seconds.')
+    if (error instanceof Error && error.message === 'syncing') throw new Error(MONERO_ERRORS.nodeSyncing)
+    if (error instanceof Error && ['TimeoutError','AbortError'].includes(error.name)) throw new Error(MONERO_ERRORS.nodeTimeout)
     const http = error instanceof Error ? /^http:([45][0-9]{2})$/.exec(error.message) : null
-    if (http) throw new Error(`The node returned HTTP ${http[1]}.`)
+    if (http) throw new Error(moneroNodeHttpError(http[1]))
     const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : ''
-    if (/CERT|TLS/.test(code)) throw new Error('The node TLS certificate could not be verified.')
-    throw new Error('Could not reach a Monero mainnet node at this address. Check the URL and try again.')
+    if (/CERT|TLS/.test(code)) throw new Error(MONERO_ERRORS.nodeTls)
+    throw new Error(MONERO_ERRORS.nodeUnreachable)
   }
 }
 
@@ -64,10 +65,10 @@ export async function suggestRestoreHeight(daemonUrl: string,
   try {
     response = await fetcher(`${origin}/get_height`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
       signal: AbortSignal.timeout(15000), redirect: 'error' })
-  } catch { throw new Error('The Monero node could not be reached to read its current height') }
+  } catch { throw new Error(MONERO_ERRORS.heightUnreachable) }
   const text = response.ok ? await response.text() : ''
   let height: unknown
   try { const value = text.length <= 65536 ? JSON.parse(text) : null; height = value?.status === 'OK' ? value.height : undefined } catch { /* below */ }
-  if (typeof height !== 'number' || !Number.isSafeInteger(height) || height < 1) throw new Error('The Monero node did not report its current height')
+  if (typeof height !== 'number' || !Number.isSafeInteger(height) || height < 1) throw new Error(MONERO_ERRORS.heightMissing)
   return { tipHeight: height, restoreHeight: Math.max(0, height - RESTORE_HEIGHT_MARGIN), marginBlocks: RESTORE_HEIGHT_MARGIN }
 }

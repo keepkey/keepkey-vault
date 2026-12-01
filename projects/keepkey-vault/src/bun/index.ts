@@ -320,6 +320,7 @@ import { createMoneroWatchStore } from "./monero-watch-store"
 import { createMoneroCoreVerifier } from "./monero-device-signing"
 import { REVIEWED_MONERO_SIGNING_SHA256 } from "./monero-emulator"
 import { startMoneroSidecar, stopMoneroSidecar } from "./monero-sidecar"
+import { MONERO_ERRORS } from "../shared/monero-errors"
 import { createMoneroNodeManager } from './monero-node'
 import { MONERO_LOCAL_URL, moneroNodeMode } from '../shared/monero-node'
 import { checkMoneroNode, storedRestoreHeight, suggestRestoreHeight, validateMoneroNode } from "./monero-settings"
@@ -11289,9 +11290,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
             moneroRetryRelay: async () => getMoneroWallet().retryRelay(),
             moneroDiscardPending: async (params) => getMoneroWallet().discardPending(params),
             setMoneroEnabled: async ({ enabled }) => {
-                if (typeof enabled !== 'boolean') throw new Error('Monero requires an enabled boolean')
+                if (typeof enabled !== 'boolean') throw new Error(MONERO_ERRORS.enabledBoolean)
                 if (enabled && !MONERO_FEATURE) throw new Error('Monero is not available in this version')
-                if (enabled && offlineMode) throw new Error('Turn off offline mode before enabling Monero')
+                if (enabled && offlineMode) throw new Error(MONERO_ERRORS.offlineEnable)
                 if (enabled) { if (!moneroHiddenWallet(engine)) await startMoneroSidecar() }
                 else {
                     // A research emulator selection stays selected: the next start names it and
@@ -11304,7 +11305,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 return getAppSettings()
             },
             setMoneroNode: async (params) => {
-                if (params.mode !== undefined && !['local', 'remote'].includes(params.mode)) throw new Error('Choose a local or remote Monero node')
+                if (params.mode !== undefined && !['local', 'remote'].includes(params.mode)) throw new Error(MONERO_ERRORS.nodeMode)
                 if (params.mode === 'local') params = { ...params, daemonUrl: MONERO_LOCAL_URL }
                 const node = validateMoneroNode(params)
                 if (params.mode === 'remote' || (params.mode === undefined && node.daemonUrl !== MONERO_LOCAL_URL)) {
