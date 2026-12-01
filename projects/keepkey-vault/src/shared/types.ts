@@ -2673,6 +2673,7 @@ export interface SwapUiState {
    *  populated for ERC-20 source swaps so the UI can show "approval needed"
    *  vs "✓ already approved" without ambiguity. */
   previewBuild: {
+    resetApproveTx?: any
     approveTx?: any
     unsignedTx: any
     allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }

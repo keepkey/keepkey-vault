@@ -2853,5 +2853,6 @@
   "m3718243b": "These come from the app's request. KeepKey Desktop doesn’t verify these.",
   "m6b18f2b1": "You can disconnect it",
   "m933b9849": "You review each one here and confirm it on the device.",
-  "m82879cd7": "Your recovery phrase never leaves the KeepKey."
+  "m82879cd7": "Your recovery phrase never leaves the KeepKey.",
+  "me76958ec": "Allowance reset to 0 (signed first)"
 }

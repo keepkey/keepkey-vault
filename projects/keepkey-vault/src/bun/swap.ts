@@ -51,6 +51,25 @@ import {
 } from './swap-parsing'
 
 const TAG = '[swap]'
+
+/** The allowance could not be read; the swap is refused rather than read as 0. */
+class Erc20AllowanceUnreadable extends Error {}
+function allowanceUnreadable(spender: string, tokenContract: string, cause: unknown): Erc20AllowanceUnreadable {
+  const reason = cause instanceof Error ? cause.message : String(cause)
+  return new Erc20AllowanceUnreadable(
+    `Could not read the ${tokenContract} allowance for ${spender} (${reason}). ` +
+    `Refusing to build the swap: an approve against an unknown allowance can revert. Try again.`,
+  )
+}
+
+/** Calldata of the approve transactions a swap needs, in signing order. Tokens
+ * like mainnet USDT revert approve(x) while a nonzero allowance stands, so a
+ * leftover allowance below the amount is reset to 0 first (Audit v9 B8). */
+function erc20ApproveCalls(spender: string, current: bigint, needed: bigint): string[] {
+  if (current >= needed) return []
+  const approve = encodeApprove(spender, needed)
+  return current > 0n ? [encodeApprove(spender, 0n), approve] : [approve]
+}
 /** The device refused the swap's ERC-7730 definition with AdvancedMode on.
  *  SwapDialog shows it on the review step, whose preview is rebuilt. Must not
  *  contain "AdvancedMode" (that routes to the opt-in panel). */
@@ -843,13 +862,15 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
       // ERC-20 relay txs may need an approval to the router (THORChain Router,
       // 0x exchange proxy, etc.) — without it the router's transferFrom call
       // reverts on-chain. Same pattern as buildEvmSwapTx but driven from here.
-      if (result.approveTx) {
-        swapLog(`${TAG} Relay ERC-20 approval required: prompting device for approveTx`)
-        assertEvmSignable(result.approveTx)
-        stage('approve-signing', swapSigningTx(result.approveTx))
+      // A leftover allowance is reset with approve(0) first (Audit v9 B8).
+      for (const approveTx of [result.resetApproveTx, result.approveTx]) {
+        if (!approveTx) continue
+        swapLog(`${TAG} Relay ERC-20 approval required: prompting device for ${approveTx === result.resetApproveTx ? 'allowance reset' : 'approveTx'}`)
+        assertEvmSignable(approveTx)
+        stage('approve-signing', swapSigningTx(approveTx))
         const signedApprove = await wrapSign(
-          () => protectSign(result.approveTx, 'approval', () => wallet.ethSignTx(result.approveTx)),
-          { operation: 'erc20Approve', chain: fromChain.coin, to: result.approveTx.to, value: params.amount },
+          () => protectSign(approveTx, 'approval', () => wallet.ethSignTx(approveTx)),
+          { operation: 'erc20Approve', chain: fromChain.coin, to: approveTx.to, value: approveTx === result.approveTx ? params.amount : '0' },
         )
         swapLog(`${TAG} Device signed approveTx`)
         let approveHex: string = typeof signedApprove === 'string'
@@ -1403,11 +1424,12 @@ export async function buildRelaySolanaUnsignedTx(
  *  the UI to surface the exact hdwallet payload on the Confirm Quote screen
  *  so the user can audit before clicking Confirm. For ERC-20 sources that
  *  need approval, returns BOTH the approve tx and the projected deposit tx
- *  (with nonce assumed to advance after approval). */
+ *  (with nonce assumed to advance after approval), and the approve(0) reset
+ *  that precedes them when a smaller allowance is left over. */
 export async function previewSwapBuild(
   params: ExecuteSwapParams,
   ctx: SwapContext,
-): Promise<{ approveTx?: any; unsignedTx: any; runtimeProvider?: RuntimeProviderNamed; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
+): Promise<{ resetApproveTx?: any; approveTx?: any; unsignedTx: any; runtimeProvider?: RuntimeProviderNamed; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
   const { wallet, getAllChains, getEvmRpcSource, getBtcXpub, getAllBtcXpubs } = ctx
 
   const allChains = getAllChains()
@@ -1466,13 +1488,13 @@ export async function previewSwapBuild(
     const runtimeGate = { firmwareVersion: ctx.getFirmwareVersion?.(), advancedMode: ctx.isAdvancedModeEnabled?.() === true, capabilities: ctx.getDeviceCapabilities?.() }
     const result = await buildRelaySwapTx(params, fromChain, fromAddress, getEvmRpcSource, isErc20Source, /* previewMode */ true, certifiedSupported, runtimeGate)
     return {
-      unsignedTx: result.unsignedTx, approveTx: result.approveTx, allowance: result.allowance, balance: result.balance,
+      unsignedTx: result.unsignedTx, resetApproveTx: result.resetApproveTx, approveTx: result.approveTx, allowance: result.allowance, balance: result.balance,
       runtimeProvider: result.runtimeProvider,
     }
   }
   if (fromChain.chainFamily === 'evm') {
     const result = await buildEvmSwapTx(params, fromChain, fromAddress, pioneer, getEvmRpcSource, isErc20Source, wallet, /* previewMode */ true, undefined, undefined, undefined, supportsCertifiedClearSign(ctx.getFirmwareVersion?.()), undefined, ctx.getFirmwareVersion?.())
-    return { unsignedTx: result.unsignedTx, approveTx: result.approveTx, allowance: result.allowance, balance: result.balance }
+    return { unsignedTx: result.unsignedTx, resetApproveTx: result.resetApproveTx, approveTx: result.approveTx, allowance: result.allowance, balance: result.balance }
   }
   if (fromChain.chainFamily === 'utxo') {
     let xpub: string | undefined
@@ -1568,7 +1590,7 @@ async function buildRelaySwapTx(
   previewMode = false,
   certifiedMetadataSupported = false,
   runtimeGate: { firmwareVersion?: string; advancedMode: boolean; named?: RuntimeProviderNamed | null; capabilities?: readonly number[] } = { advancedMode: false },
-): Promise<{ unsignedTx: any; runtimeSigner?: RuntimeEvmSigner; runtimeProvider?: RuntimeProviderNamed; approveTx?: any; fromAmountBaseUnits?: string; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
+): Promise<{ unsignedTx: any; runtimeSigner?: RuntimeEvmSigner; runtimeProvider?: RuntimeProviderNamed; resetApproveTx?: any; approveTx?: any; fromAmountBaseUnits?: string; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
   const relay = params.relayTx!
   const evmSigningPath = params.fromEvmAddressIndex != null
     ? evmAddressPath(params.fromEvmAddressIndex)
@@ -1797,6 +1819,7 @@ async function buildRelaySwapTx(
   // Relay-aggregator txs (e.g. shapeshiftSwap calling THORChain Router) pull
   // ERC-20 tokens via transferFrom — the user MUST have approved relay.to as
   // the spender. Without this check the swap silently reverts on-chain.
+  let pendingResetApproveTx: any | undefined
   let pendingApproveTx: any | undefined
   let allowanceInfo: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string } | undefined
   let balanceInfo: { current: string; required: string; sufficient: boolean; tokenContract?: string } | undefined
@@ -1830,7 +1853,10 @@ async function buildRelaySwapTx(
 
           // Approval only needed when routing through a spender contract.
           if (!isDirectTransfer) {
-            const currentAllowance = await getErc20Allowance(rpcUrl, tokenContract, fromAddress, relay.to).catch(() => 0n)
+            // An unread allowance refuses the swap (rethrown below): approving
+            // against a guessed 0 reverts on USDT-style tokens (Audit v9 B8).
+            const currentAllowance = await getErc20Allowance(rpcUrl, tokenContract, fromAddress, relay.to)
+              .catch((e) => { throw allowanceUnreadable(relay.to, tokenContract, e) })
             const sufficient = currentAllowance >= amountBaseUnits
             allowanceInfo = {
               current: currentAllowance.toString(),
@@ -1840,8 +1866,10 @@ async function buildRelaySwapTx(
               tokenContract,
             }
             swapLog(`${TAG} Relay tx allowance check: current=${currentAllowance}, required=${amountBaseUnits}, sufficient=${sufficient}`)
-            if (!sufficient) {
-              const approveData = encodeApprove(relay.to, amountBaseUnits)
+            // A leftover allowance is reset to 0 first: approve(0) at nonce,
+            // approve(amount) at nonce+1, the swap after them.
+            const approveCalls = erc20ApproveCalls(relay.to, currentAllowance, amountBaseUnits)
+            for (const [step, approveData] of approveCalls.entries()) {
               const approveGasLimit = 80000n
               const approveTx: any = {
                 chainId,
@@ -1858,12 +1886,14 @@ async function buildRelaySwapTx(
               } else if (gasPrice) {
                 approveTx.gasPrice = gasPrice
               }
-              pendingApproveTx = approveTx
+              if (step === approveCalls.length - 1) pendingApproveTx = approveTx
+              else pendingResetApproveTx = approveTx
               nonce += 1
             }
           }
         }
       } catch (e: any) {
+        if (e instanceof Erc20AllowanceUnreadable) throw e
         console.warn(`${TAG} Relay ERC-20 check failed (non-fatal): ${e?.message}`)
       }
     }
@@ -1920,11 +1950,12 @@ async function buildRelaySwapTx(
   // give it the same certified lookup (a reviewed token's approve entry), or
   // the device treats it as an unknown token's approve and gates it on
   // AdvancedMode. A failed lookup leaves the device's ordinary policy.
-  if (pendingApproveTx) {
+  for (const approveTx of [pendingResetApproveTx, pendingApproveTx]) {
+    if (!approveTx) continue
     try {
-      const approveSchema = await resolveEvmSchema(chainId, pendingApproveTx.to, pendingApproveTx.data, certifiedMetadataSupported, runtimeGate.firmwareVersion, pendingApproveTx.value)
+      const approveSchema = await resolveEvmSchema(chainId, approveTx.to, approveTx.data, certifiedMetadataSupported, runtimeGate.firmwareVersion, approveTx.value)
       if (approveSchema) {
-        pendingApproveTx.txMetadata = { signedPayload: approveSchema.signedPayload, keyId: approveSchema.keyId }
+        approveTx.txMetadata = { signedPayload: approveSchema.signedPayload, keyId: approveSchema.keyId }
         console.info(`${TAG} clear-sign schema attached to approve: ${approveSchema.method} (keyId=${approveSchema.keyId}, source=${approveSchema.source || 'local-test'})`)
       }
     } catch (e: any) {
@@ -2007,7 +2038,7 @@ async function buildRelaySwapTx(
     }
   }
 
-  return { unsignedTx, runtimeSigner, runtimeProvider, approveTx: pendingApproveTx, allowance: allowanceInfo, balance: balanceInfo, fromAmountBaseUnits }
+  return { unsignedTx, runtimeSigner, runtimeProvider, resetApproveTx: pendingResetApproveTx, approveTx: pendingApproveTx, allowance: allowanceInfo, balance: balanceInfo, fromAmountBaseUnits }
 }
 
 // ── EVM swap tx building (extracted for readability) ────────────────
@@ -2027,7 +2058,7 @@ async function buildEvmSwapTx(
   certifiedMetadataSupported = false,
   assertSignable: (tx: any) => void = () => {},
   firmwareVersion?: string,
-): Promise<{ unsignedTx: any; approvalTxid?: string; approveTx?: any; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
+): Promise<{ unsignedTx: any; approvalTxid?: string; resetApproveTx?: any; approveTx?: any; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
   // Some protocols (e.g. Mayachain) only return `inboundAddress` and use it as the
   // router for EVM deposits. Accept either; throw only if both are missing.
   const routerAddress = params.router || params.inboundAddress
@@ -2191,37 +2222,36 @@ async function buildEvmSwapTx(
     const amountBaseUnits = parseUnits(params.amount, tokenDecimals)
     swapLog(`${TAG} ERC-20 amount: ${amountBaseUnits} base units (${tokenDecimals} decimals)`)
 
-    // Validate native balance covers gas for approve + deposit
     const approveGasLimit = 80000n
     const depositGasLimit = 200000n
+
+    // d) Check allowance + balance (parallel). An unread allowance refuses the
+    //    swap: approving against a guessed 0 reverts on USDT-style tokens.
+    if (!rpcUrl) throw allowanceUnreadable(routerAddress, tokenContract, `no EVM service for ${fromChain.id}`)
+    let currentAllowanceWei: bigint
+    let currentTokenBalance: bigint | null
+    try {
+      ;[currentAllowanceWei, currentTokenBalance] = await Promise.all([
+        getErc20Allowance(rpcUrl, tokenContract, fromAddress, routerAddress),
+        getErc20Balance(rpcUrl, tokenContract, fromAddress).catch(() => null),
+      ])
+    } catch (e) {
+      throw allowanceUnreadable(routerAddress, tokenContract, e)
+    }
+    const approveCalls = erc20ApproveCalls(routerAddress, currentAllowanceWei, amountBaseUnits)
+    const needsApproval = approveCalls.length > 0
+    swapLog(`${TAG} Current allowance: ${currentAllowanceWei}, needed: ${amountBaseUnits}, approve txs: ${approveCalls.length}`)
+    if (currentTokenBalance !== null) swapLog(`${TAG} Token balance: ${currentTokenBalance}, needed: ${amountBaseUnits}, sufficient: ${currentTokenBalance >= amountBaseUnits}`)
+
+    // Native balance covers gas for every approve + the deposit.
     // For balance reservation: use the worst-case fee field (maxFeePerGas if EIP-1559)
     const effectiveFeePerGas = maxFeePerGas ?? gasPrice
-    const totalGas = effectiveFeePerGas * (approveGasLimit + depositGasLimit)
+    const totalGas = effectiveFeePerGas * (approveGasLimit * BigInt(Math.max(1, approveCalls.length)) + depositGasLimit)
     if (nativeBalance < totalGas) {
       throw new Error(
         `Insufficient ${fromChain.symbol} for gas: need ~${formatWei(totalGas)}, ` +
         `have ${formatWei(nativeBalance)}`
       )
-    }
-
-    // d) Check allowance + balance (parallel)
-    let needsApproval = true
-    let currentAllowanceWei = 0n
-    let currentTokenBalance: bigint | null = null
-    if (rpcUrl) {
-      try {
-        const [allowance, bal] = await Promise.all([
-          getErc20Allowance(rpcUrl, tokenContract, fromAddress, routerAddress),
-          getErc20Balance(rpcUrl, tokenContract, fromAddress).catch(() => null),
-        ])
-        currentAllowanceWei = allowance
-        currentTokenBalance = bal
-        needsApproval = currentAllowanceWei < amountBaseUnits
-        swapLog(`${TAG} Current allowance: ${currentAllowanceWei}, needed: ${amountBaseUnits}, needsApproval: ${needsApproval}`)
-        if (bal !== null) swapLog(`${TAG} Token balance: ${bal}, needed: ${amountBaseUnits}, sufficient: ${bal >= amountBaseUnits}`)
-      } catch (e: any) {
-        console.warn(`${TAG} Allowance/balance check failed, assuming approval needed: ${e.message}`)
-      }
     }
     const allowanceInfo = {
       current: currentAllowanceWei.toString(),
@@ -2240,12 +2270,12 @@ async function buildEvmSwapTx(
       throw new Error(`Insufficient ${tokenContract} balance: have ${currentTokenBalance!.toString()} units, need ${amountBaseUnits.toString()} units. The swap would revert on-chain — refusing to sign.`)
     }
 
-    // e) If allowance insufficient, sign + broadcast approve tx
+    // e) If allowance insufficient, sign + broadcast the approve tx(s): a reset
+    //    to 0 first when a smaller allowance is left over (Audit v9 B8).
     //    H2 fix: approve exact amount (not MaxUint256) — safer for hardware wallet users
+    let pendingResetApproveTx: any | undefined
     let pendingApproveTx: any | undefined
-    if (needsApproval) {
-      const approveData = encodeApprove(routerAddress, amountBaseUnits)
-
+    for (const [step, approveData] of approveCalls.entries()) {
       const approveTx: any = {
         chainId,
         addressNList: evmSigningPath,
@@ -2275,14 +2305,15 @@ async function buildEvmSwapTx(
       } catch (e: any) {
         console.warn(`${TAG} approve ClearSign lookup failed (${e?.message || e}); device policy still applies`)
       }
-      pendingApproveTx = approveTx
+      if (step === approveCalls.length - 1) pendingApproveTx = approveTx
+      else pendingResetApproveTx = approveTx
 
       // Preview mode: caller wants the unsigned txs without signing — project
       // the deposit nonce as if approval succeeded and skip device sign/broadcast.
       if (previewMode) {
         nonce += 1
       } else {
-      swapLog(`${TAG} Signing ERC-20 approve tx: token=${tokenContract}, spender=${routerAddress}, amount=${amountBaseUnits}`)
+      swapLog(`${TAG} Signing ERC-20 approve tx: token=${tokenContract}, spender=${routerAddress}, data=${approveData}`)
       assertSignable(approveTx)
       stage('approve-signing', swapSigningTx(approveTx))
       const signedApprove = await wrapSign(
@@ -2292,7 +2323,7 @@ async function buildEvmSwapTx(
             ? protect({ chainFamily: 'evm', chainId: fromChain.chainId, from: fromAddress, tx: approveTx, kind: 'approval' }, signApproval)
             : signApproval()
         },
-        { operation: 'erc20Approve', chain: fromChain.coin, to: tokenContract, value: params.amount },
+        { operation: 'erc20Approve', chain: fromChain.coin, to: tokenContract, value: approveTx === pendingApproveTx ? params.amount : '0' },
       )
 
       // Extract serialized tx
@@ -2308,31 +2339,23 @@ async function buildEvmSwapTx(
       }
       if (!approveHex.startsWith('0x')) approveHex = '0x' + approveHex
 
-      // Broadcast approve tx
-      if (rpcUrl) {
-        stage('approve-broadcasting')
-        approvalTxid = await broadcastEvmTx(rpcUrl, approveHex, fromAddress)
-        swapLog(`${TAG} Approve tx broadcast (EVM service): ${approvalTxid}`)
+      // Broadcast approve tx (rpcUrl is required above to read the allowance)
+      stage('approve-broadcasting')
+      approvalTxid = await broadcastEvmTx(rpcUrl, approveHex, fromAddress)
+      swapLog(`${TAG} Approve tx broadcast (EVM service): ${approvalTxid}`)
 
-        // Wait for approval receipt before building deposit — prevents nonce gap if approval reverts.
-        // 180s tolerates busy mainnet (some hours: pending pool 30-60s, then mining).
-        swapLog(`${TAG} Waiting for approval receipt (up to 180s)...`)
-        stage('approve-waiting-receipt')
-        const receipt = await waitForTxReceipt(rpcUrl, approvalTxid, 180_000)
-        if (receipt && !receipt.status) {
-          throw new Error(`ERC-20 approve tx reverted on-chain (txid: ${approvalTxid}). Swap aborted — no deposit was sent.`)
-        }
-        if (!receipt) {
-          console.warn(`${TAG} Approval receipt not confirmed within 180s — proceeding with deposit (nonce gap risk)`)
-        } else {
-          swapLog(`${TAG} Approval confirmed on-chain (gas used: ${receipt.gasUsed})`)
-        }
+      // Wait for approval receipt before building deposit — prevents nonce gap if approval reverts.
+      // 180s tolerates busy mainnet (some hours: pending pool 30-60s, then mining).
+      swapLog(`${TAG} Waiting for approval receipt (up to 180s)...`)
+      stage('approve-waiting-receipt')
+      const receipt = await waitForTxReceipt(rpcUrl, approvalTxid, 180_000)
+      if (receipt && !receipt.status) {
+        throw new Error(`ERC-20 approve tx reverted on-chain (txid: ${approvalTxid}). Swap aborted — no deposit was sent.`)
+      }
+      if (!receipt) {
+        console.warn(`${TAG} Approval receipt not confirmed within 180s — proceeding with deposit (nonce gap risk)`)
       } else {
-        const approveResult = await pioneer.Broadcast({ networkId: fromChain.networkId, serialized: approveHex })
-        approvalTxid = approveResult?.data?.txid || approveResult?.data?.tx_hash || approveResult?.data?.hash
-        swapLog(`${TAG} Approve tx broadcast (Pioneer): ${approvalTxid}`)
-        // No receipt check available without RPC — warn user
-        console.warn(`${TAG} No direct RPC — cannot verify approval receipt. Proceeding with deposit.`)
+        swapLog(`${TAG} Approval confirmed on-chain (gas used: ${receipt.gasUsed})`)
       }
 
       nonce += 1
@@ -2374,7 +2397,7 @@ async function buildEvmSwapTx(
     }
 
     swapLog(`${TAG} ERC-20 router call: to=${routerAddress}, vault=${params.inboundAddress}, token=${tokenContract}, amount=${amountBaseUnits}`)
-    return { unsignedTx, approvalTxid, approveTx: pendingApproveTx, allowance: allowanceInfo, balance: balanceInfo }
+    return { unsignedTx, approvalTxid, resetApproveTx: pendingResetApproveTx, approveTx: pendingApproveTx, allowance: allowanceInfo, balance: balanceInfo }
 
   } else {
     // ── Native asset swap: asset = 0x0, value = amountWei ──

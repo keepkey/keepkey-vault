@@ -243,6 +243,7 @@ function spenderHint(chainId: unknown, addr: string | undefined): string | null 
 }
 
 type SwapPreviewBuild = {
+  resetApproveTx?: any
   approveTx?: any
   unsignedTx: any
   allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }
@@ -4240,6 +4241,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         )}
                         <p className="kk-pf-note">{uiText("Swap cost compares the quoted input and output values, including the rate and route fees. The source network fee is separate. Minimum receive is an execution limit, not a guaranteed refund.")}</p>
                         {allowance && <ReviewRow label={uiText("Spender")}><span style={{ fontFamily: 'var(--font-mono)', overflowWrap: 'anywhere' }}>{allowance.spender}</span></ReviewRow>}
+                        {fromAsset.chainFamily === 'evm' && previewBuild?.resetApproveTx && (
+                          <EvmTxSummaryCard title={uiText("Allowance reset to 0 (signed first)")} tx={previewBuild.resetApproveTx} chain={fromChainDef} asset={fromAsset} isApproval />
+                        )}
                         {fromAsset.chainFamily === 'evm' && previewBuild?.approveTx && (
                           <EvmTxSummaryCard title={t("approvalTx", "Approval transaction")} tx={previewBuild.approveTx} chain={fromChainDef} asset={fromAsset} isApproval />
                         )}
@@ -4253,6 +4257,12 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         {/* The hdwallet payload, built ahead of time by previewSwapBuild,
                             so the exact transaction going to the device can be audited. */}
                         {previewLoading && <p className="kk-pf-note">{uiText("Building transaction preview…")}</p>}
+                        {previewBuild?.resetApproveTx && <>
+                          <p className="kk-pf-note">{uiText("Allowance reset to 0 (signed first)")}</p>
+                          <Box as="pre" fontFamily="var(--font-mono)" fontSize="10px" lineHeight="1.5" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,0.28)" p="2" borderRadius="md" maxH="200px" overflowY="auto" color="var(--text-1)" m="0">
+                            {JSON.stringify(previewBuild.resetApproveTx, null, 2)}
+                          </Box>
+                        </>}
                         {previewBuild?.approveTx && <>
                           <p className="kk-pf-note">{uiText("Approve tx (ERC-20 allowance)")}</p>
                           <Box as="pre" fontFamily="var(--font-mono)" fontSize="10px" lineHeight="1.5" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,0.28)" p="2" borderRadius="md" maxH="200px" overflowY="auto" color="var(--text-1)" m="0">
