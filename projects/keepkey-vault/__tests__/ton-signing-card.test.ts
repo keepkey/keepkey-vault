@@ -126,6 +126,15 @@ describe('/ton/sign-transaction card', () => {
     expect(f.state.signed[0]).toMatchObject({ toAddress: TO_UQ, bounce: false })
   })
 
+  test('an honest UQ transfer that leaves out bounce verifies as non-bounceable', async () => {
+    const uq = buildTonTransfer({ fromAddress: FROM, to: TO_UQ, amountNano: '25', seqno: 0, expireAt, bounce: false })
+    const f = fixture()
+    const { status } = await f.post({ raw_tx: uq.bodyHash, to_address: TO_UQ, amount: '25', seqno: 0, expire_at: expireAt })
+    expect(status).toBe(200)
+    expect(f.state.cards[0]).toMatchObject({ to: TO_UQ, value: '0.000000025 TON' })
+    expect(f.state.signed[0]).toMatchObject({ toAddress: TO_UQ, bounce: false })
+  })
+
   test('fields that hash to something else are refused before any card or device call', async () => {
     const lies = [
       { ...verifiedFields, to_address: ATTACKER },

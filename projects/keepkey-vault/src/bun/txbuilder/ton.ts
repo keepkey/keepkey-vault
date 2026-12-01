@@ -583,7 +583,7 @@ export function tonAddressBounceable(to: string): boolean {
       while (b64.length % 4 !== 0) b64 += '='
       const raw = Buffer.from(b64, 'base64')
       if (raw.length === 36) {
-        const tag = raw[0] & 0x3F // mask off testnet bit
+        const tag = raw[0] & 0x7F // mask off testnet bit (0x80) only
         return tag === 0x11
       } else {
         // Invalid length — fall back to string prefix
