@@ -1,5 +1,5 @@
 import { useUiTranslation } from "../../i18n/ui"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Z } from "../../lib/z-index"
 import { DocsLink } from "../DocsLink"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
@@ -10,6 +10,8 @@ import { pairingOrigin, pairingOriginMismatch } from "../../../shared/pairing-or
 
 /** The product name: not translated. */
 const KEEPKEY = "KeepKey"
+/** Enter is ignored this long after a prompt appears (it steals focus). */
+const ENTER_GRACE_MS = 1000
 
 interface PairingApprovalProps {
 	request: PairingRequestInfo
@@ -38,10 +40,13 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 	const mismatch = pairingOriginMismatch(request.url, request.origin)
 	const name = (request.name || '').trim() || uiText("An app")
 
-	// Keyboard: Enter connects, Escape declines.
+	// Keyboard: Enter connects, Escape declines. The prompt takes focus when it appears, so
+	// an Enter typed for another app in that moment must not connect (keyjacking).
+	const shownAt = useRef(0)
+	useEffect(() => { shownAt.current = Date.now() }, [request])
 	useEffect(() => {
 		const handler = (e: KeyboardEvent) => {
-			if (e.key === "Enter") { e.preventDefault(); onApprove() }
+			if (e.key === "Enter") { e.preventDefault(); if (Date.now() - shownAt.current >= ENTER_GRACE_MS) onApprove() }
 			if (e.key === "Escape") { e.preventDefault(); onReject() }
 		}
 		document.addEventListener("keydown", handler)
@@ -58,6 +63,9 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 	if (origin.kind === 'extension') rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'extension' },
 		title: uiText("KeepKey Desktop can’t verify this extension"),
 		detail: uiText("The name and icon come from the extension itself. Connect only if you just asked {{app}} to connect.", { app: name }) })
+	else if (request.oauth) rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'oauth' },
+		title: uiText("Sign-in from an app on this computer"),
+		detail: uiText("{{app}} opened this sign-in in your browser. Connect only if you just signed in to KeepKey from it.", { app: name }) })
 	else if (origin.kind === 'none') rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'local' },
 		title: uiText("KeepKey Desktop can’t verify this app"),
 		detail: uiText("It came from a program on this computer, not a website or extension. Connect only if you just asked {{app}} to connect.", { app: name }) })

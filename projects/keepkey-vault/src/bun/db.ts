@@ -156,6 +156,35 @@ export function initDb() {
       )
     `)
 
+    // A removed pairing leaves a tombstone so a later 401 can say why. Only the
+    // key's sha256 is stored, never the key.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS revoked_pairings (
+        key_hash   TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        reason     TEXT NOT NULL,
+        revoked_on INTEGER NOT NULL
+      )
+    `)
+
+    // MCP OAuth sign-in (oauth.ts): registered public clients, and one refresh
+    // token per client, stored as a sha256 only.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS oauth_clients (
+        client_id     TEXT PRIMARY KEY,
+        client_name   TEXT NOT NULL,
+        redirect_uris TEXT NOT NULL,
+        created_on    INTEGER NOT NULL
+      )
+    `)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
+        client_id  TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL UNIQUE,
+        issued_on  INTEGER NOT NULL
+      )
+    `)
+
     db.exec(`
       CREATE TABLE IF NOT EXISTS settings (
         key   TEXT PRIMARY KEY,
@@ -1236,6 +1265,78 @@ export function removePairing(apiKey: string) {
     db.run('DELETE FROM paired_apps WHERE api_key = ?', [apiKey])
   } catch (e: any) {
     console.warn('[db] removePairing failed:', e.message)
+  }
+}
+
+export function storeRevokedPairing(keyHash: string, name: string, reason: string, revokedOn: number) {
+  try {
+    if (!db) return
+    db.run('INSERT OR REPLACE INTO revoked_pairings (key_hash, name, reason, revoked_on) VALUES (?, ?, ?, ?)', [keyHash, name, reason, revokedOn])
+  } catch (e: any) {
+    console.warn('[db] storeRevokedPairing failed:', e.message)
+  }
+}
+
+export function getRevokedPairing(keyHash: string): { name: string; reason: string; revokedOn: number } | null {
+  try {
+    if (!db) return null
+    const row = db.query('SELECT name, reason, revoked_on FROM revoked_pairings WHERE key_hash = ?').get(keyHash) as { name: string; reason: string; revoked_on: number } | null
+    return row ? { name: row.name, reason: row.reason, revokedOn: row.revoked_on } : null
+  } catch (e: any) {
+    console.warn('[db] getRevokedPairing failed:', e.message)
+    return null
+  }
+}
+
+// ── MCP OAuth clients and refresh tokens ─────────────────────────────
+
+export function storeOAuthClient(clientId: string, clientName: string, redirectUris: string[], createdOn: number) {
+  try {
+    if (!db) return
+    db.run('INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_on) VALUES (?, ?, ?, ?)', [clientId, clientName, JSON.stringify(redirectUris), createdOn])
+  } catch (e: any) {
+    console.warn('[db] storeOAuthClient failed:', e.message)
+  }
+}
+
+export function getOAuthClient(clientId: string): { clientId: string; clientName: string; redirectUris: string[] } | null {
+  try {
+    if (!db) return null
+    const row = db.query('SELECT client_id, client_name, redirect_uris FROM oauth_clients WHERE client_id = ?').get(clientId) as { client_id: string; client_name: string; redirect_uris: string } | null
+    return row ? { clientId: row.client_id, clientName: row.client_name, redirectUris: JSON.parse(row.redirect_uris) } : null
+  } catch (e: any) {
+    console.warn('[db] getOAuthClient failed:', e.message)
+    return null
+  }
+}
+
+/** The client's one live refresh token (replaces any earlier one). */
+export function storeOAuthRefreshToken(clientId: string, tokenHash: string, issuedOn: number) {
+  try {
+    if (!db) return
+    db.run('INSERT OR REPLACE INTO oauth_refresh_tokens (client_id, token_hash, issued_on) VALUES (?, ?, ?)', [clientId, tokenHash, issuedOn])
+  } catch (e: any) {
+    console.warn('[db] storeOAuthRefreshToken failed:', e.message)
+  }
+}
+
+export function getOAuthRefreshToken(tokenHash: string): { clientId: string } | null {
+  try {
+    if (!db) return null
+    const row = db.query('SELECT client_id FROM oauth_refresh_tokens WHERE token_hash = ?').get(tokenHash) as { client_id: string } | null
+    return row ? { clientId: row.client_id } : null
+  } catch (e: any) {
+    console.warn('[db] getOAuthRefreshToken failed:', e.message)
+    return null
+  }
+}
+
+export function deleteOAuthRefreshToken(clientId: string) {
+  try {
+    if (!db) return
+    db.run('DELETE FROM oauth_refresh_tokens WHERE client_id = ?', [clientId])
+  } catch (e: any) {
+    console.warn('[db] deleteOAuthRefreshToken failed:', e.message)
   }
 }
 

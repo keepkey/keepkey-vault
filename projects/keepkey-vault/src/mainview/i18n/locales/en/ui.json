@@ -2927,5 +2927,7 @@
   "m63cbe402": "Load this chain's balance first, then scan for NFTs",
   "m2087381d": "Load this chain's balance first, then add an NFT",
   "m35a6a48e": "The link must start with https://",
-  "mdf1fb41e": "NFT scan failed ({{status}})"
+  "mdf1fb41e": "NFT scan failed ({{status}})",
+  "m6c285a50": "Sign-in from an app on this computer",
+  "m52cca673": "{{app}} opened this sign-in in your browser. Connect only if you just signed in to KeepKey from it."
 }

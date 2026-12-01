@@ -690,5 +690,7 @@
   "m6b18f2b1": "Puoi scollegarla",
   "m933b9849": "Le controlli qui una per una e le confermi sul dispositivo.",
   "m82879cd7": "La tua frase di recupero non lascia mai la KeepKey.",
-  "me76958ec": "Azzeramento dell'approvazione a 0 (firmata per prima)"
+  "me76958ec": "Azzeramento dell'approvazione a 0 (firmata per prima)",
+  "m6c285a50": "Accesso da un'app su questo computer",
+  "m52cca673": "{{app}} ha aperto questo accesso nel browser. Collegala solo se hai appena effettuato l'accesso a KeepKey da lì."
 }

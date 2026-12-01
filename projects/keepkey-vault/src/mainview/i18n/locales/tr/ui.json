@@ -695,5 +695,7 @@
   "m6b18f2b1": "Bağlantısını kesebilirsiniz",
   "m933b9849": "Her birini burada inceler ve cihazda onaylarsınız.",
   "m82879cd7": "Kurtarma ifadeniz KeepKey'den asla çıkmaz.",
-  "me76958ec": "Onayı 0'a sıfırlama (önce imzalanır)"
+  "me76958ec": "Onayı 0'a sıfırlama (önce imzalanır)",
+  "m6c285a50": "Bu bilgisayardaki bir uygulamadan oturum açma",
+  "m52cca673": "{{app}} bu oturum açma işlemini tarayıcınızda açtı. Yalnızca az önce bu uygulamadan KeepKey'de oturum açtıysanız bağlanın."
 }

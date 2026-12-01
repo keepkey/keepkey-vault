@@ -329,8 +329,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       zcashDisplayAddress: { params: { account?: number }; response: { address: string } }
 
       // ── Pairing & Signing approval ───────────────────────────────────
-      approvePairing: { params: void; response: { apiKey: string } }
-      rejectPairing: { params: void; response: void }
+      approvePairing: { params: { requestId: string }; response: { apiKey: string } }
+      rejectPairing: { params: { requestId: string }; response: void }
       approveSigningRequest: { params: { id: string; allowBlindSigning?: boolean }; response: void }
       rejectSigningRequest: { params: { id: string }; response: void }
       /** Emulator test tape only: the text the approval card rendered. */

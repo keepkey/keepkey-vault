@@ -8955,13 +8955,16 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			// ── Pairing & Signing approval ───────────────────────────
 			// Window-level release is handled by onPairDismissed (fires from the
 			// try/finally on auth.requestPair) — don't double-release here.
-			approvePairing: async () => {
-				const apiKey = auth.approvePairing()
+			// Bound to the request the prompt showed: one withdrawn and replaced meanwhile is never approved.
+			approvePairing: async (params) => {
+				if (!params?.requestId) throw new Error('requestId required')
+				const apiKey = auth.approvePairing(params.requestId)
 				if (!apiKey) throw new Error('No pending pairing request')
 				return { apiKey }
 			},
-			rejectPairing: async () => {
-				auth.rejectPairing()
+			rejectPairing: async (params) => {
+				if (!params?.requestId) throw new Error('requestId required')
+				auth.rejectPairing(params.requestId)
 			},
 			approveSigningRequest: async (params) => {
 				if (isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)) {
@@ -8995,7 +8998,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			revokePairing: async (params) => {
 				if (!params.apiKey) throw new Error('apiKey required')
-				auth.revoke(params.apiKey)
+				auth.revoke(params.apiKey, 'removed in KeepKey Desktop')
 			},
 
 			// ── Mobile pairing (relay via vault.keepkey.com) ─────────

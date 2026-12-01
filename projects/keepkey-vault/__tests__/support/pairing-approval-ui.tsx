@@ -42,6 +42,9 @@ try {
     && css.includes('.kk-pf-fit > .kk-pf-right.kk-pf-split > .kk-pf-body { flex: 1 1 auto; }')
     && css.includes('.kk-pf-fit > .kk-pf-right, .kk-pf-fit > .kk-pf-left { flex: none; overflow: visible; }')
   result.noOldCopy = !/wants to connect to your KeepKey|^Approve$|^Reject$/m.test(container.textContent || '')
+  // The prompt steals focus when it appears: an Enter typed for another app right then is ignored.
+  await key('Enter'); result.enterIgnoredRightAway = approved === 0
+  await Bun.sleep(1050)
   await key('Enter'); result.enterConnects = approved === 1
   await key('Escape'); result.escDeclines = rejected === 1
   // A site: same origin as the URL it sends, so no warning; its full URL stays in Technical details.
@@ -60,6 +63,9 @@ try {
   // No origin: a program on this computer.
   await render({ name: 'CLI', url: '', imageUrl: '', origin: '' })
   result.localWarned = warning() === 'local' && observed() === 'Request from a local app (no web origin)'
+  // An MCP OAuth sign-in (e.g. Claude Code's /mcp): marked as a sign-in, not a generic local app.
+  await render({ name: 'Claude Code (keepkey)', url: '', imageUrl: '', origin: '', oauth: true })
+  result.oauthMarked = warning() === 'oauth' && /Sign-in from an app on this computer/.test(container.textContent || '') && /Claude Code \(keepkey\) opened this sign-in in your browser/.test(container.textContent || '')
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

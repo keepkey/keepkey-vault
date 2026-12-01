@@ -1108,6 +1108,10 @@ export interface PairingRequestInfo {
   imageUrl: string
   /** Request Origin seen by the server ('' = none sent, a local app). */
   origin: string
+  /** An MCP OAuth sign-in from a local app (its browser opened /oauth/authorize). */
+  oauth?: boolean
+  /** Names this request; Connect/Decline send it back so they act only on what was shown. */
+  requestId: string
 }
 
 export interface PairedAppInfo {
@@ -1118,7 +1122,7 @@ export interface PairedAppInfo {
   addedOn: number
   /** Stable per-install id sent by the client; preferred identity for dedup. */
   clientId?: string
-  /** Last successful auth — drives LRU eviction + sliding TTL. */
+  /** Last successful auth (display only; keys never expire). */
   lastUsedOn?: number
   /** Request Origin at pair time ('' = none, a local app); undefined = paired before origins were stored. */
   origin?: string

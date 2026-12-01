@@ -685,5 +685,7 @@
   "m6b18f2b1": "Je kunt de koppeling verbreken",
   "m933b9849": "Je controleert ze hier één voor één en bevestigt ze op het apparaat.",
   "m82879cd7": "Je herstelzin verlaat de KeepKey nooit.",
-  "me76958ec": "Goedkeuring terugzetten naar 0 (eerst ondertekend)"
+  "me76958ec": "Goedkeuring terugzetten naar 0 (eerst ondertekend)",
+  "m6c285a50": "Aanmelding vanuit een app op deze computer",
+  "m52cca673": "{{app}} heeft deze aanmelding in je browser geopend. Verbind alleen als je je net vanuit die app bij KeepKey hebt aangemeld."
 }

@@ -692,5 +692,7 @@
   "m6b18f2b1": "Możesz ją odłączyć",
   "m933b9849": "Każdy przeglądasz tutaj i potwierdzasz na urządzeniu.",
   "m82879cd7": "Twoja fraza odzyskiwania nigdy nie opuszcza KeepKey.",
-  "me76958ec": "Zerowanie zatwierdzenia do 0 (podpisywane jako pierwsze)"
+  "me76958ec": "Zerowanie zatwierdzenia do 0 (podpisywane jako pierwsze)",
+  "m6c285a50": "Logowanie z aplikacji na tym komputerze",
+  "m52cca673": "{{app}} otworzyła to logowanie w przeglądarce. Połącz tylko, jeśli właśnie logujesz się z niej do KeepKey."
 }

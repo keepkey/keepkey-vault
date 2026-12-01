@@ -29,7 +29,7 @@ test('pairing dialog on the preflight console: warnings from the observed origin
   if (!line) throw new Error(run.stderr.toString() || run.stdout.toString())
   expect(JSON.parse(line.slice('PAIRING_RESULT '.length))).toEqual({
     extensionWarned: true, observedOriginShown: true, neverVault: true, glyphNotDisc: true, actionsPinned: true, fitsWindow: true, noOldCopy: true,
-    enterConnects: true, escDeclines: true, webNotWarned: true, claimedUrlOnlyInDetails: true, iconShown: true,
-    mismatchWarned: true, extensionFromOrigin: true, urlClaimNotTrusted: true, localWarned: true,
+    enterIgnoredRightAway: true, enterConnects: true, escDeclines: true, webNotWarned: true, claimedUrlOnlyInDetails: true, iconShown: true,
+    mismatchWarned: true, extensionFromOrigin: true, urlClaimNotTrusted: true, localWarned: true, oauthMarked: true,
   })
 }, 35000)

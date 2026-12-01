@@ -66,7 +66,8 @@ beforeAll(async () => {
   if (!health || health.status !== 200) {
     throw new Error(`Vault not reachable at ${BASE} — start with: make dev (KEEPKEY_REST_API=true)`)
   }
-  const pair = await post('/auth/pair', { name: 'rest-sign-gating-guard', url: 'http://localhost' })
+  // A fixed clientId: every rerun gets the same key back instead of minting a new pairing.
+  const pair = await post('/auth/pair', { name: 'rest-sign-gating-guard', url: 'http://localhost', clientId: 'keepkey-vault-rest-sign-gating-guard' })
   if (pair.status !== 200 || !pair.body?.apiKey) {
     throw new Error(`Pairing failed: ${JSON.stringify(pair.body)} (approve on device if prompted)`)
   }
