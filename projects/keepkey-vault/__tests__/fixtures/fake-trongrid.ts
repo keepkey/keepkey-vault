@@ -24,6 +24,10 @@ export interface FakeTronGridOpts {
   tokenBalance?: bigint
   /** Staked energy; default covers any fixture transfer so the TRX burn check passes. */
   energyLimit?: number
+  /** Free bandwidth already used today (an account gets 600 a day). */
+  freeNetUsed?: number
+  /** The transfer simulation fails (TronGrid error), so there is no energy estimate. */
+  simulationFails?: boolean
   tamper?: (req: any, path: string) => any
 }
 
@@ -36,11 +40,12 @@ export function fakeTronGrid(opts: FakeTronGridOpts = {}) {
     const req = opts.tamper ? opts.tamper({ ...req0 }, path) : req0
     switch (path) {
       case 'getaccount': return json({ balance: opts.balanceSun ?? 0 })
-      case 'getaccountresource': return json({ EnergyLimit: opts.energyLimit ?? 1_000_000, EnergyUsed: 0 })
-      case 'getchainparameters': return json({ chainParameter: [{ key: 'getEnergyFee', value: 100 }] })
+      case 'getaccountresource': return json({ EnergyLimit: opts.energyLimit ?? 1_000_000, EnergyUsed: 0, freeNetLimit: 600, freeNetUsed: opts.freeNetUsed ?? 0 })
+      case 'getchainparameters': return json({ chainParameter: [{ key: 'getTransactionFee', value: 1000 }, { key: 'getEnergyFee', value: 100 }] })
       case 'triggerconstantcontract':
         if (req.function_selector === 'decimals()') return json({ constant_result: [(opts.decimals ?? 6).toString(16).padStart(64, '0')] })
         if (req.function_selector === 'balanceOf(address)') return json({ constant_result: [(opts.tokenBalance ?? 0n).toString(16).padStart(64, '0')] })
+        if (opts.simulationFails) return json({ Error: 'class org.tron.core.exception.ContractValidateException' })
         return json({ energy_used: 65_000 })
       case 'createtransaction': {
         const payload = w().uint32(10).bytes(addr(req.owner_address)).uint32(18).bytes(addr(req.to_address))
