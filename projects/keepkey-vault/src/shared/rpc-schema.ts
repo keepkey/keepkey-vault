@@ -438,8 +438,10 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       executeSwap: { params: ExecuteSwapParams; response: SwapResult }
       /** Build the unsigned swap tx(s) without signing — used to surface the
        *  hdwallet payload on the Confirm Quote screen for auditing. Returns
-       *  `approveTx` only when an ERC-20 allowance bump is required. */
+       *  `approveTx` only when an ERC-20 allowance bump is required, and
+       *  `resetApproveTx` (approve 0, signed first) when a smaller allowance is left over. */
       previewSwapBuild: { params: ExecuteSwapParams; response: {
+        resetApproveTx?: any
         approveTx?: any
         unsignedTx: any
         allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }
