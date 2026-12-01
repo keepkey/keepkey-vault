@@ -17,5 +17,6 @@
 	"addresses": "Адреса",
 	"swap": "Обмен",
 	"mobileApp": "Мобильное приложение",
-	"walletConnect": "WalletConnect"
+	"walletConnect": "WalletConnect",
+	"offlineBannerServer": "{{host}} не отвечает — подключение к интернету работает. Устройство, адреса, получение и подпись PSBT (перетащите PSBT сюда) продолжают работать; балансы, история и отправка приостановлены."
 }

@@ -17,5 +17,6 @@
 	"passphraseMode": "รหัสผ่าน",
 	"addresses": "ที่อยู่",
 	"mobileApp": "แอปมือถือ",
-	"walletConnect": "WalletConnect"
+	"walletConnect": "WalletConnect",
+	"offlineBannerServer": "{{host}} ไม่ตอบสนอง — การเชื่อมต่ออินเทอร์เน็ตของคุณใช้งานได้ อุปกรณ์ ที่อยู่ การรับ และการเซ็น PSBT (วาง PSBT ที่นี่) ยังใช้งานได้ ส่วนยอดคงเหลือ ประวัติ และการส่งถูกหยุดชั่วคราว"
 }

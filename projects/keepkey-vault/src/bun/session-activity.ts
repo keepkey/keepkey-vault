@@ -18,8 +18,10 @@ export function addSessionActivity(items: RecentActivity[]): number {
   let added = 0
   for (const item of items) {
     const key = `${item.chainId || item.chain}:${item.txid || item.id}`
-    if (!rows.has(key)) added++
-    rows.set(key, item)
+    const prior = rows.get(key)
+    if (!prior) added++
+    // A failure read from the chain is final: a rescan row keeps it.
+    rows.set(key, prior?.status === 'failed' && item.status !== 'failed' ? { ...item, status: 'failed' } : item)
   }
   return added
 }

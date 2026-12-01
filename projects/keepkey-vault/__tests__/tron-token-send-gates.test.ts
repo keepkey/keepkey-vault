@@ -146,3 +146,30 @@ describe('G3/G4', () => {
     expect(Number((await send({ caip: `tron:27Lqcw/trc20:${USDT}` })).fee)).toBeGreaterThan(0)
   })
 })
+
+describe('TRX for the network fee (Audit v9 B7)', () => {
+  const usdt = () => send({ caip: `tron:27Lqcw/trc20:${USDT}` })
+
+  test('no energy estimate: a balance below the whole fee_limit is refused before signing', async () => {
+    globalThis.fetch = fakeTronGrid({ simulationFails: true, energyLimit: 0, balanceSun: 20_000_000 }).handler
+    await expect(usdt()).rejects.toThrow(/Insufficient TRX for gas: have 20, need ~100/)
+  })
+
+  test('no energy estimate: a balance that covers the fee_limit still builds', async () => {
+    globalThis.fetch = fakeTronGrid({ simulationFails: true, energyLimit: 0, balanceSun: 100_000_000 }).handler
+    expect((await usdt()).fee).toBe('100')
+  })
+
+  test('used-up free bandwidth is paid in TRX: an account with no TRX is refused', async () => {
+    globalThis.fetch = fakeTronGrid({ freeNetUsed: 600, balanceSun: 0 }).handler
+    await expect(usdt()).rejects.toThrow(/Insufficient TRX for gas/)
+  })
+
+  test('the energy margin: a balance covering only the bare estimate is refused', async () => {
+    // 65k energy x 100 sun = 6.5 TRX; +20% = 7.8 TRX.
+    globalThis.fetch = fakeTronGrid({ energyLimit: 0, balanceSun: 6_500_000 }).handler
+    await expect(usdt()).rejects.toThrow(/need ~7.8 TRX/)
+    globalThis.fetch = fakeTronGrid({ energyLimit: 0, balanceSun: 7_800_000 }).handler
+    expect((await usdt()).fee).toBe('6.5')
+  })
+})

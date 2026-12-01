@@ -2077,8 +2077,10 @@ export function updateApiLogTxMeta(
       // A partial answer must not move the row in time or change what it is (activity_type stays with meta.direction).
       activity = activity ? { chain: activity.chain, route: activity.route } : activity
     }
-    const setSql: string[] = ['response_body = ?']
-    const args: any[] = [JSON.stringify(meta)]
+    // A failure read from the chain is final: a history rescan keeps it.
+    const setSql: string[] = [`response_body = CASE WHEN json_valid(response_body) AND json_extract(response_body, '$.status') = 'failed'
+      THEN json_set(?, '$.status', 'failed') ELSE ? END`]
+    const args: any[] = [JSON.stringify(meta), JSON.stringify(meta)]
     if (activity?.activityType) { setSql.push('activity_type = ?'); args.push(activity.activityType) }
     if (activity?.chain) { setSql.push('chain = ?'); args.push(activity.chain) }
     if (activity?.route) { setSql.push('route = ?'); args.push(activity.route) }
@@ -2089,6 +2091,18 @@ export function updateApiLogTxMeta(
     else db.run(`UPDATE api_log SET ${setSql.join(', ')} WHERE txid = ? AND method = 'SCAN'`, [...args, txid])
   } catch (e: any) {
     console.warn('[db] updateApiLogTxMeta failed:', e.message)
+  }
+}
+
+/** The chain reported this tx as failed (included, execution rejected): every
+ *  activity row of the tx in this wallet reads Failed from now on. */
+export function markApiLogTxFailed(txid: string, chain: string, deviceId: string, walletId: string) {
+  try {
+    if (!db) return
+    db.run(`UPDATE api_log SET response_body = json_set(CASE WHEN json_valid(response_body) THEN response_body ELSE '{}' END, '$.status', 'failed')
+      WHERE txid = ? AND device_id = ? AND wallet_id = ? AND chain = ?`, [txid, deviceId, walletId, chain])
+  } catch (e: any) {
+    console.warn('[db] markApiLogTxFailed failed:', e.message)
   }
 }
 
@@ -2132,6 +2146,11 @@ const VALID_ACTIVITY_TYPES = new Set(['send', 'receive', 'swap', 'sign', 'messag
 // amount + recipient) and overlay only the on-chain truth the primary can't know
 // (confirmations / block height / counterparty) from the scan row.
 export function mergeTxRows(a: RecentActivity, b: RecentActivity): RecentActivity {
+  // Either row knowing the tx failed on chain makes the merged record failed.
+  if (a.status === 'failed' || b.status === 'failed') {
+    const sent = (row: RecentActivity): RecentActivity => row.status === 'failed' ? { ...row, status: 'broadcast' } : row
+    return { ...mergeTxRows(sent(a), sent(b)), status: 'failed' }
+  }
   // A bare signature is superseded by any record of the broadcast itself.
   if (isUnsentSignature(a) !== isUnsentSignature(b)) {
     const [sent, signed] = isUnsentSignature(a) ? [b, a] : [a, b]
@@ -2257,7 +2276,7 @@ export function getRecentActivityFromLog(limit?: number, chainFilter?: string, d
         type: (VALID_ACTIVITY_TYPES.has(r.activity_type) ? (r.activity_type === 'broadcast' ? 'send' : r.activity_type) : 'sign') as ActivityType,
         source: isScan ? 'scan' : (r.method === 'RPC' ? 'app' : 'api') as ActivitySource,
         appName: r.method === 'RPC' ? undefined : (isScan ? undefined : r.app_name),
-        status: isScan ? 'broadcast' : (['broadcast', 'swap', 'shield', 'unshield'].includes(r.activity_type) ? 'broadcast'
+        status: meta?.status === 'failed' ? 'failed' : isScan ? 'broadcast' : (['broadcast', 'swap', 'shield', 'unshield'].includes(r.activity_type) ? 'broadcast'
           : canBeNotSent(r.route, r.txid) && Date.now() - r.timestamp > SIGNED_TX_EXPIRY_MS ? 'not_sent' : 'signed'),
         createdAt: r.timestamp,
         confirmations: meta?.confirmations ?? undefined,

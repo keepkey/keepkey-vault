@@ -17,5 +17,6 @@
 	"passphraseMode": "Cụm mật khẩu",
 	"addresses": "Địa chỉ",
 	"mobileApp": "Ứng dụng di động",
-	"walletConnect": "WalletConnect"
+	"walletConnect": "WalletConnect",
+	"offlineBannerServer": "{{host}} không phản hồi — kết nối internet của bạn vẫn hoạt động. Thiết bị, địa chỉ, nhận và ký PSBT (thả PSBT vào đây) vẫn hoạt động; số dư, lịch sử và gửi đang tạm dừng."
 }
