@@ -999,6 +999,21 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
       swapLog(`[swap] NEAR Intents deposit verified: ${depositOut.value} sat (quote expects ${quotedSat} sat)`)
     }
 
+    // An exact-amount memo deposit must carry the quoted amount: a short one
+    // misses the memo's limit and is refunded (Audit v9 V9-3). Only MAX may
+    // size the deposit from what is left after fees.
+    if (!params.isMax && params.memo && params.inboundAddress) {
+      const inbound = fromChain.id === 'bitcoincash' ? normalizeBchAddress(params.inboundAddress) : params.inboundAddress
+      const deposit = (unsignedTx.outputs as Array<{ address?: string; amount?: string }> | undefined)?.find(o => o.address === inbound)
+      const quoted = parseUnits(params.amount, fromChain.decimals)
+      if (!deposit?.amount || BigInt(deposit.amount) !== quoted) {
+        throw new Error(
+          `Swap deposit is ${deposit?.amount ?? 'missing'} base units but the quote expects ${quoted}. ` +
+          `Refusing to sign a deposit the swap would refund. Get a new quote and try again.`,
+        )
+      }
+    }
+
   // ── All other chains (Cosmos, XRP, Solana, Tron, TON): send to vault with memo ──
   } else {
     // Resolve the canonical CAIP for the source asset and pull token decimals
