@@ -1,5 +1,6 @@
 /** Balance errors of the send builders: thrown in English (the REST API and logs
  *  read them as they are), shown translated by the send form (KEEPKEY-177).
+ *  The builders' input errors take the same path (Audit v9 S11).
  *
  *  Every "not enough balance" a send builder throws is listed here and built with
  *  balanceErrorMessage, so the text the builder throws and the pattern the UI
@@ -31,6 +32,16 @@ export const BALANCE_ERRORS = {
   staking: 'Insufficient {symbol} spendable balance for staking and transaction fee',
   registration: 'Insufficient {symbol} spendable balance for registration and transaction fee',
   solanaMaxSwap: 'Insufficient SOL for max swap: balance does not cover the Solana network fee',
+  balanceUnverified: 'Unable to verify {context} balance: the balance server returned no balance field',
+  // Input checks of the builders (not balance errors; shown the same way)
+  amountNotPositive: 'Amount must be greater than zero',
+  invalidAmount: 'Invalid amount: {amount}',
+  validatorRequired: 'Validator address is required',
+  undelegateMax: 'Enter the delegated amount to undelegate',
+  nameUnsupported: 'Name registration not supported for chain: {chain}',
+  invalidName: 'Invalid name: use 1-30 chars of a-z, A-Z, 0-9, +, _, -',
+  nameYears: 'years must be a positive integer',
+  registrationZero: 'Computed registration amount is zero',
 } as const
 
 export type BalanceErrorKind = keyof typeof BALANCE_ERRORS
@@ -54,6 +65,15 @@ const KEYS: Record<BalanceErrorKind, string> = {
   staking: 'insufficientStakingFee',
   registration: 'insufficientRegistrationFee',
   solanaMaxSwap: 'insufficientSolanaMaxSwap',
+  balanceUnverified: 'balanceUnverified',
+  amountNotPositive: 'amountNotPositive',
+  invalidAmount: 'invalidAmountValue',
+  validatorRequired: 'validatorRequired',
+  undelegateMax: 'undelegateMaxUnsupported',
+  nameUnsupported: 'nameRegistrationUnsupported',
+  invalidName: 'nameInvalid',
+  nameYears: 'nameYearsInvalid',
+  registrationZero: 'registrationAmountZero',
 }
 
 type Params = Record<string, string | number>

@@ -4203,6 +4203,15 @@
     "ui:m63cbe402": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
     "ui:m2087381d": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
     "ui:m35a6a48e": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
-    "ui:mdf1fb41e": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi"
+    "ui:mdf1fb41e": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:balanceUnverified": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:amountNotPositive": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:invalidAmountValue": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:validatorRequired": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:undelegateMaxUnsupported": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:nameRegistrationUnsupported": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:nameInvalid": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:nameYearsInvalid": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "send:registrationAmountZero": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi"
   }
 }
