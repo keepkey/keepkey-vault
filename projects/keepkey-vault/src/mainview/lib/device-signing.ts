@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef } from 'react'
 import { rpcRequest } from './rpc'
 
 type Signing = { cancelled: boolean; waitingBusy: boolean }
@@ -29,4 +30,25 @@ export async function cancelDeviceSigning(): Promise<void> {
 	try { await rpcRequest('cancelForegroundDeviceOperation', undefined, 5000) } catch (e: any) {
 		console.warn('[signing] cancelForegroundDeviceOperation failed:', e?.message || e)
 	}
+}
+
+/** signOnDevice for a dialog or panel. Closing it (isOpen false) or unmounting it
+ * while its signature is pending ends a busy-wait and cancels the prompt it put
+ * on the KeepKey, so no device prompt outlives the screen that asked for it. */
+export function useDialogSigning(isOpen = true) {
+	const open = useRef(isOpen)
+	const pending = useRef<Promise<unknown> | null>(null)
+	useEffect(() => {
+		open.current = isOpen
+		if (!isOpen && pending.current) void cancelDeviceSigning()
+	}, [isOpen])
+	useEffect(() => () => {
+		open.current = false
+		if (pending.current) void cancelDeviceSigning()
+	}, [])
+	return useCallback(<T = any>(method: string, unsignedTx: unknown): Promise<T> => {
+		const sign = signOnDevice<T>(method, unsignedTx, () => open.current)
+		pending.current = sign
+		return sign.finally(() => { if (pending.current === sign) pending.current = null })
+	}, [])
 }

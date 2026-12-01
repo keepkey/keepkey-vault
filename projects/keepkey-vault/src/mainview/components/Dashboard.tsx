@@ -5,6 +5,7 @@ import { useUiTranslation } from "../i18n/ui"
 import { Component, Fragment, lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type ReactNode, type ErrorInfo } from "react"
 import { Box, Flex, Text, Spinner, Image, Button } from "@chakra-ui/react"
 import { CHAIN_TOKEN_LIST_ID, chainCrownLayout } from "../lib/chain-crown-layout"
+import { copyableAddress } from "../lib/chain-copy-address"
 import { useTranslation } from "react-i18next"
 import { CHAINS, customChainToChainDef, isChainSupported, type ChainDef } from "../../shared/chains"
 import { isBitcoinOnlyVariant } from "../../shared/flags"
@@ -2154,10 +2155,11 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			setRefreshingChainIds(prev => { const next = new Set(prev); next.delete(chainId); return next })
 		}
 	}, [])
+	// Hive account names by active public key, looked up when the Hive menu opens.
+	const [hiveNames, setHiveNames] = useState<ReadonlyMap<string, string | null>>(() => new Map())
 	const chainMenuItems = (chain: ChainDef): ChainMenuItem[] => {
 		const bal = balances.get(chain.id)
-		// UTXO rows can hold an xpub, which is not an address to share.
-		const address = chain.chainFamily !== 'utxo' ? bal?.address : undefined
+		const address = copyableAddress(chain, bal?.address, bal?.address ? hiveNames.get(bal.address) : null)
 		const items: ChainMenuItem[] = [
 			{ key: 'refresh', label: uiText("Refresh balance"), onSelect: () => { refreshChain(chain.id) }, disabled: refreshingChainIds.has(chain.id) },
 		]
@@ -2167,7 +2169,15 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			: { key: 'hide', label: uiText("Hide chain"), onSelect: () => {}, disabled: true, hint: uiText("Always on") })
 		return items
 	}
-	const openChainMenu = (chainId: string, x: number, y: number, trigger: HTMLElement | null) => setChainMenu({ chainId, x, y, trigger })
+	const openChainMenu = (chainId: string, x: number, y: number, trigger: HTMLElement | null) => {
+		setChainMenu({ chainId, x, y, trigger })
+		const pubkey = chainId === 'hive' ? balances.get('hive')?.address : undefined
+		if (pubkey && !hiveNames.has(pubkey)) {
+			rpcRequest<{ account?: { name: string } }>("hiveGetAccount", { pubkey }, 15000)
+				.then(r => { if (r.account?.name) setHiveNames(prev => new Map(prev).set(pubkey, r.account!.name)) })
+				.catch(e => console.warn('[Dashboard] Hive account lookup failed:', e?.message || e))
+		}
+	}
 
 	const sortedChains = useMemo(() => [...visibleChains].sort((a, b) => {
 		const aUsd = cleanBalanceUsd.get(a.id)?.usd || 0

@@ -2491,6 +2491,13 @@ export function deleteDeviceSnapshot(deviceId: string) {
     db.run(`DELETE FROM journal_entries WHERE ${owned}`, [deviceId])
     db.run(`DELETE FROM ledger_accounts WHERE ${owned}`, [deviceId])
     db.run(`DELETE FROM ledger_checkpoints WHERE ${owned}`, [deviceId])
+    // NFT tables are created on first use (nfts.ts initNftTables). Images are shared by
+    // id: drop only those no remaining NFT card points at.
+    if (db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='nfts'").get()) {
+      db.run('DELETE FROM nfts WHERE device_id = ?', [deviceId])
+      db.run('DELETE FROM nft_scans WHERE device_id = ?', [deviceId])
+      db.run("DELETE FROM nft_images WHERE image_id NOT IN (SELECT json_extract(card_json, '$.imageId') FROM nfts WHERE json_extract(card_json, '$.imageId') IS NOT NULL)")
+    }
   } catch (e: any) {
     console.warn('[db] deleteDeviceSnapshot failed:', e.message)
   }

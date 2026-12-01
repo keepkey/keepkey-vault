@@ -31,7 +31,7 @@ interface Runtime {
   receivedReady: boolean
 }
 
-function workerCommand(): string[] {
+export function workerCommand(): string[] {
   const safe = (path: string) => {
     try {
       const info = lstatSync(path)
@@ -44,13 +44,14 @@ function workerCommand(): string[] {
     if (!safe(path)) throw new Error('The configured Monero sidecar is unavailable')
     return [path]
   }
+  // Only paths next to the app or its source tree; never the launch directory, which
+  // anyone can choose (MONERO_CLI_BIN is the explicit override).
   for (const path of [join(resolve(import.meta.dir, '..'), name), join(dirname(process.execPath), name),
-    resolve(import.meta.dir, '../../monero-cli/dist', name), resolve(process.cwd(), 'monero-cli/dist', name)]) {
+    resolve(import.meta.dir, '../../monero-cli/dist', name)]) {
     if (safe(path)) return [path]
   }
-  for (const path of [resolve(import.meta.dir, '../../monero-cli/src/main.ts'), resolve(process.cwd(), 'monero-cli/src/main.ts')]) {
-    if (safe(path)) return [process.execPath, path]
-  }
+  const source = resolve(import.meta.dir, '../../monero-cli/src/main.ts')
+  if (safe(source)) return [process.execPath, source]
   throw new Error('The Monero sidecar is unavailable; build monero-cli first')
 }
 
