@@ -16,6 +16,7 @@ import type { DeviceStateInfo, AppSettings, EmulatorWalletInfo, EmulatorBuildInf
 import { isBitcoinOnlyVariant } from "../../shared/flags"
 import { SelfHostNodePanel } from "./SelfHostNodePanel"
 import { MoneroNodePanel } from './MoneroNodePanel'
+import { moneroToggleError } from "../lib/monero-toggle-error"
 import { EmulatorBuildOptions, useEmulatorNames } from "./EmulatorIdentity"
 import { SigningReviewOverview } from "./device/SigningReviewOverview"
 import { ClearSignStudio } from "./ClearSignStudio"
@@ -346,7 +347,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
       setAppSettings(await rpcRequest<AppSettings>("setMoneroEnabled", { enabled }, 30000))
       window.dispatchEvent(new Event("keepkey-settings-changed"))
       await reloadEmuBuilds()
-    } catch (error) { setMoneroError(error instanceof Error ? error.message : "Unable to change Monero setting") }
+    } catch (error) { setMoneroError(moneroToggleError(error, uiText)) }
     finally { setMoneroBusy(false) }
   }
 	const [togglingPasswords, setTogglingPasswords] = useState(false)
