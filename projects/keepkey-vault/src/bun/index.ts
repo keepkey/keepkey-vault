@@ -37,6 +37,7 @@ import { resolveEnsContact } from './addressbook-ens'
 import { previewCertificationEntries, selectCertificationContacts } from './addressbook-clearsign'
 import { singleFlight } from './single-flight'
 import { PasswordBank } from './password-bank'
+import { secretClipboard } from './secret-clipboard'
 import { createDesktopVolumeStore, openExternalVolume, scanVolumeInventory } from './volumes'
 import { openVolumeEncryptionSettings } from './volume-finder'
 import { deriveVolumePassword } from './volume-key'
@@ -1227,6 +1228,11 @@ const passwordBank = new PasswordBank({
 })
 // Clean expired session secrets even when the password tab is not visible.
 setInterval(() => { passwordBank.view() }, 1000).unref()
+const passwordClipboard = secretClipboard({
+	write: text => Utils.clipboardWriteText(text),
+	read: () => Utils.clipboardReadText(),
+	clear: () => Utils.clipboardClear(),
+})
 const multisigRegistry = new MultisigRegistry(getSetting, setSetting, () => ({
 	hidden: engine.isPassphraseWallet,
 	epoch: activitySessionEpoch,
@@ -9220,15 +9226,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			openExternalVolume: params => openExternalVolume(params),
 			openVolumeEncryptionSettings: () => openVolumeEncryptionSettings(),
 			passwordBankUnlock: async (params) => passwordBank.unlock(params?.create === true, undefined, params?.recoverLegacy === true),
-			passwordBankLock: async () => { passwordBank.lock(); return passwordBank.view() },
+			passwordBankLock: async () => { passwordBank.lock(); passwordClipboard.clear(); return passwordBank.view() },
 			passwordBankGenerate: async (params) => passwordBank.generate(params.count, params.ttlMinutes),
 			passwordBankAssign: async (params) => passwordBank.assign(params.origin, params.account, params.reviewDays),
 			passwordBankRehydrate: async (params) => passwordBank.rehydrate(params.id, params.ttlMinutes),
 			passwordBankReveal: async (params) => passwordBank.reveal(params.id),
 			passwordBankCopy: async (params) => {
-				const { password } = passwordBank.reveal(params.id)
-				Utils.clipboardWriteText(password)
-				if (Utils.clipboardReadText() !== password) throw new Error('Clipboard unavailable')
+				passwordClipboard.copy(passwordBank.reveal(params.id).password)
 			},
 			passwordBankChange: async (params) => passwordBank.change(params.id),
 			passwordBankImport: async (params) => passwordBank.unlock(false, params.json),
@@ -12797,6 +12801,7 @@ function cleanupAndQuit() {
 	localMoneroNode.shutdown()
 	// Zero the Studio provider key: the window (and its close effect) is going away.
 	try { providerKeySession.clear() } catch { /* nothing to zero */ }
+	try { passwordClipboard.clear() } catch { /* clipboard already gone */ }
 
 	// Force-exit safety net — if cleanup blocks (e.g. FFI busy-wait), exit anyway.
 	// stopEmulator() below disarms the emulator-owned watchdog.
