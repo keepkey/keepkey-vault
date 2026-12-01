@@ -1815,15 +1815,19 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // requestPair requires user approval via UI — NOT auto-granted.
             // Idempotent: an already-paired identity (same name AND origin) reuses its key
             // (reused:true) after the user re-approves, instead of minting a duplicate.
-            const pending = auth.requestPair(info)
+            // A client that closes its connection withdraws its prompt (req.signal).
+            const pending = auth.requestPair(info, req.signal)
+            // The user may take minutes: don't let the idle timeout close the socket.
+            server.timeout(req, 0)
             // Notify UI about the incoming pair request
             callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin })
             try {
               const { apiKey, reused } = await pending
               return json({ apiKey, reused })
             } finally {
-              // Dismiss UI overlay + restore window level on approve, reject, or timeout
-              callbacks?.onPairDismissed?.()
+              // Dismiss UI overlay + restore window level on approve, reject, timeout,
+              // or the last waiting client going away — not while another still waits.
+              if (!auth.getPendingPair()) callbacks?.onPairDismissed?.()
             }
           }
           if (method === 'DELETE') {

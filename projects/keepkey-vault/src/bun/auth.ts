@@ -119,23 +119,39 @@ export class AuthStore {
   /** Queue a pairing request — must be approved via approvePairing().
    *  Concurrent requests for the SAME identity coalesce onto one prompt and
    *  resolve with the same key; a different identity while one is pending is
-   *  rejected with 429. */
-  requestPair(info: PairingInfo): Promise<PairResult> {
-    if (this.pendingPair) {
-      if (identityKey(this.pendingPair.info) === identityKey(info)) {
-        return new Promise((resolve, reject) => this.pendingPair!.waiters.push({ resolve, reject }))
-      }
+   *  rejected with 429. When `signal` aborts (the client closed its
+   *  connection) that waiter is dropped; the last one leaving withdraws the
+   *  prompt, so a vanished client no longer blocks other apps until timeout. */
+  requestPair(info: PairingInfo, signal?: AbortSignal): Promise<PairResult> {
+    if (this.pendingPair && identityKey(this.pendingPair.info) !== identityKey(info)) {
       throw new HttpError(429, 'A pairing request is already pending')
     }
+    if (signal?.aborted) throw new HttpError(499, 'Pairing request cancelled')
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pendingPair?.info === info) {
-          const waiters = this.pendingPair.waiters
+      const waiter = { resolve, reject }
+      if (this.pendingPair) {
+        this.pendingPair.waiters.push(waiter)
+      } else {
+        const timer = setTimeout(() => {
+          if (this.pendingPair?.info === info) {
+            const waiters = this.pendingPair.waiters
+            this.pendingPair = null
+            for (const w of waiters) w.reject(new Error('Pairing request timed out'))
+          }
+        }, PAIR_TIMEOUT_MS)
+        this.pendingPair = { info, waiters: [waiter], timer }
+      }
+      signal?.addEventListener('abort', () => {
+        const pending = this.pendingPair
+        const index = pending ? pending.waiters.indexOf(waiter) : -1
+        if (!pending || index < 0) return
+        pending.waiters.splice(index, 1)
+        if (!pending.waiters.length) {
+          clearTimeout(pending.timer)
           this.pendingPair = null
-          for (const w of waiters) w.reject(new Error('Pairing request timed out'))
         }
-      }, PAIR_TIMEOUT_MS)
-      this.pendingPair = { info, waiters: [{ resolve, reject }], timer }
+        reject(new HttpError(499, 'Pairing request cancelled'))
+      }, { once: true })
     })
   }
 
