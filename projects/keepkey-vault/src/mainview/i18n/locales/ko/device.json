@@ -105,10 +105,10 @@
 		"solanaAlts": "주소 조회 테이블",
 		"solanaBlindSignDescription": "이것은 버전이 지정된(v0) Solana 트랜잭션입니다. KeepKey 펌웨어가 이를 해석할 수 없으므로 기기 화면에 명령별 세부 정보 대신 불투명한 해시만 표시됩니다. 이 dApp을 완전히 신뢰하는 경우에만 승인하세요.",
 		"solanaBlindSignTitle": "⚠ 블라인드 서명 — 버전이 지정된 트랜잭션",
-		"solanaDecodeFailedDescription": "Vault가 미리보기를 위해 이 Solana 트랜잭션을 디코딩할 수 없습니다. 승인하면 불투명한 메시지에 서명하게 됩니다 — 확인하기 전에 KeepKey 화면에서 세부 정보를 확인하세요.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop이 미리보기를 위해 이 Solana 트랜잭션을 디코딩할 수 없습니다. 승인하면 불투명한 메시지에 서명하게 됩니다 — 확인하기 전에 KeepKey 화면에서 세부 정보를 확인하세요.",
 		"solanaDecodeFailedTitle": "클리어 서명 사용 불가",
 		"solanaTx": "Solana 트랜잭션",
-		"solanaUnknownProgram": "Vault가 클리어 서명할 수 없는 프로그램의 명령이 포함되어 있습니다."
+		"solanaUnknownProgram": "KeepKey Desktop이 클리어 서명할 수 없는 프로그램의 명령이 포함되어 있습니다."
 	},
 	"claimed": {
 		"title": "기기 사용 중",

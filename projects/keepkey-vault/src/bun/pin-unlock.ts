@@ -54,9 +54,7 @@ export function isTransportTimeout(err: unknown): boolean {
   return (err as any)?.name === 'TransportTimeoutError'
 }
 
-export const UNLOCK_TIMEOUT_MESSAGE =
-  'Timed out waiting for the KeepKey PIN prompt. If your KeepKey shows a countdown, ' +
-  'wait for it to finish. Then reconnect the KeepKey and choose Unlock.'
+export { UNLOCK_TIMEOUT_MESSAGE } from '../shared/device-messages'
 
 export const EMULATOR_UNLOCK_TIMEOUT_MESSAGE =
   'The emulator stopped waiting for its PIN. Stop and start the emulator, or switch wallets, to unlock it again.'

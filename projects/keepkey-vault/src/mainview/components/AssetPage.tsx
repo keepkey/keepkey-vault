@@ -1127,7 +1127,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 									<Box flex="1" minW="0">
 										<Text fontSize="12px" fontWeight="600" color="red.300">{uiText("Bitcoin account types unavailable")}</Text>
 										<Text fontSize="10px" color="var(--text-2)" title={btcAccountsError || undefined} truncate>
-											{btcAccountsError || uiText("Vault did not receive the required Bitcoin xpubs.")}
+											{btcAccountsError || uiText("KeepKey Desktop did not receive the required Bitcoin xpubs.")}
 										</Text>
 									</Box>
 									<Button size="xs" variant="outline" color="red.200" borderColor="rgba(245,101,101,0.45)" onClick={() => void refreshBtcAccounts()}>{uiText("Retry")}</Button>

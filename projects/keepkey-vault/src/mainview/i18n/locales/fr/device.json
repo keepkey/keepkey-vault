@@ -105,10 +105,10 @@
 		"solanaAlts": "Tables de consultation d'adresses",
 		"solanaBlindSignDescription": "Ceci est une transaction Solana versionnée (v0). Le firmware KeepKey ne peut pas l'analyser, donc l'écran de l'appareil n'affichera qu'un hachage opaque au lieu des détails par instruction. N'approuvez que si vous faites entièrement confiance à cette dApp.",
 		"solanaBlindSignTitle": "⚠ Signature à l'aveugle — Transaction versionnée",
-		"solanaDecodeFailedDescription": "Le Vault n'a pas pu décoder cette transaction Solana pour l'aperçu. L'approbation signera un message opaque — vérifiez les détails sur l'écran de votre KeepKey avant de confirmer.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop n'a pas pu décoder cette transaction Solana pour l'aperçu. L'approbation signera un message opaque — vérifiez les détails sur l'écran de votre KeepKey avant de confirmer.",
 		"solanaDecodeFailedTitle": "Signature claire indisponible",
 		"solanaTx": "Transaction Solana",
-		"solanaUnknownProgram": "Contient des instructions de programmes que le Vault ne peut pas signer en clair."
+		"solanaUnknownProgram": "Contient des instructions de programmes que KeepKey Desktop ne peut pas signer en clair."
 	},
 	"claimed": {
 		"title": "Appareil en cours d'utilisation",

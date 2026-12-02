@@ -20,5 +20,10 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}} reageert niet — je internetverbinding werkt. Apparaat, adressen, ontvangen en PSBT-ondertekening (sleep hier een PSBT naartoe) werken nog; saldi, geschiedenis en verzenden zijn gepauzeerd.",
 	"deviceErrorNotAnswering": "Je KeepKey antwoordt nog niet",
-	"deviceErrorNotAnsweringHint": "Als het scherm \"Previous PIN Failures: Wait\" toont, laat hem dan aangesloten en houd dit venster open: Desktop maakt vanzelf verbinding als het wachten voorbij is. Loskoppelen start het wachten opnieuw. Toont de KeepKey geen aftelling, probeer dan een andere kabel of USB-poort."
+	"deviceErrorNotAnsweringHint": "Als het scherm \"Previous PIN Failures: Wait\" toont, laat hem dan aangesloten en houd dit venster open: Desktop maakt vanzelf verbinding als het wachten voorbij is. Loskoppelen start het wachten opnieuw. Toont de KeepKey geen aftelling, probeer dan een andere kabel of USB-poort.",
+	"deviceErrorWaitHint": "Laat hem aangesloten: als het scherm \"Previous PIN Failures: Wait\" toont, start loskoppelen het wachten opnieuw. Zodra hij zijn pincoderaster of beginscherm toont, klik je één keer op Opnieuw proberen.",
+	"deviceErrorReconnecting": "Opnieuw verbinden met je KeepKey",
+	"deviceErrorReconnectingHint": "Laat hem aangesloten. Desktop opent de verbinding opnieuw.",
+	"deviceErrorWipePending": "Er wacht een wisactie op je KeepKey",
+	"deviceErrorWipePendingHint": "Bevestig het wissen op je KeepKey. Als Desktop je vroeg hem opnieuw aan te sluiten, koppel hem dan los en sluit hem weer aan."
 }

@@ -596,7 +596,7 @@ export function FirmwareDropZone() {
 						detail: <>
 							<p>{uiText("This is not firmware. It runs once and replaces the device's bootloader")}{analysis.embeddedBootloader?.version ? ` with v${analysis.embeddedBootloader.version}` : ""}{uiText(", then asks you to reconnect so you can install firmware.")}{analysis.embeddedBootloader?.official
 								? uiText(" The bootloader is an official KeepKey release.")
-								: uiText(" This bootloader is not an official KeepKey release: afterwards the device trusts only its signing keys, so official firmware will show as unofficial. Vault cannot restore the official bootloader. Use only on a test device.")}</p>
+								: uiText(" This bootloader is not an official KeepKey release: afterwards the device trusts only its signing keys, so official firmware will show as unofficial. KeepKey Desktop cannot restore the official bootloader. Use only on a test device.")}</p>
 							<PreflightCheck checked={warningAcknowledged} onChange={setWarningAcknowledged}>
 								{uiText("I understand this permanently replaces the bootloader")}
 							</PreflightCheck>

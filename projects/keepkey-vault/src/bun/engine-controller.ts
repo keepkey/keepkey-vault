@@ -29,6 +29,7 @@ import { DeviceOperationCoordinator, backgroundDeviceRead, deviceOperationContex
 import { installNativeContactProof } from './native-contact-proof'
 import type { AddressBookCertification } from './addressbook-clearsign'
 import { isPairTimeout } from '../shared/usb-connection-error'
+import { DEVICE_UNRESPONSIVE_MESSAGE, DEVICE_RECONNECTING_MESSAGE, PAIR_GAVE_UP_MESSAGE, DEVICE_READ_FAILED_PREFIX } from '../shared/device-messages'
 
 const KEEPKEY_VENDOR_ID = 0x2B24 // 11044
 // Firmware manifest lives in keepkey-vault (migrated from keepkey-desktop, which is now stale).
@@ -67,9 +68,7 @@ const FALLBACK_BOOTLOADER = '2.1.4'
 
 // Delay before trying to pair after USB attach — device needs time to enumerate
 const ATTACH_DELAY_MS = 1500
-/** Shown when a KeepKey keeps timing out after the Vault reopened it on its own. */
-export const DEVICE_UNRESPONSIVE_MESSAGE = 'Your KeepKey stopped answering. Unplug it, plug it back in and enter your PIN.'
-export const DEVICE_RECONNECTING_MESSAGE = 'Your KeepKey stopped answering. Reconnecting…'
+export { DEVICE_UNRESPONSIVE_MESSAGE, DEVICE_RECONNECTING_MESSAGE }
 // Timeout for pairRawDevice — it can hang if device is in a bad state
 const PAIR_TIMEOUT_MS = 10000
 // Retry interval when device is claimed by another app
@@ -149,6 +148,8 @@ export class EngineController extends EventEmitter {
   private lastError: string | null = null
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private retryCount = 0
+  /** Why the first pairing attempt of this retry run failed; shown when they run out. */
+  private firstPairError: string | null = null
   /** Automatic reopens after a device timeout; a replug or a manual retry refills it. */
   private reconnectBudget = createReconnectBudget()
   /** Wait before reopening a timed-out device (tests set 0). */
@@ -1125,7 +1126,7 @@ export class EngineController extends EventEmitter {
         } catch (err) {
           console.error('[Engine] Failed to get features after pairing:', err)
           this.clearWallet()
-          this.lastError = `Failed to read device: ${err}`
+          this.lastError = `${DEVICE_READ_FAILED_PREFIX}${err}`
           this.updateState('error')
         }
       } else if (this.linuxUdevPermissionDenied) {
@@ -1176,6 +1177,7 @@ export class EngineController extends EventEmitter {
   private scheduleRetry() {
     this.clearRetry()
     this.retryCount++
+    if (this.retryCount === 1) this.firstPairError = this.lastError
     // A KeepKey counting down after wrong PINs reads no USB until the wait ends
     // (2^fails s, 1024 s at 10). Pairing times out the whole time; a replug would
     // start the wait again, so keep retrying until it answers. Only a pairing
@@ -1183,7 +1185,7 @@ export class EngineController extends EventEmitter {
     const countingDown = isPairTimeout(this.lastError)
     if (this.retryCount > EngineController.MAX_PAIR_RETRIES && !countingDown) {
       console.error(`[Engine] Pairing failed after ${this.retryCount} retries (~2 min) — giving up`)
-      this.lastError = 'Could not connect to KeepKey after multiple attempts. Unplug and re-plug the device, or click the logo to retry.'
+      this.lastError = `${PAIR_GAVE_UP_MESSAGE} First error: ${this.firstPairError ?? this.lastError}`
       this.updateState('error')
       return
     }
@@ -2670,7 +2672,7 @@ export class EngineController extends EventEmitter {
   async wipeDevice(confirm: (wipe: () => Promise<unknown>) => Promise<unknown> = (wipe) => wipe()) {
     // `this.wallet` is typed as core.HDWallet; its transport is hdwallet-keepkey's, which has both fields.
     // Not a REST request even when REST asked for it: the wipe's own writes are never gated.
-    await restRequest.exit(() => wipeOwningDevice(this as WipeHost, confirm, async () => {
+    return restRequest.exit(() => wipeOwningDevice(this as WipeHost, confirm, async () => {
       if (this.isEmulator) {
         flushRingBuffers()
         await this.connectEmulator()

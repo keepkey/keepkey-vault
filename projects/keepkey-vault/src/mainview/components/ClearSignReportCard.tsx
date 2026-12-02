@@ -26,7 +26,7 @@ export function ClearSignReportCard({ report, title = 'ClearSign Report', verdic
     {/* A call the KeepKey shows in full needs no bare "could not simulate" line; a node's reason stays. */}
     {report.limitations.filter((finding) => !(shown && finding.code === 'SIMULATION_UNAVAILABLE' && finding.message === SIMULATION_UNAVAILABLE_MESSAGE)).map((finding, index) => <Text key={`${finding.code}:${index}`} fontSize="2xs" color="var(--gold)">{finding.message}</Text>)}
     {report.definitionReview && <Text fontSize="2xs" color="kk.textMuted">{uiText("Definition approved by separate semantics and security reviewers for the audited code (")}{report.definitionReview.auditedIdentities.map((item) => item.role).join(' + ')}).
-      {!report.definitionReview.approversPinned && uiText(" Approvers are not yet pinned in this Vault.")}
+      {!report.definitionReview.approversPinned && uiText(" Approvers are not yet pinned in KeepKey Desktop.")}
     </Text>}
     {report.rating && <ContractRatingView rating={report.rating} />}
   </Flex>

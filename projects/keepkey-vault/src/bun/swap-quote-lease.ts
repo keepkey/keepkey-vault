@@ -46,7 +46,7 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
   }
   function claim(input: ExecuteSwapParams, session: number) {
     const row = input.quoteId ? entries.get(input.quoteId) : undefined
-    if (!row) throw new Error('A fresh Vault quoteId is required. Get a new quote before executing.')
+    if (!row) throw new Error('A fresh KeepKey Desktop quoteId is required. Get a new quote before executing.')
     let attempted = false, approved = false
     const fresh = (currentSession: number, quoteBound = true) => {
       if (currentSession !== row.session) throw new Error('Wallet or API session changed. Get a new quote.')

@@ -20,6 +20,9 @@
  * replug: the device boots without the countdown, and the host sends the wipe
  * on the new connection before any PIN request can restart it.
  */
+import { WIPE_BUSY_MESSAGE, WIPE_UNREACHABLE_MESSAGE } from '../shared/device-messages'
+export { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, WIPE_AFTER_REPLUG_MESSAGE, WIPE_UNREACHABLE_MESSAGE } from '../shared/device-messages'
+
 export interface WipeHost {
   wallet: {
     cancel(): Promise<unknown>
@@ -38,21 +41,14 @@ export interface WipeHost {
   repromptPin(): void
 }
 
-export const WIPE_BUSY_MESSAGE = 'KeepKey is busy: a wipe is waiting for confirmation on the device'
-export const WIPE_REPLUG_PENDING_MESSAGE = 'KeepKey is busy: a wipe is waiting for the device to be unplugged and plugged back in'
-
-export const WIPE_AFTER_REPLUG_MESSAGE =
-  "Your KeepKey can't hear Desktop right now: after wrong PINs it makes you wait before it listens again. " +
-  'Unplug it and plug it back in. Desktop will ask it to wipe as soon as it reconnects; confirm on the KeepKey.'
-export const WIPE_UNREACHABLE_MESSAGE = "Your KeepKey isn't answering. Unplug it, plug it back in, and try the wipe again."
-
 /** `confirm` wraps the device call (the emulator auto-presses its confirm screens);
- *  `settle` re-reads the device once the wipe has landed. */
+ *  `settle` re-reads the device once the wipe has landed. 'deferred': the wipe is
+ *  scheduled for the replug (wipePending 'replug'), which is not a failure. */
 export async function wipeOwningDevice(
   host: WipeHost,
   confirm: (wipe: () => Promise<unknown>) => Promise<unknown>,
   settle: () => Promise<void>,
-): Promise<void> {
+): Promise<'wiped' | 'deferred'> {
   const wallet = host.wallet
   if (!wallet) throw new Error('No device connected')
   if (host.wipeInProgress) throw new Error(WIPE_BUSY_MESSAGE)
@@ -66,7 +62,8 @@ export async function wipeOwningDevice(
     // (device-gate.ts), even after another call cleared hdwallet's userActionRequired.
     const asking = !!transport && (transport.userActionRequired || !!transport.awaitingInput)
     if (!open || (unlock && !asking)) {
-      throw new Error(host.deferWipeUntilReplug() ? WIPE_AFTER_REPLUG_MESSAGE : WIPE_UNREACHABLE_MESSAGE)
+      if (host.deferWipeUntilReplug()) return 'deferred'
+      throw new Error(WIPE_UNREACHABLE_MESSAGE)
     }
     await host.cancelDevicePrompt().catch(() => {})
     // Let the cancelled unlock read its "PIN Cancelled" before the wipe starts reading.
@@ -82,4 +79,5 @@ export async function wipeOwningDevice(
     host.wipeInProgress = false
   }
   await settle() // the wipe has landed; the device is free again
+  return 'wiped'
 }

@@ -84,7 +84,7 @@ export function macVolumeFailure(args: string[], stderr: string, error: { code?:
     return status + ' The volume is in use. Close files and apps using it, then try again.'
   }
   if (/operation not permitted|permission denied/i.test(stderr)) {
-    return status + ' Check that Vault can access the drive in System Settings under Privacy & Security, Files & Folders.'
+    return status + ' Check that KeepKey Desktop (listed as KeepKey Vault) can access the drive in System Settings under Privacy & Security, Files & Folders.'
   }
   if (/no such file|device not configured|no such device/i.test(stderr)) {
     return status + ' Check that the drive is connected and that the volume package is still on it.'

@@ -73,10 +73,10 @@ test('exhausted nodes use a bounded cooldown instead of a tight retry loop',asyn
 
 test('responding nodes retain their health observations when local wallet setup fails, with a bounded retry',async()=>{
  const f=fixture();f.failOpen('The watch-only Monero operation could not complete')
- await expect(f.api.connect()).rejects.toThrow('node responded, but Vault could not open the local watch wallet')
+ await expect(f.api.connect()).rejects.toThrow('node responded, but KeepKey Desktop could not open the local watch wallet')
  let status=await f.api.getStatus()
  expect(status.connection).toMatchObject({state:'failed',retryAt:new Date(130_000).toISOString()})
- expect(status.error).toContain('Vault will try again automatically')
+ expect(status.error).toContain('KeepKey Desktop will try again automatically')
  expect(status.error).not.toContain('No remote Monero node responded')
  for(const attempt of status.connection!.attempts){
   expect(attempt).toMatchObject({state:'responding',height:200,checkedAt:new Date(100_000).toISOString(),lastResponseAt:new Date(100_000).toISOString(),latencyMs:0})

@@ -38,7 +38,7 @@ export function getLegacyClearSignRows(from: number, to: number): Array<{
 }> {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new Error('invalid replay time range')
   if (to - from > 31 * 24 * 60 * 60 * 1000) throw new Error('legacy replay range exceeds 31 days')
-  if (!db) throw new Error('Vault database is unavailable')
+  if (!db) throw new Error('KeepKey Desktop database is unavailable')
   return db.query(
     `SELECT id, timestamp, route, status, request_body AS requestBody
        FROM api_log

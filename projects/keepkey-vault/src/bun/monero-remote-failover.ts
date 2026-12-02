@@ -92,7 +92,7 @@ export function createMoneroFailoverVault({create,getConfig,checkNode=checkMoner
        // The daemon answered successfully. Local wallet setup failing afterward
        // must not erase that observation or claim every remote node was down.
        walletSetupFailed=true
-       Object.assign(entry(url),{error:'The node responded, but Vault could not open the local watch wallet.',retryAt:new Date(now()+retryMs).toISOString()})
+       Object.assign(entry(url),{error:'The node responded, but KeepKey Desktop could not open the local watch wallet.',retryAt:new Date(now()+retryMs).toISOString()})
       }else failure(url,error)
      }
     }
@@ -100,12 +100,12 @@ export function createMoneroFailoverVault({create,getConfig,checkNode=checkMoner
     if(walletSetupFailed){
      state='failed'
      walletOpenError=paused
-      ?'The node responded, but Vault could not open the local watch wallet. Automatic node changes are paused while a transaction is pending.'
-      :'A remote Monero node responded, but Vault could not open the local watch wallet. Vault will try again automatically.'
+      ?'The node responded, but KeepKey Desktop could not open the local watch wallet. Automatic node changes are paused while a transaction is pending.'
+      :'A remote Monero node responded, but KeepKey Desktop could not open the local watch wallet. KeepKey Desktop will try again automatically.'
      throw Error(walletOpenError)
     }
     if(paused)throw Error('The current node is unavailable. Automatic node changes are paused while a transaction is pending.')
-    throw Error(urls.length>1?'No remote Monero node responded. Vault will try again automatically.':'The selected Monero node did not respond. Check its address or choose another node.')
+    throw Error(urls.length>1?'No remote Monero node responded. KeepKey Desktop will try again automatically.':'The selected Monero node did not respond. Check its address or choose another node.')
    }finally{inFlight--}
   })()
   connecting=work

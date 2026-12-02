@@ -105,10 +105,10 @@
 		"solanaAlts": "地址查找表",
 		"solanaBlindSignDescription": "这是一笔版本化（v0）Solana 交易。KeepKey 固件无法解析它，因此设备屏幕将仅显示不透明的哈希，而非各指令的详细信息。请仅在您完全信任此 dApp 时批准。",
 		"solanaBlindSignTitle": "⚠ 盲签 — 版本化交易",
-		"solanaDecodeFailedDescription": "Vault 无法解码此 Solana 交易以供预览。批准将签署一条不透明的消息 — 请在确认前在 KeepKey 屏幕上核对详细信息。",
+		"solanaDecodeFailedDescription": "KeepKey Desktop 无法解码此 Solana 交易以供预览。批准将签署一条不透明的消息 — 请在确认前在 KeepKey 屏幕上核对详细信息。",
 		"solanaDecodeFailedTitle": "无法明文签名",
 		"solanaTx": "Solana 交易",
-		"solanaUnknownProgram": "包含来自 Vault 无法明文签名的程序的指令。"
+		"solanaUnknownProgram": "包含来自 KeepKey Desktop 无法明文签名的程序的指令。"
 	},
 	"claimed": {
 		"title": "设备正在使用中",

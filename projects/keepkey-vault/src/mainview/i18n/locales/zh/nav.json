@@ -20,5 +20,10 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}} 没有响应 — 您的互联网连接正常。设备、地址、接收和 PSBT 签名（将 PSBT 拖到这里）仍可使用；余额、历史记录和发送已暂停。",
 	"deviceErrorNotAnswering": "KeepKey 尚未响应",
-	"deviceErrorNotAnsweringHint": "如果屏幕显示 \"Previous PIN Failures: Wait\"，请保持连接并让此窗口保持打开：等待结束后 Desktop 会自动连接。拔出会让等待重新开始。如果 KeepKey 没有显示倒计时，请尝试其他数据线或 USB 端口。"
+	"deviceErrorNotAnsweringHint": "如果屏幕显示 \"Previous PIN Failures: Wait\"，请保持连接并让此窗口保持打开：等待结束后 Desktop 会自动连接。拔出会让等待重新开始。如果 KeepKey 没有显示倒计时，请尝试其他数据线或 USB 端口。",
+	"deviceErrorWaitHint": "请保持连接：如果屏幕显示 \"Previous PIN Failures: Wait\"，拔出会让等待重新开始。当它显示 PIN 网格或主屏幕时，点击一次重试。",
+	"deviceErrorReconnecting": "正在重新连接你的 KeepKey",
+	"deviceErrorReconnectingHint": "请保持连接。Desktop 正在重新打开连接。",
+	"deviceErrorWipePending": "你的 KeepKey 有一项擦除正在等待",
+	"deviceErrorWipePendingHint": "请在 KeepKey 上确认擦除。如果 Desktop 要求你重新插入，请拔出后再插回。"
 }

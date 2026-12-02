@@ -1706,14 +1706,14 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 					{!isBitcoinOnlyVariant(deviceState.firmwareVariant) && isPolicyEnabled("AdvancedMode") && (
 						<Section title={uiText("ClearSign simulation")} category="advanced">
 							<VStack gap="3" align="stretch">
-								<Text fontSize="sm" color="kk.textSecondary">{uiText("Use an explicit JSON-RPC provider for pre-sign execution, logs, and call traces. Vault verifies the chain ID before saving. Providers can observe transaction data.")}</Text>
+								<Text fontSize="sm" color="kk.textSecondary">{uiText("Use an explicit JSON-RPC provider for pre-sign execution, logs, and call traces. KeepKey Desktop verifies the chain ID before saving. Providers can observe transaction data.")}</Text>
 								<Flex gap="2">
 									<Input value={simulationChainId} onChange={(e) => setSimulationChainId(e.target.value.replace(/\D/g, ''))} placeholder={uiText("Chain ID")} w="110px" />
 									<Input value={simulationRpcUrl} onChange={(e) => setSimulationRpcUrl(e.target.value)} placeholder="https://your-rpc.example" fontFamily="mono" />
 									<Button onClick={saveSimulationRpc} loading={savingSimulationRpc} disabled={!simulationChainId}>{simulationRpcUrl.trim() ? uiText("Verify & save") : uiText("Remove")}</Button>
 								</Flex>
 								{simulationRpcMessage && <Text fontSize="xs" color={simulationRpcMessage.ok ? 'green.300' : 'kk.error'}>{simulationRpcMessage.text}</Text>}
-								<Text fontSize="xs" color="kk.textMuted">{uiText("Without a configured endpoint, Vault keeps the Pioneer fallback and explicitly marks unavailable or incomplete simulation evidence.")}</Text>
+								<Text fontSize="xs" color="kk.textMuted">{uiText("Without a configured endpoint, KeepKey Desktop keeps the Pioneer fallback and explicitly marks unavailable or incomplete simulation evidence.")}</Text>
 							</VStack>
 						</Section>
 					)}

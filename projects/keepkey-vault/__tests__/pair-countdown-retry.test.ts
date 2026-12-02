@@ -48,6 +48,22 @@ describe('pairing retries while the KeepKey does not answer', () => {
     expect(isPairTimeout(null)).toBe(false)
   })
 
+  test('giving up keeps the first error and reads as "can\'t open", not "not answering"', async () => {
+    const { usbConnectionErrorKind } = await import('../src/shared/usb-connection-error')
+    const engine = new EngineController() as any
+    engine.syncState = () => {}
+    engine.lastError = 'LIBUSB_ERROR_ACCESS'
+    engine.scheduleRetry() // first retry
+    engine.lastError = 'Unable to claim interface.'
+    engine.retryCount = 24
+    engine.scheduleRetry()
+    expect(engine.lastState).toBe('error')
+    expect(engine.lastError).toContain('after multiple attempts')
+    expect(engine.lastError).toContain('LIBUSB_ERROR_ACCESS')
+    expect(usbConnectionErrorKind(engine.lastError)).toBe('in-use')
+    engine.clearRetry()
+  })
+
   test('control: another app holding the KeepKey still gives up after the limit', () => {
     const engine = engineAtRetryLimit('LIBUSB_ERROR_BUSY')
     engine.scheduleRetry()
@@ -72,12 +88,13 @@ describe('PIN window during the countdown', () => {
     expect(app).toContain('const showUnlockButton = !unlockBusy &&')
     expect(app).toContain('if (unlockPaused) void rpcRequest("requestDeviceUnlock", undefined, 0)')
   })
-  test('only the retrying claimed screen says to stay plugged in; error screens keep the replug copy', async () => {
+  // The copy itself: device-error-copy.test.ts.
+  test('only the retrying claimed screen says Desktop connects by itself', async () => {
     const app = await read('../src/mainview/App.tsx')
     const claimed = app.slice(app.indexOf('if (phase === "claimed") {'), app.indexOf('if (phase === "leave-bootloader")'))
-    expect(claimed).toContain('const countingDown = isPairTimeout(deviceState.error)')
-    expect(claimed).toContain('const copy = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[kind]')
-    expect(app).toContain('"not-responding": { status: "deviceErrorNotResponding", hint: "deviceErrorNotRespondingHint" }')
+    expect(claimed).toContain('deviceErrorCopy(deviceState.error, true)')
+    const splash = app.slice(app.indexOf('if (phase === "splash") {'), app.indexOf('if (phase === "setup")'))
+    expect(splash).toContain('deviceErrorCopy(deviceState.error)')
     const nav = JSON.parse(await read('../src/mainview/i18n/locales/en/nav.json'))
     expect(nav.deviceErrorNotAnsweringHint).toMatch(/leave it plugged in/)
     expect(nav.deviceErrorNotAnsweringHint).toContain('Previous PIN Failures: Wait') // the 7.14.2 screen text

@@ -513,6 +513,12 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-transport-abort.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-countdown.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/pin-wait-guard.test.ts __tests__/pair-countdown-retry.test.ts
+	# Device-state slice 1: engine messages classified by identity, no replug advice during a PIN countdown,
+	# a wipe scheduled for the replug is not "Wipe failed", and the product is KeepKey Desktop, never Vault.
+	cd $(PROJECT_DIR) && bun test __tests__/usb-connection-error.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/device-error-copy.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/pin-entry-deferred-wipe.test.tsx
+	cd $(PROJECT_DIR) && bun test __tests__/product-name.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/device-operation.test.ts __tests__/device-rpc.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/desktop-operation-cancellation.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/walletconnect-session.test.ts

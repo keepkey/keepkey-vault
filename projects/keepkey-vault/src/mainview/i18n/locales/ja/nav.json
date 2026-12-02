@@ -20,5 +20,10 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}} が応答していません — インターネット接続は正常です。デバイス、アドレス、受け取り、PSBT 署名（ここに PSBT をドロップ）は引き続き使えます。残高、履歴、送金は一時停止中です。",
 	"deviceErrorNotAnswering": "KeepKey がまだ応答していません",
-	"deviceErrorNotAnsweringHint": "画面に \"Previous PIN Failures: Wait\" と表示されている場合は、接続したままこのウィンドウを開いておいてください。待ち時間が終わると Desktop が自動的に接続します。取り外すと待ち時間が最初からになります。カウントダウンが表示されていない場合は、別のケーブルまたは USB ポートをお試しください。"
+	"deviceErrorNotAnsweringHint": "画面に \"Previous PIN Failures: Wait\" と表示されている場合は、接続したままこのウィンドウを開いておいてください。待ち時間が終わると Desktop が自動的に接続します。取り外すと待ち時間が最初からになります。カウントダウンが表示されていない場合は、別のケーブルまたは USB ポートをお試しください。",
+	"deviceErrorWaitHint": "接続したままにしてください。画面に \"Previous PIN Failures: Wait\" と表示されている場合、取り外すと待ち時間が最初からになります。PIN グリッドまたはホーム画面が表示されたら、再試行を一度だけ押してください。",
+	"deviceErrorReconnecting": "KeepKey に再接続しています",
+	"deviceErrorReconnectingHint": "接続したままにしてください。Desktop が接続をもう一度開いています。",
+	"deviceErrorWipePending": "KeepKey の消去が待機中です",
+	"deviceErrorWipePendingHint": "KeepKey で消去を確認してください。Desktop から接続し直すよう求められた場合は、取り外してからもう一度接続してください。"
 }

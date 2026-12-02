@@ -437,7 +437,7 @@ export async function signAndBroadcastShield(
 			throw new Error(
 				"Shielding requires firmware with transparent input signing support (ZcashTransparentInput). " +
 				"Your firmware does not implement this message type yet. " +
-				`Vault requires firmware >= ${ZCASH_NU7_MIN_FIRMWARE} for Zcash; physical-device shielding is not yet qualified.`
+				`KeepKey Desktop requires firmware >= ${ZCASH_NU7_MIN_FIRMWARE} for Zcash; physical-device shielding is not yet qualified.`
 			)
 		}
 		throw e

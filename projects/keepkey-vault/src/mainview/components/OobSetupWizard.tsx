@@ -1954,7 +1954,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                     {customFwAnalysis.imageKind !== 'firmware' && (
                       <Text fontSize="xs" color="kk.error" w="100%">
                         {customFwAnalysis.imageKind === 'bootloader-updater'
-                          ? uiText("This is a bootloader updater, not firmware. Drop it on the Vault window to review and install it there.")
+                          ? uiText("This is a bootloader updater, not firmware. Drop it on the KeepKey Desktop window to review and install it there.")
                           : uiText("This is not a KeepKey firmware image, so it cannot be flashed.")}
                       </Text>
                     )}

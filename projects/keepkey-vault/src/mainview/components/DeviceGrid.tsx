@@ -267,7 +267,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 							</Box>
 							<Box flex="1" minW="0">
 								<Text fontSize="13px" fontWeight="600" color="var(--text-0)" mb="1">{uiText("Connect a KeepKey to begin")}</Text>
-								<Text fontSize="12px" color="var(--text-2)" lineHeight="1.5">{uiText("Once paired, your wallet keys never leave the device. Vault talks to the device over the cable — no servers in between.")}</Text>
+								<Text fontSize="12px" color="var(--text-2)" lineHeight="1.5">{uiText("Once paired, your wallet keys never leave the device. KeepKey Desktop talks to the device over the cable — no servers in between.")}</Text>
 							</Box>
 						</Flex>
 					</Box>

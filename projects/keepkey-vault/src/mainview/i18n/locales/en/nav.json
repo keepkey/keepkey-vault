@@ -37,9 +37,9 @@
 	"importWatchOnly": "Import watch-only…",
 	"importWatchOnlyHint": "Electrum wallet file or xpub / ypub / zpub",
 	"offlineBannerAirplane": "Offline mode on — no network. Device, addresses, receiving & PSBT signing (drop a PSBT here) work; balances, history & sending are paused.",
-	"offlineBannerNoNet": "No network — Vault is offline. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused.",
+	"offlineBannerNoNet": "No network — KeepKey Desktop is offline. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused.",
 	"offlineBannerServer": "{{host}} is not responding — your internet connection works. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused.",
-	"offlineHint": "No network — Vault is offline. Device, addresses, and signing still work.",
+	"offlineHint": "No network — KeepKey Desktop is offline. Device, addresses, and signing still work.",
 	"offline": "Offline",
 	"deviceErrorInUse": "Another app is using your KeepKey",
 	"deviceErrorInUseHint": "Close other wallet apps or browser tabs connected to it, then unplug and replug your KeepKey.",
@@ -49,6 +49,11 @@
 	"deviceErrorNotRespondingHint": "Unplug and replug your KeepKey. If it happens again, try another cable or USB port.",
 	"deviceErrorNotAnswering": "Your KeepKey isn't answering yet",
 	"deviceErrorNotAnsweringHint": "If its screen says \"Previous PIN Failures: Wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port.",
+	"deviceErrorWaitHint": "Leave it plugged in: if its screen says \"Previous PIN Failures: Wait\", unplugging starts the wait again. When it shows its PIN grid or home screen, press Retry once.",
+	"deviceErrorReconnecting": "Reconnecting to your KeepKey",
+	"deviceErrorReconnectingHint": "Leave it plugged in. Desktop is opening the connection again.",
+	"deviceErrorWipePending": "A wipe is waiting on your KeepKey",
+	"deviceErrorWipePendingHint": "Confirm the wipe on your KeepKey. If Desktop asked you to replug it, unplug it and plug it back in.",
 	"deviceErrorUnknown": "Can't connect to your KeepKey",
 	"deviceErrorDetail": "Error code: {{code}}"
 }

@@ -20,5 +20,10 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}} yanıt vermiyor — internet bağlantınız çalışıyor. Cihaz, adresler, alma ve PSBT imzalama (PSBT'yi buraya bırakın) çalışmaya devam ediyor; bakiyeler, geçmiş ve gönderme duraklatıldı.",
 	"deviceErrorNotAnswering": "KeepKey henüz yanıt vermiyor",
-	"deviceErrorNotAnsweringHint": "Ekranında \"Previous PIN Failures: Wait\" yazıyorsa takılı bırakın ve bu pencereyi açık tutun: bekleme bitince Desktop kendiliğinden bağlanır. Çıkarmak beklemeyi yeniden başlatır. KeepKey geri sayım göstermiyorsa başka bir kablo veya USB bağlantı noktası deneyin."
+	"deviceErrorNotAnsweringHint": "Ekranında \"Previous PIN Failures: Wait\" yazıyorsa takılı bırakın ve bu pencereyi açık tutun: bekleme bitince Desktop kendiliğinden bağlanır. Çıkarmak beklemeyi yeniden başlatır. KeepKey geri sayım göstermiyorsa başka bir kablo veya USB bağlantı noktası deneyin.",
+	"deviceErrorWaitHint": "Takılı bırakın: ekranında \"Previous PIN Failures: Wait\" yazıyorsa çıkarmak beklemeyi yeniden başlatır. PIN ızgarasını veya ana ekranı gösterdiğinde Yeniden Dene'ye bir kez basın.",
+	"deviceErrorReconnecting": "KeepKey'inize yeniden bağlanılıyor",
+	"deviceErrorReconnectingHint": "Takılı bırakın. Desktop bağlantıyı yeniden açıyor.",
+	"deviceErrorWipePending": "KeepKey'inizde bekleyen bir sıfırlama var",
+	"deviceErrorWipePendingHint": "Sıfırlamayı KeepKey'inizde onaylayın. Desktop yeniden takmanızı istediyse çıkarıp tekrar takın."
 }

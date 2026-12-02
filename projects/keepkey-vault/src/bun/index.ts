@@ -1214,7 +1214,7 @@ const passwordBank = new PasswordBank({
 			const wallet = engine.wallet
 			const { deviceId } = engine.getDeviceState()
 			const { session, cipher } = getPasswordBankDevice()
-			if (!deviceId) throw new Error('Wait for Vault to verify the connected KeepKey wallet, then try again.')
+			if (!deviceId) throw new Error('Wait for KeepKey Desktop to verify the connected KeepKey wallet, then try again.')
 			const selector = await passwordWalletSelector(cipher)
 			passwordScope = { wallet, session, value: `${deviceId}:${selector}` }
 		}
@@ -5268,13 +5268,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			clearsignAddProvider: async (params) => {
 				if (getAdvancedModeEnabled() !== true) throw new Error('ClearSign providers need AdvancedMode on the connected device')
 				const db = getDb()
-				if (!db) throw new Error('Vault database is unavailable')
+				if (!db) throw new Error('KeepKey Desktop database is unavailable')
 				addClearSignProvider(db, params)
 				return listClearSignProviders(db)
 			},
 			clearsignRemoveProvider: async (params) => {
 				const db = getDb()
-				if (!db) throw new Error('Vault database is unavailable')
+				if (!db) throw new Error('KeepKey Desktop database is unavailable')
 				removeClearSignProvider(db, params.id)
 				return listClearSignProviders(db)
 			},
@@ -5557,8 +5557,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { ok: true }
 			},
 			wipeDevice: async () => {
-				await engine.wipeDevice(engine.isEmulator ? emuConfirmOp : undefined)
-				return { success: true }
+				const outcome = await engine.wipeDevice(engine.isEmulator ? emuConfirmOp : undefined)
+				return outcome === 'deferred' ? { success: false, deferred: true } : { success: true }
 			},
 			cancelDeferredWipe: async () => { engine.cancelDeferredWipe() },
 			getPublicKeys: async (params) => {
@@ -6219,7 +6219,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const info: SigningRequestInfo = {
 						id: crypto.randomUUID(),
 						method: '/eth/sign-typed-data',
-						appName: 'KeepKey Vault',
+						appName: 'KeepKey Desktop',
 						chain: 'eth',
 						chainId: normalizeEvmChainId(params.typedData.domain?.chainId),
 						typedDataDecoded: decodeEIP712(params.typedData),
@@ -11843,7 +11843,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					return { success: false, error: 'Only available on Linux' }
 				}
 				const RULE_PATH = '/etc/udev/rules.d/51-keepkey.rules'
-				const RULE_BODY = `# KeepKey hardware wallet — installed by KeepKey Vault
+				const RULE_BODY = `# KeepKey hardware wallet — installed by KeepKey Desktop
 # Grants the active seat user raw USB + hidraw access to the device.
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="2b24", ATTRS{idProduct}=="0001", TAG+="uaccess"
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="2b24", ATTRS{idProduct}=="0002", TAG+="uaccess"
@@ -12502,7 +12502,7 @@ const instanceClaim = await startupInstanceGate({
 
 perf('creating BrowserWindow')
 const mainWindow = new BrowserWindow({
-	title: `KeepKey Vault v${pkg.version}`,
+	title: `KeepKey Desktop v${pkg.version}`,
 	url,
 	rpc,
 	// titleBarStyle left as default — "hidden" breaks WKWebView keyboard input

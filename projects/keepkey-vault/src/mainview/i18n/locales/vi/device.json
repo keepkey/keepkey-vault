@@ -105,10 +105,10 @@
 		"solanaAlts": "Bảng tra cứu địa chỉ",
 		"solanaBlindSignDescription": "Đây là giao dịch Solana có phiên bản (v0). Firmware KeepKey không thể phân tích nó, nên màn hình thiết bị sẽ chỉ hiển thị một mã băm không rõ ràng thay vì chi tiết từng lệnh. Chỉ chấp thuận nếu bạn hoàn toàn tin tưởng dApp này.",
 		"solanaBlindSignTitle": "⚠ Ký mù — Giao dịch có phiên bản",
-		"solanaDecodeFailedDescription": "Vault không thể giải mã giao dịch Solana này để xem trước. Việc chấp thuận sẽ ký một tin nhắn không rõ ràng — hãy xác minh chi tiết trên màn hình KeepKey trước khi xác nhận.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop không thể giải mã giao dịch Solana này để xem trước. Việc chấp thuận sẽ ký một tin nhắn không rõ ràng — hãy xác minh chi tiết trên màn hình KeepKey trước khi xác nhận.",
 		"solanaDecodeFailedTitle": "Không thể ký rõ ràng",
 		"solanaTx": "Giao dịch Solana",
-		"solanaUnknownProgram": "Chứa các lệnh từ những chương trình mà Vault không thể ký rõ ràng."
+		"solanaUnknownProgram": "Chứa các lệnh từ những chương trình mà KeepKey Desktop không thể ký rõ ràng."
 	},
 	"recovery": {
 		"title": "Khôi phục ví của bạn",

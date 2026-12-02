@@ -105,10 +105,10 @@
 		"solanaAlts": "Address Lookup Tables",
 		"solanaBlindSignDescription": "Dit is een versioned (v0) Solana-transactie. De KeepKey-firmware kan deze niet verwerken, dus het apparaatscherm toont alleen een ondoorzichtige hash in plaats van details per instructie. Keur alleen goed als je deze dApp volledig vertrouwt.",
 		"solanaBlindSignTitle": "⚠ Blind ondertekenen — Versioned-transactie",
-		"solanaDecodeFailedDescription": "De Vault kon deze Solana-transactie niet decoderen voor een voorbeeld. Goedkeuren ondertekent een ondoorzichtig bericht — controleer de details op het scherm van je KeepKey voordat je bevestigt.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop kon deze Solana-transactie niet decoderen voor een voorbeeld. Goedkeuren ondertekent een ondoorzichtig bericht — controleer de details op het scherm van je KeepKey voordat je bevestigt.",
 		"solanaDecodeFailedTitle": "Clear-signing niet beschikbaar",
 		"solanaTx": "Solana-transactie",
-		"solanaUnknownProgram": "Bevat instructies van programma's die de Vault niet kan clear-signen."
+		"solanaUnknownProgram": "Bevat instructies van programma's die KeepKey Desktop niet kan clear-signen."
 	},
 	"recovery": {
 		"title": "Herstel je wallet",

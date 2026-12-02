@@ -327,7 +327,7 @@ export async function selfHostChangeIndex(
   if (!backend.addressIndices) {
     throw new Error(
       `${backend.kind} cannot prove an unused change address from the current UTXO set. ` +
-      `Use Blockbook for normal sends, or construct a no-change transaction. Vault will not reuse a guessed change index.`,
+      `Use Blockbook for normal sends, or construct a no-change transaction. KeepKey Desktop will not reuse a guessed change index.`,
     )
   }
   const discovered = await backend.addressIndices(query)

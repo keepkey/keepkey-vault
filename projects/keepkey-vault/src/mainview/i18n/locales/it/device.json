@@ -105,10 +105,10 @@
 		"solanaAlts": "Tabelle di ricerca indirizzi",
 		"solanaBlindSignDescription": "Questa è una transazione Solana con versione (v0). Il firmware KeepKey non può interpretarla, quindi lo schermo del dispositivo mostrerà solo un hash opaco invece dei dettagli per istruzione. Approva solo se ti fidi completamente di questa dApp.",
 		"solanaBlindSignTitle": "⚠ Firma cieca — Transazione con versione",
-		"solanaDecodeFailedDescription": "Il Vault non è riuscito a decodificare questa transazione Solana per l'anteprima. Approvando firmerai un messaggio opaco — verifica i dettagli sullo schermo del tuo KeepKey prima di confermare.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop non è riuscito a decodificare questa transazione Solana per l'anteprima. Approvando firmerai un messaggio opaco — verifica i dettagli sullo schermo del tuo KeepKey prima di confermare.",
 		"solanaDecodeFailedTitle": "Firma in chiaro non disponibile",
 		"solanaTx": "Transazione Solana",
-		"solanaUnknownProgram": "Contiene istruzioni da programmi che il Vault non può firmare in chiaro."
+		"solanaUnknownProgram": "Contiene istruzioni da programmi che KeepKey Desktop non può firmare in chiaro."
 	},
 	"claimed": {
 		"title": "Dispositivo in uso",

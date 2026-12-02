@@ -20,5 +20,10 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}} antwortet nicht — deine Internetverbindung funktioniert. Gerät, Adressen, Empfangen und PSBT-Signieren (PSBT hier ablegen) funktionieren weiter; Guthaben, Verlauf und Senden sind pausiert.",
 	"deviceErrorNotAnswering": "Ihr KeepKey antwortet noch nicht",
-	"deviceErrorNotAnsweringHint": "Wenn auf dem Bildschirm \"Previous PIN Failures: Wait\" steht, lassen Sie ihn angeschlossen und dieses Fenster offen: Desktop verbindet sich von selbst, sobald die Wartezeit endet. Abziehen startet die Wartezeit neu. Zeigt der KeepKey keinen Countdown, versuchen Sie ein anderes Kabel oder einen anderen USB-Anschluss."
+	"deviceErrorNotAnsweringHint": "Wenn auf dem Bildschirm \"Previous PIN Failures: Wait\" steht, lassen Sie ihn angeschlossen und dieses Fenster offen: Desktop verbindet sich von selbst, sobald die Wartezeit endet. Abziehen startet die Wartezeit neu. Zeigt der KeepKey keinen Countdown, versuchen Sie ein anderes Kabel oder einen anderen USB-Anschluss.",
+	"deviceErrorWaitHint": "Lassen Sie ihn angeschlossen: Steht auf dem Bildschirm \"Previous PIN Failures: Wait\", startet Abziehen die Wartezeit neu. Sobald er sein PIN-Raster oder den Startbildschirm zeigt, klicken Sie einmal auf Erneut versuchen.",
+	"deviceErrorReconnecting": "Verbindung zu Ihrem KeepKey wird wiederhergestellt",
+	"deviceErrorReconnectingHint": "Lassen Sie ihn angeschlossen. Desktop öffnet die Verbindung erneut.",
+	"deviceErrorWipePending": "Auf Ihrem KeepKey wartet eine Löschung",
+	"deviceErrorWipePendingHint": "Bestätigen Sie die Löschung auf Ihrem KeepKey. Wenn Desktop Sie gebeten hat, ihn neu anzuschließen, ziehen Sie ihn ab und stecken Sie ihn wieder ein."
 }

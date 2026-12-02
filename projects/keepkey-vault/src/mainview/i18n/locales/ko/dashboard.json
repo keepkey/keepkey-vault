@@ -11,7 +11,7 @@
 	"tokensCount_one": "+{{count}}개 토큰",
 	"tokensCount_other": "+{{count}}개 토큰",
 	"watchOnlyBanner": "읽기 전용 — 전체 액세스를 위해 기기를 연결하세요",
-	"welcomeTitle": "KeepKey Vault에 오신 것을 환영합니다",
+	"welcomeTitle": "KeepKey Desktop에 오신 것을 환영합니다",
 	"welcomeSubtitle": "지갑이 준비되었습니다. 시작하는 방법은 다음과 같습니다:",
 	"welcomeTip1": "아래 체인을 탭한 다음 수신을 눌러 입금 주소를 받으세요",
 	"welcomeTip2": "주소로 암호화폐를 보내세요 — 잔액이 여기에 자동으로 표시됩니다",

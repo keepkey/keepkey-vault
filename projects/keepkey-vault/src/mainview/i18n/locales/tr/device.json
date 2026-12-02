@@ -105,10 +105,10 @@
 		"solanaAlts": "Adres arama tabloları",
 		"solanaBlindSignDescription": "Bu, sürümlü (v0) bir Solana işlemidir. KeepKey donanım yazılımı bunu çözümleyemez, bu nedenle cihaz ekranı talimat bazlı ayrıntılar yerine yalnızca anlaşılmaz bir hash gösterir. Yalnızca bu dApp'e tam olarak güveniyorsanız onaylayın.",
 		"solanaBlindSignTitle": "⚠ Kör imzalama — Sürümlü işlem",
-		"solanaDecodeFailedDescription": "Vault bu Solana işlemini önizleme için çözümleyemedi. Onaylamak anlaşılmaz bir mesajı imzalar — onaylamadan önce ayrıntıları KeepKey ekranınızda doğrulayın.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop bu Solana işlemini önizleme için çözümleyemedi. Onaylamak anlaşılmaz bir mesajı imzalar — onaylamadan önce ayrıntıları KeepKey ekranınızda doğrulayın.",
 		"solanaDecodeFailedTitle": "Açık imzalama kullanılamıyor",
 		"solanaTx": "Solana işlemi",
-		"solanaUnknownProgram": "Vault'un açık imzalayamadığı programlardan talimatlar içeriyor."
+		"solanaUnknownProgram": "KeepKey Desktop'un açık imzalayamadığı programlardan talimatlar içeriyor."
 	},
 	"recovery": {
 		"title": "Cüzdanınızı kurtarın",

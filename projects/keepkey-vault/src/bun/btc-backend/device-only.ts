@@ -7,7 +7,7 @@
 import type { BtcBackend } from './types'
 
 const OFFLINE_MSG =
-  'OFFLINE: Vault is in offline (airplane) mode — no network. Turn off offline mode in settings to reconnect.'
+  'OFFLINE: KeepKey Desktop is in offline (airplane) mode — no network. Turn off offline mode in settings to reconnect.'
 
 function offline(): never {
   throw new Error(OFFLINE_MSG)

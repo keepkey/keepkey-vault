@@ -30,7 +30,7 @@ import { NodeStatusBar } from "./components/NodeStatusBar"
 import { NodeConnectedDialog } from "./components/NodeConnectedDialog"
 import { BitcoinOnlyOnboardingDialog } from "./components/BitcoinOnlyOnboardingDialog"
 import { NetworkPickerDialog } from "./components/NetworkPickerDialog"
-import { usbConnectionErrorKind, isPairTimeout, type UsbConnectionErrorKind } from "../shared/usb-connection-error"
+import { deviceErrorCopy } from "./lib/device-error-copy"
 import { DeviceGrid } from "./components/DeviceGrid"
 import type { VaultIdentity } from "../shared/vault-identity"
 import { VaultIdentityDialog } from "./components/VaultCards"
@@ -67,26 +67,6 @@ import type { PinRequestType, PairingRequestInfo, SigningRequestInfo, ApiLogEntr
 type SigningPhase = "approve" | "sending-payload" | "device-confirm"
 
 const SIGNING_PAYLOAD_MIN_MS = 15000
-
-// Splash copy for a device error: the reason in plain words, then what to do.
-const DEVICE_ERROR_COPY: Record<UsbConnectionErrorKind, { status: string; hint: string }> = {
-	"in-use": { status: "deviceErrorInUse", hint: "deviceErrorInUseHint" },
-	disconnected: { status: "deviceErrorDisconnected", hint: "deviceErrorDisconnectedHint" },
-	"not-responding": { status: "deviceErrorNotResponding", hint: "deviceErrorNotRespondingHint" },
-	unknown: { status: "deviceErrorUnknown", hint: "tryUnplugging" },
-}
-const DEVICE_ERROR_DEFAULTS: Record<UsbConnectionErrorKind, { status: string; hint: string }> = {
-	"in-use": { status: "Another app is using your KeepKey", hint: "Close other wallet apps or browser tabs connected to it, then unplug and replug your KeepKey." },
-	disconnected: { status: "Your KeepKey was disconnected", hint: "Plug it back in. If it keeps dropping, try another cable or USB port." },
-	"not-responding": { status: "Your KeepKey stopped responding", hint: "Unplug and replug your KeepKey. If it happens again, try another cable or USB port." },
-	unknown: { status: "Can't connect to your KeepKey", hint: "Try unplugging and replugging your KeepKey." },
-}
-
-// Pairing timed out on the claimed screen, which keeps retrying: mostly a KeepKey
-// counting down after wrong PINs. It answers nothing until the wait ends, and a
-// replug starts the wait again, so say to leave it plugged in.
-const NOT_ANSWERING = { status: "deviceErrorNotAnswering", hint: "deviceErrorNotAnsweringHint" }
-const NOT_ANSWERING_DEFAULTS = { status: "Your KeepKey isn't answering yet", hint: "If its screen says \"Previous PIN Failures: Wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port." }
 
 function App() {
   const uiText = useUiTranslation()
@@ -429,7 +409,9 @@ function App() {
 
 	const handlePinWipe = useCallback(async () => {
 		// Errors propagate to PinEntry, which shows them and keeps the overlay open.
-		await rpcRequest("wipeDevice", undefined, 0)
+		const result = await rpcRequest<{ deferred?: boolean }>("wipeDevice", undefined, 0)
+		// Scheduled for the replug: the overlay stays and shows the replug step.
+		if (result?.deferred) return { deferred: true }
 		setPinRequestType(null)
 		setPinFailed(false)
 	}, [])
@@ -1179,16 +1161,13 @@ function App() {
 	const bottomBar = offline || showNodeBar
 
 	if (phase === "claimed") {
-		const kind = usbConnectionErrorKind(deviceState.error)
-		const countingDown = isPairTimeout(deviceState.error)
-		const copy = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[kind]
-		const copyDefaults = countingDown ? NOT_ANSWERING_DEFAULTS : DEVICE_ERROR_DEFAULTS[kind]
+		const copy = deviceErrorCopy(deviceState.error, true) // this screen keeps retrying
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
 				<SplashScreen statusText="" variant="claimed" childrenReady isBitcoinOnly={splashBitcoinOnly}>
 					<DeviceErrorDialog
-						title={t(copy.status, { ns: "nav", defaultValue: copyDefaults.status })}
-						hint={t(copy.hint, { ns: "nav", defaultValue: copyDefaults.hint })}
+						title={t(copy.status, { ns: "nav", defaultValue: copy.statusDefault })}
+						hint={t(copy.hint, { ns: "nav", defaultValue: copy.hintDefault })}
 						code={deviceState.error} onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} />
 				</SplashScreen>
 			</>
@@ -1223,7 +1202,7 @@ function App() {
 		const needsPassphrase = deviceState.state === "needs_passphrase"
 		const linuxUdevBlocked = !!deviceState.linuxUdevPermissionDenied
 		// Plain reason + what to do; the raw libusb/WebUSB text stays as a small detail line.
-		const errorKind = usbConnectionErrorKind(deviceState.error)
+		const errorCopy = deviceErrorCopy(deviceState.error)
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
 				<SplashScreen
@@ -1256,8 +1235,8 @@ function App() {
 								{unlockError && <Text fontSize="xs" color="kk.error" mt="2">{unlockError}</Text>}
 							</Box>}
 							{isError && <DeviceErrorDialog
-								title={t(DEVICE_ERROR_COPY[errorKind].status, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].status })}
-								hint={t(DEVICE_ERROR_COPY[errorKind].hint, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].hint })}
+								title={t(errorCopy.status, { ns: "nav", defaultValue: errorCopy.statusDefault })}
+								hint={t(errorCopy.hint, { ns: "nav", defaultValue: errorCopy.hintDefault })}
 								code={deviceState.error} onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} />}
 							<DeviceGrid
 								onOpenVault={handleOpenVault}
@@ -1486,7 +1465,7 @@ function App() {
 								</svg>
 								<Text fontSize="md" fontWeight="600" color="kk.textPrimary">{uiText("WalletConnect")}</Text>
 							</Flex>
-							<Text fontSize="sm" color="kk.textSecondary" lineHeight="1.6" mb="3">{uiText("WalletConnect is not supported in KeepKey Vault. Please use the KeepKey Browser Extension instead.")}</Text>
+							<Text fontSize="sm" color="kk.textSecondary" lineHeight="1.6" mb="3">{uiText("WalletConnect is not supported in KeepKey Desktop. Please use the KeepKey Browser Extension instead.")}</Text>
 							<Box
 								as="a"
 								href="#"

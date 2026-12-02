@@ -20,5 +20,10 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}} ne répond pas — votre connexion internet fonctionne. L'appareil, les adresses, la réception et la signature PSBT (déposez un PSBT ici) fonctionnent toujours ; les soldes, l'historique et les envois sont en pause.",
 	"deviceErrorNotAnswering": "Votre KeepKey ne répond pas encore",
-	"deviceErrorNotAnsweringHint": "Si son écran indique \"Previous PIN Failures: Wait\", laissez-la branchée et gardez cette fenêtre ouverte : Desktop se connectera tout seul à la fin de l'attente. La débrancher relance l'attente. Si la KeepKey n'affiche aucun compte à rebours, essayez un autre câble ou port USB."
+	"deviceErrorNotAnsweringHint": "Si son écran indique \"Previous PIN Failures: Wait\", laissez-la branchée et gardez cette fenêtre ouverte : Desktop se connectera tout seul à la fin de l'attente. La débrancher relance l'attente. Si la KeepKey n'affiche aucun compte à rebours, essayez un autre câble ou port USB.",
+	"deviceErrorWaitHint": "Laissez-la branchée : si son écran indique \"Previous PIN Failures: Wait\", la débrancher relance l'attente. Quand elle affiche sa grille de PIN ou son écran d'accueil, appuyez une seule fois sur Réessayer.",
+	"deviceErrorReconnecting": "Reconnexion à votre KeepKey",
+	"deviceErrorReconnectingHint": "Laissez-la branchée. Desktop rouvre la connexion.",
+	"deviceErrorWipePending": "Un effacement attend sur votre KeepKey",
+	"deviceErrorWipePendingHint": "Confirmez l'effacement sur votre KeepKey. Si Desktop vous a demandé de la rebrancher, débranchez-la puis rebranchez-la."
 }

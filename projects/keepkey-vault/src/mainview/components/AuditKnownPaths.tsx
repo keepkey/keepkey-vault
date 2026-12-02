@@ -137,7 +137,7 @@ export function AuditKnownPaths({ chainId, defaultAddress, onFound, onOpenUrl }:
     return (
       <Button size="sm" w="100%" variant="outline" borderColor="var(--line-2)" color="var(--text-1)" fontWeight="600"
         _hover={{ borderColor: "var(--teal)", color: "var(--teal)", bg: "rgba(139,227,196,0.06)" }} onClick={() => scanRange(0, 0)}>
-        {isLtc ? uiText("Scan uncommon paths (older Vault versions)") : uiText("Check common wallet paths (Ledger, MEW, …)")}
+        {isLtc ? uiText("Scan uncommon paths (older KeepKey Desktop versions)") : uiText("Check common wallet paths (Ledger, MEW, …)")}
       </Button>
     )
   }

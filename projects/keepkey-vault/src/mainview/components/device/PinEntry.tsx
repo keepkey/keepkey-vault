@@ -18,7 +18,8 @@ interface PinEntryProps {
 	requestSeq?: number
 	onSubmit: (pin: string) => void
 	onCancel: () => void
-	onWipe?: () => Promise<void>
+	/** Resolves `{ deferred: true }` when the wipe waits for the replug (device-wipe.ts). */
+	onWipe?: () => Promise<{ deferred?: boolean } | void>
 	wipeDeferred?: boolean
 	onCancelDeferredWipe?: () => Promise<void>
 	/** False while the device counts down after wrong PINs: it reads nothing, so typed PINs are lost. */
@@ -81,9 +82,14 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 	const [wipeAcknowledged, setWipeAcknowledged] = useState(false)
 	const [wiping, setWiping] = useState(false)
 	const [wipeError, setWipeError] = useState<string | null>(null)
+	// The wipe waits for the replug. Known here as soon as the wipe call returns,
+	// before (or without) the engine's wipePending push.
+	const [deferredHere, setDeferredHere] = useState(false)
+	useEffect(() => { if (!wipeDeferred) setDeferredHere(false) }, [wipeDeferred])
+	const deferred = wipeDeferred || deferredHere
 	// Cancel during the countdown asks first: stopping can cost a whole new wait.
 	const [confirmStop, setConfirmStop] = useState(false)
-	const showingWipe = showWipeConfirm || wipeDeferred
+	const showingWipe = showWipeConfirm || deferred
 	useEffect(() => { if (deviceAsking) setConfirmStop(false) }, [deviceAsking])
 
 	// Show error banner when failed prop becomes true
@@ -106,7 +112,7 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 		setWiping(true)
 		setWipeError(null)
 		try {
-			await onWipe()
+			if ((await onWipe())?.deferred) setDeferredHere(true)
 		} catch (e: any) {
 			console.error("wipeDevice from PIN:", e)
 			setWipeError(e?.message || String(e))
@@ -435,7 +441,8 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 								flex={1}
 								onClick={async () => {
 									try {
-										if (wipeDeferred) await onCancelDeferredWipe?.()
+										if (deferred) await onCancelDeferredWipe?.()
+										setDeferredHere(false)
 										setShowWipeConfirm(false)
 										setWipeAcknowledged(false)
 										setWipeError(null)
@@ -454,7 +461,7 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 								_active={{ transform: "scale(0.97)" }}
 								flex={1}
 								onClick={handleWipe}
-								disabled={!wipeAcknowledged || wiping || wipeDeferred}
+								disabled={!wipeAcknowledged || wiping || deferred}
 							>
 								{wiping ? t("pin.wiping") : t("pin.wipeDevice")}
 							</Button>
@@ -464,7 +471,7 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 								{t("pin.wipeConfirmOnDevice")}
 							</Text>
 						)}
-						{wipeDeferred && !wipeError && <Text fontSize="xs" color="kk.gold" mt="3">{t("replugToWipe", { ns: "nav" })}</Text>}
+						{deferred && !wipeError && <Text fontSize="xs" color="kk.gold" mt="3">{t("replugToWipe", { ns: "nav" })}</Text>}
 						{wipeError && (
 							<Text fontSize="xs" color="kk.error" mt="3">
 								{t("pin.wipeFailed", { error: wipeError })}

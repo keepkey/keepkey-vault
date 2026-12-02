@@ -54,7 +54,7 @@ function recipientScript(address: string): { script: string; tex: boolean } {
 export function validateZcashTransparentPlan(tx: any): void {
   if (tx?.coin !== 'Zcash' || tx.zcashTransparent !== true || tx.version !== 6
     || tx.versionGroupId !== ZCASH_V6_VERSION_GROUP_ID || tx.branchId !== ZCASH_NU7_BRANCH_ID
-    || tx.locktime !== 0 || tx.expiry !== 0) fail('legacy or unsupported transaction plan; rebuild this send in the updated Vault')
+    || tx.locktime !== 0 || tx.expiry !== 0) fail('legacy or unsupported transaction plan; rebuild this send in the updated KeepKey Desktop')
   if (tx.opReturnData || tx.memo?.trim()) fail('transparent sends cannot include a memo in this build; clear the memo and rebuild')
   if (!Array.isArray(tx.inputs) || !tx.inputs.length || tx.inputs.length > 8
     || !Array.isArray(tx.outputs) || !tx.outputs.length || tx.outputs.length > 8) fail('a transaction must have 1–8 inputs and outputs')

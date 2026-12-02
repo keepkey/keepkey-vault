@@ -50,5 +50,10 @@
 	"deviceErrorUnknown": "Não foi possível conectar à sua KeepKey",
 	"deviceErrorDetail": "Código de erro: {{code}}",
 	"deviceErrorNotAnswering": "Sua KeepKey ainda não está respondendo",
-	"deviceErrorNotAnsweringHint": "Se a tela mostrar \"Previous PIN Failures: Wait\", deixe-a conectada e mantenha esta janela aberta: o Desktop se conecta sozinho quando a espera terminar. Desconectar reinicia a espera. Se a KeepKey não mostrar uma contagem regressiva, tente outro cabo ou porta USB."
+	"deviceErrorNotAnsweringHint": "Se a tela mostrar \"Previous PIN Failures: Wait\", deixe-a conectada e mantenha esta janela aberta: o Desktop se conecta sozinho quando a espera terminar. Desconectar reinicia a espera. Se a KeepKey não mostrar uma contagem regressiva, tente outro cabo ou porta USB.",
+	"deviceErrorWaitHint": "Deixe-a conectada: se a tela mostrar \"Previous PIN Failures: Wait\", desconectar reinicia a espera. Quando ela mostrar a grade do PIN ou a tela inicial, pressione Tentar novamente uma vez.",
+	"deviceErrorReconnecting": "Reconectando à sua KeepKey",
+	"deviceErrorReconnectingHint": "Deixe-a conectada. O Desktop está abrindo a conexão novamente.",
+	"deviceErrorWipePending": "Uma limpeza está aguardando na sua KeepKey",
+	"deviceErrorWipePendingHint": "Confirme a limpeza na sua KeepKey. Se o Desktop pediu para reconectá-la, desconecte-a e conecte-a novamente."
 }

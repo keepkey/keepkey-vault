@@ -32,7 +32,7 @@ mock.module('electrobun/main/utils', () => ({ paths: { userData: '/tmp/kk-pin-wa
 const { DEVICE_AWAITING_INPUT_MESSAGE, awaitingInput, guardInputWait, restRequest } = await import('../src/bun/device-gate')
 const { EngineController } = await import('../src/bun/engine-controller')
 const { backgroundDeviceRead } = await import('../src/bun/device-operation')
-const { wipeOwningDevice, WIPE_AFTER_REPLUG_MESSAGE } = await import('../src/bun/device-wipe')
+const { wipeOwningDevice } = await import('../src/bun/device-wipe')
 
 const T = Messages.MessageType
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -719,10 +719,10 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     await until(() => device.received.length === 1, 'unlock request')
     await wallet.sendPin('1').catch(() => {})
     const outcome = await Promise.race([
-      wipeOwningDevice(engine as any, (wipe) => wipe(), async () => {}).then(() => 'wiped', (e: Error) => e.message),
+      wipeOwningDevice(engine as any, (wipe) => wipe(), async () => {}).then((result) => result, (e: Error) => e.message),
       sleep(1000).then(() => 'hung'),
     ])
-    expect(outcome).toBe(WIPE_AFTER_REPLUG_MESSAGE)
+    expect(outcome).toBe('deferred') // scheduled, not a failure: the UI shows the replug step
     expect(device.received.map(r => r.type)).toEqual([T.MESSAGETYPE_GETPUBLICKEY]) // no Cancel into the countdown
     expect(engine.getDeviceState()).toMatchObject({ pinUnlockWaiting: true, pinPromptOpen: false, wipePending: 'replug' })
     engine.cancelDeferredWipe()

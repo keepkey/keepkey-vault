@@ -11,7 +11,7 @@
 	"tokensCount_one": "+{{count}} token",
 	"tokensCount_other": "+{{count}} tokenów",
 	"watchOnlyBanner": "Tylko podgląd — Podłącz urządzenie, aby uzyskać pełny dostęp",
-	"welcomeTitle": "Witaj w KeepKey Vault",
+	"welcomeTitle": "Witaj w KeepKey Desktop",
 	"welcomeSubtitle": "Twój portfel jest gotowy. Oto jak zacząć:",
 	"welcomeTip1": "Kliknij dowolną sieć poniżej, a następnie naciśnij Odbierz, aby uzyskać adres wpłaty",
 	"welcomeTip2": "Wyślij kryptowaluty na swój adres — saldo pojawi się tutaj automatycznie",

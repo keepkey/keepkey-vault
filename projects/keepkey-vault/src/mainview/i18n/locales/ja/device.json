@@ -105,10 +105,10 @@
 		"solanaAlts": "アドレスルックアップテーブル",
 		"solanaBlindSignDescription": "これはバージョン管理された（v0）Solanaトランザクションです。KeepKeyファームウェアは解析できないため、デバイス画面には命令ごとの詳細ではなく不透明なハッシュのみが表示されます。このdAppを完全に信頼できる場合にのみ承認してください。",
 		"solanaBlindSignTitle": "⚠ ブラインド署名 — バージョン管理トランザクション",
-		"solanaDecodeFailedDescription": "VaultはこのSolanaトランザクションをプレビュー用にデコードできませんでした。承認すると不透明なメッセージに署名されます — 確認する前にKeepKeyの画面で詳細を確認してください。",
+		"solanaDecodeFailedDescription": "KeepKey Desktop はこのSolanaトランザクションをプレビュー用にデコードできませんでした。承認すると不透明なメッセージに署名されます — 確認する前にKeepKeyの画面で詳細を確認してください。",
 		"solanaDecodeFailedTitle": "クリア署名は利用できません",
 		"solanaTx": "Solanaトランザクション",
-		"solanaUnknownProgram": "Vaultがクリア署名できないプログラムからの命令が含まれています。"
+		"solanaUnknownProgram": "KeepKey Desktop がクリア署名できないプログラムからの命令が含まれています。"
 	},
 	"claimed": {
 		"title": "デバイス使用中",
