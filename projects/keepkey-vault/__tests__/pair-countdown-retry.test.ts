@@ -30,6 +30,24 @@ describe('pairing retries while the KeepKey does not answer', () => {
     engine.clearRetry()
   })
 
+  test('a stuck handle that only a replug frees still gives up and says to replug', () => {
+    const engine = engineAtRetryLimit('Your KeepKey is not responding. Unplug it and plug it back in.')
+    engine.scheduleRetry()
+    expect(engine.lastState).toBe('error')
+    expect(String(engine.lastError)).toMatch(/re-plug/i)
+    engine.clearRetry()
+  })
+
+  test('the give-up message and the PIN unlock timeout are not treated as a countdown', async () => {
+    const { isPairTimeout } = await import('../src/shared/usb-connection-error')
+    expect(isPairTimeout('WebUSB pairRawDevice timed out after 10000ms')).toBe(true)
+    expect(isPairTimeout('HID pairRawDevice timed out after 10000ms')).toBe(true)
+    expect(isPairTimeout('Could not connect to KeepKey after multiple attempts. Unplug and re-plug the device, or click the logo to retry.')).toBe(false)
+    expect(isPairTimeout('Your KeepKey is not responding. Unplug it and plug it back in.')).toBe(false)
+    expect(isPairTimeout('LIBUSB_ERROR_BUSY')).toBe(false)
+    expect(isPairTimeout(null)).toBe(false)
+  })
+
   test('control: another app holding the KeepKey still gives up after the limit', () => {
     const engine = engineAtRetryLimit('LIBUSB_ERROR_BUSY')
     engine.scheduleRetry()
@@ -54,10 +72,14 @@ describe('PIN window during the countdown', () => {
     expect(app).toContain('const showUnlockButton = !unlockBusy &&')
     expect(app).toContain('if (unlockPaused) void rpcRequest("requestDeviceUnlock", undefined, 0)')
   })
-  test('a KeepKey that does not answer is told to stay plugged in, not to replug', async () => {
+  test('only the retrying claimed screen says to stay plugged in; error screens keep the replug copy', async () => {
     const app = await read('../src/mainview/App.tsx')
-    expect(app).toContain('"not-responding": { status: "deviceErrorNotAnswering", hint: "deviceErrorNotAnsweringHint" }')
+    const claimed = app.slice(app.indexOf('if (phase === "claimed") {'), app.indexOf('if (phase === "leave-bootloader")'))
+    expect(claimed).toContain('const countingDown = isPairTimeout(deviceState.error)')
+    expect(claimed).toContain('const copy = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[kind]')
+    expect(app).toContain('"not-responding": { status: "deviceErrorNotResponding", hint: "deviceErrorNotRespondingHint" }')
     const nav = JSON.parse(await read('../src/mainview/i18n/locales/en/nav.json'))
     expect(nav.deviceErrorNotAnsweringHint).toMatch(/leave it plugged in/)
+    expect(nav.deviceErrorNotAnsweringHint).toContain('Previous PIN Failures: Wait') // the 7.14.2 screen text
   })
 })

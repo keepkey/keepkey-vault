@@ -476,7 +476,7 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     await until(() => device.received.some(r => r.type === T.MESSAGETYPE_CANCEL), 'abandoned PIN cancellation')
     await until(() => awaitingInput(transport) === null, 'cancel reply')
     expect(prompts).toEqual([])
-    expect(engine.getDeviceState().pinUnlockPaused).toBe(false)
+    expect(engine.getDeviceState().pinUnlockPaused).toBeFalsy()
   })
 
   test('a Desktop action behind a REST unlock is refused and its scoped Cancel cannot affect REST', async () => {

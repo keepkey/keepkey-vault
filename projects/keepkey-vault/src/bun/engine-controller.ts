@@ -28,7 +28,7 @@ import { awaitingInput, DEVICE_NOT_ASKING_MESSAGE, gateRestWrites, guardInputWai
 import { DeviceOperationCoordinator, backgroundDeviceRead, deviceOperationContext, type DeviceOperationOptions } from './device-operation'
 import { installNativeContactProof } from './native-contact-proof'
 import type { AddressBookCertification } from './addressbook-clearsign'
-import { usbConnectionErrorKind } from '../shared/usb-connection-error'
+import { isPairTimeout } from '../shared/usb-connection-error'
 
 const KEEPKEY_VENDOR_ID = 0x2B24 // 11044
 // Firmware manifest lives in keepkey-vault (migrated from keepkey-desktop, which is now stale).
@@ -610,6 +610,7 @@ export class EngineController extends EventEmitter {
         // device that timed out before gets its automatic reopens back.
         this.resyncBeforePair = false
         this.reconnectBudget.reset()
+        this.retryCount = 0 // a new plug-in gets the full pairing budget
         // M1 fix: During firmware reboot, device disconnects/reconnects — don't
         // clear wallet state or emit disconnected (reboot poll handles reconnection)
         if (this.updatePhase === 'rebooting') {
@@ -1177,15 +1178,16 @@ export class EngineController extends EventEmitter {
     this.retryCount++
     // A KeepKey counting down after wrong PINs reads no USB until the wait ends
     // (2^fails s, 1024 s at 10). Pairing times out the whole time; a replug would
-    // start the wait again, so keep retrying until it answers.
-    const notAnswering = usbConnectionErrorKind(this.lastError) === 'not-responding'
-    if (this.retryCount > EngineController.MAX_PAIR_RETRIES && !notAnswering) {
+    // start the wait again, so keep retrying until it answers. Only a pairing
+    // timeout: a stuck handle ("not responding. Unplug…") needs the replug.
+    const countingDown = isPairTimeout(this.lastError)
+    if (this.retryCount > EngineController.MAX_PAIR_RETRIES && !countingDown) {
       console.error(`[Engine] Pairing failed after ${this.retryCount} retries (~2 min) — giving up`)
       this.lastError = 'Could not connect to KeepKey after multiple attempts. Unplug and re-plug the device, or click the logo to retry.'
       this.updateState('error')
       return
     }
-    console.log(`[Engine] Will retry pairing in ${CLAIMED_RETRY_MS / 1000}s... (attempt ${this.retryCount}/${EngineController.MAX_PAIR_RETRIES})`)
+    console.log(`[Engine] Will retry pairing in ${CLAIMED_RETRY_MS / 1000}s... (attempt ${this.retryCount}${countingDown ? ', KeepKey not answering, no limit' : `/${EngineController.MAX_PAIR_RETRIES}`})`)
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null
       this.syncState()

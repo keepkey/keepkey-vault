@@ -32,7 +32,7 @@ import { NodeStatusBar } from "./components/NodeStatusBar"
 import { NodeConnectedDialog } from "./components/NodeConnectedDialog"
 import { BitcoinOnlyOnboardingDialog } from "./components/BitcoinOnlyOnboardingDialog"
 import { NetworkPickerDialog } from "./components/NetworkPickerDialog"
-import { usbConnectionErrorKind, type UsbConnectionErrorKind } from "../shared/usb-connection-error"
+import { usbConnectionErrorKind, isPairTimeout, type UsbConnectionErrorKind } from "../shared/usb-connection-error"
 import { DeviceGrid } from "./components/DeviceGrid"
 import type { VaultIdentity } from "../shared/vault-identity"
 import { VaultIdentityDialog } from "./components/VaultCards"
@@ -72,17 +72,21 @@ const SIGNING_PAYLOAD_MIN_MS = 15000
 const DEVICE_ERROR_COPY: Record<UsbConnectionErrorKind, { status: string; hint: string }> = {
 	"in-use": { status: "deviceErrorInUse", hint: "deviceErrorInUseHint" },
 	disconnected: { status: "deviceErrorDisconnected", hint: "deviceErrorDisconnectedHint" },
-	// Mostly a KeepKey counting down after wrong PINs: it answers nothing until the
-	// wait ends, and a replug starts the wait again. Desktop keeps retrying.
-	"not-responding": { status: "deviceErrorNotAnswering", hint: "deviceErrorNotAnsweringHint" },
+	"not-responding": { status: "deviceErrorNotResponding", hint: "deviceErrorNotRespondingHint" },
 	unknown: { status: "deviceErrorUnknown", hint: "tryUnplugging" },
 }
 const DEVICE_ERROR_DEFAULTS: Record<UsbConnectionErrorKind, { status: string; hint: string }> = {
 	"in-use": { status: "Another app is using your KeepKey", hint: "Close other wallet apps or browser tabs connected to it, then unplug and replug your KeepKey." },
 	disconnected: { status: "Your KeepKey was disconnected", hint: "Plug it back in. If it keeps dropping, try another cable or USB port." },
-	"not-responding": { status: "Your KeepKey isn't answering yet", hint: "If its screen says \"Previous PIN failures, wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port." },
+	"not-responding": { status: "Your KeepKey stopped responding", hint: "Unplug and replug your KeepKey. If it happens again, try another cable or USB port." },
 	unknown: { status: "Can't connect to your KeepKey", hint: "Try unplugging and replugging your KeepKey." },
 }
+
+// Pairing timed out on the claimed screen, which keeps retrying: mostly a KeepKey
+// counting down after wrong PINs. It answers nothing until the wait ends, and a
+// replug starts the wait again, so say to leave it plugged in.
+const NOT_ANSWERING = { status: "deviceErrorNotAnswering", hint: "deviceErrorNotAnsweringHint" }
+const NOT_ANSWERING_DEFAULTS = { status: "Your KeepKey isn't answering yet", hint: "If its screen says \"Previous PIN Failures: Wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port." }
 
 function App() {
   const uiText = useUiTranslation()
@@ -1185,9 +1189,12 @@ function App() {
 	// wallets; the dock brings it back. PIN and passphrase replace it while open.
 	if (flowView) {
 		const errorKind = usbConnectionErrorKind(deviceState.error)
+		const countingDown = isPairTimeout(deviceState.error)
+		const errorKeys = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[errorKind]
+		const errorDefaults = countingDown ? NOT_ANSWERING_DEFAULTS : DEVICE_ERROR_DEFAULTS[errorKind]
 		const errorCopy = {
-			title: t(DEVICE_ERROR_COPY[errorKind].status, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].status }),
-			lede: t(DEVICE_ERROR_COPY[errorKind].hint, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].hint }),
+			title: t(errorKeys.status, { ns: "nav", defaultValue: errorDefaults.status }),
+			lede: t(errorKeys.hint, { ns: "nav", defaultValue: errorDefaults.hint }),
 		}
 		// Claim "up to date" only from a live bootloader read with no flash in
 		// progress or failed; features are cleared while a flash reboots.

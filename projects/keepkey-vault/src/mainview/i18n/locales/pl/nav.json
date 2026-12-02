@@ -20,5 +20,5 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}} nie odpowiada — połączenie z internetem działa. Urządzenie, adresy, odbieranie i podpisywanie PSBT (upuść tutaj PSBT) nadal działają; salda, historia i wysyłanie są wstrzymane.",
 	"deviceErrorNotAnswering": "Twój KeepKey jeszcze nie odpowiada",
-	"deviceErrorNotAnsweringHint": "Jeśli na ekranie widać \"Previous PIN failures, wait\", zostaw go podłączonego i nie zamykaj tego okna: Desktop połączy się sam, gdy oczekiwanie się skończy. Odłączenie rozpoczyna oczekiwanie od nowa. Jeśli KeepKey nie pokazuje odliczania, spróbuj innego kabla lub portu USB."
+	"deviceErrorNotAnsweringHint": "Jeśli na ekranie widać \"Previous PIN Failures: Wait\", zostaw go podłączonego i nie zamykaj tego okna: Desktop połączy się sam, gdy oczekiwanie się skończy. Odłączenie rozpoczyna oczekiwanie od nowa. Jeśli KeepKey nie pokazuje odliczania, spróbuj innego kabla lub portu USB."
 }

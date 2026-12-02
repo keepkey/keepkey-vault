@@ -48,7 +48,7 @@
 	"deviceErrorNotResponding": "Your KeepKey stopped responding",
 	"deviceErrorNotRespondingHint": "Unplug and replug your KeepKey. If it happens again, try another cable or USB port.",
 	"deviceErrorNotAnswering": "Your KeepKey isn't answering yet",
-	"deviceErrorNotAnsweringHint": "If its screen says \"Previous PIN failures, wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port.",
+	"deviceErrorNotAnsweringHint": "If its screen says \"Previous PIN Failures: Wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port.",
 	"deviceErrorUnknown": "Can't connect to your KeepKey",
 	"deviceErrorDetail": "Error code: {{code}}"
 }

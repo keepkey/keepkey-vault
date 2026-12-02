@@ -512,7 +512,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test src/bun/monero-pending.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-transport-abort.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-countdown.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/pin-wait-guard.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/pin-wait-guard.test.ts __tests__/pair-countdown-retry.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/device-operation.test.ts __tests__/device-rpc.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/desktop-operation-cancellation.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/walletconnect-session.test.ts
