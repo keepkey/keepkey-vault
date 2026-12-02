@@ -51,6 +51,14 @@ export const isBitcoinOnlyVariant = (variant?: string): boolean =>
 export const DEFAULT_AUTO_LOCK_MS = 3_600_000 // 1 hour
 
 /**
+ * Monero (XMR), hard off. While false: no Settings toggle, the sidecar never
+ * starts, the XMR row never shows, and a saved "on" from an earlier build is
+ * ignored. Even when true, it needs firmware with the monero-signing
+ * capability (supportsMoneroSigning). Flip to true to ship XMR.
+ */
+export const MONERO_FEATURE = false
+
+/**
  * Auto-lock applied to the device just before a seed recovery.
  *
  * Firmware 7.14.2 auto-locks away from the home screen too, and a typed letter

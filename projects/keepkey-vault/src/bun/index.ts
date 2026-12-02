@@ -1560,7 +1560,7 @@ function requireOnline(operation: string): void {
 }
 
 function loadSettings() {
-	moneroEnabled = getSetting('monero_enabled') === '1'
+	moneroEnabled = MONERO_FEATURE && getSetting('monero_enabled') === '1'
 	setMoneroEmulatorEnabled(moneroEnabled)
 	restApiEnabled = getSetting('rest_api_enabled') === '1'
 	const storedZcashPrivacyEnabled = getSetting('zcash_privacy_enabled') === '1'
@@ -2473,6 +2473,7 @@ import type { SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, SwapSub
 import type { SwapSigningTx } from './swap'
 import { isThorchainBankToken, thorchainBankTokenFirmwareOK, THORCHAIN_BANK_TOKEN_MIN_FW } from '../shared/swap-support-matrix'
 import { watchOnlyAddressMismatchMessage } from '../shared/watch-only-verify'
+import { MONERO_FEATURE } from '../shared/flags'
 const swapQuoteLeases = createSwapQuoteLeases()
 
 // ── Emulator session (start, switch, build change) ───────────────────
@@ -11289,6 +11290,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
             moneroDiscardPending: async (params) => getMoneroWallet().discardPending(params),
             setMoneroEnabled: async ({ enabled }) => {
                 if (typeof enabled !== 'boolean') throw new Error('Monero requires an enabled boolean')
+                if (enabled && !MONERO_FEATURE) throw new Error('Monero is not available in this version')
                 if (enabled && offlineMode) throw new Error('Turn off offline mode before enabling Monero')
                 if (enabled) { if (!moneroHiddenWallet(engine)) await startMoneroSidecar() }
                 else {
