@@ -29,5 +29,27 @@
 	"deviceErrorCantOpen": "Không thể mở KeepKey của bạn",
 	"deviceErrorCantOpenHint": "Một ứng dụng khác hoặc máy tính của bạn có thể đang giữ thiết bị. Hãy đóng các ứng dụng ví hoặc tab trình duyệt khác đang kết nối với nó, rồi rút ra và cắm lại KeepKey.",
 	"deviceErrorEmulatorStopped": "Trình giả lập đã ngừng chờ mã PIN",
-	"deviceErrorEmulatorStoppedHint": "Hãy dừng và khởi động lại trình giả lập, hoặc chuyển ví, để mở khóa lại."
+	"deviceErrorEmulatorStoppedHint": "Hãy dừng và khởi động lại trình giả lập, hoặc chuyển ví, để mở khóa lại.",
+	"bootloaderMode": {
+		"title": "KeepKey của bạn đang ở chế độ cập nhật",
+		"unrecognisedTitle": "Đây không phải firmware chính thức của KeepKey",
+		"noFirmwareTitle": "KeepKey của bạn chưa có firmware",
+		"officialBody": "Firmware chính thức trên thiết bị đã là bản mới nhất.",
+		"inHouseBody": "Thiết bị đang chạy bản dựng dành cho nhà phát triển của KeepKey ({{release}}), không phải bản phát hành chính thức.",
+		"unrecognisedBody": "KeepKey Desktop không nhận ra firmware trên KeepKey này. Đó có thể là bản dựng thử nghiệm, bản dựng tùy chỉnh hoặc bản phát hành mới hơn so với phiên bản KeepKey Desktop này.",
+		"noFirmwareBody": "Hãy cài firmware chính thức để sử dụng. Việc cài đặt sẽ xóa mọi ví còn trên KeepKey này, vì vậy hãy chuẩn bị sẵn cụm từ khôi phục của bạn.",
+		"official": "Chính thức",
+		"developerBuild": "Bản dựng nhà phát triển",
+		"notRecognised": "Không nhận ra",
+		"unknown": "Không rõ",
+		"bitcoinOnly": "Chỉ Bitcoin",
+		"firmware": "Firmware",
+		"versionUnknown": "không rõ phiên bản",
+		"bootloader": "Bootloader",
+		"replug": "Rút KeepKey ra và cắm lại mà không giữ nút.",
+		"install": "Cài firmware chính thức",
+		"installWipe": "Cài firmware chính thức đè lên có thể xóa ví trên KeepKey này. Bạn sẽ xác nhận trước khi bất cứ thứ gì bị xóa.",
+		"keep": "Để giữ firmware này: {{replug}}",
+		"keepSecondary": "Hoặc giữ firmware này: {{replug}}"
+	}
 }

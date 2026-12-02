@@ -29,5 +29,27 @@
 	"deviceErrorCantOpen": "Ihr KeepKey lässt sich nicht öffnen",
 	"deviceErrorCantOpenHint": "Eine andere App oder Ihr Computer blockiert ihn möglicherweise. Schließen Sie andere Wallet-Apps oder Browser-Tabs, die mit ihm verbunden sind, ziehen Sie dann Ihren KeepKey ab und schließen Sie ihn wieder an.",
 	"deviceErrorEmulatorStopped": "Der Emulator wartet nicht mehr auf seine PIN",
-	"deviceErrorEmulatorStoppedHint": "Stoppen und starten Sie den Emulator oder wechseln Sie die Wallet, um ihn wieder zu entsperren."
+	"deviceErrorEmulatorStoppedHint": "Stoppen und starten Sie den Emulator oder wechseln Sie die Wallet, um ihn wieder zu entsperren.",
+	"bootloaderMode": {
+		"title": "Ihr KeepKey ist im Update-Modus",
+		"unrecognisedTitle": "Dies ist keine offizielle KeepKey-Firmware",
+		"noFirmwareTitle": "Ihr KeepKey hat keine Firmware",
+		"officialBody": "Die offizielle Firmware darauf ist aktuell.",
+		"inHouseBody": "Er läuft mit einem KeepKey-Entwickler-Build ({{release}}), keiner offiziellen Version.",
+		"unrecognisedBody": "KeepKey Desktop erkennt die Firmware auf diesem KeepKey nicht. Es kann ein Test-Build, ein eigener Build oder eine neuere Version sein, als diese Version von KeepKey Desktop kennt.",
+		"noFirmwareBody": "Installieren Sie die offizielle Firmware, um ihn zu nutzen. Die Installation löscht jede Wallet, die noch auf diesem KeepKey ist. Halten Sie Ihren Wiederherstellungssatz bereit.",
+		"official": "Offiziell",
+		"developerBuild": "Entwickler-Build",
+		"notRecognised": "Nicht erkannt",
+		"unknown": "Unbekannt",
+		"bitcoinOnly": "Nur Bitcoin",
+		"firmware": "Firmware",
+		"versionUnknown": "Version unbekannt",
+		"bootloader": "Bootloader",
+		"replug": "Trennen Sie Ihren KeepKey und schließen Sie ihn wieder an, ohne die Taste zu halten.",
+		"install": "Offizielle Firmware installieren",
+		"installWipe": "Offizielle Firmware darüber zu installieren kann die Wallet auf diesem KeepKey löschen. Sie bestätigen, bevor etwas gelöscht wird.",
+		"keep": "Um diese Firmware zu behalten: {{replug}}",
+		"keepSecondary": "Oder diese Firmware behalten: {{replug}}"
+	}
 }

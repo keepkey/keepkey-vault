@@ -35,7 +35,7 @@ export function resolveAppPhase(p: {
   isClaimed: boolean
   firmwareSkipped: boolean
   wizardComplete: boolean
-  /** In bootloader mode with nothing to install: the user only has to replug. */
+  /** In bootloader mode with a bootloaderView to show instead of setup. */
   bootloaderIdle?: boolean
   /** The same live wallet reached ready before this PIN lock. Never persisted. */
   lockedPortfolioAvailable?: boolean
@@ -54,6 +54,37 @@ export function resolveAppPhase(p: {
   if (p.state === "ready") return "ready"
   if (p.state === "needs_pin" && p.lockedPortfolioAvailable) return "ready"
   return "splash"
+}
+
+/** What a KeepKey in bootloader mode is shown before (or instead of) setup. */
+export type BootloaderView = 'official' | 'in-house' | 'unrecognised' | 'no-firmware'
+
+/**
+ * The installed firmware decides, never the version alone: a custom build
+ * (a 7.17 RC, say) can be "at or above latest" and still not official.
+ * - official: an official release with nothing to install. Setup takes one that
+ *   needs an update, as before.
+ * - in-house: the release table names it, but as an unsigned in-house build.
+ * - unrecognised: not in the table. Its version, if known, is a snapshot's.
+ * - no-firmware: the bootloader reports no firmware hash (empty or all zero).
+ * null: setup, which also keeps a new KeepKey's factory firmware (not in the
+ * table) on the setup path.
+ */
+export function bootloaderView(d: {
+  state: string
+  firmwareHash?: string
+  firmwareVerified?: boolean
+  firmwareRelease?: string
+  factoryFirmware?: boolean
+  needsFirmwareUpdate?: boolean
+  needsBootloaderUpdate?: boolean
+}): BootloaderView | null {
+  if (d.state !== 'bootloader') return null
+  if (!d.firmwareHash || /^0+$/.test(d.firmwareHash)) return 'no-firmware'
+  if (d.firmwareVerified === true) return d.needsFirmwareUpdate || d.needsBootloaderUpdate ? null : 'official'
+  if (d.firmwareRelease) return 'in-house'
+  if (d.factoryFirmware) return null
+  return 'unrecognised'
 }
 
 /**

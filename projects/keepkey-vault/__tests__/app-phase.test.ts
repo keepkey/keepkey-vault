@@ -7,7 +7,7 @@
  * Run: bun test __tests__/app-phase.test.ts
  */
 import { describe, expect, test } from 'bun:test'
-import { autoUnlockKey, resolveAppPhase, retainLivePortfolioSession, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from '../src/shared/app-phase'
+import { autoUnlockKey, bootloaderView, resolveAppPhase, retainLivePortfolioSession, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from '../src/shared/app-phase'
 
 const base = { state: 'disconnected', oobLock: false, isClaimed: false, firmwareSkipped: false, wizardComplete: false }
 
@@ -48,6 +48,46 @@ describe('resolveAppPhase', () => {
     expect(resolveAppPhase({ ...base, state: 'bootloader', bootloaderIdle: true, oobLock: true })).toBe('setup')
     // Something to install: setup as before.
     expect(resolveAppPhase({ ...base, state: 'bootloader', bootloaderIdle: false })).toBe('setup')
+  })
+})
+
+describe('bootloaderView: what a KeepKey in bootloader mode is shown instead of setup', () => {
+  // As getDeviceState reports it: hash hex, the verdict from the release table,
+  // and needsFirmwareUpdate from the installed version (table, else snapshot).
+  const official = { state: 'bootloader', firmwareHash: 'ca'.repeat(32), firmwareVerified: true, firmwareRelease: 'v7.14.2', needsFirmwareUpdate: false, needsBootloaderUpdate: false }
+
+  test('official firmware, up to date: replug', () => {
+    expect(bootloaderView(official)).toBe('official')
+  })
+
+  test('official firmware with an update to install: setup, as before', () => {
+    expect(bootloaderView({ ...official, needsFirmwareUpdate: true })).toBeNull()
+    expect(bootloaderView({ ...official, needsBootloaderUpdate: true })).toBeNull()
+  })
+
+  test('custom firmware whose snapshot version is at or above the latest is not "official, up to date"', () => {
+    const custom = { ...official, firmwareHash: 'cd'.repeat(32), firmwareVerified: false, firmwareRelease: undefined }
+    expect(bootloaderView(custom)).toBe('unrecognised')
+    // Older or unknown version: the same view, which leads with the official install.
+    expect(bootloaderView({ ...custom, needsFirmwareUpdate: true })).toBe('unrecognised')
+  })
+
+  test('a recognised in-house build (suffixed tag) is its own view', () => {
+    expect(bootloaderView({ ...official, firmwareVerified: false, firmwareRelease: 'v7.14.0-zcash', needsFirmwareUpdate: true })).toBe('in-house')
+  })
+
+  test('no firmware: an all-zero or empty hash', () => {
+    for (const firmwareHash of ['0'.repeat(64), '', undefined]) {
+      expect(bootloaderView({ ...official, firmwareHash, firmwareVerified: undefined, firmwareRelease: undefined, needsFirmwareUpdate: true })).toBe('no-firmware')
+    }
+  })
+
+  test('a new KeepKey (factory firmware seen this session) stays in setup', () => {
+    expect(bootloaderView({ ...official, firmwareHash: 'ab'.repeat(32), firmwareVerified: false, firmwareRelease: undefined, factoryFirmware: true, needsFirmwareUpdate: true })).toBeNull()
+  })
+
+  test('only bootloader mode has a bootloader view', () => {
+    for (const state of ['needs_firmware', 'needs_init', 'ready', 'disconnected']) expect(bootloaderView({ ...official, state })).toBeNull()
   })
 })
 

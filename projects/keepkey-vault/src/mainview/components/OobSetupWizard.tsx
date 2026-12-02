@@ -33,7 +33,7 @@ import { OledCipher, OledText, SpinningDevice } from './v3'
 import { CoinChoice } from './CoinChoice'
 import { LanguagePicker } from '../i18n/LanguageSelector'
 import { BITCOIN_ONLY_ONBOARDING } from '../../shared/flags'
-import { stepAfterAuthenticity, wizardCoinMode, type CoinVariant as CoinMode } from '../../shared/firmware-install'
+import { firmwareVersionShown, stepAfterAuthenticity, wizardCoinMode, type CoinVariant as CoinMode } from '../../shared/firmware-install'
 
 // The Bitcoin-only / Multi-chain choice outlives the wizard component: the OOB
 // replugs can unmount and remount it (oob-bootloader-flow), and the variant
@@ -1377,7 +1377,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                   <Flex justify={{ base: 'center', md: 'flex-start' }}>
                     {/* Decorative hero: turns slowly, like the dashboard loader. */}
                     <SpinningDevice durationSeconds={18} scale={1.1}
-                      screen={<OledText kicker="KEEPKEY" headline={deviceStatus.firmwareVersion ? `v${deviceStatus.firmwareVersion}` : undefined} />} />
+                      screen={<OledText kicker="KEEPKEY" headline={firmwareVersionShown(deviceStatus) ? `v${firmwareVersionShown(deviceStatus)}` : undefined} />} />
                   </Flex>
                   <Flex direction="column" gap={5}>
                     <Box>
@@ -1741,7 +1741,9 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                         {t('firmware.title')}
                       </Text>
                       <Text fontSize="sm" color="kk.textSecondary" textAlign="center">
-                        {isOobDevice ? t('firmware.oobDescription') : t('firmware.description')}
+                        {inBootloader && isOobDevice
+                          ? t('firmware.noFirmwareDescription', { defaultValue: 'No firmware is installed. Installing erases any wallet still on this KeepKey, so have your recovery sentence ready.' })
+                          : isOobDevice ? t('firmware.oobDescription') : t('firmware.description')}
                       </Text>
                     </VStack>
 
@@ -1805,7 +1807,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                     {/* Upgrade preview — show new features coming with this firmware */}
                     {installVersion && (
                       <FirmwareUpgradePreview
-                        currentVersion={deviceStatus.resolvedFwVersion?.replace(/^v/, '').replace(/-.*$/, '') || deviceStatus.firmwareVersion || null}
+                        currentVersion={firmwareVersionShown(deviceStatus) || null}
                         targetVersion={installVersion}
                         isBitcoinOnly={coinMode === 'bitcoin-only'}
                       />
@@ -1992,7 +1994,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                     {/* Release notes for custom firmware */}
                     {customFwAnalysis.detectedVersion && (
                       <FirmwareUpgradePreview
-                        currentVersion={deviceStatus.resolvedFwVersion?.replace(/^v/, '').replace(/-.*$/, '') || deviceStatus.firmwareVersion || null}
+                        currentVersion={firmwareVersionShown(deviceStatus) || null}
                         targetVersion={customFwAnalysis.detectedVersion}
                       />
                     )}

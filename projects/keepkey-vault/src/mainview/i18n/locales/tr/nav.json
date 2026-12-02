@@ -29,5 +29,27 @@
 	"deviceErrorCantOpen": "KeepKey'iniz açılamıyor",
 	"deviceErrorCantOpenHint": "Başka bir uygulama veya bilgisayarınız onu tutuyor olabilir. Ona bağlı diğer cüzdan uygulamalarını veya tarayıcı sekmelerini kapatın, ardından KeepKey'inizi çıkarıp yeniden takın.",
 	"deviceErrorEmulatorStopped": "Emülatör PIN beklemeyi bıraktı",
-	"deviceErrorEmulatorStoppedHint": "Yeniden kilidini açmak için emülatörü durdurup başlatın veya cüzdan değiştirin."
+	"deviceErrorEmulatorStoppedHint": "Yeniden kilidini açmak için emülatörü durdurup başlatın veya cüzdan değiştirin.",
+	"bootloaderMode": {
+		"title": "KeepKey'iniz güncelleme modunda",
+		"unrecognisedTitle": "Bu resmi bir KeepKey yazılımı değil",
+		"noFirmwareTitle": "KeepKey'inizde yazılım yok",
+		"officialBody": "Üzerindeki resmi yazılım güncel.",
+		"inHouseBody": "Resmi bir sürüm değil, bir KeepKey geliştirici derlemesi ({{release}}) çalıştırıyor.",
+		"unrecognisedBody": "KeepKey Desktop bu KeepKey'deki yazılımı tanımıyor. Bir test derlemesi, özel bir derleme veya KeepKey Desktop'un bu sürümünden daha yeni bir sürüm olabilir.",
+		"noFirmwareBody": "Kullanmak için resmi yazılımı yükleyin. Yükleme, bu KeepKey'de kalan tüm cüzdanları siler; kurtarma cümlenizi hazır bulundurun.",
+		"official": "Resmi",
+		"developerBuild": "Geliştirici derlemesi",
+		"notRecognised": "Tanınmıyor",
+		"unknown": "Bilinmiyor",
+		"bitcoinOnly": "Yalnızca Bitcoin",
+		"firmware": "Yazılım",
+		"versionUnknown": "sürüm bilinmiyor",
+		"bootloader": "Önyükleyici",
+		"replug": "KeepKey'inizi çıkarın ve düğmeyi basılı tutmadan yeniden takın.",
+		"install": "Resmi yazılımı yükle",
+		"installWipe": "Üzerine resmi yazılım yüklemek bu KeepKey'deki cüzdanı silebilir. Herhangi bir şey silinmeden önce onaylarsınız.",
+		"keep": "Bu yazılımı korumak için: {{replug}}",
+		"keepSecondary": "Ya da bu yazılımı koruyun: {{replug}}"
+	}
 }

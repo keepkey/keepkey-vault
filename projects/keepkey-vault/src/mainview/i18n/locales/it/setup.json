@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "Aggiornamento Firmware",
 		"oobDescription": "Il dispositivo ha il firmware di fabbrica. È necessario un aggiornamento critico.",
+		"noFirmwareDescription": "Nessun firmware è installato. L'installazione cancella qualsiasi wallet ancora presente su questa KeepKey, quindi tieni pronta la tua frase di recupero.",
 		"description": "È disponibile un aggiornamento firmware per il tuo dispositivo.",
 		"firmwareLabel": "Firmware",
 		"notInstalled": "Non installato",

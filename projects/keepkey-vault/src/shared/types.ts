@@ -100,6 +100,11 @@ export interface DeviceStateInfo {
   /** Features.capabilities as the device reports them (7.15+); absent before. */
   capabilities?: number[]
   resolvedFwVersion?: string  // firmware version resolved from on-device hash (bootloader mode only)
+  /** Version (no 'v') of the firmware installed on the device: in bootloader mode
+   *  from the release table, else a firmware-mode snapshot with the same hash;
+   *  undefined when unknown. Never the bootloader's version, which is what
+   *  firmwareVersion holds in bootloader mode. */
+  installedFirmwareVersion?: string
   firmwareHash?: string
   bootloaderHash?: string
   /** true = on-device hash matches an official release; false = hash not

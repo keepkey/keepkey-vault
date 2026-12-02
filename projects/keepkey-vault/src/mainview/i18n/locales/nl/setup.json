@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "Firmware-update",
 		"oobDescription": "Je apparaat heeft fabrieksfirmware. Een kritieke update is vereist.",
+		"noFirmwareDescription": "Er is geen firmware geïnstalleerd. Installeren wist elke wallet die nog op deze KeepKey staat, dus houd je herstelzin bij de hand.",
 		"description": "Er is een firmware-update beschikbaar voor je apparaat.",
 		"firmwareLabel": "Firmware",
 		"notInstalled": "Niet geïnstalleerd",

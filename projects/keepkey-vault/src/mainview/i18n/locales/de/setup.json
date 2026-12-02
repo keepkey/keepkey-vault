@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "Firmware-Update",
 		"oobDescription": "Ihr Gerät hat Werksfirmware. Ein kritisches Update ist erforderlich.",
+		"noFirmwareDescription": "Es ist keine Firmware installiert. Die Installation löscht jede Wallet, die noch auf diesem KeepKey ist. Halten Sie Ihren Wiederherstellungssatz bereit.",
 		"description": "Ein Firmware-Update ist für Ihr Gerät verfügbar.",
 		"firmwareLabel": "Firmware",
 		"notInstalled": "Nicht installiert",

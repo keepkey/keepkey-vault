@@ -29,5 +29,27 @@
 	"deviceErrorCantOpen": "Impossibile aprire il tuo KeepKey",
 	"deviceErrorCantOpenHint": "Un'altra app o il computer potrebbe tenerlo occupato. Chiudi le altre app wallet o le schede del browser collegate, poi scollega e ricollega il tuo KeepKey.",
 	"deviceErrorEmulatorStopped": "L'emulatore ha smesso di attendere il PIN",
-	"deviceErrorEmulatorStoppedHint": "Arresta e riavvia l'emulatore, oppure cambia wallet, per sbloccarlo di nuovo."
+	"deviceErrorEmulatorStoppedHint": "Arresta e riavvia l'emulatore, oppure cambia wallet, per sbloccarlo di nuovo.",
+	"bootloaderMode": {
+		"title": "La tua KeepKey è in modalità aggiornamento",
+		"unrecognisedTitle": "Questo non è un firmware ufficiale KeepKey",
+		"noFirmwareTitle": "La tua KeepKey non ha firmware",
+		"officialBody": "Il firmware ufficiale installato è aggiornato.",
+		"inHouseBody": "Esegue una build di sviluppo KeepKey ({{release}}), non una versione ufficiale.",
+		"unrecognisedBody": "KeepKey Desktop non riconosce il firmware di questa KeepKey. Può essere una build di prova, una build personalizzata o una versione più recente di quelle note a questa versione di KeepKey Desktop.",
+		"noFirmwareBody": "Installa il firmware ufficiale per usarla. L'installazione cancella qualsiasi wallet ancora presente su questa KeepKey, quindi tieni pronta la tua frase di recupero.",
+		"official": "Ufficiale",
+		"developerBuild": "Build di sviluppo",
+		"notRecognised": "Non riconosciuto",
+		"unknown": "Sconosciuto",
+		"bitcoinOnly": "Solo Bitcoin",
+		"firmware": "Firmware",
+		"versionUnknown": "versione sconosciuta",
+		"bootloader": "Bootloader",
+		"replug": "Scollega la tua KeepKey e ricollegala senza tenere premuto il pulsante.",
+		"install": "Installa il firmware ufficiale",
+		"installWipe": "Installare il firmware ufficiale sopra di esso può cancellare il wallet su questa KeepKey. Confermi prima che venga cancellato qualcosa.",
+		"keep": "Per mantenere questo firmware: {{replug}}",
+		"keepSecondary": "Oppure mantieni questo firmware: {{replug}}"
+	}
 }

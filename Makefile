@@ -519,6 +519,9 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/device-error-copy.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/pin-entry-deferred-wipe.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/product-name.test.ts
+	# Device-state slice 2: bootloader mode shows what is installed (official, developer build, unrecognised, none).
+	cd $(PROJECT_DIR) && bun test __tests__/bootloader-state.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/bootloader-mode-view.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/device-operation.test.ts __tests__/device-rpc.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/desktop-operation-cancellation.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/walletconnect-session.test.ts

@@ -29,5 +29,27 @@
 	"deviceErrorCantOpen": "Nie można otworzyć KeepKey",
 	"deviceErrorCantOpenHint": "Inna aplikacja lub komputer może go blokować. Zamknij inne aplikacje portfeli lub karty przeglądarki z nim połączone, a następnie odłącz i ponownie podłącz KeepKey.",
 	"deviceErrorEmulatorStopped": "Emulator przestał czekać na PIN",
-	"deviceErrorEmulatorStoppedHint": "Zatrzymaj i uruchom emulator ponownie albo przełącz portfel, aby znów go odblokować."
+	"deviceErrorEmulatorStoppedHint": "Zatrzymaj i uruchom emulator ponownie albo przełącz portfel, aby znów go odblokować.",
+	"bootloaderMode": {
+		"title": "Twój KeepKey jest w trybie aktualizacji",
+		"unrecognisedTitle": "To nie jest oficjalne oprogramowanie KeepKey",
+		"noFirmwareTitle": "Twój KeepKey nie ma oprogramowania",
+		"officialBody": "Oficjalne oprogramowanie na nim jest aktualne.",
+		"inHouseBody": "Działa na nim deweloperska wersja KeepKey ({{release}}), a nie oficjalne wydanie.",
+		"unrecognisedBody": "KeepKey Desktop nie rozpoznaje oprogramowania na tym KeepKey. Może to być wersja testowa, własna kompilacja lub wydanie nowsze, niż zna ta wersja KeepKey Desktop.",
+		"noFirmwareBody": "Zainstaluj oficjalne oprogramowanie, aby go używać. Instalacja usuwa każdy portfel, który nadal jest na tym KeepKey, więc przygotuj swoją frazę odzyskiwania.",
+		"official": "Oficjalne",
+		"developerBuild": "Wersja deweloperska",
+		"notRecognised": "Nierozpoznane",
+		"unknown": "Nieznane",
+		"bitcoinOnly": "Tylko Bitcoin",
+		"firmware": "Oprogramowanie",
+		"versionUnknown": "wersja nieznana",
+		"bootloader": "Bootloader",
+		"replug": "Odłącz KeepKey i podłącz go ponownie, nie przytrzymując przycisku.",
+		"install": "Zainstaluj oficjalne oprogramowanie",
+		"installWipe": "Instalacja oficjalnego oprogramowania w jego miejsce może usunąć portfel z tego KeepKey. Potwierdzasz, zanim cokolwiek zostanie usunięte.",
+		"keep": "Aby zachować to oprogramowanie: {{replug}}",
+		"keepSecondary": "Albo zachowaj to oprogramowanie: {{replug}}"
+	}
 }

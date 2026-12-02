@@ -29,5 +29,27 @@
 	"deviceErrorCantOpen": "KeepKey を開けません",
 	"deviceErrorCantOpenHint": "別のアプリまたはコンピューターが使用している可能性があります。接続中の他のウォレットアプリやブラウザのタブを閉じてから、KeepKey を取り外して再接続してください。",
 	"deviceErrorEmulatorStopped": "エミュレーターが PIN の待機を終了しました",
-	"deviceErrorEmulatorStoppedHint": "もう一度ロックを解除するには、エミュレーターを停止して再起動するか、ウォレットを切り替えてください。"
+	"deviceErrorEmulatorStoppedHint": "もう一度ロックを解除するには、エミュレーターを停止して再起動するか、ウォレットを切り替えてください。",
+	"bootloaderMode": {
+		"title": "KeepKeyはアップデートモードです",
+		"unrecognisedTitle": "これはKeepKeyの公式ファームウェアではありません",
+		"noFirmwareTitle": "KeepKeyにファームウェアがありません",
+		"officialBody": "搭載されている公式ファームウェアは最新です。",
+		"inHouseBody": "KeepKeyの開発者ビルド（{{release}}）で動作しています。公式リリースではありません。",
+		"unrecognisedBody": "KeepKey DesktopはこのKeepKeyのファームウェアを認識できません。テストビルド、カスタムビルド、またはこのバージョンのKeepKey Desktopより新しいリリースの可能性があります。",
+		"noFirmwareBody": "使用するには公式ファームウェアをインストールしてください。インストールすると、このKeepKeyに残っているウォレットはすべて消去されます。リカバリーセンテンスを用意してください。",
+		"official": "公式",
+		"developerBuild": "開発者ビルド",
+		"notRecognised": "認識されていません",
+		"unknown": "不明",
+		"bitcoinOnly": "Bitcoin専用",
+		"firmware": "ファームウェア",
+		"versionUnknown": "バージョン不明",
+		"bootloader": "ブートローダー",
+		"replug": "ボタンを押さずにKeepKeyを取り外して、もう一度接続してください。",
+		"install": "公式ファームウェアをインストール",
+		"installWipe": "公式ファームウェアを上書きインストールすると、このKeepKeyのウォレットが消去される場合があります。消去の前に確認があります。",
+		"keep": "このファームウェアを使い続けるには：{{replug}}",
+		"keepSecondary": "またはこのファームウェアを使い続ける：{{replug}}"
+	}
 }

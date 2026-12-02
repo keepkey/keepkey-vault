@@ -1,6 +1,6 @@
 import { useUiTranslation } from "./i18n/ui"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { autoUnlockKey, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
+import { autoUnlockKey, bootloaderView, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
 import { Box, Flex, Text, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { PinEntry } from "./components/device/PinEntry"
@@ -36,6 +36,7 @@ import type { VaultIdentity } from "../shared/vault-identity"
 import { VaultIdentityDialog } from "./components/VaultCards"
 import { EmulatorWalletChooser, loadEmulatorFirmware, type EmulatorFirmwareChoices } from "./components/EmulatorWalletChooser"
 import { DeviceErrorDialog } from "./components/DeviceErrorDialog"
+import { BootloaderModeView } from "./components/BootloaderModeView"
 import { LinuxUdevWarning } from "./components/LinuxUdevWarning"
 import { WindowsUsbTroubleshooter } from "./components/WindowsUsbTroubleshooter"
 import { IS_WINDOWS } from "./lib/platform"
@@ -92,6 +93,9 @@ function App() {
 	// we deliberately never persist this — it resets on disconnect so the update
 	// is re-offered on every reconnect.
 	const [firmwareSkipped, setFirmwareSkipped] = useState(false)
+	// "Install official firmware" chosen on a bootloader-mode view: setup takes over.
+	const [bootloaderInstall, setBootloaderInstall] = useState(false)
+	useEffect(() => { if (deviceState.state !== "bootloader") setBootloaderInstall(false) }, [deviceState.state])
 	// Ref-based OOB lock: once the device enters an OOB state, keep the wizard
 	// mounted through disconnects. The state-based setupInProgress can lose races
 	// with React render batching on fast USB detach/reattach cycles (Windows).
@@ -941,8 +945,10 @@ function App() {
 	// Track OOB entry — once the wizard is shown, lock it through disconnects.
 	// A skipped firmware update is the one exception: don't re-arm the OOB lock,
 	// otherwise the user would be yanked back into the wizard after skipping.
-	// Bootloader mode with current firmware and bootloader: nothing for setup to do.
-	const bootloaderIdle = deviceState.state === "bootloader" && !deviceState.needsFirmwareUpdate && !deviceState.needsBootloaderUpdate
+	// Bootloader mode shows what is installed first (official, in-house, unrecognised,
+	// none); setup only once the user chooses to install, or for an official update.
+	const blView = bootloaderView(deviceState)
+	const bootloaderIdle = !!blView && !bootloaderInstall
 	if (!wizardComplete && !firmwareSkipped && !bootloaderIdle && ["bootloader", "needs_firmware", "needs_init"].includes(deviceState.state)) {
 		oobEnteredRef.current = true
 	}
@@ -1174,23 +1180,12 @@ function App() {
 		)
 	}
 
-	if (phase === "leave-bootloader") {
-		// Claim "up to date" only from a live bootloader read with no flash in
-		// progress or failed; features are cleared while a flash reboots.
-		const installed = deviceState.bootloaderMode && deviceState.updatePhase === "idle"
-			? deviceState.resolvedFwVersion?.replace(/^v/, "").replace(/-.*$/, "")
-			: undefined
-		const variant = deviceState.installedBitcoinOnly ? "Bitcoin-only firmware" : "Firmware"
+	if (phase === "leave-bootloader" && blView) {
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<SplashScreen
-					statusText={t("leaveBootloader.title", { ns: "nav", defaultValue: "Your KeepKey is in bootloader mode" })}
-					hintText={installed
-						? t("leaveBootloader.hintVersion", { ns: "nav", defaultValue: "{{variant}} v{{version}} is installed and up to date. Unplug your KeepKey and plug it back in without holding the button.", version: installed, variant })
-						: t("leaveBootloader.hint", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in without holding the button." })}
-					variant="connecting"
-					isBitcoinOnly={!!deviceState.installedBitcoinOnly}
-				/>
+				<SplashScreen statusText="" variant="claimed" childrenReady isBitcoinOnly={!!deviceState.installedBitcoinOnly}>
+					<BootloaderModeView view={blView} device={deviceState} onInstall={() => setBootloaderInstall(true)} />
+				</SplashScreen>
 			</>
 		)
 	}
@@ -1258,7 +1253,7 @@ function App() {
 	if (phase === "setup") {
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<OobSetupWizard onComplete={() => { setWizardComplete(true); setSetupInProgress(false) }} onSkipFirmware={() => { setFirmwareSkipped(true); setWizardComplete(true); setSetupInProgress(false) }} onSetupInProgress={setSetupInProgress} onWordCountChange={setRecoveryWordCount} onWalletCreated={handleWalletCreated} />
+				<OobSetupWizard onComplete={() => { setWizardComplete(true); setSetupInProgress(false); setBootloaderInstall(false) }} onSkipFirmware={() => { setFirmwareSkipped(true); setWizardComplete(true); setSetupInProgress(false); setBootloaderInstall(false) }} onSetupInProgress={setSetupInProgress} onWordCountChange={setRecoveryWordCount} onWalletCreated={handleWalletCreated} />
 				{/* Developer-only: shown once the emulator is enabled in Settings. */}
 				{emulatorEnabled && <Box position="fixed" right="24px" bottom="24px" zIndex={1900} textAlign="right">
 					{emulatorStartError && <Text mb="2" maxW="340px" fontSize="12px" color="kk.error">{emulatorStartError}</Text>}

@@ -1997,6 +1997,7 @@ export class EngineController extends EventEmitter {
       // been set up before and entered bootloader for an update (not OOB).
       isOob: bootloaderMode ? !firmwarePresent : fwVersion === '4.0.0',
       resolvedFwVersion,
+      installedFirmwareVersion: installed.version ?? undefined,
       firmwareHash: hashes.firmwareHash,
       bootloaderHash: hashes.bootloaderHash,
       firmwareVerified: hashes.firmwareVerified,

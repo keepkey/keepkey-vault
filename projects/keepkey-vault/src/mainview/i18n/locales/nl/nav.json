@@ -29,5 +29,27 @@
 	"deviceErrorCantOpen": "Je KeepKey kan niet worden geopend",
 	"deviceErrorCantOpenHint": "Een andere app of je computer houdt hem mogelijk vast. Sluit andere wallet-apps of browsertabbladen die ermee verbonden zijn, koppel je KeepKey daarna los en sluit hem opnieuw aan.",
 	"deviceErrorEmulatorStopped": "De emulator wacht niet meer op zijn pincode",
-	"deviceErrorEmulatorStoppedHint": "Stop en start de emulator, of wissel van wallet, om hem opnieuw te ontgrendelen."
+	"deviceErrorEmulatorStoppedHint": "Stop en start de emulator, of wissel van wallet, om hem opnieuw te ontgrendelen.",
+	"bootloaderMode": {
+		"title": "Je KeepKey staat in updatemodus",
+		"unrecognisedTitle": "Dit is geen officiële KeepKey-firmware",
+		"noFirmwareTitle": "Je KeepKey heeft geen firmware",
+		"officialBody": "De officiële firmware erop is up-to-date.",
+		"inHouseBody": "Hij draait een KeepKey-ontwikkelaarsbuild ({{release}}), geen officiële release.",
+		"unrecognisedBody": "KeepKey Desktop herkent de firmware op deze KeepKey niet. Het kan een testbuild, een eigen build of een nieuwere release zijn dan deze versie van KeepKey Desktop kent.",
+		"noFirmwareBody": "Installeer de officiële firmware om hem te gebruiken. Installeren wist elke wallet die nog op deze KeepKey staat, dus houd je herstelzin bij de hand.",
+		"official": "Officieel",
+		"developerBuild": "Ontwikkelaarsbuild",
+		"notRecognised": "Niet herkend",
+		"unknown": "Onbekend",
+		"bitcoinOnly": "Alleen Bitcoin",
+		"firmware": "Firmware",
+		"versionUnknown": "versie onbekend",
+		"bootloader": "Bootloader",
+		"replug": "Koppel je KeepKey los en sluit hem opnieuw aan zonder de knop ingedrukt te houden.",
+		"install": "Officiële firmware installeren",
+		"installWipe": "Officiële firmware eroverheen installeren kan de wallet op deze KeepKey wissen. Je bevestigt voordat er iets wordt gewist.",
+		"keep": "Om deze firmware te houden: {{replug}}",
+		"keepSecondary": "Of houd deze firmware: {{replug}}"
+	}
 }

@@ -29,5 +29,27 @@
 	"deviceErrorCantOpen": "Impossible d'ouvrir votre KeepKey",
 	"deviceErrorCantOpenHint": "Une autre application ou votre ordinateur la retient peut-être. Fermez les autres applications de portefeuille ou onglets du navigateur connectés à elle, puis débranchez et rebranchez votre KeepKey.",
 	"deviceErrorEmulatorStopped": "L'émulateur n'attend plus son PIN",
-	"deviceErrorEmulatorStoppedHint": "Arrêtez puis redémarrez l'émulateur, ou changez de portefeuille, pour le déverrouiller à nouveau."
+	"deviceErrorEmulatorStoppedHint": "Arrêtez puis redémarrez l'émulateur, ou changez de portefeuille, pour le déverrouiller à nouveau.",
+	"bootloaderMode": {
+		"title": "Votre KeepKey est en mode mise à jour",
+		"unrecognisedTitle": "Ce n'est pas un firmware officiel KeepKey",
+		"noFirmwareTitle": "Votre KeepKey n'a pas de firmware",
+		"officialBody": "Le firmware officiel installé est à jour.",
+		"inHouseBody": "Elle utilise une version de développement KeepKey ({{release}}), pas une version officielle.",
+		"unrecognisedBody": "KeepKey Desktop ne reconnaît pas le firmware de cette KeepKey. Il peut s'agir d'une version de test, d'une version personnalisée ou d'une version plus récente que cette version de KeepKey Desktop.",
+		"noFirmwareBody": "Installez le firmware officiel pour l'utiliser. L'installation efface tout portefeuille encore présent sur cette KeepKey : gardez votre phrase de récupération à portée de main.",
+		"official": "Officiel",
+		"developerBuild": "Version de développement",
+		"notRecognised": "Non reconnu",
+		"unknown": "Inconnu",
+		"bitcoinOnly": "Bitcoin uniquement",
+		"firmware": "Firmware",
+		"versionUnknown": "version inconnue",
+		"bootloader": "Bootloader",
+		"replug": "Débranchez votre KeepKey et rebranchez-la sans maintenir le bouton.",
+		"install": "Installer le firmware officiel",
+		"installWipe": "Installer le firmware officiel par-dessus peut effacer le portefeuille de cette KeepKey. Vous confirmez avant que quoi que ce soit soit effacé.",
+		"keep": "Pour garder ce firmware : {{replug}}",
+		"keepSecondary": "Ou gardez ce firmware : {{replug}}"
+	}
 }
