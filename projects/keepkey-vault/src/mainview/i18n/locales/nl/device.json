@@ -15,7 +15,10 @@
 		"wipeDevice": "Apparaat wissen",
 		"wiping": "Wissen...",
 		"incorrectPin": "Onjuiste PIN",
-		"tryAgainDescription": "Controleer het scherm van uw KeepKey en probeer het opnieuw"
+		"tryAgainDescription": "Controleer het scherm van uw KeepKey en probeer het opnieuw",
+		"stopWhileWaiting": "Je KeepKey telt nog af. Als je nu stopt, moet je bij de volgende poging misschien weer de hele tijd wachten.",
+		"keepWaiting": "Blijven wachten",
+		"stopAnyway": "Toch stoppen"
 	},
 	"passphrase": {
 		"title": "Voer wachtwoordzin in",

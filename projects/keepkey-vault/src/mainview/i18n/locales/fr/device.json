@@ -15,7 +15,10 @@
 		"wipeDevice": "Effacer l'appareil",
 		"wiping": "Effacement...",
 		"incorrectPin": "PIN incorrect",
-		"tryAgainDescription": "Vérifiez l'écran de votre KeepKey et réessayez"
+		"tryAgainDescription": "Vérifiez l'écran de votre KeepKey et réessayez",
+		"stopWhileWaiting": "Votre KeepKey compte encore à rebours. Si vous arrêtez maintenant, le prochain essai pourra vous faire attendre tout le délai à nouveau.",
+		"keepWaiting": "Continuer d'attendre",
+		"stopAnyway": "Arrêter quand même"
 	},
 	"passphrase": {
 		"title": "Entrer la phrase secrète",

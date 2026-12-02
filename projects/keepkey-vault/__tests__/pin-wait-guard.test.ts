@@ -437,6 +437,48 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     expect(device.received.map(r => r.type)).toEqual([T.MESSAGETYPE_GETPUBLICKEY, T.MESSAGETYPE_CANCEL])
   })
 
+  // Support ticket 12-02 (Windows, 1024 s backoff): Cancel during the countdown
+  // used to throw the whole wait away. The PIN request was already on the
+  // device, so when its grid appeared Desktop cancelled it, and the next Unlock
+  // started another full countdown. Unlock again now resumes that request.
+  test('Unlock after a cancelled countdown resumes it: the grid opens the PIN prompt, no second countdown', async () => {
+    const device = new ScriptedKeepKey(fw); device.countdown = true
+    const { engine } = await engineWith(device)
+    const prompts: unknown[] = []
+    engine.on('pin-request', prompt => prompts.push(prompt))
+    const first = engine.requestDeviceUnlock(); first.catch(() => {})
+    await until(() => device.received.length === 1, 'unlock countdown')
+    await engine.cancelDevicePrompt() // the user's Cancel while the KeepKey counts down
+    expect(engine.getDeviceState().pinUnlockWaiting).toBe(false)
+    expect(engine.getDeviceState().pinUnlockPaused).toBe(true)
+    const resumed = engine.requestDeviceUnlock()
+    expect(engine.getDeviceState().pinUnlockWaiting).toBe(true)
+    expect(engine.getDeviceState().pinUnlockPaused).toBe(false)
+    device.countdown = false; device.wait = 'pin'; device.out.push(frame(T.MESSAGETYPE_PINMATRIXREQUEST))
+    await until(() => prompts.length === 1, 'PIN prompt after the countdown')
+    await sleep(20)
+    expect(device.received.map(r => r.type)).toEqual([T.MESSAGETYPE_GETPUBLICKEY]) // no Cancel, no second GetPublicKey
+    await engine.sendPin('1')
+    await Promise.all([first, resumed])
+    expect(engine.getDeviceState().state).toBe('ready')
+    expect(device.received.filter(r => r.type === T.MESSAGETYPE_GETPUBLICKEY)).toHaveLength(1)
+  })
+
+  test('control: a cancelled countdown nobody resumes still drains its grid with Cancel', async () => {
+    const device = new ScriptedKeepKey(fw); device.countdown = true
+    const { engine, transport } = await engineWith(device)
+    const prompts: unknown[] = []
+    engine.on('pin-request', prompt => prompts.push(prompt))
+    const first = engine.requestDeviceUnlock(); first.catch(() => {})
+    await until(() => device.received.length === 1, 'unlock countdown')
+    await engine.cancelDevicePrompt()
+    device.countdown = false; device.wait = 'pin'; device.out.push(frame(T.MESSAGETYPE_PINMATRIXREQUEST))
+    await until(() => device.received.some(r => r.type === T.MESSAGETYPE_CANCEL), 'abandoned PIN cancellation')
+    await until(() => awaitingInput(transport) === null, 'cancel reply')
+    expect(prompts).toEqual([])
+    expect(engine.getDeviceState().pinUnlockPaused).toBe(false)
+  })
+
   test('a Desktop action behind a REST unlock is refused and its scoped Cancel cannot affect REST', async () => {
     const device = new ScriptedKeepKey(fw)
     const { engine, transport } = await engineWith(device)

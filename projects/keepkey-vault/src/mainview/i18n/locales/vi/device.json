@@ -15,7 +15,10 @@
 		"wipeDevice": "Xóa thiết bị",
 		"wiping": "Đang xóa...",
 		"incorrectPin": "PIN không chính xác",
-		"tryAgainDescription": "Kiểm tra màn hình KeepKey và thử lại"
+		"tryAgainDescription": "Kiểm tra màn hình KeepKey và thử lại",
+		"stopWhileWaiting": "KeepKey vẫn đang đếm ngược. Nếu dừng bây giờ, lần thử tiếp theo có thể bắt bạn chờ lại toàn bộ thời gian.",
+		"keepWaiting": "Tiếp tục chờ",
+		"stopAnyway": "Vẫn dừng"
 	},
 	"passphrase": {
 		"title": "Nhập cụm mật khẩu",

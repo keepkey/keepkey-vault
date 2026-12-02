@@ -92,7 +92,10 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 	const [wipeAcknowledged, setWipeAcknowledged] = useState(false)
 	const [wiping, setWiping] = useState(false)
 	const [wipeError, setWipeError] = useState<string | null>(null)
+	// Cancel during the countdown asks first: stopping can cost a whole new wait.
+	const [confirmStop, setConfirmStop] = useState(false)
 	const showingWipe = showWipeConfirm || wipeDeferred
+	useEffect(() => { if (deviceAsking) setConfirmStop(false) }, [deviceAsking])
 
 	// Show error banner when failed prop becomes true
 	useEffect(() => {
@@ -222,7 +225,15 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 		</div>
 	)
 
-	const foot = showingWipe ? (
+	const foot = confirmStop && !deviceAsking && !showingWipe ? (
+  <div data-testid="pin-stop-confirm">
+   <p className="kk-pf-note">{t("pin.stopWhileWaiting")}</p>
+   <div className="kk-pf-actions">
+    <button type="button" className="kk-pf-cancel" onClick={onCancel}>{t("pin.stopAnyway")}</button>
+    <button type="button" className="kk-pf-go" onClick={() => setConfirmStop(false)}>{t("pin.keepWaiting")}</button>
+   </div>
+  </div>
+ ) : showingWipe ? (
 		<div className="kk-pf-actions">
 			<button type="button" className="kk-pf-cancel" disabled={wiping}
 				onClick={async () => {
@@ -243,7 +254,7 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 		<>
 			{/* Cancel only while unlocking, as before: setting a PIN finishes on the device. */}
 			<div className={`kk-pf-actions${type === "current" ? "" : " kk-pf-wrap"}`}>
-				{type === "current" && <button type="button" className="kk-pf-cancel" onClick={onCancel}>{t("cancel", { ns: "common" })}</button>}
+				{type === "current" && <button type="button" className="kk-pf-cancel" onClick={deviceAsking ? onCancel : () => setConfirmStop(true)}>{t("cancel", { ns: "common" })}</button>}
 				<button type="button" className="kk-pf-go" onClick={handleSubmit} disabled={pin.length === 0 || !deviceAsking}>
 					{type === "current" ? t("pin.unlock") : t("confirm", { ns: "common" })}
 				</button>

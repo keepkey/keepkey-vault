@@ -15,7 +15,10 @@
 		"wipeDevice": "ล้างอุปกรณ์",
 		"wiping": "กำลังล้าง...",
 		"incorrectPin": "PIN ไม่ถูกต้อง",
-		"tryAgainDescription": "ตรวจสอบหน้าจอ KeepKey แล้วลองอีกครั้ง"
+		"tryAgainDescription": "ตรวจสอบหน้าจอ KeepKey แล้วลองอีกครั้ง",
+		"stopWhileWaiting": "KeepKey ยังนับถอยหลังอยู่ หากหยุดตอนนี้ ครั้งถัดไปอาจต้องรอทั้งหมดใหม่อีกครั้ง",
+		"keepWaiting": "รอต่อ",
+		"stopAnyway": "หยุดเลย"
 	},
 	"passphrase": {
 		"title": "ป้อนรหัสผ่าน",
