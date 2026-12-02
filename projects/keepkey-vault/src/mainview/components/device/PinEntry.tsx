@@ -81,7 +81,10 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 	const [wipeAcknowledged, setWipeAcknowledged] = useState(false)
 	const [wiping, setWiping] = useState(false)
 	const [wipeError, setWipeError] = useState<string | null>(null)
+	// Cancel during the countdown asks first: stopping can cost a whole new wait.
+	const [confirmStop, setConfirmStop] = useState(false)
 	const showingWipe = showWipeConfirm || wipeDeferred
+	useEffect(() => { if (deviceAsking) setConfirmStop(false) }, [deviceAsking])
 
 	// Show error banner when failed prop becomes true
 	useEffect(() => {
@@ -341,10 +344,24 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 				</Flex>
 			</>)}
 
-				{type === "current" && !showingWipe && (
+				{type === "current" && !showingWipe && confirmStop && !deviceAsking && (
+					<VStack gap="2" mt="3" data-testid="pin-stop-confirm">
+						<Text fontSize="sm" color="kk.warning" textAlign="center">
+							{t("pin.stopWhileWaiting", { defaultValue: "Your KeepKey is still counting down. If you stop now, the next try may make you wait the whole time again." })}
+						</Text>
+						<Button size="sm" bg="kk.gold" color="black" w="100%" onClick={() => setConfirmStop(false)}>
+							{t("pin.keepWaiting", { defaultValue: "Keep waiting" })}
+						</Button>
+						<Button size="sm" variant="ghost" color="kk.textMuted" w="100%" onClick={onCancel}>
+							{t("pin.stopAnyway", { defaultValue: "Stop anyway" })}
+						</Button>
+					</VStack>
+				)}
+
+				{type === "current" && !showingWipe && !(confirmStop && !deviceAsking) && (
 					<>
 						<Button
-							onClick={onCancel}
+							onClick={deviceAsking ? onCancel : () => setConfirmStop(true)}
 							size="sm"
 							variant="ghost"
 							color="kk.textMuted"

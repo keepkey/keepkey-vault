@@ -15,7 +15,10 @@
 		"wipeDevice": "擦除设备",
 		"wiping": "正在擦除...",
 		"incorrectPin": "PIN码错误",
-		"tryAgainDescription": "请查看KeepKey屏幕并重试"
+		"tryAgainDescription": "请查看KeepKey屏幕并重试",
+		"stopWhileWaiting": "KeepKey 仍在倒计时。如果现在停止，下次尝试可能需要重新等待全部时间。",
+		"keepWaiting": "继续等待",
+		"stopAnyway": "仍然停止"
 	},
 	"passphrase": {
 		"title": "输入密码短语",

@@ -48,5 +48,7 @@
 	"deviceErrorNotResponding": "Sua KeepKey parou de responder",
 	"deviceErrorNotRespondingHint": "Desconecte e reconecte sua KeepKey. Se acontecer de novo, tente outro cabo ou porta USB.",
 	"deviceErrorUnknown": "Não foi possível conectar à sua KeepKey",
-	"deviceErrorDetail": "Código de erro: {{code}}"
+	"deviceErrorDetail": "Código de erro: {{code}}",
+	"deviceErrorNotAnswering": "Sua KeepKey ainda não está respondendo",
+	"deviceErrorNotAnsweringHint": "Se a tela mostrar \"Previous PIN failures, wait\", deixe-a conectada e mantenha esta janela aberta: o Desktop se conecta sozinho quando a espera terminar. Desconectar reinicia a espera. Se a KeepKey não mostrar uma contagem regressiva, tente outro cabo ou porta USB."
 }

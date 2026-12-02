@@ -72,13 +72,15 @@ const SIGNING_PAYLOAD_MIN_MS = 15000
 const DEVICE_ERROR_COPY: Record<UsbConnectionErrorKind, { status: string; hint: string }> = {
 	"in-use": { status: "deviceErrorInUse", hint: "deviceErrorInUseHint" },
 	disconnected: { status: "deviceErrorDisconnected", hint: "deviceErrorDisconnectedHint" },
-	"not-responding": { status: "deviceErrorNotResponding", hint: "deviceErrorNotRespondingHint" },
+	// Mostly a KeepKey counting down after wrong PINs: it answers nothing until the
+	// wait ends, and a replug starts the wait again. Desktop keeps retrying.
+	"not-responding": { status: "deviceErrorNotAnswering", hint: "deviceErrorNotAnsweringHint" },
 	unknown: { status: "deviceErrorUnknown", hint: "tryUnplugging" },
 }
 const DEVICE_ERROR_DEFAULTS: Record<UsbConnectionErrorKind, { status: string; hint: string }> = {
 	"in-use": { status: "Another app is using your KeepKey", hint: "Close other wallet apps or browser tabs connected to it, then unplug and replug your KeepKey." },
 	disconnected: { status: "Your KeepKey was disconnected", hint: "Plug it back in. If it keeps dropping, try another cable or USB port." },
-	"not-responding": { status: "Your KeepKey stopped responding", hint: "Unplug and replug your KeepKey. If it happens again, try another cable or USB port." },
+	"not-responding": { status: "Your KeepKey isn't answering yet", hint: "If its screen says \"Previous PIN failures, wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port." },
 	unknown: { status: "Can't connect to your KeepKey", hint: "Try unplugging and replugging your KeepKey." },
 }
 
@@ -351,8 +353,14 @@ function App() {
 	const unlockAttempt = useRef(0)
 	const unlockPending = useRef(false)
 	const unlockConnection = useRef({ id: deviceState.deviceId, transport: deviceState.activeTransport })
+	const unlockPaused = !!deviceState.pinUnlockPaused
 	const handleRequestUnlock = useCallback(async () => {
-		if (unlockPending.current) return
+		// Cancelled during the countdown: the first request is still pending.
+		// Unlock again takes it back instead of starting a new full wait.
+		if (unlockPending.current) {
+			if (unlockPaused) void rpcRequest("requestDeviceUnlock", undefined, 0).catch(() => {})
+			return
+		}
 		const attempt = ++unlockAttempt.current
 		unlockPending.current = true
 		setUnlocking(true)
@@ -367,7 +375,7 @@ function App() {
 				setUnlocking(false)
 			}
 		}
-	}, [uiText])
+	}, [uiText, unlockPaused])
 	useEffect(() => {
 		const changed = unlockConnection.current.id !== deviceState.deviceId || unlockConnection.current.transport !== deviceState.activeTransport
 		unlockConnection.current = { id: deviceState.deviceId, transport: deviceState.activeTransport }
@@ -999,7 +1007,8 @@ function App() {
 		setAutoUnlockTried(autoUnlock)
 		void handleRequestUnlock()
 	}, [autoUnlock, autoUnlockTried, deviceState.state, handleRequestUnlock])
-	const showUnlockButton = !unlocking && (!autoUnlock || autoUnlockTried === autoUnlock)
+	const unlockBusy = unlocking && !unlockPaused
+	const showUnlockButton = !unlockBusy && (!autoUnlock || autoUnlockTried === autoUnlock)
 
 	// ── Overlays (render above everything) ──────────────────────────
 	// PIN is highest priority (z-index 2010) — must show above signing
@@ -1078,7 +1087,7 @@ function App() {
 
 	// Locked: a lock in the header status line, click to unlock (no banner).
 	const lockProps = deviceState.lockedPortfolioAvailable
-		? { locked: true, unlocking, unlockError, onUnlock: handleRequestUnlock } : {}
+		? { locked: true, unlocking: unlockBusy, unlockError, onUnlock: handleRequestUnlock } : {}
 
 	// Vault scope is independent of any owner's device portfolio. All balances
 	// and actions below remain bound to the vault's exact network and account.
@@ -1236,7 +1245,7 @@ function App() {
 						/* Unified device grid — registered devices + emulator wallets */
 						<>
 							{(needsPin || needsPassphrase) && !deviceState.wipePending && showUnlockButton && <Box textAlign="center" mb="4">
-								<Button size="sm" bg="kk.gold" color="black" loading={unlocking} loadingText={uiText("Unlocking…")} onClick={handleRequestUnlock}>{t("pin.unlock", { ns: "device" })}</Button>
+								<Button size="sm" bg="kk.gold" color="black" loading={unlockBusy} loadingText={uiText("Unlocking…")} onClick={handleRequestUnlock}>{t("pin.unlock", { ns: "device" })}</Button>
 								{unlockError && <Text fontSize="xs" color="kk.error" mt="2">{unlockError}</Text>}
 							</Box>}
 							{isError && <DeviceErrorDialog

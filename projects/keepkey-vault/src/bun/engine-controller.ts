@@ -28,6 +28,7 @@ import { awaitingInput, DEVICE_NOT_ASKING_MESSAGE, gateRestWrites, guardInputWai
 import { DeviceOperationCoordinator, backgroundDeviceRead, deviceOperationContext, type DeviceOperationOptions } from './device-operation'
 import { installNativeContactProof } from './native-contact-proof'
 import type { AddressBookCertification } from './addressbook-clearsign'
+import { usbConnectionErrorKind } from '../shared/usb-connection-error'
 
 const KEEPKEY_VENDOR_ID = 0x2B24 // 11044
 // Firmware manifest lives in keepkey-vault (migrated from keepkey-desktop, which is now stale).
@@ -315,7 +316,18 @@ export class EngineController extends EventEmitter {
     // it before the webview listens): send the prompt again, the first push may
     // have been lost and the user would see no PIN pad (audit v4 H8).
     this.replayPinPrompt()
-    if (this.pinUnlock?.wallet === this.wallet) { await this.pinUnlock.promise; return }
+    if (this.pinUnlock?.wallet === this.wallet) {
+      // Cancelled during the countdown: its request is still on the device, which
+      // reads no USB until the wait ends. Take it back instead of starting a new
+      // full countdown; its PIN grid then opens the prompt.
+      if (this.pinUnlock.abort.signal.aborted && !awaitingInput(this.wallet?.transport)) {
+        console.log('[Engine] Unlock resumes the cancelled PIN countdown')
+        this.pinUnlock.abort = new AbortController()
+        this.emit('state-change', this.getDeviceState())
+      }
+      await this.pinUnlock.promise
+      return
+    }
     if (awaitingInput(this.wallet?.transport)) return
     await this.withDeviceOperation(async () => {}, { unlock: true })
   }
@@ -1163,7 +1175,11 @@ export class EngineController extends EventEmitter {
   private scheduleRetry() {
     this.clearRetry()
     this.retryCount++
-    if (this.retryCount > EngineController.MAX_PAIR_RETRIES) {
+    // A KeepKey counting down after wrong PINs reads no USB until the wait ends
+    // (2^fails s, 1024 s at 10). Pairing times out the whole time; a replug would
+    // start the wait again, so keep retrying until it answers.
+    const notAnswering = usbConnectionErrorKind(this.lastError) === 'not-responding'
+    if (this.retryCount > EngineController.MAX_PAIR_RETRIES && !notAnswering) {
       console.error(`[Engine] Pairing failed after ${this.retryCount} retries (~2 min) — giving up`)
       this.lastError = 'Could not connect to KeepKey after multiple attempts. Unplug and re-plug the device, or click the logo to retry.'
       this.updateState('error')
@@ -1941,6 +1957,8 @@ export class EngineController extends EventEmitter {
       wipePending: this.wipeInProgress ? 'confirm' : this.wipeOnReconnect ? 'replug' : undefined,
       pinPromptOpen: this.pinPromptOpen,
       pinUnlockWaiting: !!this.pinUnlock && this.pinUnlock.wallet === this.wallet && !this.pinUnlock.abort.signal.aborted,
+      // Cancelled while the KeepKey counts down; Unlock can still take it back.
+      pinUnlockPaused: !!this.pinUnlock && this.pinUnlock.wallet === this.wallet && this.pinUnlock.abort.signal.aborted,
       deviceId: features?.deviceId || undefined,
       label: features?.label || undefined,
       firmwareVersion: fwVersion,
@@ -2523,9 +2541,11 @@ export class EngineController extends EventEmitter {
     if (this.pinUnlock?.wallet === wallet) return this.pinUnlock.promise
     if (this.wipeInProgress) throw new Error(WIPE_BUSY_MESSAGE)
     if (awaitingInput(wallet.transport)) throw new HttpError(409, 'KeepKey already has a PIN or passphrase request. Answer the current prompt.')
-    const abort = new AbortController()
-    const promise = Promise.resolve().then(() => this.performPinUnlock(wallet, abort.signal))
-    this.pinUnlock = { wallet, promise, abort }
+    // abort is replaced when Unlock resumes a cancelled countdown, so the unlock reads it live.
+    const entry = { wallet, promise: null as unknown as Promise<{ status: string; message: string }>, abort: new AbortController() }
+    const promise = Promise.resolve().then(() => this.performPinUnlock(wallet, { get aborted() { return entry.abort.signal.aborted } }))
+    entry.promise = promise
+    this.pinUnlock = entry
     this.emit('state-change', this.getDeviceState())
     try { return await promise } finally {
       if (this.pinUnlock?.promise === promise) {
@@ -2535,7 +2555,7 @@ export class EngineController extends EventEmitter {
     }
   }
 
-  private async performPinUnlock(wallet: core.HDWallet & Record<string, any>, signal: AbortSignal) {
+  private async performPinUnlock(wallet: core.HDWallet & Record<string, any>, signal: { readonly aborted: boolean }) {
     const knownSeed = this.seedEthAddress
     if (!wallet.transport) throw new Error('No device connected')
     if (this.wallet !== wallet) throw new Error('The device connection changed during the unlock')

@@ -15,7 +15,10 @@
 		"wipeDevice": "Wyczyść urządzenie",
 		"wiping": "Czyszczenie...",
 		"incorrectPin": "Nieprawidłowy PIN",
-		"tryAgainDescription": "Sprawdź ekran swojego KeepKey i spróbuj ponownie"
+		"tryAgainDescription": "Sprawdź ekran swojego KeepKey i spróbuj ponownie",
+		"stopWhileWaiting": "KeepKey wciąż odlicza. Jeśli przerwiesz teraz, przy następnej próbie możesz znowu czekać cały czas.",
+		"keepWaiting": "Czekaj dalej",
+		"stopAnyway": "Przerwij mimo to"
 	},
 	"passphrase": {
 		"title": "Wprowadź hasło",
