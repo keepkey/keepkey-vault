@@ -6,12 +6,14 @@ import { Box, Flex, Text, VStack, Button, Input, Spinner } from "@chakra-ui/reac
 import { rpcRequest } from "../lib/rpc"
 import { playSent } from "../lib/sounds"
 import { formatBalance } from "../lib/formatting"
+import { deviceAmountText } from "../../shared/device-amount"
 import { describeSigningError } from "../lib/signing-errors"
 import { cancelDeviceSigning, signOnDevice } from "../lib/device-signing"
 import { useFiat } from "../lib/fiat-context"
 import { getAsset } from "../../shared/assetLookup"
 import { QrScannerOverlay } from "./QrScannerOverlay"
 import { AddressBookPicker } from "./AddressBookPicker"
+import { isTransparentZcashRecipient } from "../lib/zcash-send-recipients"
 import { AddressIdenticon } from "./AddressIdenticon"
 import { SaveRecipientDialog } from "./SaveRecipientDialog"
 import { DocsLink } from "./DocsLink"
@@ -30,7 +32,8 @@ import { describeBalanceError } from '../../shared/send-balance-errors'
 import { amountPlusFeeExceedsBalance, cosmosDisplayFee, cosmosSendFee } from '../../shared/cosmos-fee'
 import { getNumberLocale } from '../lib/number-locale'
 import { useZcashNu7Support } from '../hooks/useZcashNu7Support'
-import { parseSendQr } from '../../shared/send-qr'
+import { ZCASH_NU7_UNSUPPORTED_MESSAGE } from '../../shared/zcash-nu7'
+import { parseSendQrResult } from '../../shared/send-qr'
 
 type SendPhase = 'input' | 'built' | 'signed' | 'broadcast'
 
@@ -330,6 +333,10 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 			const [whole, fraction = ''] = baseUnitsToDecimalString(BigInt(out.amount), chain.decimals).split('.')
 			return chain.decimals > 0 ? `${whole}.${fraction.padEnd(chain.decimals, '0')}` : whole
 		}
+		// TON: the nanoTON amount the backend built from the live balance minus the fee reserve.
+		if (chain.chainFamily === 'ton') {
+			return /^\d+$/.test(String(tx?.amount ?? '')) ? baseUnitsToDecimalString(BigInt(tx.amount), chain.decimals) : null
+		}
 		if (chain.chainFamily !== 'evm' || !tx) return null
 		try {
 			if (!isTokenSend) return tx.value ? baseUnitsToDecimalString(BigInt(tx.value), chain.decimals) : null
@@ -422,11 +429,17 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 					})
 					.catch(() => { /* contact detection is best-effort; never block sending */ })
 				})
-				.catch(e => { if (alive) setVaultDestinationError(e.message || 'Could not verify vault destination') })
+				.catch(e => { if (alive) setVaultDestinationError(e.message || uiText('Could not verify vault destination')) })
 				.finally(() => { if (alive) setCheckingVaultDestination(false) })
 		}, 300)
 		return () => { alive = false; clearTimeout(handle) }
 	}, [recipient, activeCaip, addressValid, vaultDestinationRetry, evmChainId, destinationKey])
+
+	// Why Build is disabled, so a greyed-out button never looks like a dead click.
+	const buildBlocker = !recipient ? t('buildNeedsRecipient')
+		: isSelfSend && !selfSendConfirmed ? t('buildNeedsSelfSendConfirm')
+		: recipientNeedsAck && !riskConfirmed ? t('buildNeedsRiskConfirm')
+		: !amount && !isMax ? t('buildNeedsAmount') : null
 
 	const handleBuild = useCallback(async () => {
 		if (!senderReady || !zcashSupport.canSend()) return
@@ -436,7 +449,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 		if (!isMax && (invalidAmountInput || canonicalAmount === null || !Number.isFinite(amountNum) || amountNum <= 0)) {
 			setError(t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })); return
 		}
-		if (checkingVaultDestination || !destinationReady || vaultDestinationError) { setError(vaultDestinationError || 'Checking vault destination…'); return }
+		if (checkingVaultDestination || !destinationReady || vaultDestinationError) { setError(vaultDestinationError || uiText('Checking vault destination…')); return }
 		if (addressValidation && !addressValidation.valid) { setError(t(addressValidation.error!)); return }
 		if (exceedsBalance) { setError(t("exceedsBalanceShort")); return }
 		const assetDecimals = isTokenSend ? token?.decimals : chain.decimals
@@ -498,7 +511,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 		} finally {
 			if (operationIsCurrent(generation)) setLoading(false)
 		}
-	}, [chain, recipient, amount, canonicalAmount, amountNum, invalidAmountInput, locale, i18n.language, t, memo, feeLevel, feeMode, supportsCustomFee, customGasPrice, customGasLimit, customSatPerVByte, isMax, addressValidation, exceedsBalance, isTokenSend, token, balance?.balance, xpubOverride, scriptTypeOverride, evmAddressIndex, checkingVaultDestination, destinationReady, vaultDestinationError, requestKey, displaySymbol, displayBalance, activeCaip, address, balanceLoading, activeAssetUnverified, senderReady, zcashSupport.canSend, isSelfSend, selfSendConfirmed, recipientNeedsAck, riskConfirmed, recipientRisk?.kind])
+	}, [chain, recipient, amount, canonicalAmount, amountNum, invalidAmountInput, locale, i18n.language, t, memo, feeLevel, feeMode, supportsCustomFee, customGasPrice, customGasLimit, customSatPerVByte, isMax, addressValidation, exceedsBalance, isTokenSend, token, balance?.balance, xpubOverride, scriptTypeOverride, evmAddressIndex, checkingVaultDestination, destinationReady, vaultDestinationError, requestKey, displaySymbol, displayBalance, activeCaip, address, balanceLoading, activeAssetUnverified, senderReady, zcashSupport.canSend, isSelfSend, selfSendConfirmed, recipientNeedsAck, riskConfirmed, recipientRisk?.kind, uiText])
 
 	const handleSign = useCallback(async () => {
 		if (!senderReady || !zcashSupport.canSend() || !buildResult || !currentSigningContext) return
@@ -508,7 +521,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 		setError(null)
 
 		try {
-			const result = await signOnDevice(context.signMethod, buildResult.unsignedTx)
+			const result = await signOnDevice(context.signMethod, buildResult.unsignedTx, () => operationIsCurrent(generation))
 			if (!operationIsCurrent(generation)) return
 			setSignedTx(result)
 			setPhase('signed')
@@ -607,8 +620,13 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 	// Parse QR scan result — handles plain addresses and BIP-21 / EIP-681 URIs
 	const handleQrScan = useCallback((data: string) => {
 		setShowScanner(false)
-		const parsed = parseSendQr(data, chain, isTokenSend)
-		if (!parsed) { setError(t('invalidAddress')); return }
+		const result = parseSendQrResult(data, chain, isTokenSend)
+		if (!result.ok) {
+			setError(result.reason === 'unsupported' ? t('qrUnsupported') : result.reason === 'amount' ? t('qrBadAmount')
+				: result.reason === 'network' ? t('qrWrongNetwork') : t('invalidAddress'))
+			return
+		}
+		const parsed = result.payment
 		setRecipient(parsed.recipient)
 		// A label is not an on-chain memo; a new scan also clears a stale tag.
 		setMemo(parsed.memo)
@@ -651,6 +669,10 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 	// Fee > 25% of what is sent. Token amounts are in other units, so compare in USD
 	// (only when both prices are known; never claim it without them).
 	const reviewAmount = currentSigningContext?.isMax ? maxSentAmount : currentSigningContext?.amount
+	// The review amount in the KeepKey's own format, only where the firmware's text is known.
+	const deviceReviewAmount = reviewAmount && currentSigningContext
+		? deviceAmountText(reviewAmount, { chainFamily: chain.chainFamily, chain: chain.id, decimals: currentSigningContext.isTokenSend ? Number(token?.decimals ?? chain.decimals) : chain.decimals, isToken: currentSigningContext.isTokenSend, symbol: currentSigningContext.displaySymbol, chainId: chain.chainId })
+		: null
 	const nativeUnitPrice = balance?.nativeBalanceUsd && parseFloat(balance.balance) > 0 ? balance.nativeBalanceUsd / parseFloat(balance.balance) : 0
 	// The fee is paid in the native asset: priced with the same native price as the warning below.
 	const feeLabelUsd = buildResult ? feeFiatLabel(feeUsdFromNative(buildResult.fee, nativeUnitPrice), fmtCompact) : ''
@@ -714,7 +736,10 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 			{chain.id === 'zcash' && !zcashSupport.available && (zcashSupport.pending || zcashSupport.reason) && (
 				<Flex role="status" align="center" gap="2" px="3" py="2" borderRadius="10px" bg="var(--ink-2)">
 					{zcashSupport.pending && <Spinner size="xs" flexShrink={0} aria-label={uiText("Checking Zcash sending support…")} />}
-					<Text fontSize="xs" color="kk.textMuted">{zcashSupport.pending ? uiText("Checking Zcash sending support…") : zcashSupport.reason}</Text>
+					<Text fontSize="xs" color="kk.textMuted">{zcashSupport.pending ? uiText("Checking Zcash sending support…")
+						: zcashSupport.reason === ZCASH_NU7_UNSUPPORTED_MESSAGE ? uiText("Your KeepKey needs firmware 7.17 or later to send Zcash.")
+						: zcashSupport.reason?.includes('transaction builder') ? uiText("Update KeepKey Desktop to send Zcash.")
+						: uiText("Couldn't check Zcash sending support. Try again.")}</Text>
 				</Flex>
 			)}
 			{/* Gas balance hint for token sends */}
@@ -1071,6 +1096,9 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 						<Text fontSize="xs" color="kk.error">{t("exceedsBalanceWithFee", { fee: formatBalance(cosmosFee!), balance: formatBalance(displayBalance), symbol: displaySymbol })}</Text>
 					)}
 
+					{buildBlocker && (
+						<Text fontSize="xs" color="kk.textMuted" role="status">{buildBlocker}</Text>
+					)}
 					{/* Self-send and burn/contract recipients: Build waits for the explicit confirmation above. */}
 					{(isSelfSend && !selfSendConfirmed) || (recipientNeedsAck && !riskConfirmed) ? (
 						<Button w="full" px="4" py="2" borderRadius="12px" bg="var(--gold)" color="var(--ink-0)" fontWeight="600" onClick={handleBuild} disabled>
@@ -1102,15 +1130,30 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 						<Text fontSize="xs" color="kk.textMuted" mb="2">{t("transactionReady")}</Text>
 						<Flex justify="space-between" mb="1">
 							<Text fontSize="xs" color="kk.textSecondary">{t("to")}</Text>
-							{/* Full address, never truncated: this is what the user checks against the device. */}
-							<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" maxW="300px" textAlign="right" wordBreak="break-all">{currentSigningContext.recipient}</Text>
+							{/* Full address, never truncated: this is what the user checks against the device.
+							    Fixed 4-character groups that never break inside, so a line wraps only
+							    between groups; no spaces are added, so a copy is the address itself. */}
+							<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" flex="1" minW="0" ml="3" textAlign="right" data-send-review-recipient>
+								{(currentSigningContext.recipient.match(/.{1,4}/gu) ?? []).map((group, i) => <Fragment key={i}>
+									{i > 0 && <wbr />}
+									<span data-address-group style={{ whiteSpace: 'nowrap', marginInlineStart: i > 0 ? '0.4ch' : undefined }}>{group}</span>
+								</Fragment>)}
+							</Text>
 						</Flex>
 						<Flex justify="space-between" mb="1">
-							<Text fontSize="xs" color="kk.textSecondary">{t("amount")}</Text>
+							{/* KEEPKEY-126: claim the KeepKey's text only when it is known to be what the device prints. */}
+							<Text fontSize="xs" color="kk.textSecondary" data-send-review-amount-label>{deviceReviewAmount ? t("amountOnDevice") : t("amount")}</Text>
 							<Flex direction="column" align="flex-end">
-								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary">{currentSigningContext.isMax ? (maxSentAmount ?? 'MAX') : currentSigningContext.amount} {currentSigningContext.displaySymbol}</Text>
-								{!isMax && amountUsdPreview !== null && (
-									<Text fontSize="10px" fontFamily="mono" color="kk.textMuted">{fmtCompact(amountUsdPreview)}</Text>
+								{/* The device's text where known, else the exact amount; below, rounded like the balance (and its fiat value). */}
+								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" data-send-review-amount>
+									{reviewAmount
+										? deviceReviewAmount ?? `${reviewAmount} ${currentSigningContext.displaySymbol}`
+										: `MAX ${currentSigningContext.displaySymbol}`}
+								</Text>
+								{reviewAmount && (
+									<Text fontSize="10px" fontFamily="mono" color="kk.textMuted" data-send-review-approx>
+										≈ {formatBalance(reviewAmount)} {currentSigningContext.displaySymbol}{!isMax && amountUsdPreview !== null ? ` · ${fmtCompact(amountUsdPreview)}` : ''}
+									</Text>
 								)}
 							</Flex>
 						</Flex>
@@ -1124,7 +1167,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 							</Flex>
 						</Flex>
 						{feeOverQuarter && (
-							<Text fontSize="xs" color="kk.error" mt="1">{t('feeOverQuarter')}</Text>
+							<Text fontSize="xs" color="kk.error" mt="1">{supportsCustomFee ? t('feeOverQuarter') : t('feeOverQuarterFixed')}</Text>
 						)}
 					</Box>
 
@@ -1295,7 +1338,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 					chainFamily={chain.chainFamily}
 					assetCaip={activeCaip}
 					// This form spends transparent ZEC; shielded recipients use the shielded balance selector.
-					entryFilter={chain.id === 'zcash' ? (e) => /^(t1|t3|tex1)/i.test(e.address.trim()) : undefined}
+					entryFilter={chain.id === 'zcash' ? (e) => isTransparentZcashRecipient(e.address) : undefined}
 					onSelect={(e) => { setRecipient(e.address); promptedAddressRef.current = e.address; setShowAddressBook(false) }}
 					onClose={() => setShowAddressBook(false)}
 				/>

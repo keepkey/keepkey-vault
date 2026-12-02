@@ -8,6 +8,8 @@
  * (contract code + initial data with public key) to deploy the wallet on-chain.
  */
 import { createHash } from 'crypto'
+import { balanceErrorMessage } from '../../shared/send-balance-errors'
+import { TON_DEPLOY_FEE_RESERVE_NANO, TON_FEE_RESERVE_NANO } from '../../shared/max-send'
 import {
   Address,
   beginCell,
@@ -86,16 +88,12 @@ export function parseTonAddress(addr: string): { workchain: number; hash: Buffer
     return { workchain: parseInt(rawMatch[1], 10), hash: Buffer.from(rawMatch[2], 'hex') }
   }
 
-  // User-friendly: base64url or base64 encoded, 48 chars → 36 bytes
-  let b64 = addr
-  if (b64.includes('-') || b64.includes('_')) {
-    // Convert base64url → standard base64
-    b64 = b64.replace(/-/g, '+').replace(/_/g, '/')
-  }
-  // Add padding if needed
-  while (b64.length % 4 !== 0) b64 += '='
-
-  const raw = Buffer.from(b64, 'base64')
+  // User-friendly: exactly 48 base64url or base64 characters → 36 bytes.
+  // Buffer's decoder skips characters it cannot read, so without this check
+  // hidden, look-alike or extra characters decode to the same account while
+  // the string shown as the recipient reads differently.
+  if (!/^[A-Za-z0-9_-]{48}$|^[A-Za-z0-9+/]{48}$/.test(addr)) throw new Error('Invalid TON address format')
+  const raw = Buffer.from(addr.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
   if (raw.length !== 36) throw new Error(`Invalid TON address length: ${raw.length}`)
 
   // Byte 0: tag (0x11=bounceable, 0x51=non-bounceable, +0x80 for testnet)
@@ -546,6 +544,58 @@ export interface TonBuildResult {
   }
 }
 
+/** Amount to send, checked against the balance read at send time. send_mode 3
+ * ignores errors: an overspend would only burn the fee, so refuse it here.
+ * MAX sends the balance less the fee reserve (one source: shared/max-send.ts). */
+export function tonSendAmountNano(amount: string, isMax: boolean, balanceNano: string, needsDeploy: boolean): string {
+  if (!/^\d+$/.test(balanceNano)) throw new Error('Cannot verify TON balance before sending')
+  const balance = BigInt(balanceNano)
+  const reserve = needsDeploy ? TON_DEPLOY_FEE_RESERVE_NANO : TON_FEE_RESERVE_NANO
+  const ton = (nano: bigint) => Number(nano) / 1e9
+  if (isMax) {
+    if (balance <= reserve) throw new Error(balanceErrorMessage('gasForMax'))
+    return String(balance - reserve)
+  }
+  const [whole = '0', frac = ''] = amount.split('.')
+  const nano = BigInt(whole || '0') * 1_000_000_000n + BigInt(frac.slice(0, 9).padEnd(9, '0'))
+  if (nano + reserve > balance) {
+    throw new Error(balanceErrorMessage('amountAndGas', { have: ton(balance), need: ton(nano + reserve), symbol: 'TON' }))
+  }
+  return String(nano)
+}
+
+/** The bounce flag Desktop's builder gives a transfer to this address. */
+export function tonAddressBounceable(to: string): boolean {
+  // Detect bounce flag from the address tag byte:
+  //   0x11 = bounceable, 0x51 = non-bounceable (+0x80 variants for testnet)
+  // Raw "workchain:hex" format has no tag → default bounceable
+  // Falls back to string prefix check if decoding fails
+  try {
+    const rawMatch = to.match(/^(-?\d+):([0-9a-fA-F]{64})$/)
+    if (rawMatch) {
+      // Raw format has no bounce info — default to bounceable
+      return true
+    } else {
+      let b64 = to
+      if (b64.includes('-') || b64.includes('_')) {
+        b64 = b64.replace(/-/g, '+').replace(/_/g, '/')
+      }
+      while (b64.length % 4 !== 0) b64 += '='
+      const raw = Buffer.from(b64, 'base64')
+      if (raw.length === 36) {
+        const tag = raw[0] & 0x7F // mask off testnet bit (0x80) only
+        return tag === 0x11
+      } else {
+        // Invalid length — fall back to string prefix
+        return to.startsWith('EQ')
+      }
+    }
+  } catch {
+    // Decoding failed — fall back to string prefix heuristic
+    return to.startsWith('EQ') || to.includes(':')
+  }
+}
+
 /** Build a TON v4r2 wallet transfer. Returns unsigned body hash + data for signing. */
 export function buildTonTransfer(params: {
   fromAddress: string
@@ -561,37 +611,7 @@ export function buildTonTransfer(params: {
   const from = parseTonAddress(params.fromAddress)
   const dest = parseTonAddress(params.to)
 
-  // Detect bounce flag from the address tag byte:
-  //   0x11 = bounceable, 0x51 = non-bounceable (+0x80 variants for testnet)
-  // Raw "workchain:hex" format has no tag → default bounceable
-  // Falls back to string prefix check if decoding fails
-  let bounce: boolean
-  if (params.bounce !== undefined) {
-    bounce = params.bounce
-  } else try {
-    const rawMatch = params.to.match(/^(-?\d+):([0-9a-fA-F]{64})$/)
-    if (rawMatch) {
-      // Raw format has no bounce info — default to bounceable
-      bounce = true
-    } else {
-      let b64 = params.to
-      if (b64.includes('-') || b64.includes('_')) {
-        b64 = b64.replace(/-/g, '+').replace(/_/g, '/')
-      }
-      while (b64.length % 4 !== 0) b64 += '='
-      const raw = Buffer.from(b64, 'base64')
-      if (raw.length === 36) {
-        const tag = raw[0] & 0x3F // mask off testnet bit
-        bounce = tag === 0x11
-      } else {
-        // Invalid length — fall back to string prefix
-        bounce = params.to.startsWith('EQ')
-      }
-    }
-  } catch {
-    // Decoding failed — fall back to string prefix heuristic
-    bounce = params.to.startsWith('EQ') || params.to.includes(':')
-  }
+  const bounce = params.bounce ?? tonAddressBounceable(params.to)
 
   const amountNano = BigInt(params.amountNano)
   if (amountNano <= 0n) throw new Error('TON transfer amount must be greater than zero')

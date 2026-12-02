@@ -15,7 +15,7 @@ import * as Utils from 'electrobun/main/utils'
 import { join, dirname } from 'node:path'
 import { mkdirSync, unlinkSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash, randomUUID } from 'crypto'
-import type { ChainBalance, CustomToken, CustomChain, PairedAppInfo, ApiLogEntry, ReportMeta, ReportData, SwapHistoryRecord, SwapHistoryFilter, SwapTrackingStatus, SwapHistoryStats, Bip85SeedMeta, PioneerServer, AddressBookEntry, AddressBookTx, AddressBookFilter, AddressBookKind, ClearSignEvent, ClearSignObservation, ClearSignObservationDraft, ClearSignObservationOutcome, ClearSignProtectionLevel, ClearSignEventSource, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignPromotionBundle, ClearSignPromotionReview, ClearSignPromotionRecord } from '../shared/types'
+import type { ChainBalance, TokenBalance, CustomToken, CustomChain, PairedAppInfo, ApiLogEntry, ReportMeta, ReportData, SwapHistoryRecord, SwapHistoryFilter, SwapTrackingStatus, SwapHistoryStats, Bip85SeedMeta, PioneerServer, AddressBookEntry, AddressBookTx, AddressBookFilter, AddressBookKind, ClearSignEvent, ClearSignObservation, ClearSignObservationDraft, ClearSignObservationOutcome, ClearSignProtectionLevel, ClearSignEventSource, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignPromotionBundle, ClearSignPromotionReview, ClearSignPromotionRecord } from '../shared/types'
 import { authenticatedClearSignLevel, clearSignExposurePriority, expandClearSignAuditDrafts } from './clearsign-observation'
 import { summarizeClearSignObservations } from './clearsign-observation'
 import { clearSignPromotionBundleHash, verifyClearSignPromotionReview } from './clearsign-promotion'
@@ -156,6 +156,35 @@ export function initDb() {
       )
     `)
 
+    // A removed pairing leaves a tombstone so a later 401 can say why. Only the
+    // key's sha256 is stored, never the key.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS revoked_pairings (
+        key_hash   TEXT PRIMARY KEY,
+        name       TEXT NOT NULL,
+        reason     TEXT NOT NULL,
+        revoked_on INTEGER NOT NULL
+      )
+    `)
+
+    // MCP OAuth sign-in (oauth.ts): registered public clients, and one refresh
+    // token per client, stored as a sha256 only.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS oauth_clients (
+        client_id     TEXT PRIMARY KEY,
+        client_name   TEXT NOT NULL,
+        redirect_uris TEXT NOT NULL,
+        created_on    INTEGER NOT NULL
+      )
+    `)
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
+        client_id  TEXT PRIMARY KEY,
+        token_hash TEXT NOT NULL UNIQUE,
+        issued_on  INTEGER NOT NULL
+      )
+    `)
+
     db.exec(`
       CREATE TABLE IF NOT EXISTS settings (
         key   TEXT PRIMARY KEY,
@@ -167,6 +196,14 @@ export function initDb() {
       CREATE TABLE IF NOT EXISTS token_visibility (
         caip       TEXT PRIMARY KEY,
         status     TEXT NOT NULL CHECK(status IN ('visible', 'hidden')),
+        updated_at INTEGER NOT NULL
+      )
+    `)
+
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS token_names (
+        caip       TEXT PRIMARY KEY,
+        symbol     TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       )
     `)
@@ -350,7 +387,7 @@ export function initDb() {
     }
     try { db.exec(`ALTER TABLE swap_history ADD COLUMN device_id TEXT`) } catch { /* already exists */ }
     // Pairing identity (stable per-install id) + sliding-TTL recency
-    for (const col of ['client_id TEXT', 'last_used_on INTEGER']) {
+    for (const col of ['client_id TEXT', 'last_used_on INTEGER', 'origin TEXT']) {
       try { db.exec(`ALTER TABLE paired_apps ADD COLUMN ${col}`) } catch { /* already exists */ }
     }
     try { db.exec(`ALTER TABLE swap_history ADD COLUMN wallet_id TEXT`) } catch { /* already exists */ }
@@ -711,6 +748,7 @@ export function factoryResetDb() {
 export function getCachedBalances(deviceId: string): { balances: ChainBalance[]; updatedAt: number } | null {
   try {
     if (!db) return null
+    const names = getAllTokenNames()
     const rows = db.query(
       'SELECT chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at, tx_after FROM balances WHERE device_id = ?'
     ).all(deviceId) as Array<{ chain_id: string; symbol: string; balance: string; balance_usd: number; address: string; tokens_json: string | null; defi_positions_json: string | null; breakdown_json: string | null; updated_at: number; tx_after: number | null }>
@@ -730,7 +768,7 @@ export function getCachedBalances(deviceId: string): { balances: ChainBalance[];
         entry.txPending = true
       } else if (!(r.updated_at > 0)) entry.syncState = 'degraded'
       if (r.tokens_json) {
-        try { entry.tokens = JSON.parse(r.tokens_json) } catch { /* corrupt JSON, skip tokens */ }
+        try { entry.tokens = (JSON.parse(r.tokens_json) as TokenBalance[]).map(t => withTokenName(t, names)) } catch { /* corrupt JSON, skip tokens */ }
       }
       if (r.defi_positions_json) {
         try { entry.defiPositions = JSON.parse(r.defi_positions_json) } catch { /* corrupt JSON, skip defi */ }
@@ -1136,6 +1174,36 @@ export function removeTokenVisibility(caip: string) {
   }
 }
 
+// ── Token names the user typed (e.g. an unlisted token shown as its mint) ──
+
+export function getAllTokenNames(): Map<string, string> {
+  const map = new Map<string, string>()
+  try {
+    if (!db) return map
+    for (const r of db.query('SELECT caip, symbol FROM token_names').all() as Array<{ caip: string; symbol: string }>) map.set(r.caip, r.symbol)
+  } catch (e: any) {
+    console.warn('[db] getAllTokenNames failed:', e.message)
+  }
+  return map
+}
+
+/** Empty symbol removes the user's name. */
+export function setTokenName(caip: string, symbol: string) {
+  try {
+    if (!db) return
+    if (symbol) db.run('INSERT OR REPLACE INTO token_names (caip, symbol, updated_at) VALUES (?, ?, ?)', [caip.toLowerCase(), symbol, Date.now()])
+    else db.run('DELETE FROM token_names WHERE caip = ?', [caip.toLowerCase()])
+  } catch (e: any) {
+    console.warn('[db] setTokenName failed:', e.message)
+  }
+}
+
+/** The user's name for a token replaces the provider's symbol. */
+export function withTokenName<T extends { caip?: string; symbol: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
+  const symbol = token.caip ? names.get(token.caip.toLowerCase()) : undefined
+  return symbol ? { ...token, symbol } : token
+}
+
 /** Get all tokens with a given status */
 export function getTokensByVisibility(status: TokenVisibilityStatus): TokenVisibilityRow[] {
   try {
@@ -1155,12 +1223,12 @@ export function getTokensByVisibility(status: TokenVisibilityStatus): TokenVisib
 export function getStoredPairings(): PairedAppInfo[] {
   try {
     if (!db) return []
-    const rows = db.query('SELECT api_key, name, url, image_url, added_on, client_id, last_used_on FROM paired_apps').all() as Array<{
-      api_key: string; name: string; url: string; image_url: string; added_on: number; client_id: string | null; last_used_on: number | null
+    const rows = db.query('SELECT api_key, name, url, image_url, added_on, client_id, last_used_on, origin FROM paired_apps').all() as Array<{
+      api_key: string; name: string; url: string; image_url: string; added_on: number; client_id: string | null; last_used_on: number | null; origin: string | null
     }>
     return rows.map(r => ({
       apiKey: r.api_key, name: r.name, url: r.url, imageUrl: r.image_url, addedOn: r.added_on,
-      clientId: r.client_id ?? undefined, lastUsedOn: r.last_used_on ?? undefined,
+      clientId: r.client_id ?? undefined, lastUsedOn: r.last_used_on ?? undefined, origin: r.origin ?? undefined,
     }))
   } catch (e: any) {
     console.warn('[db] getStoredPairings failed:', e.message)
@@ -1168,12 +1236,12 @@ export function getStoredPairings(): PairedAppInfo[] {
   }
 }
 
-export function storePairing(apiKey: string, info: { name: string; url: string; imageUrl: string; addedOn: number; clientId?: string; lastUsedOn?: number }) {
+export function storePairing(apiKey: string, info: { name: string; url: string; imageUrl: string; addedOn: number; clientId?: string; lastUsedOn?: number; origin?: string }) {
   try {
     if (!db) return
     db.run(
-      'INSERT OR REPLACE INTO paired_apps (api_key, name, url, image_url, added_on, client_id, last_used_on) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      [apiKey, info.name, info.url || '', info.imageUrl || '', info.addedOn, info.clientId ?? null, info.lastUsedOn ?? info.addedOn]
+      'INSERT OR REPLACE INTO paired_apps (api_key, name, url, image_url, added_on, client_id, last_used_on, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [apiKey, info.name, info.url || '', info.imageUrl || '', info.addedOn, info.clientId ?? null, info.lastUsedOn ?? info.addedOn, info.origin ?? null]
     )
   } catch (e: any) {
     console.warn('[db] storePairing failed:', e.message)
@@ -1197,6 +1265,78 @@ export function removePairing(apiKey: string) {
     db.run('DELETE FROM paired_apps WHERE api_key = ?', [apiKey])
   } catch (e: any) {
     console.warn('[db] removePairing failed:', e.message)
+  }
+}
+
+export function storeRevokedPairing(keyHash: string, name: string, reason: string, revokedOn: number) {
+  try {
+    if (!db) return
+    db.run('INSERT OR REPLACE INTO revoked_pairings (key_hash, name, reason, revoked_on) VALUES (?, ?, ?, ?)', [keyHash, name, reason, revokedOn])
+  } catch (e: any) {
+    console.warn('[db] storeRevokedPairing failed:', e.message)
+  }
+}
+
+export function getRevokedPairing(keyHash: string): { name: string; reason: string; revokedOn: number } | null {
+  try {
+    if (!db) return null
+    const row = db.query('SELECT name, reason, revoked_on FROM revoked_pairings WHERE key_hash = ?').get(keyHash) as { name: string; reason: string; revoked_on: number } | null
+    return row ? { name: row.name, reason: row.reason, revokedOn: row.revoked_on } : null
+  } catch (e: any) {
+    console.warn('[db] getRevokedPairing failed:', e.message)
+    return null
+  }
+}
+
+// ── MCP OAuth clients and refresh tokens ─────────────────────────────
+
+export function storeOAuthClient(clientId: string, clientName: string, redirectUris: string[], createdOn: number) {
+  try {
+    if (!db) return
+    db.run('INSERT INTO oauth_clients (client_id, client_name, redirect_uris, created_on) VALUES (?, ?, ?, ?)', [clientId, clientName, JSON.stringify(redirectUris), createdOn])
+  } catch (e: any) {
+    console.warn('[db] storeOAuthClient failed:', e.message)
+  }
+}
+
+export function getOAuthClient(clientId: string): { clientId: string; clientName: string; redirectUris: string[] } | null {
+  try {
+    if (!db) return null
+    const row = db.query('SELECT client_id, client_name, redirect_uris FROM oauth_clients WHERE client_id = ?').get(clientId) as { client_id: string; client_name: string; redirect_uris: string } | null
+    return row ? { clientId: row.client_id, clientName: row.client_name, redirectUris: JSON.parse(row.redirect_uris) } : null
+  } catch (e: any) {
+    console.warn('[db] getOAuthClient failed:', e.message)
+    return null
+  }
+}
+
+/** The client's one live refresh token (replaces any earlier one). */
+export function storeOAuthRefreshToken(clientId: string, tokenHash: string, issuedOn: number) {
+  try {
+    if (!db) return
+    db.run('INSERT OR REPLACE INTO oauth_refresh_tokens (client_id, token_hash, issued_on) VALUES (?, ?, ?)', [clientId, tokenHash, issuedOn])
+  } catch (e: any) {
+    console.warn('[db] storeOAuthRefreshToken failed:', e.message)
+  }
+}
+
+export function getOAuthRefreshToken(tokenHash: string): { clientId: string } | null {
+  try {
+    if (!db) return null
+    const row = db.query('SELECT client_id FROM oauth_refresh_tokens WHERE token_hash = ?').get(tokenHash) as { client_id: string } | null
+    return row ? { clientId: row.client_id } : null
+  } catch (e: any) {
+    console.warn('[db] getOAuthRefreshToken failed:', e.message)
+    return null
+  }
+}
+
+export function deleteOAuthRefreshToken(clientId: string) {
+  try {
+    if (!db) return
+    db.run('DELETE FROM oauth_refresh_tokens WHERE client_id = ?', [clientId])
+  } catch (e: any) {
+    console.warn('[db] deleteOAuthRefreshToken failed:', e.message)
   }
 }
 
@@ -2001,18 +2141,47 @@ export function apiLogScanTxidExists(txid: string, deviceId?: string, walletId?:
   } catch { return false }
 }
 
-/** Update metadata for an existing rebuilt scan row. */
+/** A partial (stale or degraded) history row merged into the stored one (KEEPKEY-207). The stored row wins: a
+ *  degraded provider may hold an older version of the same txid, so the partial answer only fills fields the stored
+ *  row lacks and can only raise confirmations / block height. Value, addresses, fee, direction and receive proofs are
+ *  never replaced. A fresh scan does not use this, so it can still correct a row (e.g. after a reorg). */
+export function mergePartialTxMeta(stored: Record<string, any> | null, meta: Record<string, any>): Record<string, any> {
+  if (!stored) return meta
+  const merged: Record<string, any> = { ...stored }
+  for (const [key, value] of Object.entries(meta)) if ((merged[key] === undefined || merged[key] === null) && value !== undefined) merged[key] = value
+  for (const key of ['confirmations', 'blockHeight'] as const) {
+    const before = Number(stored[key]), after = Number(meta[key])
+    if (Number.isFinite(after) && (!Number.isFinite(before) || after > before)) merged[key] = meta[key]
+  }
+  return merged
+}
+
+/** Update metadata for an existing rebuilt scan row. `noRegress`: the row comes from partial history,
+ *  so merge it into the stored row with mergePartialTxMeta (the stored row wins) instead of replacing it. */
 export function updateApiLogTxMeta(
   txid: string,
   meta: Record<string, any>,
   deviceId?: string,
   walletId?: string,
   activity?: { activityType?: string; chain?: string; route?: string; timestamp?: number },
+  options?: { noRegress?: boolean },
 ) {
   try {
     if (!db) return
-    const setSql: string[] = ['response_body = ?']
-    const args: any[] = [JSON.stringify(meta)]
+    if (options?.noRegress) {
+      const where = walletId ? 'wallet_id = ?' : deviceId ? 'device_id = ?' : '1 = 1'
+      const row = db.query(`SELECT response_body FROM api_log WHERE txid = ? AND ${where} AND method = 'SCAN' LIMIT 1`)
+        .get(...(walletId ? [txid, walletId] : deviceId ? [txid, deviceId] : [txid])) as { response_body?: string } | null
+      let stored: Record<string, any> | null = null
+      try { stored = row?.response_body ? JSON.parse(row.response_body) : null } catch { stored = null }
+      meta = mergePartialTxMeta(stored && typeof stored === 'object' ? stored : null, meta)
+      // A partial answer must not move the row in time or change what it is (activity_type stays with meta.direction).
+      activity = activity ? { chain: activity.chain, route: activity.route } : activity
+    }
+    // A failure read from the chain is final: a history rescan keeps it.
+    const setSql: string[] = [`response_body = CASE WHEN json_valid(response_body) AND json_extract(response_body, '$.status') = 'failed'
+      THEN json_set(?, '$.status', 'failed') ELSE ? END`]
+    const args: any[] = [JSON.stringify(meta), JSON.stringify(meta)]
     if (activity?.activityType) { setSql.push('activity_type = ?'); args.push(activity.activityType) }
     if (activity?.chain) { setSql.push('chain = ?'); args.push(activity.chain) }
     if (activity?.route) { setSql.push('route = ?'); args.push(activity.route) }
@@ -2023,6 +2192,18 @@ export function updateApiLogTxMeta(
     else db.run(`UPDATE api_log SET ${setSql.join(', ')} WHERE txid = ? AND method = 'SCAN'`, [...args, txid])
   } catch (e: any) {
     console.warn('[db] updateApiLogTxMeta failed:', e.message)
+  }
+}
+
+/** The chain reported this tx as failed (included, execution rejected): every
+ *  activity row of the tx in this wallet reads Failed from now on. */
+export function markApiLogTxFailed(txid: string, chain: string, deviceId: string, walletId: string) {
+  try {
+    if (!db) return
+    db.run(`UPDATE api_log SET response_body = json_set(CASE WHEN json_valid(response_body) THEN response_body ELSE '{}' END, '$.status', 'failed')
+      WHERE txid = ? AND device_id = ? AND wallet_id = ? AND chain = ?`, [txid, deviceId, walletId, chain])
+  } catch (e: any) {
+    console.warn('[db] markApiLogTxFailed failed:', e.message)
   }
 }
 
@@ -2066,6 +2247,11 @@ const VALID_ACTIVITY_TYPES = new Set(['send', 'receive', 'swap', 'sign', 'messag
 // amount + recipient) and overlay only the on-chain truth the primary can't know
 // (confirmations / block height / counterparty) from the scan row.
 export function mergeTxRows(a: RecentActivity, b: RecentActivity): RecentActivity {
+  // Either row knowing the tx failed on chain makes the merged record failed.
+  if (a.status === 'failed' || b.status === 'failed') {
+    const sent = (row: RecentActivity): RecentActivity => row.status === 'failed' ? { ...row, status: 'broadcast' } : row
+    return { ...mergeTxRows(sent(a), sent(b)), status: 'failed' }
+  }
   // A bare signature is superseded by any record of the broadcast itself.
   if (isUnsentSignature(a) !== isUnsentSignature(b)) {
     const [sent, signed] = isUnsentSignature(a) ? [b, a] : [a, b]
@@ -2191,7 +2377,7 @@ export function getRecentActivityFromLog(limit?: number, chainFilter?: string, d
         type: (VALID_ACTIVITY_TYPES.has(r.activity_type) ? (r.activity_type === 'broadcast' ? 'send' : r.activity_type) : 'sign') as ActivityType,
         source: isScan ? 'scan' : (r.method === 'RPC' ? 'app' : 'api') as ActivitySource,
         appName: r.method === 'RPC' ? undefined : (isScan ? undefined : r.app_name),
-        status: isScan ? 'broadcast' : (['broadcast', 'swap', 'shield', 'unshield'].includes(r.activity_type) ? 'broadcast'
+        status: meta?.status === 'failed' ? 'failed' : isScan ? 'broadcast' : (['broadcast', 'swap', 'shield', 'unshield'].includes(r.activity_type) ? 'broadcast'
           : canBeNotSent(r.route, r.txid) && Date.now() - r.timestamp > SIGNED_TX_EXPIRY_MS ? 'not_sent' : 'signed'),
         createdAt: r.timestamp,
         confirmations: meta?.confirmations ?? undefined,
@@ -2406,6 +2592,13 @@ export function deleteDeviceSnapshot(deviceId: string) {
     db.run(`DELETE FROM journal_entries WHERE ${owned}`, [deviceId])
     db.run(`DELETE FROM ledger_accounts WHERE ${owned}`, [deviceId])
     db.run(`DELETE FROM ledger_checkpoints WHERE ${owned}`, [deviceId])
+    // NFT tables are created on first use (nfts.ts initNftTables). Images are shared by
+    // id: drop only those no remaining NFT card points at.
+    if (db.query("SELECT name FROM sqlite_master WHERE type='table' AND name='nfts'").get()) {
+      db.run('DELETE FROM nfts WHERE device_id = ?', [deviceId])
+      db.run('DELETE FROM nft_scans WHERE device_id = ?', [deviceId])
+      db.run("DELETE FROM nft_images WHERE image_id NOT IN (SELECT json_extract(card_json, '$.imageId') FROM nfts WHERE json_extract(card_json, '$.imageId') IS NOT NULL)")
+    }
   } catch (e: any) {
     console.warn('[db] deleteDeviceSnapshot failed:', e.message)
   }
@@ -3091,6 +3284,8 @@ export interface OwnAddressSeed {
   derivationPath?: string
   scriptType?: string
   addressIndex?: number
+  /** An older seeded default; an entry still carrying it gets the new label. */
+  replacesLabel?: string
 }
 
 /** Idempotently mirror connected-wallet addresses as kind='own' entries (R2).
@@ -3109,6 +3304,10 @@ export function syncOwnAddressBook(
           derivation_path, script_type, address_index, created_at, updated_at)
        VALUES (?, ?, ?, 'own', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
+    const relabel = db.query(
+      `UPDATE addressbook SET label = ?, script_type = COALESCE(script_type, ?)
+       WHERE kind = 'own' AND wallet_id = ? AND network_id = ? AND address = ? AND label = ?`,
+    )
     let inserted = 0
     const tx = db.transaction(() => {
       for (const s of seeds) {
@@ -3118,6 +3317,7 @@ export function syncOwnAddressBook(
           s.label, s.derivationPath ?? null, s.scriptType ?? null, s.addressIndex ?? null, now, now,
         )
         if ((res as any)?.changes) inserted++
+        else if (s.replacesLabel) relabel.run(s.label, s.scriptType ?? null, scope.walletId, s.networkId, addr, s.replacesLabel)
       }
     })
     tx()

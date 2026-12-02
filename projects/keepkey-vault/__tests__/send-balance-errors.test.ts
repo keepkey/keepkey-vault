@@ -7,6 +7,8 @@ import { join } from 'node:path'
 import { BALANCE_ERRORS, balanceErrorMessage, describeBalanceError, parseBalanceError, type BalanceErrorKind } from '../src/shared/send-balance-errors'
 import { amountPlusFeeExceedsBalance, cosmosDisplayFee, cosmosSendFee } from '../src/shared/cosmos-fee'
 import { dustErrorMessage } from '../src/shared/utxo-dust-errors'
+import { buildCosmosNameRegTx, buildCosmosStakingTx, readCosmosBalance } from '../src/bun/txbuilder/cosmos'
+import { solanaTransferLamportsForAmount } from '../src/bun/txbuilder/solana'
 
 const t = (key: string, options: Record<string, unknown> = {}) =>
   [key, ...Object.entries(options).filter(([k]) => k !== 'ns').map(([k, v]) => `${k}=${v}`)].join('|')
@@ -26,6 +28,18 @@ const SAMPLES: Record<BalanceErrorKind, Record<string, string | number>> = {
   zcashMinimumFeeExact: { zats: 15000, actions: 3 },
   xrpReserve: {},
   tronMaxReserve: { reserve: 30 },
+  staking: { symbol: 'ATOM' },
+  registration: { symbol: 'RUNE' },
+  solanaMaxSwap: {},
+  balanceUnverified: { context: 'RUNE' },
+  amountNotPositive: {},
+  invalidAmount: { amount: '1,5' },
+  validatorRequired: {},
+  undelegateMax: {},
+  nameUnsupported: { chain: 'cosmos' },
+  invalidName: {},
+  nameYears: {},
+  registrationZero: {},
 }
 
 describe('send balance errors', () => {
@@ -59,8 +73,8 @@ describe('send balance errors', () => {
     expect(parseBalanceError('Insufficient ETH for gas: have 1, need ~2 BNB')).toBeNull()
   })
 
-  // Staking, name registration, swaps and Zcash shielding have their own screens, not the send form.
-  const OTHER_FLOWS = /for staking and|for registration and|for max swap|Insufficient transparent balance/
+  // Zcash shielding has its own screen and messages.
+  const OTHER_FLOWS = /Insufficient transparent balance/
 
   test('no send builder throws a balance error text of its own', () => {
     const dir = join(import.meta.dir, '../src/bun/txbuilder')
@@ -71,6 +85,51 @@ describe('send balance errors', () => {
       })
     }
     expect(offenders).toEqual([])
+  })
+})
+
+// Audit v9 S11: the Cosmos staking/name builders and the Solana amount parser
+// threw English of their own, which the send, staking and name screens showed as is.
+describe('builder input errors are translated', () => {
+  const thrown = async (fn: () => unknown) => { try { await fn() } catch (e) { return (e as Error).message } }
+  const send = (lang: string) => JSON.parse(readFileSync(join(import.meta.dir, `../src/mainview/i18n/locales/${lang}/send.json`), 'utf8'))
+  const en = send('en'), pt = send('pt')
+  const noPioneer = new Proxy({}, { get: () => () => { throw new Error('Pioneer must not be called') } })
+  const atom = { id: 'cosmos', coin: 'Cosmos', symbol: 'ATOM', decimals: 6, chainId: 'cosmoshub-4' } as any
+  const rune = { ...atom, id: 'thorchain', coin: 'THORChain', symbol: 'RUNE' }
+
+  test('each message the builders throw reads back as a known kind', async () => {
+    const messages = [
+      await thrown(() => buildCosmosStakingTx(noPioneer, atom, { validatorAddress: '', amount: '1', fromAddress: 'cosmos1x', type: 'delegate' })),
+      await thrown(() => buildCosmosStakingTx(noPioneer, atom, { validatorAddress: 'cosmosvaloper1x', amount: '0', fromAddress: 'cosmos1x', type: 'delegate' })),
+      await thrown(() => buildCosmosNameRegTx(noPioneer, atom, { name: 'kk', years: 1, fromAddress: 'cosmos1x' })),
+      await thrown(() => buildCosmosNameRegTx(noPioneer, rune, { name: 'bad name!', years: 1, fromAddress: 'thor1x' })),
+      await thrown(() => buildCosmosNameRegTx(noPioneer, rune, { name: 'kk', years: 0, fromAddress: 'thor1x' })),
+      await thrown(() => readCosmosBalance({ data: { balances: [] } }, 'RUNE')),
+      await thrown(() => solanaTransferLamportsForAmount('1,5')),
+    ]
+    expect(messages.map(m => parseBalanceError(m!)?.kind)).toEqual(['validatorRequired', 'amountNotPositive', 'nameUnsupported', 'invalidName', 'nameYears', 'balanceUnverified', 'invalidAmount'])
+  })
+
+  test('every kind has en and pt text with the same values', () => {
+    for (const kind of Object.keys(BALANCE_ERRORS) as BalanceErrorKind[]) {
+      const key = describeBalanceError(balanceErrorMessage(kind, SAMPLES[kind]), t)!.split('|')[0]!
+      expect([kind, typeof en[key], typeof pt[key]]).toEqual([kind, 'string', 'string'])
+    }
+    expect(describeBalanceError('Invalid amount: 1,5', t)).toBe('invalidAmountValue|amount=1,5')
+  })
+
+  test('an empty value, or one with spaces, still reads back (Audit v9 S11)', async () => {
+    expect(parseBalanceError((await thrown(() => solanaTransferLamportsForAmount('')))!)?.kind).toBe('invalidAmount')
+    expect(describeBalanceError(balanceErrorMessage('invalidAmount', { amount: '' }), t)).toBe('invalidAmountValue|amount=')
+    expect(describeBalanceError(balanceErrorMessage('invalidAmount', { amount: '1 000' }), t)).toBe('invalidAmountValue|amount=1 000')
+    expect(describeBalanceError(balanceErrorMessage('balanceUnverified', { context: 'RUNE send' }), t)).toBe('balanceUnverified|context=RUNE send')
+  })
+
+  test('the UI names the network, never the route id; the thrown English is unchanged', async () => {
+    const message = (await thrown(() => buildCosmosNameRegTx(noPioneer, atom, { name: 'kk', years: 1, fromAddress: 'cosmos1x' })))!
+    expect(message).toBe('Name registration not supported for chain: cosmos')
+    expect(describeBalanceError(message, t)).toBe('nameRegistrationUnsupported|chain=Cosmos')
   })
 })
 

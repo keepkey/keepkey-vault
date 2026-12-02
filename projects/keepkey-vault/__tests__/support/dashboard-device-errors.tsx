@@ -21,11 +21,13 @@ let clockOffset = 0
 Date.now = () => realNow() + clockOffset
 const { CHAINS } = await import('../../src/shared/chains')
 mock.module('../../src/mainview/lib/rpc', () => ({
-  rpcRequest: async (method: string) => {
+  rpcRequest: async (method: string, _params?: unknown, _timeout?: number, isCurrent?: () => boolean) => {
     calls.push(method)
     switch (method) {
       case 'getCachedBalances': return holdCache ? new Promise(resolve => { finishCache = resolve }) : cached ? { balances: [row], updatedAt: Date.now() - 60000 } : null
-      case 'getBalances': if (readError) throw readError; return [{ ...row, syncState: staleReply ? 'stale' : 'confirmed' }]
+      // A caller that waits out a busy KeepKey (isCurrent true) gets the read once the device frees up.
+      case 'getBalances': if (readError?.message === busy && isCurrent?.()) return [{ ...row, balance: '0.5', balanceUsd: 32500, nativeBalanceUsd: 32500 }]
+        if (readError) throw readError; return [{ ...row, syncState: staleReply ? 'stale' : 'confirmed' }]
       case 'getAppSettings': return { disabledNetworks: CHAINS.filter(c => c.id !== 'bitcoin').map(c => c.id), passphraseIntroShown: true, zcashPrivacyEnabled: false, moneroEnabled: false, hiveEnabled: false }
       case 'getPendingSwaps': case 'getCustomChains': return []
       case 'getMarketData': return { data: [65000] }
@@ -105,7 +107,7 @@ try {
   await unmount()
   cached = false; readError = new Error(busy)
   await mount()
-  result.coldBusy = { outage: outage(), hasUnknown: text().includes('—'), refreshing: refreshing() }
+  result.coldBusy = { outage: outage(), loaded: text().includes('32,500'), refreshing: refreshing() }
   await unmount()
   readError = new Error('Unlock KeepKey to load this account')
   await mount()
@@ -114,7 +116,8 @@ try {
   readError = new Error('Balance provider returned HTTP 503')
   await mount()
   result.provider = { outage: outage(), message: text().includes(readError.message) }
-  readError = new Error(busy); await refresh()
+  // Nothing cached here, so a busy KeepKey is waited out; a locked one is the local failure.
+  readError = new Error('KeepKey is locked. Unlock it before requesting new device data.'); await refresh()
   result.providerAfterLocalFailure = outage()
   readError = null; await refresh()
   result.recovered = { outage: outage(), balance: balance() }
@@ -142,7 +145,8 @@ try {
   await unmount(); await mount()
   await walletPush('wallet-data-purged', { reason: 'synthetic-wallet-switch' })
   await releaseCache()
-  result.purgedCacheStaysEmpty = !text().includes('0.250000 BTC') && text().includes('—')
+  result.purgedCacheStaysEmpty = !text().includes('0.250000 BTC')
+  result.purgedReloads = text().includes('32,500')
   result.deviceIntents = calls.filter(method => /unlock|pin|sign|broadcast/i.test(method))
 } finally {
   await unmount()

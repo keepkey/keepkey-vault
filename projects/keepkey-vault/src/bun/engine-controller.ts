@@ -1,4 +1,6 @@
 import { EventEmitter } from 'events'
+import { pollsForDevice } from './platform-policy'
+import { bootloaderTooOldForFirmware } from '../shared/bootloader-compat'
 import { existsSync, readFileSync } from 'fs'
 import { classifyFirmwareImage, type EmbeddedBootloader, type FirmwareImageKind } from './firmware-image-kind'
 import { scanBundledImages, verifyFirmwareSignatures, type BundledImage } from './firmware-signature'
@@ -10,7 +12,7 @@ import { NodeWebUSBKeepKeyAdapter } from '@keepkey/hdwallet-keepkey-nodewebusb'
 import { usb } from 'usb'
 import { saveDeviceSnapshot, saveEmulatorWalletMeta, clearNonBitcoinBalances, getSnapshotFeaturesByFirmwareHash } from './db'
 import { HttpError } from './auth'
-import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS } from '../shared/flags'
+import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
 import type { DeviceStateInfo, ActiveTransport, UpdatePhase, DeviceState, FirmwareManifest, PinRequestType, Bip85DeriveParams, Bip85DisplayResult } from '../shared/types'
 import { resolveOndeviceFirmwareVersion } from '../shared/firmware-versions'
 import { OFFICIAL_RELEASE_TAG, assertInstallAllowed, installedFromBootloader, installedInFirmwareMode, isBitcoinOnlyImage, latestFor, mergeManifests, needsFirmware, planInstall, type CoinVariant, type InstalledFirmware } from '../shared/firmware-install'
@@ -161,6 +163,7 @@ export class EngineController extends EventEmitter {
   // without an app restart. See docs/WINDOWS-USB-AUDIT.md (Cause A).
   private discoveryPollTimer: ReturnType<typeof setInterval> | null = null
   private discoveryPollCount = 0
+  private keepKeyOnBus = false
   private static readonly DISCOVERY_POLL_MS = 1500
   private static readonly MAX_DISCOVERY_POLLS = 12 // ~18s of post-attach grace
   // Linux: KeepKey was enumerated on the bus but neither transport could open
@@ -1064,6 +1067,7 @@ export class EngineController extends EventEmitter {
       // Track transitions so we can force a state-change emit when the flag
       // flips while the device-state itself stays "disconnected" — without
       // this the UI never learns the udev rule is missing.
+      this.keepKeyOnBus = result.keepKeyOnBus
       const prevLinuxUdevDenied = this.linuxUdevPermissionDenied
       this.linuxUdevPermissionDenied =
         process.platform === 'linux' &&
@@ -1304,13 +1308,11 @@ export class EngineController extends EventEmitter {
    * window. The existing `syncing` guard prevents concurrent runs.
    * See docs/WINDOWS-USB-AUDIT.md (Cause A) and docs/WINDOWS-USB-FIX-PLAN.md (FIX-1).
    *
-   * Windows-only: this works around a WinUSB binding race that does not exist on
-   * macOS/Linux, where attach→syncState() already sees the device. Gating here
-   * avoids ~18s of redundant USB enumeration + log churn at every device-less
-   * startup on those platforms.
+   * Windows always; Linux only while a KeepKey is on the bus but not paired (see
+   * pollsForDevice). macOS and device-less Linux startups skip ~18s of enumeration.
    */
   private startDiscoveryPoll() {
-    if (process.platform !== 'win32') return
+    if (!pollsForDevice(process.platform, this.keepKeyOnBus)) return
     if (this.discoveryPollTimer) return
     this.discoveryPollCount = 0
     console.log('[Engine] Starting discovery poll (1.5s interval, ~18s grace)')
@@ -2021,14 +2023,19 @@ export class EngineController extends EventEmitter {
   // ── Firmware Update Operations ─────────────────────────────────────────
 
   async startBootloaderUpdate() {
+    // Each stage is logged so a field report shows where an update stopped.
+    const progress = (p: { percent: number; stage: string; message: string; error?: string }) => {
+      console.log(`[Engine] Bootloader update: ${p.stage} ${p.percent}%${p.error ? ` — ${p.error}` : ''}`)
+      this.emit('firmware-progress', p)
+    }
     if (!this.wallet) throw new Error('No device connected')
     this.updatePhase = 'flashing'
     this.emit('state-change', this.getDeviceState())
-    this.emit('firmware-progress', { percent: 0, stage: 'startingBootloader', message: 'Starting bootloader update...' })
+    progress({ percent: 0, stage: 'startingBootloader', message: 'Starting bootloader update...' })
 
     try {
       const channel = this.getChannelEntry()
-      this.emit('firmware-progress', { percent: 10, stage: 'loadingBootloader', message: 'Loading bootloader...' })
+      progress({ percent: 10, stage: 'loadingBootloader', message: 'Loading bootloader...' })
       const firmware = channel
         ? await this.loadBinary(channel.bootloader.url)
         : Buffer.from(await (await fetch(`https://github.com/keepkey/keepkey-firmware/releases/download/v${this.latestBootloader}/blupdater.bin`)).arrayBuffer())
@@ -2049,23 +2056,23 @@ export class EngineController extends EventEmitter {
       // Real hang protection requires swapping readSync() for the async read
       // API in hdwallet-keepkey-nodehid — tracked as follow-up. Until then,
       // unrecoverable hangs are handled via user-initiated reconnect/retry.
-      this.emit('firmware-progress', { percent: 30, stage: 'confirmErase', message: 'Confirm on device, then erasing current firmware...' })
+      progress({ percent: 30, stage: 'confirmErase', message: 'Confirm on device, then erasing current firmware...' })
       await this.wallet.firmwareErase()
 
-      this.emit('firmware-progress', { percent: 50, stage: 'uploadBootloader', message: 'Look at your KeepKey — confirm to upload the bootloader…' })
+      progress({ percent: 50, stage: 'uploadBootloader', message: 'Look at your KeepKey — confirm to upload the bootloader…' })
       await this.wallet.firmwareUpload(firmware)
 
-      this.emit('firmware-progress', { percent: 90, stage: 'bootloaderUploaded', message: 'Bootloader uploaded. Follow the instructions on your KeepKey.' })
+      progress({ percent: 90, stage: 'bootloaderUploaded', message: 'Bootloader uploaded. Follow the instructions on your KeepKey.' })
       this.updatePhase = 'rebooting'
       this.sawDetachSinceFlash = false
       this.clearWallet()
       this.emit('state-change', this.getDeviceState())
-      this.emit('firmware-progress', { percent: 100, stage: 'complete', message: 'Bootloader update complete' })
+      progress({ percent: 100, stage: 'complete', message: 'Bootloader update complete' })
       this.startRebootPoll()
     } catch (err: any) {
       this.updatePhase = 'idle'
       this.emit('state-change', this.getDeviceState())
-      this.emit('firmware-progress', {
+      progress({
         percent: 0,
         stage: 'failed', message: 'Bootloader update failed',
         error: extractErrorMessage(err),
@@ -2212,6 +2219,22 @@ export class EngineController extends EventEmitter {
       if (!this.wallet) throw new Error('No device connected')
       this.setupInProgress = true
       this.pinRequestCount = 0
+
+      // Firmware 7.14.2 aborts a recovery once the STORED auto-lock delay
+      // passes (10 min on a wiped device); RecoveryDevice's own delay is only
+      // written at the end. Store a long one first (one button press). Best
+      // effort on every firmware: a refusal or a "no" just recovers as before.
+      // Wiped devices only: on a set-up wallet RecoveryDevice is refused anyway
+      // and must not change its lock on the way.
+      if (sendAutoLock && this.cachedFeatures?.initialized === false) {
+        try {
+          await this.confirmDeviceSetup(() => this.wallet!.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS }), 'recoveryAutoLock')
+        } catch (err) {
+          if (isTransportTimeout(err)) { this.setupInProgress = false; throw err }
+          console.warn('[Engine] Recovery auto-lock not applied, recovering anyway:', extractErrorMessage(err))
+        }
+        if (!this.wallet) { this.setupInProgress = false; throw new Error('No device connected') }
+      }
     }
 
     try {
@@ -2861,6 +2884,7 @@ export class EngineController extends EventEmitter {
     willWipeDevice: boolean
     wipeReason?: WipeReason
     isBitcoinOnly: boolean
+    bootloaderTooOld: boolean
     imageKind: FirmwareImageKind
     embeddedBootloader?: EmbeddedBootloader
   } {
@@ -2964,6 +2988,7 @@ export class EngineController extends EventEmitter {
       willWipeDevice,
       wipeReason,
       isBitcoinOnly,
+      bootloaderTooOld: bootloaderTooOldForFirmware({ imageKind, firmwareVersion: detectedVersion, bootloaderVersion: deviceBootloaderVersion }),
       imageKind,
       // An official bootloader inside an updater that does not itself verify
       // could be a decoy copy; only a signed updater vouches for it.
@@ -3263,6 +3288,11 @@ export class EngineController extends EventEmitter {
     // guard here so any RPC caller can't brick the flow.
     if (this.cachedFeatures?.bootloaderMode !== true) {
       throw new Error('Device is not in bootloader mode. Unplug your KeepKey, hold the button, and plug it back in while holding to enter bootloader mode, then try again.')
+    }
+    // Firmware 7.x does not run on a 1.x bootloader. The dialog disables the
+    // button; refuse here too so no RPC caller can flash past it.
+    if (this.analyzeFirmware(data).bootloaderTooOld) {
+      throw new Error(`Bootloader ${this.getDeviceState().bootloaderVersion} is too old for this firmware. Update the bootloader first.`)
     }
     this.updatePhase = 'flashing'
     this.emit('state-change', this.getDeviceState())

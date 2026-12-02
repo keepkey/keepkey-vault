@@ -9,7 +9,9 @@
  *     refused before the approval window when it is already doomed;
  *   - a header that expires while the user approves is refused, not refreshed;
  *   - without a header, the Pioneer path is unchanged;
- *   - the signing gate, the bearer check and the operation whitelist are unchanged.
+ *   - the signing gate, the bearer check and the operation whitelist are unchanged;
+ *   - firmware older than 7.17.0 (no HiveSignOperations/HiveSignMessage) is
+ *     refused before the approval window.
  *
  * The wallet is in memory: nothing reaches a device and nothing is broadcast.
  */
@@ -55,15 +57,16 @@ beforeAll(() => {
 afterEach(() => { setSystemTime() })
 afterAll(() => { pioneer.stop(true); db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
 
-function fixture({ onApprove }: { onApprove?: () => void } = {}) {
+function fixture({ onApprove, fw = '7.17.0' }: { onApprove?: () => void; fw?: string } = {}) {
   pioneerHits = 0
   const state = { approvals: 0, signed: [] as { addressNList: number[]; chainId: string; serializedTx: Uint8Array }[] }
   const engine: any = Object.assign(new EventEmitter(), {
     isEmulator: false, isPassphraseWallet: false, isLocked: false,
-    getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.17.0', deviceId: 'hive-exact-header' }),
+    getDeviceState: () => ({ state: 'ready', firmwareVersion: fw, deviceId: 'hive-exact-header' }),
     getCachedFeaturesSnapshot: () => undefined,
     wallet: {
       hiveSignOperations: async (msg: any) => { state.signed.push(msg); return { signature: new Uint8Array(65).fill(0x1f) } },
+      hiveSignMessage: async (msg: any) => { state.signed.push(msg); return { signature: new Uint8Array(65).fill(0x1f), publicKey: new Uint8Array(33).fill(2) } },
     },
   })
   const auth: any = {
@@ -81,9 +84,9 @@ function fixture({ onApprove }: { onApprove?: () => void } = {}) {
     onSigningRequest: async () => { state.approvals++; onApprove?.(); return { approved: true } },
     onSigningDismissed: () => {},
   } as any, '127.0.0.1')
-  async function post(body: unknown, bearer = true) {
+  async function post(body: unknown, bearer = true, path = '/hive/sign-operations') {
     try {
-      const res = await fetch(`http://127.0.0.1:${server.port}/hive/sign-operations`, {
+      const res = await fetch(`http://127.0.0.1:${server.port}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...(bearer ? { Authorization: 'Bearer test' } : {}) },
         body: JSON.stringify(body),
@@ -218,5 +221,38 @@ describe('unchanged behavior', () => {
     const f = fixture()
     expect((await f.post({ operations: [VOTE], ref_block_num: 1 }, false)).status).toBe(401)
     expect(f.state.approvals).toBe(0)
+  })
+})
+
+describe('firmware gate', () => {
+  test.each(['7.15.0', '7.16.0', '7.16.9'])('operations on %s are refused before the approval window', async (fw) => {
+    const f = fixture({ fw })
+    const { status, data } = await f.post({ operations: [VOTE], ...header() })
+    expect(status).toBe(501)
+    expect(String(data.error)).toBe(`Hive operation signing requires firmware ≥ 7.17.0 (device has ${fw})`)
+    expect(f.state.approvals).toBe(0)
+    expect(f.state.signed).toHaveLength(0)
+  })
+
+  test('a message on 7.16.0 is refused before the approval window', async () => {
+    const f = fixture({ fw: '7.16.0' })
+    const { status, data } = await f.post({ message: 'login challenge' }, true, '/hive/sign-message')
+    expect(status).toBe(501)
+    expect(String(data.error)).toBe('Hive message signing requires firmware ≥ 7.17.0 (device has 7.16.0)')
+    expect(f.state.approvals).toBe(0)
+    expect(f.state.signed).toHaveLength(0)
+  })
+
+  test('a message on 7.17.0 reaches the approval window and the device', async () => {
+    const f = fixture()
+    const { status } = await f.post({ message: 'login challenge' }, true, '/hive/sign-message')
+    expect(status).toBe(200)
+    expect(f.state.approvals).toBe(1)
+    expect(f.state.signed).toHaveLength(1)
+  })
+
+  test('a bearer is still required on old firmware', async () => {
+    const f = fixture({ fw: '7.16.0' })
+    expect((await f.post({ operations: [VOTE] }, false)).status).toBe(401)
   })
 })

@@ -22,7 +22,8 @@
  */
 import { afterEach, describe, test, expect } from 'bun:test'
 import { buildCosmosTx, readCosmosBalance } from '../src/bun/txbuilder/cosmos'
-import { buildUtxoTx, estimateUtxoFee } from '../src/bun/txbuilder/utxo'
+import { buildUtxoTx, estimateUtxoFee, ZcashFundsLockedError } from '../src/bun/txbuilder/utxo'
+import { CHAINS } from '../src/shared/chains'
 import { isBalanceUnverified, selectBalanceEntry } from '../src/shared/balance-display-state'
 import { BtcAccountManager } from '../src/bun/btc-accounts'
 
@@ -334,5 +335,27 @@ describe('estimateUtxoFee', () => {
     } as any)
     expect(est).not.toBeNull()
     expect(est!.feeSat).toBeGreaterThan(0)
+  })
+})
+
+describe('estimateUtxoFee on Zcash (NEAR Intents MAX)', () => {
+  const ZCASH = CHAINS.find(c => c.id === 'zcash')!
+  const zec = (confirmations: number) => ({
+    ListUnspent: async () => ({ data: [{ txid: 'ab'.repeat(32), vout: 0, value: '2000000', confirmations, address: 't1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU', path: "m/44'/133'/0'/0/0", hex: '00' }] }),
+    GetFeeRateByNetwork: async () => ({ data: { slow: 1, average: 2, fast: 5 } }),
+    GetPubkeyInfo: async () => ({ data: [] }),
+  })
+  const params = { to: 't1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU', amount: '0.02', isMax: true, xpub: XPUB, accountPath: [0x80000000 + 44, 0x80000000 + 133, 0x80000000] } as any
+
+  test('still-confirming funds say so, instead of "cannot verify"', async () => {
+    const err = await estimateUtxoFee(zec(2) as any, ZCASH, params).catch((e: Error) => e)
+    expect(err).toBeInstanceOf(ZcashFundsLockedError)
+    expect((err as Error).message).toBe('Zcash funds are locked while confirming (2/10 blocks). Wait for 10 confirmations and try again.')
+  })
+
+  test('confirmed funds still estimate (control)', async () => {
+    const est = await estimateUtxoFee(zec(12) as any, ZCASH, params)
+    expect(est).not.toBeNull()
+    expect(est!.netSat).toBeGreaterThan(0)
   })
 })

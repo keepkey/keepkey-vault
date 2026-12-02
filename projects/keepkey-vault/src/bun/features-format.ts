@@ -12,6 +12,15 @@ export function formatFeatures(f: any): any {
     }
     return undefined
   }
+  // Firmware fills revision with the git commit as ASCII text (SCM_REVISION
+  // "@GIT_SHA1@"): show that text, not hex of its characters. A binary value
+  // stays hex, as do the hashes.
+  const decodeRevision = (x: any): string | undefined => {
+    const hex = decodeB64(x)
+    if (!hex) return hex
+    const text = Buffer.from(hex, 'hex').toString('latin1')
+    return /^[0-9a-fA-F]{40}$/.test(text) ? text.toLowerCase() : hex
+  }
 
   return {
     vendor: f.vendor,
@@ -25,7 +34,7 @@ export function formatFeatures(f: any): any {
     language: f.language,
     label: f.label,
     initialized: f.initialized,
-    revision: decodeB64(f.revision),
+    revision: decodeRevision(f.revision),
     bootloader_hash: decodeB64(f.bootloaderHash),
     imported: f.imported,
     pin_cached: f.pinCached,

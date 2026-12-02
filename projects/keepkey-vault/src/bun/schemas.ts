@@ -319,20 +319,32 @@ export const TronSignRequest = z.object({
   address_n: RawPath.optional(),
   addressNList: RawPath.optional(),
   raw_tx: z.string().min(1),
-  to_address: z.string().optional(),  // enables clear-sign on device
-  amount: z.string().optional(),      // amount in SUN — enables clear-sign on device
+  // Untrusted side channel: the card reads raw_tx, never these.
+  to_address: z.string().optional(),
+  amount: z.string().optional(),      // amount in SUN
 }).strip()
 
-/** POST /ton/sign-transaction — sign a raw TON transaction */
+/**
+ * POST /ton/sign-transaction — sign a TON v4R2 body-cell hash.
+ * raw_tx is the 32-byte hash (hex or base64) the device signs blind. With
+ * to_address, amount, seqno and expire_at (bounce, memo, workchain optional)
+ * Desktop rebuilds the body and checks it hashes to raw_tx: a match is shown
+ * as that transfer and the fields go to the device; a mismatch is refused.
+ */
 export const TonSignRequest = z.object({
   address_n: RawPath.optional(),
   addressNList: RawPath.optional(),
   raw_tx: z.string().min(1),
-  to_address: z.string().optional(),  // enables clear-sign on device
-  amount: z.string().optional(),      // amount in nanoTON — enables clear-sign on device
+  to_address: z.string().optional(),
+  amount: z.string().optional(),      // nanoTON, decimal
+  seqno: z.number().int().min(0).max(0xffffffff).optional(),
+  expire_at: z.number().int().min(0).max(0xffffffff).optional(),
+  bounce: z.boolean().optional(),
+  memo: z.string().optional(),
+  workchain: z.number().int().optional(),
 }).strip()
 
-/** POST /hive/sign-message — Keychain signBuffer: sign SHA256(message bytes) on-device (fw 7.15.0+) */
+/** POST /hive/sign-message — Keychain signBuffer: sign SHA256(message bytes) on-device (fw 7.17.0+) */
 export const HiveSignMessageRequest = z.object({
   /** SLIP-0048 path; defaults to posting role m/48'/13'/4'/0'/0' (dApp login) */
   address_n: RawPath.optional(),
@@ -342,7 +354,7 @@ export const HiveSignMessageRequest = z.object({
   is_text: z.boolean().optional(),
 }).strip()
 
-/** POST /hive/sign-operations — generic parsed-op signing over the device clear-sign op table (fw 7.15.0+) */
+/** POST /hive/sign-operations — generic parsed-op signing over the device clear-sign op table (fw 7.17.0+) */
 export const HiveSignOperationsRequest = z.object({
   /** SLIP-0048 path; role auto-selected from op tier when omitted */
   address_n: RawPath.optional(),

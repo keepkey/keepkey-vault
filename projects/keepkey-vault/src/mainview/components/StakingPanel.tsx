@@ -11,7 +11,9 @@ import { rpcRequest } from "../lib/rpc"
 import { useFiat } from "../lib/fiat-context"
 import { Z } from "../lib/z-index"
 import { describeSigningError } from "../lib/signing-errors"
-import { cancelDeviceSigning, signOnDevice } from "../lib/device-signing"
+import { describeBalanceError } from "../../shared/send-balance-errors"
+import { getNumberLocale } from '../lib/number-locale'
+import { cancelDeviceSigning, useDialogSigning } from "../lib/device-signing"
 
 interface StakingPanelProps {
 	chain: ChainDef
@@ -66,6 +68,7 @@ function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount
 	const [amount, setAmount] = useState("")
 	const [isMax, setIsMax] = useState(false)
 	const [memo, setMemo] = useState(t('defaultDelegationMemo'))
+	const signOnDevice = useDialogSigning(isOpen)
 	const [phase, setPhase] = useState<TxPhase>("input")
 	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
 	const [signedTx, setSignedTx] = useState<any>(null)
@@ -120,7 +123,7 @@ function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount
 			setBuildResult(result)
 			setPhase("built")
 		} catch (e: any) {
-			setError(e.message || t('failedToBuildDelegation'))
+			setError(describeBalanceError(e.message || '', t, getNumberLocale()) || e.message || t('failedToBuildDelegation'))
 		}
 		setLoading(false)
 	}, [canBuild, watchOnly, chain.id, validatorAddress, canonicalAmount, isMax, memo, t])
@@ -190,7 +193,7 @@ function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount
 	return (
 		<Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" onClick={onClose}>
 			<Box position="absolute" inset="0" bg="blackAlpha.700" />
-			<Box position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="xl" p="5" w="520px" maxW="92vw" onClick={(e) => e.stopPropagation()}>
+			<Box position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="xl" p="5" w="520px" maxW="92vw" maxH="88vh" overflowY="auto" onClick={(e) => e.stopPropagation()}>
 				<Text fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="3">{t('delegateTitle', { symbol: chain.symbol })}</Text>
 
 				{error && (
@@ -364,8 +367,8 @@ function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount
 							</HStack>
 							<HStack justify="space-between" mt="1">
 								<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
-								<Text fontSize="10px" fontFamily="mono" color="kk.textPrimary">
-									{validatorAddress.slice(0, 10)}...{validatorAddress.slice(-6)}
+								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
+									{validatorAddress}
 								</Text>
 							</HStack>
 						</Box>
@@ -484,6 +487,7 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 	const [selected, setSelected] = useState("")
 	const [amount, setAmount] = useState("")
 	const [memo, setMemo] = useState(t('defaultUndelegationMemo'))
+	const signOnDevice = useDialogSigning(isOpen)
 	const [phase, setPhase] = useState<TxPhase>("input")
 	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
 	const [signedTx, setSignedTx] = useState<any>(null)
@@ -532,7 +536,7 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 			setBuildResult(result)
 			setPhase("built")
 		} catch (e: any) {
-			setError(e.message || t('failedToBuildUndelegation'))
+			setError(describeBalanceError(e.message || '', t, getNumberLocale()) || e.message || t('failedToBuildUndelegation'))
 		}
 		setLoading(false)
 	}, [canBuild, watchOnly, chain.id, selectedPosition, selected, canonicalAmount, memo, t])
@@ -602,7 +606,7 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 	return (
 		<Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" onClick={onClose}>
 			<Box position="absolute" inset="0" bg="blackAlpha.700" />
-			<Box position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="xl" p="5" w="520px" maxW="92vw" onClick={(e) => e.stopPropagation()}>
+			<Box position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="xl" p="5" w="520px" maxW="92vw" maxH="88vh" overflowY="auto" onClick={(e) => e.stopPropagation()}>
 				<Text fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="3">{t('undelegateTitle', { symbol: chain.symbol })}</Text>
 
 				{error && (
@@ -704,8 +708,8 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 							{selectedPosition && (
 								<HStack justify="space-between" mt="1">
 									<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
-									<Text fontSize="10px" fontFamily="mono" color="kk.textPrimary">
-										{(selectedPosition.validatorAddress || '').slice(0, 10)}...{(selectedPosition.validatorAddress || '').slice(-6)}
+									<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
+										{selectedPosition.validatorAddress || ''}
 									</Text>
 								</HStack>
 							)}

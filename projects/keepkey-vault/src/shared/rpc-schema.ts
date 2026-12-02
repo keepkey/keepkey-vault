@@ -1,4 +1,5 @@
 import type { SyncProgress } from './sync-progress'
+import type { NftView } from './nfts'
 import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBuild } from './types'
 import type { MultisigPolicyPreview,MultisigCosignerExport,BtcPsbtSigned } from "./multisig-policy"
 import type { PasswordBankView } from './password-bank'
@@ -170,6 +171,10 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       hiveGetRoleKeys: { params: { accountIndex?: number }; response: { owner: string; active: string; posting: string; memo: string } }
       hiveGetAccount: { params: { pubkey: string }; response: { success?: boolean; noAccount?: boolean; account?: { name: string; hive: string; hbd: string; hp?: string; rcPercent?: number } } }
       hiveUsernameAvailable: { params: { name: string }; response: { success: boolean; available: boolean; reason?: string } }
+      // Self-serve onboarding (KEEPKEY-187/188): read-only, via api.keepkey.info.
+      hiveLookupAccount: { params: { name: string }; response: { found: boolean; account?: import('./hive-onboarding').HiveAccountAuthorities } }
+      hiveAccountCreationFee: { params: undefined; response: { fee: string } }
+      hiveShowRoleKey: { params: { role: 'owner' | 'active' | 'posting' | 'memo'; accountIndex?: number }; response: { publicKey: string } }
       hiveCreateAccount: { params: { username: string; accountIndex?: number }; response: { status: number; success?: boolean; txid?: string; username?: string; error?: string; retryAfter?: number } }
       hiveSignTx: { params: any; response: any }
 
@@ -269,6 +274,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
 
       // ── Token visibility (spam filter) ──────────────────────────────────
       setTokenVisibility: { params: { caip: string; status: TokenVisibilityStatus }; response: void }
+      /** The user's name for a token (shown in place of its symbol); empty removes it. */
+      setTokenName: { params: { caip: string; symbol: string }; response: void }
       removeTokenVisibility: { params: { caip: string }; response: void }
       getTokenVisibilityMap: { params: void; response: Record<string, TokenVisibilityStatus> }
 
@@ -322,8 +329,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       zcashDisplayAddress: { params: { account?: number }; response: { address: string } }
 
       // ── Pairing & Signing approval ───────────────────────────────────
-      approvePairing: { params: void; response: { apiKey: string } }
-      rejectPairing: { params: void; response: void }
+      approvePairing: { params: { requestId: string }; response: { apiKey: string } }
+      rejectPairing: { params: { requestId: string }; response: void }
       approveSigningRequest: { params: { id: string; allowBlindSigning?: boolean }; response: void }
       rejectSigningRequest: { params: { id: string }; response: void }
       /** Emulator test tape only: the text the approval card rendered. */
@@ -367,11 +374,12 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       passwordBankLock: { params: void; response: PasswordBankView }
       passwordBankGenerate: { params: { count: number; ttlMinutes: number }; response: PasswordBankView }
       passwordBankAssign: { params: { origin: string; account: string; reviewDays: number }; response: PasswordBankView }
-      passwordBankRehydrate: { params: { id: string; pending?: boolean; ttlMinutes: number }; response: PasswordBankView }
-      passwordBankReveal: { params: { id: string; pending?: boolean }; response: { password: string; expiresAt: number } }
-      passwordBankCopy: { params: { id: string; pending?: boolean }; response: void }
-      passwordBankRotate: { params: { id: string; action: 'prepare' | 'submitted' | 'verify' | 'cancel'; confirmed?: boolean }; response: PasswordBankView }
+      passwordBankRehydrate: { params: { id: string; ttlMinutes: number }; response: PasswordBankView }
+      passwordBankReveal: { params: { id: string }; response: { password: string; expiresAt: number } }
+      passwordBankCopy: { params: { id: string }; response: void }
+      passwordBankChange: { params: { id: string }; response: PasswordBankView }
       passwordBankImport: { params: { json: string }; response: PasswordBankView }
+      passwordBankSaveBackup: { params: void; response: { filePath: string } }
       markPassphraseIntroShown: { params: void; response: AppSettings }
       markBtcOnboardingShown: { params: void; response: AppSettings }
       setDisabledNetworks: { params: { chainIds: string[] }; response: AppSettings }
@@ -381,7 +389,6 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       setNumberLocale: { params: { locale: string }; response: AppSettings }
       setAppLanguage: { params: { language: string }; response: AppSettings }
       setBtcMultisigEnabled: { params: { enabled: boolean }; response: AppSettings }
-      setWalletConnectEnabled: { params: { enabled: boolean }; response: AppSettings }
       setOfflineMode: { params: { enabled: boolean }; response: AppSettings }
       setBtcNode: { params: { enabled: boolean; type: 'blockbook' | 'core'; url: string; rpcUser?: string; rpcPass?: string }; response: AppSettings }
       testBtcNode: { params: { type: 'blockbook' | 'core'; url: string; rpcUser?: string; rpcPass?: string }; response: { ok: boolean; error?: string; chain?: string; blocks?: number; pruned?: boolean; txindex?: boolean; inSync?: boolean; detectedType?: 'blockbook' | 'core' } }
@@ -431,8 +438,10 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       executeSwap: { params: ExecuteSwapParams; response: SwapResult }
       /** Build the unsigned swap tx(s) without signing — used to surface the
        *  hdwallet payload on the Confirm Quote screen for auditing. Returns
-       *  `approveTx` only when an ERC-20 allowance bump is required. */
+       *  `approveTx` only when an ERC-20 allowance bump is required, and
+       *  `resetApproveTx` (approve 0, signed first) when a smaller allowance is left over. */
       previewSwapBuild: { params: ExecuteSwapParams; response: {
+        resetApproveTx?: any
         approveTx?: any
         unsignedTx: any
         allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }
@@ -500,6 +509,12 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       clearRecentActivity: { params: void; response: void }
 
       // ── Balance cache (instant portfolio) ─────────────────────────────
+      // NFTs (KEEPKEY-215): getNfts reads the DB only; scanNfts is the user's "Scan for NFTs".
+      getNfts: { params: { chainId: string }; response: NftView }
+      scanNfts: { params: { chainId: string; force?: boolean }; response: NftView }
+      getNftImage: { params: { imageId: string }; response: { dataUrl: string } }
+      addNft: { params: { chainId: string; id: string; name?: string; imageUrl?: string }; response: NftView }
+      removeNft: { params: { chainId: string; id: string }; response: NftView }
       getCachedBalances: { params: void; response: { balances: ChainBalance[]; updatedAt: number; staleReasons?: string[] } | null }
 
       // ── Watch-only mode ──────────────────────────────────────────────
@@ -612,7 +627,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       applyUpdate: { params: void; response: void }
       getUpdateInfo: { params: void; response: UpdateInfo | null }
       getAppVersion: { params: void; response: { version: string; channel: string } }
-      pingPioneer: { params: void; response: { online: boolean } }
+      pingPioneer: { params: void; response: { online: boolean; host?: string; networkUp?: boolean } }
       // ── REST API UI-active gate ────────────────────────────────
       // Frontend signals whether the Vault UI window is open so the REST API
       // (port 1646) won't serve pubkeys/addresses to 3rd-party apps unless
@@ -701,7 +716,9 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
        *  swap-broadcast. Without this signal the UI shows "Approving token…
        *  1/2 Waiting on KeepKey" for the entire flow including the swap step.
        *  Stages match the SwapSubStage type in src/bun/swap.ts. */
-      'swap-substage': { stage: 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-broadcasting' }
+      'swap-substage': { stage: 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-broadcasting'
+        /** At approve-signing / swap-signing: the EVM transaction the device signs now. */
+        tx?: { chainId: number; to?: string; value?: string; data?: string; gasLimit?: string; gasPrice?: string; maxFeePerGas?: string; clearSign: boolean } }
       /** REST → SwapDialog command. Lets external clients drive the dialog
        *  the same way a user click would: open it, set a field, request a
        *  re-quote, or close it. Signing/broadcast are NEVER triggered this

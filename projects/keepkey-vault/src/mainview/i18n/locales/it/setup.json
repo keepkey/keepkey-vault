@@ -160,6 +160,7 @@
 		"recoveringWallet": "Recupero portafoglio...",
 		"followPromptsCreate": "Segui le istruzioni sullo schermo del tuo KeepKey. Annota le parole seed con attenzione — sono il tuo backup.",
 		"followPromptsRecover": "Segui le istruzioni sullo schermo del tuo KeepKey. Inserisci la tua frase seed di recupero usando il dispositivo.",
+		"recoverAutoLockNote": "Prima il tuo KeepKey chiede di cambiare il tempo di blocco automatico. Confermalo, così il dispositivo resta attivo mentre inserisci tutte le parole.",
 		"followPrompts": "Segui le istruzioni sullo schermo del tuo KeepKey.",
 		"lookAtDevice": "Guarda il tuo dispositivo KeepKey e segui le istruzioni sullo schermo.",
 		"failedToCreate": "Creazione portafoglio fallita",

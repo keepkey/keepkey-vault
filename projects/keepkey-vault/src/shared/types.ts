@@ -719,6 +719,8 @@ export interface FirmwareAnalysis {
   /** Why the flash erases the wallet, when willWipeDevice. */
   wipeReason?: import('./flash-wipe').WipeReason
   isBitcoinOnly: boolean   // btc-only firmware variant, detected from the embedded KeepKeyBTC/EmulatorBTC string
+  /** Firmware 7.x on a bootloader older than 2.0: blocked until the bootloader is updated (shared/bootloader-compat). */
+  bootloaderTooOld?: boolean
   /** firmware | bootloader-updater (rewrites the bootloader) | raw-bootloader / unknown (never flashable here) */
   imageKind: 'firmware' | 'bootloader-updater' | 'raw-bootloader' | 'unknown'
   /** The bootloader a bootloader-updater installs, or a raw bootloader image. */
@@ -740,6 +742,10 @@ export interface TokenBalance {
   type?: string            // [DB] TEXT — "native" | "token" | "unknown"
   pendingBalance?: string  // shielded ZEC only: maturing or not yet scanned; in balanceUsd, not spendable
   dataSource?: string      // data origin: "zapper" | "blockbook" | "cache"
+  /** Thin-market token: a pool's indicative price, shown with an illiquid mark, never in totals (balanceUsd stays 0). */
+  illiquid?: boolean
+  indicativePriceUsd?: number
+  indicativeValueUsd?: number
 }
 
 export interface ChainBalance {
@@ -814,6 +820,10 @@ export interface DefiPosition {
   type?: string             // tokenType (e.g. "contract-position", "app-token")
   metaType?: string | null  // position meta (e.g. "supplied", "borrowed", "claimable", "staked")
   balance?: string          // human-readable underlying amount
+  /** Holds a thin-market token the provider can't price: an indicative value shown with an
+   *  "illiquid" mark, never counted (balanceUsd stays 0). */
+  illiquid?: boolean
+  indicativeValueUsd?: number
 }
 
 export interface BuildTxParams {
@@ -1096,6 +1106,12 @@ export interface PairingRequestInfo {
   name: string
   url: string
   imageUrl: string
+  /** Request Origin seen by the server ('' = none sent, a local app). */
+  origin: string
+  /** An MCP OAuth sign-in from a local app (its browser opened /oauth/authorize). */
+  oauth?: boolean
+  /** Names this request; Connect/Decline send it back so they act only on what was shown. */
+  requestId: string
 }
 
 export interface PairedAppInfo {
@@ -1106,8 +1122,10 @@ export interface PairedAppInfo {
   addedOn: number
   /** Stable per-install id sent by the client; preferred identity for dedup. */
   clientId?: string
-  /** Last successful auth — drives LRU eviction + sliding TTL. */
+  /** Last successful auth (display only; keys never expire). */
   lastUsedOn?: number
+  /** Request Origin at pair time ('' = none, a local app); undefined = paired before origins were stored. */
+  origin?: string
 }
 
 export interface EIP712DecodedField {
@@ -1297,6 +1315,10 @@ export interface SigningRequestInfo {
   deviceReview?: { emulator: boolean; deviceId?: string }
   method: string
   appName: string
+  /** True when the request came with a valid pairing token (REST). Unset when the source can't vouch for it. */
+  appPaired?: boolean
+  /** Origin stored when the app paired ('' = local app, undefined = unknown). appName is self-declared. */
+  appOrigin?: string
   chain?: string
   from?: string
   to?: string
@@ -1325,6 +1347,8 @@ export interface SigningRequestInfo {
   /** The device shows tronCall from its own parse (7.17+: an approve of a
    *  table token, staking, votes), so no AdvancedMode. */
   tronCallShown?: boolean
+  /** TON: the comment of a transfer this computer matched to raw_tx. */
+  tonMemo?: string
   /**
    * Populated when a Solana transaction was received but clear-sign decoding
    * failed (malformed wire layout, unsupported message version, RPC outage,
@@ -1663,7 +1687,6 @@ export interface AppSettings {
   numberLocale: string           // number formatting locale (default 'en-US')
   btcMultisigEnabled: boolean    // runtime feature flag: Bitcoin multisig co-signing (default OFF)
   walletConnectEnabled: boolean   // WalletConnect connection preference (default ON)
-  moneroAvailable?: boolean      // optional compatibility field; build contains a runnable sidecar
   moneroEnabled: boolean         // experimental XMR sidecar and wallet surface (default OFF)
   moneroDaemonUrl: string        // public HTTPS Monero daemon, or loopback local daemon
   moneroNodeMode?: 'local' | 'remote'
@@ -2147,6 +2170,12 @@ export interface SwapAsset {
   contractAddress?: string // for ERC-20 tokens
 }
 
+/** A Solana deposit step from Relay's /quote body, as Relay ships it. */
+export interface RelaySolanaDeposit {
+  instructions: Array<{ programId: string; keys: Array<{ pubkey: string }>; data: string }>
+  addressLookupTableAddresses: string[]
+}
+
 /** Pre-built EVM transaction from relay/bridge integrations (no memo needed) */
 export interface RelayTxParams {
   to: string
@@ -2277,6 +2306,9 @@ export interface SwapQuote {
     /** Relay's own source transaction. Its deposit id can differ from the
      * status API requestId; bind the complete transaction instead. */
     deposit?: Pick<RelayTxParams, 'to' | 'data' | 'value' | 'chainId'> | null
+    /** Relay's own Solana deposit: the instructions the signed transaction
+     * must compile, and the lookup tables it may load accounts from. */
+    solanaDeposit?: RelaySolanaDeposit | null
   }
   /** Relay routes: the order's payout address, checked equal to the entered recipient. */
   relayOrderRecipient?: string
@@ -2656,6 +2688,7 @@ export interface SwapUiState {
    *  populated for ERC-20 source swaps so the UI can show "approval needed"
    *  vs "✓ already approved" without ambiguity. */
   previewBuild: {
+    resetApproveTx?: any
     approveTx?: any
     unsignedTx: any
     allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }

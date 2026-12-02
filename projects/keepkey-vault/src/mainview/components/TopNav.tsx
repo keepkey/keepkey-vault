@@ -40,6 +40,8 @@ interface TopNavProps {
 	isBitcoinOnly?: boolean
 	/** Offline (airplane) mode or OS reports no network — show OFFLINE badge. */
 	offline?: boolean
+	/** The API host when the network is up but that server does not answer. */
+	unreachableServer?: string
 	/** Wallet picker plumbing — see WalletSelector. Optional so SplashNav and
 	 *  any caller that doesn't want a picker can omit them. */
 	connectedDeviceId?: string | null
@@ -169,6 +171,7 @@ export function TopNav({
 	passphraseActive,
 	isBitcoinOnly,
 	offline,
+	unreachableServer,
 	connectedDeviceId,
 	watchingDeviceId,
 	onWatchWallet,
@@ -346,7 +349,9 @@ export function TopNav({
 							</Flex>
 						)}
 						{offline && (
-							<Flex align="center" gap="0.5" bg="rgba(224,140,123,0.12)" px="1.5" py="0.5" borderRadius="sm" color="var(--rose)" title={t("offlineHint", { defaultValue: "No network — Vault is offline. Device, addresses, and signing still work." })}>
+							<Flex align="center" gap="0.5" bg="rgba(224,140,123,0.12)" px="1.5" py="0.5" borderRadius="sm" color="var(--rose)" title={unreachableServer
+								? t("offlineBannerServer", { host: unreachableServer, defaultValue: "{{host}} is not responding — your internet connection works. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })
+								: t("offlineHint", { defaultValue: "No network — Vault is offline. Device, addresses, and signing still work." })}>
 								<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
 									<line x1="2" y1="2" x2="22" y2="22" />
 									<path d="M8.5 16.5a5 5 0 0 1 7 0" />

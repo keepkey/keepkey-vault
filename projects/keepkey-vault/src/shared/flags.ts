@@ -50,6 +50,26 @@ export const isBitcoinOnlyVariant = (variant?: string): boolean =>
  */
 export const DEFAULT_AUTO_LOCK_MS = 3_600_000 // 1 hour
 
+/**
+ * Monero (XMR), hard off. While false: no Settings toggle, the sidecar never
+ * starts, the XMR row never shows, and a saved "on" from an earlier build is
+ * ignored. Even when true, it needs firmware with the monero-signing
+ * capability (supportsMoneroSigning). Flip to true to ship XMR.
+ */
+export const MONERO_FEATURE = false
+
+/**
+ * Auto-lock applied to the device just before a seed recovery.
+ *
+ * Firmware 7.14.2 auto-locks away from the home screen too, and a typed letter
+ * does not reset its idle timer, so a cipher recovery is silently aborted when
+ * the stored delay runs out (10 min on a wiped device). The delay sent inside
+ * RecoveryDevice is only written when the recovery completes, so it cannot
+ * help. Sending ApplySettings first does; the recovery then commits
+ * DEFAULT_AUTO_LOCK_MS as usual.
+ */
+export const RECOVERY_AUTO_LOCK_MS = 7_200_000 // 2 hours
+
 /** Choices offered in Settings → Security. Firmware minimum is 30s. */
 export const AUTO_LOCK_CHOICES: ReadonlyArray<{ ms: number; labelKey: string }> = [
 	{ ms: 60_000, labelKey: '1 minute' },

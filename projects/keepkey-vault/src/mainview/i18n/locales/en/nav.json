@@ -38,6 +38,7 @@
 	"importWatchOnlyHint": "Electrum wallet file or xpub / ypub / zpub",
 	"offlineBannerAirplane": "Offline mode on — no network. Device, addresses, receiving & PSBT signing (drop a PSBT here) work; balances, history & sending are paused.",
 	"offlineBannerNoNet": "No network — Vault is offline. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused.",
+	"offlineBannerServer": "{{host}} is not responding — your internet connection works. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused.",
 	"offlineHint": "No network — Vault is offline. Device, addresses, and signing still work.",
 	"offline": "Offline",
 	"deviceErrorInUse": "Another app is using your KeepKey",

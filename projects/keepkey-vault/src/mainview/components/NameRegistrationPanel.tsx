@@ -8,7 +8,9 @@ import type { BuildTxResult, BroadcastResult, NameInfo, NameQuote } from "../../
 import { rpcRequest } from "../lib/rpc"
 import { Z } from "../lib/z-index"
 import { describeSigningError } from "../lib/signing-errors"
-import { cancelDeviceSigning, signOnDevice } from "../lib/device-signing"
+import { describeBalanceError } from "../../shared/send-balance-errors"
+import { getNumberLocale } from '../lib/number-locale'
+import { cancelDeviceSigning, useDialogSigning } from "../lib/device-signing"
 
 interface NameRegistrationPanelProps {
 	chain: ChainDef
@@ -55,6 +57,7 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 	const [quote, setQuote] = useState<NameQuote | null>(null)
 	const [quoteError, setQuoteError] = useState<string | null>(null)
 
+	const signOnDevice = useDialogSigning()
 	const [phase, setPhase] = useState<TxPhase>("input")
 	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
 	const [signedTx, setSignedTx] = useState<any>(null)
@@ -137,7 +140,7 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 			setBuildResult(result)
 			setPhase("built")
 		} catch (e: any) {
-			setError(e?.message || t("failedToBuild"))
+			setError(describeBalanceError(e?.message || '', t, getNumberLocale()) || e?.message || t("failedToBuild"))
 		}
 		setLoading(false)
 	}, [canBuild, chain.id, name, years, t])

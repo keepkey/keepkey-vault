@@ -8,7 +8,9 @@ import { CHAINS } from '../shared/chains'
 import type { ChainDef } from '../shared/chains'
 import { thorMemoMinimum } from '../shared/swap-risk'
 import { parseCaip } from '../shared/swap-discovery'
-import type { SwapAsset, SwapQuote, RelayTxParams } from '../shared/types'
+import type { SwapAsset, SwapQuote, RelayTxParams, RelaySolanaDeposit } from '../shared/types'
+import bs58 from 'bs58'
+import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
 import { COIN_MAP_LONG } from '@pioneer-platform/pioneer-coins'
 import { parseSwapFeeDisclosure } from './swap-fees'
 import { isPlainSwapDeposit, ZCASH_SWAP_MEMO_UNSUPPORTED } from '../shared/swap-deposit-routing'
@@ -540,15 +542,29 @@ function parseSingleQuote(
     .flatMap((step: any) => Array.isArray(step.items) ? step.items : [])
     .map((item: any) => item?.data)
     .filter((data: any) => typeof data?.to === 'string' && typeof data?.data === 'string') : []
+  // A Solana source ships instructions instead of calldata (Audit v9 V9-4).
+  const relaySolanaDeposits = Array.isArray(raw.steps) ? raw.steps
+    .filter((step: any) => !['approve', 'approval'].includes(String(step.id).toLowerCase()))
+    .flatMap((step: any) => Array.isArray(step.items) ? step.items : [])
+    .map((item: any) => item?.data)
+    .filter((data: any) => Array.isArray(data?.instructions)) : []
   const relayOrder = /^relay$/i.test(String(integration ?? '')) ? {
     requestId: typeof raw.requestId === 'string' ? raw.requestId : typeof quote.relayRequestId === 'string' ? quote.relayRequestId : undefined,
     recipient: typeof raw.details?.recipient === 'string' ? raw.details.recipient : undefined,
     // undefined is the legacy shape with no transaction body. A present but
     // ambiguous body must fail closed, even if its tracking id happens to match.
-    ...(raw.steps === undefined ? {} : { deposit: relayDeposits.length === 1 ? {
-      to: relayDeposits[0].to, data: relayDeposits[0].data,
-      value: relayDeposits[0].value, chainId: relayDeposits[0].chainId,
-    } : null }),
+    // An EVM source signs Relay's calldata; a Solana source compiles Relay's instructions.
+    ...(raw.steps === undefined ? {}
+      : params.fromCaip.startsWith('eip155:') ? { deposit: relayDeposits.length === 1 ? {
+        to: relayDeposits[0].to, data: relayDeposits[0].data,
+        value: relayDeposits[0].value, chainId: relayDeposits[0].chainId,
+      } : null }
+      : params.fromCaip.startsWith('solana:') ? { solanaDeposit: relaySolanaDeposits.length === 1 ? {
+        instructions: relaySolanaDeposits[0].instructions,
+        addressLookupTableAddresses: Array.isArray(relaySolanaDeposits[0].addressLookupTableAddresses)
+          ? relaySolanaDeposits[0].addressLookupTableAddresses : [],
+      } : null }
+      : {}),
   } : undefined
 
   const nearIntentsTracking = swapper === 'NEAR Intents' ? {
@@ -803,6 +819,41 @@ export function nearIntentsDepositFindings(
 }
 
 /**
+ * Whether a Solana wire transaction compiles exactly Relay's deposit
+ * instructions (Audit v9 V9-4): same programs, data and accounts, in order.
+ * Pioneer compiles them with every account inline; its fallback for large
+ * routes loads some from lookup tables, which only the tables Relay named
+ * may supply. Anything unreadable does not match.
+ */
+export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null | undefined, serializedTx: string | undefined): boolean {
+  if (!deposit || !Array.isArray(deposit.instructions) || deposit.instructions.length === 0 || !serializedTx) return false
+  try {
+    const wire = Uint8Array.from(Buffer.from(serializedTx, 'base64'))
+    const message = parseSolanaMessage(solanaMessageSlice(wire, parseSolanaTx(wire)))
+    const keys = message.staticAccounts.map(key => bs58.encode(key))
+    const tables = new Set(deposit.addressLookupTableAddresses ?? [])
+    if (!message.altEntries.every(entry => tables.has(bs58.encode(entry.accountKey)))) return false
+    const loaded = message.altEntries.reduce((n, entry) => n + entry.writableIndices.length + entry.readonlyIndices.length, 0)
+    if (message.instructions.length !== deposit.instructions.length) return false
+    return message.instructions.every((ix, i) => {
+      const want = deposit.instructions[i]
+      // Same encoding rule as Pioneer: hex when every character is hex, else base64.
+      const wantData = typeof want?.data !== 'string' || want.data === '' ? Buffer.alloc(0)
+        : /^[0-9a-fA-F]+$/.test(want.data) ? Buffer.from(want.data, 'hex') : Buffer.from(want.data, 'base64')
+      const wantKeys: Array<{ pubkey: string }> = (want as any)?.keys ?? (want as any)?.accounts ?? []
+      return keys[ix.programIdIndex] === want?.programId
+        && Buffer.from(ix.data).toString('hex') === wantData.toString('hex')
+        && ix.accountIndices.length === wantKeys.length
+        && ix.accountIndices.every((index, j) => index < keys.length
+          ? keys[index] === wantKeys[j]?.pubkey
+          : index < keys.length + loaded)
+    })
+  } catch {
+    return false
+  }
+}
+
+/**
  * A Relay order must pay the recipient the user entered (audit v4 H1). Relay's
  * public API has no pre-deposit lookup of an order's recipient (requests/v2 is
  * empty until the deposit lands; v3 needs an API key), so the source is Relay's
@@ -818,10 +869,12 @@ export function assertRelayOrderRecipient(quote: SwapQuote, recipient: string, d
     try {
       matches = !!deposit && !!tx && sameAddress(deposit.to, tx.to, { id: 'evm', chainFamily: 'evm' })
         && typeof deposit.data === 'string' && deposit.data.toLowerCase() === tx.data.toLowerCase()
-        && Number.isSafeInteger(deposit.chainId) && deposit.chainId === tx.chainId
+        && Number.isSafeInteger(Number(deposit.chainId)) && Number(deposit.chainId) === Number(tx.chainId)
         && typeof deposit.value === 'string' && /^(?:\d+|0x[0-9a-f]+)$/i.test(deposit.value)
         && BigInt(deposit.value) === BigInt(tx.value)
     } catch { matches = false }
+  } else if (order?.solanaDeposit !== undefined) {
+    matches = relaySolanaTxMatchesDeposit(order.solanaDeposit, quote.relayTx?.serializedTx)
   } else if (funded) {
     // Older quote bodies did use the same bytes32 for tracking and deposits.
     matches = funded === order?.requestId?.toLowerCase()

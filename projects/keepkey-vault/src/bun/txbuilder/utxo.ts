@@ -373,10 +373,106 @@ async function fetchUtxosForXpub(
   return utxos
 }
 
+// coinselect sizes every input as P2PKH and every output as 25 bytes unless
+// told otherwise. Script bytes beyond its 41-byte input base, in vbytes.
+const INPUT_SCRIPT_VBYTES: Record<string, number> = { p2pkh: 107, 'p2sh-p2wpkh': 50, p2wpkh: 27, p2tr: 17 }
+
+// coinselect sizes the change it adds as P2PKH (25 script bytes). A P2TR change
+// script is 34 bytes; the others are smaller, and overpaying them is harmless.
+const P2TR_CHANGE_EXTRA_VBYTES = 34 - 25
+
+/** coinselect / coinselect-split with real input and output sizes, counting the
+ * OP_RETURN memo output (removed again from the result: it is added at build).
+ * changeScriptType is the account's own script type, which its change pays to. */
+export function selectUtxoCoins(utxos: any[], to: string, satoshis: number, feeRate: number, isMax: boolean, memo?: string, changeScriptType?: string) {
+  const original = new Map<any, any>()
+  const inputs = utxos.map(u => {
+    const sized = { ...u, script: { length: INPUT_SCRIPT_VBYTES[u.scriptType] ?? 107 } }
+    original.set(sized, u)
+    return sized
+  })
+  const spk = addressToScriptPubKeyHex(to)
+  const spend: any = isMax ? { address: to } : { address: to, value: satoshis }
+  if (spk) spend.script = { length: spk.length / 2 }
+  const outputs: any[] = [spend]
+  const memoBytes = memo?.trim() ? Buffer.byteLength(memo.trim(), 'utf8') : 0
+  if (memoBytes) outputs.push({ value: 0, opReturn: true, script: { length: 1 + (memoBytes <= 75 ? 1 : memoBytes <= 255 ? 2 : 3) + memoBytes } })
+  const result: any = isMax ? coinSelectSplit(inputs, outputs, feeRate) : coinSelect(inputs, outputs, feeRate)
+  if (result?.outputs) result.outputs = result.outputs.filter((o: any) => !o.opReturn).map(({ script: _script, ...o }: any) => o)
+  if (result?.inputs) result.inputs = result.inputs.map((i: any) => original.get(i) ?? i)
+  // coinselect only adds change above 148 × rate, so it always covers the 9 vB.
+  const change = result?.outputs?.find((o: any) => !o.address)
+  if (change && changeScriptType === 'p2tr') {
+    change.value -= P2TR_CHANGE_EXTRA_VBYTES * feeRate
+    result.fee += P2TR_CHANGE_EXTRA_VBYTES * feeRate
+  }
+  return result
+}
+
+// DOGE consensus: 1 DOGE minimum fee; change under 0.01 DOGE is dust.
+const DOGE_MIN_FEE = 100000000
+const DOGE_DUST = 1000000
+
+/** Raise a DOGE fee to the 1-DOGE minimum (mutates outputs, returns the fee).
+ * Change pays first. The spend output pays only when canReduceSpend (MAX); an
+ * exact amount, a swap deposit included, is never cut. */
+export function enforceDogeMinFee(outputs: any[], fee: number, canReduceSpend: boolean): number {
+  if (fee >= DOGE_MIN_FEE) return fee
+  const increase = DOGE_MIN_FEE - fee
+  const changeIdx = outputs.findIndex((o: any) => !o.address)
+  if (changeIdx >= 0 && outputs[changeIdx].value >= increase) {
+    outputs[changeIdx].value -= increase
+    if (outputs[changeIdx].value >= DOGE_DUST) return DOGE_MIN_FEE
+    const dust = outputs[changeIdx].value
+    outputs.splice(changeIdx, 1)
+    return DOGE_MIN_FEE + dust
+  }
+  const spendIdx = outputs.findIndex((o: any) => o.address)
+  if (canReduceSpend && spendIdx >= 0 && outputs[spendIdx].value > increase + DOGE_DUST) {
+    outputs[spendIdx].value -= increase
+    return DOGE_MIN_FEE
+  }
+  throw new Error(balanceErrorMessage('dogeMinimumFee'))
+}
+
+/** DOGE coin selection that pays the 1-DOGE minimum fee. When an exact amount's
+ * change cannot pay it, select again with the minimum added to the target and
+ * return that headroom as change, so the spend output stays exactly the amount
+ * (a swap router refunds a short deposit). Shared by build and estimate. */
+export function selectDogeCoins(utxos: any[], to: string, satoshis: number, feeRate: number, isMax: boolean, memo?: string) {
+  const result = selectUtxoCoins(utxos, to, satoshis, feeRate, isMax, memo)
+  if (!result?.inputs) return result
+  try {
+    result.fee = enforceDogeMinFee(result.outputs, result.fee, isMax)
+    return result
+  } catch (e) {
+    if (isMax) throw e
+  }
+  const wider = selectUtxoCoins(utxos, to, satoshis + DOGE_MIN_FEE, feeRate, false, memo)
+  if (!wider?.inputs) throw new Error(balanceErrorMessage('dogeMinimumFee'))
+  wider.outputs.find((o: any) => o.address).value = satoshis
+  const change = wider.outputs.find((o: any) => !o.address)
+  if (change) change.value += DOGE_MIN_FEE
+  else wider.outputs.push({ value: DOGE_MIN_FEE })
+  wider.fee = enforceDogeMinFee(wider.outputs, wider.fee, false)
+  return wider
+}
+
 /** Estimate the miner fee for a UTXO send without building the full tx.
  *  Runs steps 1-3 of buildUtxoTx (fetch UTXOs + fee rate + coin selection) and
  *  returns the fee in satoshis and the net spendable amount. Returns null on any
  *  error so callers can safely degrade to no-estimate. */
+/** Every spendable-looking ZEC output is still confirming. The build and the
+ *  MAX estimate must tell the user the same thing: wait, nothing is missing. */
+export class ZcashFundsLockedError extends Error {}
+function zcashLockedError(maturity: { nextUnlockConfirmations: number | null }): ZcashFundsLockedError {
+  return new ZcashFundsLockedError(
+    `Zcash funds are locked while confirming ` +
+    `(${maturity.nextUnlockConfirmations ?? 0}/${ZCASH_MIN_CONFIRMATIONS} blocks). ` +
+    `Wait for ${ZCASH_MIN_CONFIRMATIONS} confirmations and try again.`,
+  )
+}
+
 export async function estimateUtxoFee(
   pioneer: any,
   chain: ChainDef,
@@ -403,7 +499,12 @@ export async function estimateUtxoFee(
     }
     // Quote against the same set buildUtxoTx will actually spend, or the
     // estimate covers immature outputs the build then refuses.
-    if (chain.id === 'zcash') utxos = filterSpendableZcashUtxos(utxos, await zcashTipHeight())
+    if (chain.id === 'zcash') {
+      const tip = await zcashTipHeight()
+      const maturity = summarizeZcashMaturity(utxos, tip)
+      utxos = filterSpendableZcashUtxos(utxos, tip)
+      if (!utxos.length && maturity.lockedCount > 0) throw zcashLockedError(maturity)
+    }
     if (!utxos.length) return null
 
     const feeRates = await resolveFeeRates(pioneer, chain)
@@ -414,9 +515,9 @@ export async function estimateUtxoFee(
     const satoshis = parseDecimalToInt(params.amount, chain.decimals)
     const result = chain.id === 'zcash'
       ? selectZcashCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo)
-      : isMax
-      ? coinSelectSplit(utxos, [{ address: to }], effectiveFeeRate)
-      : coinSelect(utxos, [{ address: to, value: satoshis }], effectiveFeeRate)
+      : chain.id === 'dogecoin'
+        ? selectDogeCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo)
+        : selectUtxoCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo, scriptType)
 
     if (!result?.inputs || result.fee == null) return null
     const totalIn = result.inputs.reduce((s: number, i: any) => s + i.value, 0)
@@ -433,7 +534,8 @@ export async function estimateUtxoFee(
       if (feeSat < zip317Fee) feeSat = zip317Fee
     }
     return { feeSat, netSat: totalIn - feeSat }
-  } catch {
+  } catch (e) {
+    if (e instanceof ZcashFundsLockedError) throw e
     return null
   }
 }
@@ -525,11 +627,7 @@ export async function buildUtxoTx(
     // Distinguish "locked, come back later" from "you have nothing" — the
     // generic message below would send the user hunting for a missing balance.
     if (utxos.length === 0 && maturity.lockedCount > 0) {
-      throw new Error(
-        `Zcash funds are locked while confirming ` +
-        `(${maturity.nextUnlockConfirmations ?? 0}/${ZCASH_MIN_CONFIRMATIONS} blocks). ` +
-        `Wait for ${ZCASH_MIN_CONFIRMATIONS} confirmations and try again.`,
-      )
+      throw zcashLockedError(maturity)
     }
   }
   // An empty set means "you have nothing" only when we actually managed to look.
@@ -566,11 +664,12 @@ export async function buildUtxoTx(
 
   // 3. Coin selection (string-based to avoid float precision loss)
   const satoshis = parseDecimalToInt(params.amount, chain.decimals)
+  // DOGE: the 1-DOGE consensus minimum fee is paid inside selection.
   const result = chain.id === 'zcash'
       ? selectZcashCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo, isSwapDeposit)
-      : isMax
-    ? coinSelectSplit(utxos, [{ address: to }], effectiveFeeRate)
-    : coinSelect(utxos, [{ address: to, value: satoshis }], effectiveFeeRate)
+      : chain.id === 'dogecoin'
+        ? selectDogeCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo)
+        : selectUtxoCoins(utxos, to, satoshis, effectiveFeeRate, isMax, memo, scriptType)
 
   if (!result?.inputs) {
     const total = utxos.reduce((s: number, u: any) => s + u.value, 0)
@@ -589,36 +688,6 @@ export async function buildUtxoTx(
   }
 
   let { inputs, outputs, fee } = result
-
-  // DOGE: enforce minimum 1 DOGE fee (network consensus rule)
-  // Pioneer SDK: DOGE_MIN_FEE = 100000000 (1 DOGE), dust = 1000000 (0.01 DOGE)
-  if (chain.id === 'dogecoin' && fee < 100000000) {
-    const increase = 100000000 - fee
-    const changeIdx = outputs.findIndex((o: any) => !o.address)
-    if (changeIdx >= 0 && outputs[changeIdx].value >= increase) {
-      // Absorb fee deficit from change output
-      outputs[changeIdx].value -= increase
-      if (outputs[changeIdx].value < 1000000) {
-        // Change is dust — consolidate into fee
-        fee = 100000000 + outputs[changeIdx].value
-        outputs.splice(changeIdx, 1)
-      } else {
-        fee = 100000000
-      }
-    } else {
-      // No change output (or change too small) — reduce spend output to cover fee.
-      // For swaps this is fine: THORChain swaps whatever it receives.
-      const spendIdx = outputs.findIndex((o: any) => o.address)
-      if (spendIdx >= 0 && outputs[spendIdx].value > increase + 1000000) {
-        console.log(`${TAG} DOGE: no change output — reducing spend by ${increase} sats to enforce 1 DOGE min fee`)
-        outputs[spendIdx].value -= increase
-        fee = 100000000
-      } else {
-        throw new Error(balanceErrorMessage('dogeMinimumFee'))
-      }
-    }
-    console.log(`${TAG} DOGE: enforced minimum fee = ${fee} sats (${fee / 1e8} DOGE)`)
-  }
 
   // ZEC: enforce ZIP-317 minimum fee (NU5+ consensus rule)
   // fee = 5000 × max(grace_actions, logical_actions) where grace_actions = 2

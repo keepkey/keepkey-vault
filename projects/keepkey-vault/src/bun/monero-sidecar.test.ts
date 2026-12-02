@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createMoneroSidecarManager } from './monero-sidecar'
+import { MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from '../shared/monero-sidecar-error'
 import { MAX_IPC_LINE, MONERO_VERSION, SIDECAR_VERSION, atomic, parseExactJson, validateConfiguration, validateWalletStatus } from '../../monero-cli/src/protocol'
 import { DigestWalletRpc, parseDigest } from '../../monero-cli/src/digest'
 
@@ -242,5 +243,57 @@ describe('exact money and local Digest RPC', () => {
     expect(validateConfiguration({ ...config, daemonUrl: 'http://127.0.0.1:18081' }).daemonUrl).toBe('http://127.0.0.1:18081')
     expect(() => validateConfiguration({ ...config, restoreHeight: -1 })).toThrow()
     expect(() => validateConfiguration({ ...config, viewKey: '0'.repeat(64) })).toThrow()
+  })
+})
+
+describe('Monero worker lookup (Audit v9 V9-5)', () => {
+  test('never runs a monero-cli planted in the launch directory', () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } = require('node:fs') as typeof import('node:fs')
+    const { join } = require('node:path') as typeof import('node:path')
+    const cwd = realpathSync(mkdtempSync(join(require('node:os').tmpdir(), 'monero-cwd-')))
+    try {
+      mkdirSync(join(cwd, 'monero-cli/dist'), { recursive: true }); mkdirSync(join(cwd, 'monero-cli/src'), { recursive: true })
+      writeFileSync(join(cwd, 'monero-cli/dist/monero-cli'), '#!/bin/sh\n', { mode: 0o755 })
+      writeFileSync(join(cwd, 'monero-cli/src/main.ts'), '', { mode: 0o644 })
+      const env = { ...process.env }; delete env.MONERO_CLI_BIN
+      const run = Bun.spawnSync([process.execPath, '-e',
+        `const m = await import(${JSON.stringify(new URL('./monero-sidecar.ts', import.meta.url).pathname)}); let c = []; try { c = m.workerCommand() } catch {} console.log(JSON.stringify(c))`],
+      { cwd, env, stdout: 'pipe', stderr: 'pipe' })
+      const command: string[] = JSON.parse(run.stdout.toString().trim().split('\n').at(-1) || 'null')
+      expect(Array.isArray(command)).toBe(true)
+      expect(command.some(part => part.startsWith(cwd))).toBe(false)
+    } finally { rmSync(cwd, { recursive: true, force: true }) }
+  })
+
+  // KEEPKEY-245: a build without monero-cli reports one fixed message, which the settings drawer translates.
+  test('only a sidecar that is not found reports monero-cli as missing', async () => {
+    const missing = createMoneroSidecarManager({ spawn: () => { throw new Error(MONERO_SIDECAR_UNAVAILABLE) }, startupTimeoutMs: 50, requestTimeoutMs: 40 })
+    await expect(missing.start()).rejects.toThrow(MONERO_SIDECAR_UNAVAILABLE)
+    expect(missing.status().error).toBe(MONERO_SIDECAR_UNAVAILABLE)
+    missing.stop()
+    // The binary exists but spawning it failed: not "missing".
+    const broken = createMoneroSidecarManager({ spawn: () => { throw new Error('EACCES: permission denied') }, startupTimeoutMs: 50, requestTimeoutMs: 40 })
+    await expect(broken.start()).rejects.toThrow(MONERO_SIDECAR_START_FAILED)
+    expect(broken.status().error).toBe(MONERO_SIDECAR_START_FAILED)
+    broken.stop()
+  })
+
+  test('a MONERO_CLI_BIN refused as unsafe is reported as could not start, not as missing', async () => {
+    const { mkdtempSync, writeFileSync, chmodSync, rmSync } = require('node:fs') as typeof import('node:fs')
+    const { join } = require('node:path') as typeof import('node:path')
+    const dir = mkdtempSync(join(require('node:os').tmpdir(), 'monero-cli-unsafe-'))
+    const bin = join(dir, 'monero-cli')
+    writeFileSync(bin, '#!/bin/sh\n'); chmodSync(bin, 0o777) // group/world-writable: refused
+    const previous = process.env.MONERO_CLI_BIN
+    process.env.MONERO_CLI_BIN = bin
+    try {
+      const sidecar = createMoneroSidecarManager({ startupTimeoutMs: 50, requestTimeoutMs: 40 })
+      await expect(sidecar.start()).rejects.toThrow(MONERO_SIDECAR_START_FAILED)
+      expect(sidecar.status().error).toBe(MONERO_SIDECAR_START_FAILED)
+      sidecar.stop()
+    } finally {
+      if (previous === undefined) delete process.env.MONERO_CLI_BIN; else process.env.MONERO_CLI_BIN = previous
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

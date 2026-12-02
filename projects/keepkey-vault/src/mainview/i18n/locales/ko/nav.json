@@ -17,5 +17,6 @@
 	"addresses": "주소",
 	"swap": "스왑",
 	"mobileApp": "모바일 앱",
-	"walletConnect": "WalletConnect"
+	"walletConnect": "WalletConnect",
+	"offlineBannerServer": "{{host}}이(가) 응답하지 않습니다 — 인터넷 연결은 정상입니다. 기기, 주소, 받기, PSBT 서명(여기에 PSBT를 끌어다 놓기)은 계속 작동하며, 잔액, 내역, 보내기는 일시 중지됩니다."
 }

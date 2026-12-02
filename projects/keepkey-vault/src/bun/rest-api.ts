@@ -4,14 +4,16 @@ import type { EngineController } from './engine-controller'
 import { takeDeviceRefusal } from './device-refusal'
 import { withPermit2SpenderName } from './permit2-spender-name'
 import type { AuthStore } from './auth'
-import { HttpError } from './auth'
+import { HttpError, OAUTH_CLIENT_PREFIX } from './auth'
 import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE } from './device-wipe'
 import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
 import { WalletCacheSession, WalletSessionChangedError, WalletSessionMap } from './wallet-session-cache'
 import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo } from '../shared/types'
 import { applyTronSigningPreview } from './tron-preview'
+import { applyTonSigningPreview, checkTonTransfer, tonRawTxBytes } from './ton-preview'
 import { deviceErrorMessage } from '../shared/device-error'
 import { DEFAULT_PIONEER_API_BASE } from '../shared/pioneer-server'
+import { bnFormat } from '../shared/hive-device-screens'
 import type { ClearSignEvent } from '../shared/types'
 import { createHash } from 'crypto'
 import { networkInterfaces } from 'os'
@@ -27,8 +29,8 @@ import { CHAINS, isChainSupported, hiveRolePath, evmChainLabel } from '../shared
 import { getEvmSimulationEndpoint } from './evm-simulation-config'
 import { getEvmGasPrice } from './evm-rpc'
 import { addContractFacts } from './contract-facts'
-import { versionCompare } from '../shared/firmware-versions'
-import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS } from '../shared/flags'
+import { versionCompare, HIVE_OPERATIONS_MIN_FIRMWARE, firmwareSupportsHiveOperations } from '../shared/firmware-versions'
+import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
 import {
   initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance,
   buildShieldedTx, finalizeShieldedTx, broadcastShieldedTx,
@@ -104,6 +106,7 @@ import { measureLiveDeployment, resolveEvmSchema } from './evm-schema-registry'
 import { findContractRating } from './clearsign-review'
 import { formatFeatures } from './features-format'
 import { recordSignedEvmTx, signedTxActivityTxid } from './signed-tx-review'
+import { createOAuth, mcpResource, mcpWwwAuthenticate } from './oauth'
 
 export interface EmuSigningDetails {
   operation: string
@@ -142,7 +145,9 @@ export interface RestApiCallbacks {
   resolveChain?: (networkId: string) => import('../shared/chains').ChainDef | undefined
   onSigningRequest: (info: SigningRequestInfo, signal?: AbortSignal) => Promise<SigningApprovalDecision>
   onSigningDismissed?: (id: string) => void
-  onPairRequest: (info: { name: string; url: string; imageUrl: string }) => void
+  /** `oauth` = an MCP OAuth sign-in from a local app (oauth.ts). `requestId` goes back to
+   *  approvePairing/rejectPairing so a click acts only on what it showed. */
+  onPairRequest: (info: import('../shared/types').PairingRequestInfo) => void
   /** A device policy is being applied (POST /system/apply-policies). */
   onPolicyApplied?: (policy: { policyName?: unknown; enabled?: unknown }) => void
   onPairDismissed?: () => void
@@ -195,12 +200,23 @@ export interface RestApiCallbacks {
 /** A Host header naming this machine's loopback, with an optional port (the API listens on loopback only). */
 const LOOPBACK_HOST = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i
 
-function corsHeaders(_req?: Request): Record<string, string> {
-  // Use '*' — bearer-token auth model (not cookie-based), so wildcard is safe
-  // and prevents browsers from ever sending credentials via CORS.
+/** Routes any web page may call: reachability probes and the pairing entry (the user approves each pairing). */
+const OPEN_CORS_PATHS = new Set(['/api/health', '/api/v1/health', '/api/v1/health/fast', '/info/ping', '/system/info/ping', '/auth/pair'])
+const EXTENSION_ORIGIN = /^(?:chrome-extension|moz-extension|safari-web-extension):\/\/[^/]+$/i
+
+/** CORS is granted only to browser extensions, to origins that paired, and on the open routes above.
+ * A page with no grant can still send a request but cannot read the answer (or clear the PNA preflight). */
+function buildCorsHeaders(req: Request | undefined, isPairedOrigin: (origin: string) => boolean): Record<string, string> {
+  const origin = req?.headers.get('origin')
+  const headers: Record<string, string> = { 'Vary': 'Origin' }
+  if (!origin || !req) return headers
+  const path = new URL(req.url).pathname
+  if (!EXTENSION_ORIGIN.test(origin) && !OPEN_CORS_PATHS.has(path) && !isPairedOrigin(origin)) return headers
+  // Bearer-token auth (no cookies), so credentials are never allowed.
   // Private-Network-Access headers required for https → localhost (WKWebView, Chrome 104+).
   return {
-    'Access-Control-Allow-Origin': '*',
+    ...headers,
+    'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, Access-Control-Request-Private-Network, X-KeepKey-Device-Access',
     'Access-Control-Allow-Private-Network': 'true',
@@ -463,7 +479,7 @@ async function cosmosAminoSign(
     sequence: signDoc.sequence,
   }
 
-  const { addressNList } = auth.getAccount(signerAddress)
+  const addressNList = await findCosmosAddressNList(wallet, auth, walletMethod.replace(/SignTx$/, '') as CosmosAminoChain, signerAddress)
 
   const input = {
     tx,
@@ -483,11 +499,13 @@ async function cosmosAminoSign(
   }
 }
 
-// ── ETH account scanning (scan first 5 accounts) ──────────────────────
-async function findEthAddressNList(
+// ── Account scanning (cache first, then the first 5 accounts) ─────────
+async function findAddressNList(
   wallet: any,
   auth: AuthStore,
   fromAddress: string,
+  coinType: number,
+  getAddress: string,
 ): Promise<number[]> {
   const lower = fromAddress.toLowerCase()
 
@@ -498,8 +516,8 @@ async function findEthAddressNList(
 
   // Scan first 5 account indices
   for (let i = 0; i < 5; i++) {
-    const addressNList = [0x8000002C, 0x8000003C, 0x80000000 + i, 0, 0]
-    const result = await wallet.ethGetAddress({ addressNList, showDisplay: false })
+    const addressNList = [0x8000002C, 0x80000000 + coinType, 0x80000000 + i, 0, 0]
+    const result = await wallet[getAddress]({ addressNList, showDisplay: false })
     const addr = (typeof result === 'string' ? result : result?.address || '').toLowerCase()
     if (addr) {
       auth.saveAccount(addr, addressNList)
@@ -507,6 +525,18 @@ async function findEthAddressNList(
     }
   }
   throw new HttpError(400, `Could not find addressNList for ${fromAddress} (scanned 5 accounts)`)
+}
+
+function findEthAddressNList(wallet: any, auth: AuthStore, fromAddress: string): Promise<number[]> {
+  return findAddressNList(wallet, auth, fromAddress, 60, 'ethGetAddress')
+}
+
+/** SLIP-44 coin type per amino route family (chains.ts defaultPath). */
+const COSMOS_AMINO_COIN_TYPE = { cosmos: 118, osmosis: 118, thorchain: 931, mayachain: 931 } as const
+type CosmosAminoChain = keyof typeof COSMOS_AMINO_COIN_TYPE
+
+function findCosmosAddressNList(wallet: any, auth: AuthStore, chain: CosmosAminoChain, signerAddress: string): Promise<number[]> {
+  return findAddressNList(wallet, auth, signerAddress, COSMOS_AMINO_COIN_TYPE[chain], `${chain}GetAddress`)
 }
 
 // ── Serve swagger.json (bundled with the backend, see api-docs-spec.ts) ──
@@ -766,8 +796,18 @@ export function getSwaggerUiHtml(): string {
       <h2>AI Agents (MCP)</h2>
       <p>AI agents connect over the Model Context Protocol at
          <code>POST /mcp</code> (JSON-RPC, not REST) to inspect wallet state and
-         drive the KeepKey browser extension. Same pairing key as the REST API:</p>
-<pre><code><span class="kw">claude</span> mcp add --transport http keepkey http://localhost:1646/mcp \\
+         drive the KeepKey browser extension. Add it once, without a header and
+         at user scope so every project shares it:</p>
+<pre><code><span class="kw">claude</span> mcp add --transport http --scope user keepkey http://localhost:1646/mcp</code></pre>
+      <p>Then run <code>/mcp</code> in Claude Code to sign in, and approve the
+         request in KeepKey Desktop. The config holds only the URL. The sign-in
+         is a paired app like any other, with the same access as a pairing key;
+         remove it in Settings &rarr; Paired Apps to sign the app out.</p>
+      <p>Fallback for clients without MCP OAuth sign-in: pair with
+         <code>POST /auth/pair</code> using a fixed <code>name</code> and
+         <code>clientId</code> (a re-pair then returns the same key), and send it
+         as a header:</p>
+<pre><code><span class="kw">claude</span> mcp add --transport http --scope user keepkey http://localhost:1646/mcp \\
   --header <span class="str">"Authorization: Bearer YOUR_API_KEY"</span></code></pre>
       <p>The tool catalog is served live from the extension &mdash; call
          <code>tools/list</code> for the source of truth. Full docs:
@@ -1092,7 +1132,7 @@ export function getSwaggerUiHtml(): string {
             setKey(key)
           }else{
             res.className='pair-result err'
-            res.textContent='Invalid or expired key'
+            res.textContent=d.message||'This key is not paired'
           }
         })
         .catch(function(e){
@@ -1155,8 +1195,47 @@ const startTime = Date.now()
 function zcashActivity(activityType: 'broadcast' | 'shield' | 'unshield', result: any, amountZat?: number, to?: string): RestActivityTag | undefined {
   const txid = typeof result?.txid === 'string' && result.txid ? result.txid : undefined
   if (!txid) return undefined
-  const value = typeof amountZat === 'number' ? (amountZat / 1e8).toFixed(8).replace(/\.?0+$/, '') : undefined
+  const value = typeof amountZat === 'number' ? zatToZec(amountZat) : undefined
   return { txid, chain: 'ZEC', activityType, meta: { value, to, chainId: 'zcash', chainSymbol: 'ZEC', shielded: true } }
+}
+
+/** Zatoshis as a ZEC decimal string (1 ZEC = 1e8 zatoshis), trailing zeros dropped. */
+function zatToZec(zat: number): string {
+  return (zat / 1e8).toFixed(8).replace(/\.?0+$/, '')
+}
+
+const ZCASH_SHIELD_ROUTE = '/api/zcash/shielded/shield'
+
+/** Why a shielded send / deshield / shield body would be refused, or undefined.
+ *  Checked before the approval card and again by each handler. amount is
+ *  zatoshis, capped at the 21M ZEC supply so a near-u64::MAX value never
+ *  reaches the sidecar's `amount + fee` add (REST-01). The sidecar/FVK/scan
+ *  state is single-account, so a non-zero account would silently spend from
+ *  account 0's state. */
+function zcashShieldedRequestError(path: string, body: any): string | undefined {
+  const amountOk = typeof body?.amount === 'number' && Number.isInteger(body.amount) && body.amount > 0 && body.amount <= 2_100_000_000_000_000
+  if (path === ZCASH_SHIELD_ROUTE) {
+    if (!amountOk) return 'amount (positive integer zatoshis, <= 21M ZEC) is required'
+  } else if (!body?.recipient || !amountOk) {
+    return 'recipient (string) and amount (positive integer zatoshis, <= 21M ZEC) are required'
+  }
+  if ((body.account ?? 0) !== 0) return 'Only account 0 is supported; multi-account shielded sends are not implemented'
+  return undefined
+}
+
+/** The approval card for a shielded send / deshield / shield: the amount in
+ *  ZEC, the full recipient and the memo. A shield pays this wallet itself. */
+function zcashSigningPreview(path: string, body: any): Pick<SigningRequestInfo, 'chain' | 'to' | 'value' | 'data'> {
+  const value = `${zatToZec(body.amount)} ZEC`
+  if (path === ZCASH_SHIELD_ROUTE) {
+    const to = "This wallet's shielded (Orchard) address"
+    return { chain: 'zcash', to, value, data: `Zcash shield (transparent to shielded)\namount: ${value}\nto: ${to}` }
+  }
+  const to = String(body.recipient)
+  if (path === '/api/zcash/shielded/deshield') {
+    return { chain: 'zcash', to, value, data: `Zcash unshield (shielded to transparent)\namount: ${value}\nto: ${to}` }
+  }
+  return { chain: 'zcash', to, value, data: `Zcash shielded send\namount: ${value}\nto: ${to}\nmemo: ${body.memo || '(none)'}` }
 }
 
 const ROUTE_TO_CHAIN: Record<string, string> = {
@@ -1186,6 +1265,10 @@ export interface RestApiServer {
  *  there. Throws if any address is already held: Desktop never shares its port.
  *  Tests pass '127.0.0.1'. */
 export function startRestApi(engine: EngineController, auth: AuthStore, port = 1646, callbacks?: RestApiCallbacks, hostname?: string): RestApiServer {
+  const corsHeaders = (req?: Request) => buildCorsHeaders(req, origin => auth.hasPairedOrigin(origin))
+  const oauth = createOAuth(auth, callbacks)
+  /** Pair prompts per origin in the last minute (a page cannot flood the user with prompts). */
+  const pairAttempts = new Map<string, number[]>()
   // Split-flow shielded sends: the sidecar's /broadcast reply carries no reliable
   // txid ("" when a node already had the tx), so the activity row takes the
   // authoritative one from the matching /finalize. The sidecar holds a single
@@ -1254,6 +1337,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       const path = url.pathname
       const method = req.method
       const requestStart = Date.now()
+      // DNS-rebinding guard: a rebound site reaches 127.0.0.1 under its own name, so its Host is never loopback.
+      if (!LOOPBACK_HOST.test(req.headers.get('host') || '')) {
+        return new Response(JSON.stringify({ error: 'Host not allowed' }), { status: 403, headers: { 'Content-Type': 'application/json' } })
+      }
       // When this request could first have reached the device (set once the
       // approval card is answered); a device Failure before that is not ours.
       let deviceWorkStart = requestStart
@@ -1319,11 +1406,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       }
 
       // Resolve app info from bearer token (or 'public')
-      const resolveAppInfo = (): { appName: string; imageUrl: string } => {
+      const resolveAppInfo = (): { appName: string; imageUrl: string; paired: boolean; origin?: string } => {
         const token = auth.extractBearerToken(req)
-        if (!token) return { appName: 'public', imageUrl: '' }
+        if (!token) return { appName: 'public', imageUrl: '', paired: false }
         const entry = auth.validate(token)
-        return { appName: entry?.info?.name || 'paired', imageUrl: entry?.info?.imageUrl || '' }
+        return { appName: entry?.info?.name || 'paired', imageUrl: entry?.info?.imageUrl || '', paired: !!entry, origin: entry?.info?.origin }
       }
 
       // Request-scoped body capture (set by POST handlers before json() is called)
@@ -1354,7 +1441,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // The audit-log read endpoints don't get logged — otherwise each read
         // would persist the full prior history into a new row, recursively
         // ballooning response_body across repeated reads.
-        const skipAuditLog = path.startsWith('/api/v1/activity') || path.startsWith('/api/v1/ledger') || path === '/docs' || path === '/admin/info' || path === '/auth/pair'
+        const skipAuditLog = path.startsWith('/api/v1/activity') || path.startsWith('/api/v1/ledger') || path === '/docs' || path === '/admin/info'
         if (callbacks?.onApiLog && !skipAuditLog) {
           const { appName, imageUrl } = resolveAppInfo()
           // Audit logs are stored locally (SQLite) on the user's own machine,
@@ -1477,9 +1564,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         }
         if (method === 'OPTIONS') return new Response(null, { status: 204 }) // deliberately no CORS grant
         if (method === 'POST') {
-          // Require a valid pairing bearer token — configure the agent with
-          //   claude mcp add keepkey --transport http http://localhost:1646/mcp \
-          //     --header "Authorization: Bearer <pairing-key>"
+          // Require a valid pairing bearer token. A 401 body names the reason
+          // (revoked when/why, or not paired with this build).
           //
           // requireAuth signals failure by THROWING HttpError, and this whole
           // /mcp block runs before the try/catch further down that turns an
@@ -1489,14 +1575,24 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           try {
             auth.requireAuth(req)
           } catch (err: any) {
-            return new Response(JSON.stringify({ error: err?.message || 'Unauthorized' }),
-              { status: typeof err?.status === 'number' ? err.status : 401,
-                headers: { 'Content-Type': 'application/json' } })
+            const status = typeof err?.status === 'number' ? err.status : 401
+            // The 401 tells an MCP client where to sign in (RFC 9728); a static Bearer key works as before.
+            // Sign-in is issued for localhost only: a client added as 127.0.0.1 or [::1] is told so.
+            const hint = status === 401 && url.hostname !== 'localhost' ? ` (to sign in, add the server as ${mcpResource(server.port ?? port)})` : ''
+            return new Response(JSON.stringify({ error: (err?.message || 'Unauthorized') + hint }),
+              { status, headers: { 'Content-Type': 'application/json', ...(status === 401 ? { 'WWW-Authenticate': mcpWwwAuthenticate(server.port ?? port) } : {}) } })
           }
           return handleMcpRequest(req, {})
         }
         return new Response(JSON.stringify({ error: 'POST only' }),
           { status: 405, headers: { 'Content-Type': 'application/json' } })
+      }
+
+      // MCP OAuth sign-in and its discovery documents (oauth.ts). Reachable from a
+      // browser for the sign-in page; never logged (bodies carry codes and tokens).
+      if (path.startsWith('/oauth/') || path.startsWith('/.well-known/')) {
+        const response = await oauth.handle(req, url, server.port ?? port)
+        if (response) return response
       }
 
       // CORS preflight (all other paths — bearer-token-authed API)
@@ -1629,7 +1725,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if ((path === '/api/health' || path === '/api/v1/health') && method === 'GET') {
           const ds = engine.getDeviceState()
           const diagnostics = callbacks?.getSyncDiagnostics?.() as {balanceSync?: {status?: string}} | undefined
-          // CORS is '*', so any website can read this route. The documented public fields stay public; the sync
+          // CORS is open on this route, so any website can read it. The documented public fields stay public; the sync
           // diagnostics (which chains are syncing, timings, failures, connectivity probes) go only to a paired key
           // or to a local tool such as `curl` (audit v6 N5). A local tool is a loopback request that carries neither
           // Origin nor Sec-Fetch-Site (page scripts cannot remove them; modern browsers send one on every fetch, as
@@ -1645,7 +1741,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             status: 'healthy',
             syncing: engine.isSyncing || diagnostics?.balanceSync?.status === 'running',
             apiVersion: 2,
-            supportedChains: CHAINS.filter(c => isChainSupported(c, ds.firmwareVersion) && (c.id !== 'hive' || getSetting('hive_enabled') === '1') && c.chainFamily !== 'monero').map(c => c.networkId),
+            supportedChains: [...new Set(CHAINS.filter(c => isChainSupported(c, ds.firmwareVersion) && (c.id !== 'hive' || getSetting('hive_enabled') === '1') && c.chainFamily !== 'monero').map(c => c.networkId))],
             device_connected: engine.wallet !== null,
             device_locked: engine.isLocked,
             version: callbacks?.getVersion?.() || 'unknown',
@@ -1680,6 +1776,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         }
 
         if (path === '/admin/info' && method === 'GET') {
+          auth.requireAuth(req)
           return json({
             version: callbacks?.getVersion?.() || 'unknown',
             connected: engine.wallet !== null,
@@ -1739,31 +1836,46 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             const token = auth.extractBearerToken(req)
             if (!token) return json({ paired: false, message: 'No bearer token provided' }, 401)
             const entry = auth.validate(token)
-            if (!entry) return json({ paired: false, message: 'Token expired or invalid' }, 401)
+            if (!entry) return json({ paired: false, message: auth.rejectionReason(token) }, 401)
             return json({ paired: true, ...entry.info })
           }
           if (method === 'POST') {
             const body = await parseRequest(req, S.PairRequest)
-            // Notify UI about the incoming pair request
-            if (callbacks?.onPairRequest) {
-              callbacks.onPairRequest({ name: body.name, url: body.url || '', imageUrl: body.imageUrl || '' })
-            }
+            // oauth:<client_id> names an MCP OAuth sign-in (oauth.ts); nobody else may claim it.
+            if (body.clientId?.startsWith(OAUTH_CLIENT_PREFIX)) return json({ error: `clientId must not start with "${OAUTH_CLIENT_PREFIX}"` }, 400)
+            // The Origin header is what the browser says, not the body; a non-browser client can
+            // forge it, but a web page cannot. '' = no Origin (a local app such as an SDK or CLI).
+            const origin = req.headers.get('origin') || ''
+            if (reqBody && typeof reqBody === 'object') reqBody = { ...reqBody, origin }
+            const now = Date.now()
+            const recent = (pairAttempts.get(origin) || []).filter(t => now - t < 60_000)
+            if (recent.length >= 3) return json({ error: 'Too many pairing requests, try again in a minute' }, 429)
+            pairAttempts.set(origin, [...recent, now])
+            const info = { name: body.name, url: body.url || '', imageUrl: body.imageUrl || '', clientId: body.clientId, origin }
             // requestPair requires user approval via UI — NOT auto-granted.
-            // Idempotent: an already-paired identity reuses its key (reused:true)
-            // after the user re-approves, instead of minting a duplicate.
+            // Idempotent: an already-paired identity (same name AND origin) reuses its key
+            // (reused:true) after the user re-approves, instead of minting a duplicate.
+            // A client that closes its connection withdraws its prompt (req.signal).
+            const pending = auth.requestPair(info, req.signal)
+            // The user may take minutes: don't let the idle timeout close the socket.
+            server.timeout(req, 0)
+            // Notify UI about the incoming pair request
+            // At the cap the prompt still shows (so the user sees who asked) but can't be approved.
+            callbacks?.onPairRequest?.({ name: info.name, url: info.url, imageUrl: info.imageUrl, origin, requestId: auth.pendingRequestId()! })
             try {
-              const { apiKey, reused } = await auth.requestPair(body)
+              const { apiKey, reused } = await pending
               return json({ apiKey, reused })
             } finally {
-              // Dismiss UI overlay + restore window level on approve, reject, or timeout
-              callbacks?.onPairDismissed?.()
+              // Dismiss UI overlay + restore window level on approve, reject, timeout,
+              // or the last waiting client going away — not while another still waits.
+              if (!auth.getPendingPair()) callbacks?.onPairDismissed?.()
             }
           }
           if (method === 'DELETE') {
             // Revoke the caller's own key (clean reset / explicit unpair).
             const token = auth.extractBearerToken(req)
             if (!token) return json({ revoked: false, message: 'No bearer token provided' }, 401)
-            const revoked = auth.revoke(token)
+            const revoked = auth.revoke(token, 'the app unpaired itself')
             return json({ revoked })
           }
         }
@@ -1795,6 +1907,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           auth.requireAuth(req)
           if (typeof reqBody?.coin === 'string' && reqBody.coin.trim().toLowerCase() === 'zcash') {
             return json({ error: 'Zcash signing over REST is not supported. Use KeepKey Vault Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
+          }
+        }
+
+        // Hive message and operation signing need firmware 7.17.0; older
+        // firmware has only HiveSignTx. Refuse before the approval window.
+        if (method === 'POST' && (path === '/hive/sign-message' || path === '/hive/sign-operations')) {
+          auth.requireAuth(req)
+          const fw = engine.getDeviceState().firmwareVersion
+          if (!firmwareSupportsHiveOperations(fw)) {
+            return json({ error: `Hive ${path === '/hive/sign-message' ? 'message' : 'operation'} signing requires firmware ≥ ${HIVE_OPERATIONS_MIN_FIRMWARE} (device has ${fw ?? 'unknown'})` }, 501)
           }
         }
 
@@ -1878,11 +2000,33 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             if (!parsed.success) return json({ error: validationErrorMessage(parsed.error) }, 400)
           }
 
-          await requireWallet(engine)
+          // Zcash shielded sends: the feature flag, firmware and body checks the
+          // handler would refuse with, run before the card opens.
+          if (ZCASH_SEND_ROUTES.has(path)) {
+            if (getSetting('zcash_privacy_enabled') !== '1') return json({ error: 'Zcash privacy feature is disabled' }, 403)
+            const zcashDef = CHAINS.find(c => c.id === 'zcash-shielded')
+            if (!zcashDef || !isChainSupported(zcashDef, engine.getDeviceState().firmwareVersion)) {
+              return json({ error: `Zcash requires firmware >= ${zcashDef?.minFirmware ?? 'unknown'}` }, 503)
+            }
+            const invalid = zcashShieldedRequestError(path, probeCheckBody)
+            if (invalid) return json({ error: invalid }, 400)
+          }
 
-          const { appName } = resolveAppInfo()
+          const gateWallet = await requireWallet(engine)
+
+          // The signing key of a message or amino request must be this wallet's
+          // (cached, or one of its first 5 accounts) before the card opens, not
+          // found missing after the user approved.
+          const aminoChain = path.match(/^\/(cosmos|osmosis|thorchain|mayachain)\/sign-amino/)?.[1] as CosmosAminoChain | undefined
+          const signer = path === '/eth/sign' ? probeCheckBody.address : aminoChain ? probeCheckBody.signerAddress : undefined
+          if (typeof signer === 'string' && signer) {
+            if (aminoChain) await findCosmosAddressNList(gateWallet, auth, aminoChain, signer)
+            else await findEthAddressNList(gateWallet, auth, signer)
+          }
+
+          const { appName, paired: appPaired, origin: appOrigin } = resolveAppInfo()
           const id = crypto.randomUUID()
-          const signingInfo: SigningRequestInfo = { id, method: path, appName }
+          const signingInfo: SigningRequestInfo = { id, method: path, appName, appPaired, ...(appPaired ? { appOrigin } : {}) }
           // Device state is already cached by the engine and does not initiate
           // USB traffic. Certified metadata must be resolved before approval,
           // so establish firmware capability before building the preview.
@@ -1919,9 +2063,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               signingInfo.from = preview.address
               signingInfo.ethMessageDecoded = ethMessagePreview(preview.address, preview.message)
             } else if (path === '/ton/sign-transaction') {
-              // TON: field names differ from EVM (to_address, amount, raw_tx)
-              signingInfo.to = preview.to_address
-              signingInfo.value = preview.amount
+              // raw_tx is a hash the device signs blind. to_address/amount are
+              // shown only when they, seqno and expire_at hash to it; fields
+              // that hash to something else are refused before the card.
+              const parsed = S.TonSignRequest.safeParse(preview)
+              if (!parsed.success) throw new HttpError(400, validationErrorMessage(parsed.error))
+              const check = checkTonTransfer(parsed.data)
+              if (check.kind === 'mismatch') throw new HttpError(400, `TON transfer fields do not match raw_tx: ${check.reason}`)
+              applyTonSigningPreview(signingInfo, check)
             } else if (path === '/tron/sign-transaction') {
               // Only raw_tx is signed. The optional to_address/amount side
               // channel is untrusted, even if it looks like a useful preview.
@@ -2154,6 +2303,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 `to (router/inbound): ${preview.router || preview.inboundAddress}\n` +
                 `expected out: ${preview.expectedOutput} ${preview.toCaip}\n` +
                 `memo: ${preview.memo || '(none)'}`
+            } else if (ZCASH_SEND_ROUTES.has(path)) {
+              Object.assign(signingInfo, zcashSigningPreview(path, preview))
+            } else if (path === '/hive/sign-transfer') {
+              // amount is integer milli-units (1.000 HIVE = 1000): shown the way
+              // the device shows it ("Send 1.5 HIVE to @bob?").
+              signingInfo.from = preview.from
+              signingInfo.to = preview.to
+              if (Number.isSafeInteger(preview.amount)) {
+                signingInfo.value = `${bnFormat(BigInt(preview.amount), 3)} ${preview.asset_symbol === 'HBD' ? 'HBD' : 'HIVE'}`
+              }
             } else {
               signingInfo.from = preview.from || preview.signerAddress
               signingInfo.to = preview.to
@@ -2349,6 +2508,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
         // ── List paired apps (public — shows connected dApps, keys stripped) ──
         if (path === '/auth/paired-apps' && method === 'GET') {
+          auth.requireAuth(req)
           const apps = auth.listPairedApps().map(({ apiKey: _k, ...safe }) => safe)
           return json({ apps, total: apps.length })
         }
@@ -2615,7 +2775,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
         if (path === '/hive/sign-message' && method === 'POST') {
           auth.requireAuth(req)
-          // Same gates as /addresses/hive: feature flag + firmware ≥ 7.15.0
+          // Feature flag + Hive chain gate; firmware ≥ 7.17.0 is checked before approval
           if (getSetting('hive_enabled') !== '1') return json({ error: 'Hive is disabled' }, 403)
           const fwBlock = requireChainSupport('hive')
           if (fwBlock) return fwBlock
@@ -2657,12 +2817,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // phase-1/2/3 op table round-trips, including limit_order_create /
           // limit_order_cancel — see keepkey-sdk tests/hive/phase3-ops.js.
           //
-          // KNOWN GATE LIMITATION: requireChainSupport('hive') only compares
-          // ">=7.15.0", which every 7.15.0-rc reports. An rc predating the
-          // HiveSignOperations handler (1616/1617, fw #307 / rc10) or the
-          // phase-3 ops (fw #315 / rc15) therefore passes the gate and then
-          // rejects the message on-device. There is no finer-grained capability
-          // flag to check; the device error is the backstop.
+          // Released firmware carries HiveSignOperations from 7.17.0; the
+          // pre-approval gate above refuses older devices.
           auth.requireAuth(req)
           if (getSetting('hive_enabled') !== '1') return json({ error: 'Hive is disabled' }, 403)
           const fwBlock = requireChainSupport('hive')
@@ -3339,7 +3495,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.EthSignRequest)
-          const { addressNList } = auth.getAccount(body.address)
+          const addressNList = await findEthAddressNList(wallet, auth, body.address)
           // hdwallet expects message as a hex string (isHexString check), not Buffer
           const result = await emuWrap(() => wallet.ethSignMessage({ addressNList, message: body.message }), { operation: 'ethSignMessage', chain: 'Ethereum' })
           return json(result)
@@ -3781,11 +3937,18 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.TonSignRequest)
           const addressNList = body.addressNList || body.address_n || [0x8000002C, 0x8000025F, 0x80000000]
+          // Transfer fields reach the device only once they hash to raw_tx
+          // (firmware that checks them refuses a partial set).
+          const check = checkTonTransfer(body)
+          if (check.kind === 'mismatch') throw new HttpError(400, `TON transfer fields do not match raw_tx: ${check.reason}`)
+          const t = check.kind === 'verified' ? check.transfer : undefined
           const result = await emuWrap(() => wallet.tonSignTx({
             addressNList,
-            rawTx: body.raw_tx,
-            toAddress: body.to_address,
-            amount: body.amount,
+            rawTx: tonRawTxBytes(body.raw_tx),
+            ...(t ? {
+              toAddress: t.toAddress, amount: t.amountNano, seqno: t.seqno, expireAt: t.expireAt,
+              bounce: t.bounce, workchain: t.workchain, ...(t.memo ? { memo: t.memo } : {}),
+            } : {}),
           }), { operation: 'tonSignTx', chain: 'TON' })
           if (!result) throw new HttpError(500, 'tonSignTx returned no result')
           return json(result)
@@ -3965,9 +4128,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             seqno: build.seqno,
             expireAt: build.expireAt,
             needsDeploy: build.needsDeploy,
-            // Approximate fees for the UI. Clear-signing makes the exact
-            // figure visible on-device; this is just so the send screen
-            // can surface an estimate before the user commits.
+            // Approximate fees, so the send screen can show an estimate
+            // before the user commits. Released firmware signs bodyHash
+            // blind: nothing on the device confirms this figure.
             feeEstimate: needsDeploy ? '0.01' : '0.005',
           })
         }
@@ -4177,6 +4340,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // SDK-CALLED ENDPOINTS (cache, portfolio, batch pubkeys)
         // ═══════════════════════════════════════════════════════════════
         if (path === '/api/cache/status' && method === 'GET') {
+          auth.requireAuth(req)
           return json({
             available: true,
             cached_pubkeys: pubkeyCache.size,
@@ -4185,6 +4349,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         }
 
         if (path === '/api/portfolio' && method === 'GET') {
+          auth.requireAuth(req)
           const ds = engine.getDeviceState()
           if (!ds.deviceId) return json({ devices: [], total_value_usd: 0 })
           const cached = engine.isPassphraseWallet ? null : getCachedBalances(ds.deviceId)
@@ -5079,6 +5244,17 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // drive the character input.
           engine.beginRecovery(client.apiKey)
           try {
+            // Same as engine.recoverDevice: firmware 7.14.2 aborts a recovery
+            // when the stored auto-lock runs out, so store a long one first.
+            // Best effort; a refusal recovers as before. Wiped devices only:
+            // a set-up wallet refuses RecoveryDevice and keeps its own lock.
+            if (engine.getDeviceState().state === 'needs_init') {
+              try {
+                await wallet.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS })
+              } catch (err) {
+                console.warn('[REST] Recovery auto-lock not applied, recovering anyway:', err instanceof Error ? err.message : String(err))
+              }
+            }
             await wallet.recover({
               entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, number>)[body.word_count] || 128 : 128,
               label: body.label || 'KeepKey',
@@ -5243,22 +5419,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/api/zcash/shielded/send' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
-          const body = await req.json() as { recipient?: string; amount?: number; memo?: string; account?: number }
+          const body = await req.json() as { recipient: string; amount: number; memo?: string; account?: number }
           // amount is ZATOSHIS (integer) — it goes straight to the sidecar's
           // build_pczt, which parses u64. The Rust side rejects fractions, so
           // 0.01 would 400 and `1` would send 1 zatoshi, not 1 ZEC.
-          // Upper-bound the amount at the Zcash money-supply cap (21M ZEC in
-          // zatoshis), matching ZcashBuildRequest. Without it a near-u64::MAX value
-          // reaches the sidecar's `amount + fee` add (REST-01).
-          if (!body?.recipient || typeof body.amount !== 'number' || !Number.isInteger(body.amount) || body.amount <= 0 || body.amount > 2_100_000_000_000_000) {
-            throw new HttpError(400, 'recipient (string) and amount (positive integer zatoshis, <= 21M ZEC) are required')
-          }
+          const invalid = zcashShieldedRequestError(path, body)
+          if (invalid) throw new HttpError(400, invalid)
           const account = body.account ?? 0
-          // The sidecar/FVK/scan state is global (single-account). ensureFvkLoaded
-          // and ensureZcashDeviceMatch key off "any FVK loaded" / "any account
-          // verified", so a non-zero account would silently spend from account 0's
-          // state. Reject until the Zcash state is genuinely account-scoped.
-          if (account !== 0) throw new HttpError(400, 'Only account 0 is supported; multi-account shielded sends are not implemented')
           await ensureFvkLoaded(wallet, account)
           // FAIL-CLOSED preflight (device-FVK match + fresh scan) before signing.
           if (!callbacks?.zcashPreSendGate) throw new HttpError(503, 'Zcash pre-send gate unavailable')
@@ -5282,19 +5449,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/api/zcash/shielded/deshield' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
-          const body = await req.json() as { recipient?: string; amount?: number; account?: number }
-          // Upper-bound the amount at the Zcash money-supply cap (21M ZEC in
-          // zatoshis), matching ZcashBuildRequest. Without it a near-u64::MAX value
-          // reaches the sidecar's `amount + fee` add (REST-01).
-          if (!body?.recipient || typeof body.amount !== 'number' || !Number.isInteger(body.amount) || body.amount <= 0 || body.amount > 2_100_000_000_000_000) {
-            throw new HttpError(400, 'recipient (string) and amount (positive integer zatoshis, <= 21M ZEC) are required')
-          }
+          const body = await req.json() as { recipient: string; amount: number; account?: number }
+          const invalid = zcashShieldedRequestError(path, body)
+          if (invalid) throw new HttpError(400, invalid)
           const account = body.account ?? 0
-          // The sidecar/FVK/scan state is global (single-account). ensureFvkLoaded
-          // and ensureZcashDeviceMatch key off "any FVK loaded" / "any account
-          // verified", so a non-zero account would silently spend from account 0's
-          // state. Reject until the Zcash state is genuinely account-scoped.
-          if (account !== 0) throw new HttpError(400, 'Only account 0 is supported; multi-account shielded sends are not implemented')
           await ensureFvkLoaded(wallet, account)
           // FAIL-CLOSED preflight (device-FVK match + fresh scan) before signing.
           if (!callbacks?.zcashPreSendGate) throw new HttpError(503, 'Zcash pre-send gate unavailable')
@@ -5303,10 +5461,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             operation: 'zcashDeshieldZec', chain: 'Zcash', to: body.recipient, value: String(body.amount),
           }
           const { deshieldZec } = await import('./txbuilder/zcash-deshield')
-          const result = await deshieldZec(wallet, { recipient: body.recipient!, amount: body.amount!, account },
+          const result = await deshieldZec(wallet, { recipient: body.recipient, amount: body.amount, account },
             { signWrap: <T,>(fn: () => Promise<T>) => emuWrap(fn, details) })
           callbacks?.zcashSchedulePostTxRescans?.()
-          return json(result, 200, zcashActivity('unshield', result, body.amount! - (result.unsentZat ?? 0), body.recipient))
+          return json(result, 200, zcashActivity('unshield', result, body.amount - (result.unsentZat ?? 0), body.recipient))
         }
 
         // Headless SHIELD (t→z): move transparent funds into a fresh shielded note.
@@ -5314,17 +5472,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/api/zcash/shielded/shield' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
-          const body = await req.json() as { amount?: number; account?: number }
-          if (typeof body.amount !== 'number' || !Number.isInteger(body.amount) || body.amount <= 0 || body.amount > 2_100_000_000_000_000) {
-            throw new HttpError(400, 'amount (positive integer zatoshis, <= 21M ZEC) is required')
-          }
+          const body = await req.json() as { amount: number; account?: number }
+          const invalid = zcashShieldedRequestError(path, body)
+          if (invalid) throw new HttpError(400, invalid)
           if (!callbacks?.getPioneer) throw new HttpError(503, 'Pioneer client unavailable')
           const account = body.account ?? 0
-          // The sidecar/FVK/scan state is global (single-account). ensureFvkLoaded
-          // and ensureZcashDeviceMatch key off "any FVK loaded" / "any account
-          // verified", so a non-zero account would silently spend from account 0's
-          // state. Reject until the Zcash state is genuinely account-scoped.
-          if (account !== 0) throw new HttpError(400, 'Only account 0 is supported; multi-account shielded sends are not implemented')
           await ensureFvkLoaded(wallet, account)
           // FAIL-CLOSED preflight (device-FVK match + fresh scan) before signing.
           if (!callbacks?.zcashPreSendGate) throw new HttpError(503, 'Zcash pre-send gate unavailable')
@@ -5334,7 +5486,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
           const pioneer = await callbacks.getPioneer()
           const { shieldZec } = await import('./txbuilder/zcash-shield')
-          const result = await shieldZec(wallet, pioneer, { amount: body.amount!, account },
+          const result = await shieldZec(wallet, pioneer, { amount: body.amount, account },
             { signWrap: <T,>(fn: () => Promise<T>) => emuWrap(fn, details) })
           callbacks?.zcashSchedulePostTxRescans?.()
           return json(result, 200, zcashActivity('shield', result, body.amount))

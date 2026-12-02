@@ -17,5 +17,6 @@
 	"addresses": "アドレス",
 	"swap": "スワップ",
 	"mobileApp": "モバイルアプリ",
-	"walletConnect": "WalletConnect"
+	"walletConnect": "WalletConnect",
+	"offlineBannerServer": "{{host}} が応答していません — インターネット接続は正常です。デバイス、アドレス、受け取り、PSBT 署名（ここに PSBT をドロップ）は引き続き使えます。残高、履歴、送金は一時停止中です。"
 }

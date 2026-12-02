@@ -4,8 +4,10 @@ import { MULTISIG_POLICY_EVENT } from "../../shared/multisig-policy"
 import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
-import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner } from "@chakra-ui/react"
-import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp } from "react-icons/fa"
+import { NftSection } from "./NftSection"
+import { IlliquidMark, illiquidValue } from "./IlliquidMark"
+import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
+import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp, FaPen } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { useAppSettingsLoader } from "../hooks/useAppSettingsLoader"
 import type { ChainDef } from "../../shared/chains"
@@ -63,6 +65,7 @@ import { VaultAssetPage } from './VaultAssetPage'
 import { useBtcMultisigEnabled } from "../hooks/useBtcMultisigEnabled"
 import { showWatchOnlyAddress } from "../../shared/watch-only-verify"
 import { getDateLocale } from '../lib/date-locale'
+import { addressFromDeriveResult } from '../lib/derived-address'
 
 type AssetView = "receive" | "send" | "privacy" | "psbt" | "multisig"
 
@@ -432,7 +435,9 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 			if (st) params.scriptType = st
 			if (isTon) params.bounceable = overrideBounceable ?? tonBounceable
 			const result = await rpcRequest(chain.rpcMethod, params, 60000)
-			return typeof result === "string" ? result : result?.address || String(result)
+			const addr = addressFromDeriveResult(result)
+			if (!addr) throw new Error(`Unexpected address result from ${chain.rpcMethod}`)
+			return addr
 		}, {
 			// The DB address stays on screen while the device answers or can't
 			// (locked). UTXO rows can hold an xpub, never shown as an address.
@@ -463,7 +468,8 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 				if (btcSelected.scriptType) params.scriptType = btcSelected.scriptType
 				const result = await rpcRequest(chain.rpcMethod, params, 60000)
 				if (cancelled) return
-				const addr = typeof result === 'string' ? result : result?.address || String(result)
+				const addr = addressFromDeriveResult(result)
+				if (!addr) throw new Error(`Unexpected address result from ${chain.rpcMethod}`)
 				setAddress(addr)
 				setCurrentPath(path)
 			} catch (e: any) {
@@ -812,6 +818,22 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		}
 	}, [])
 
+	// The user's own name for a token (e.g. one shown as its mint). Saved names
+	// come back from the backend on the next load; this shows a new one at once.
+	const [tokenNames, setTokenNames] = useState<Record<string, string>>({})
+	const [renaming, setRenaming] = useState<{ caip: string; value: string } | null>(null)
+	const saveTokenName = useCallback(async () => {
+		if (!renaming) return
+		const symbol = renaming.value.trim().slice(0, 16)
+		setRenaming(null)
+		try {
+			await rpcRequest('setTokenName', { caip: renaming.caip, symbol }, 5000)
+			if (symbol) setTokenNames(prev => ({ ...prev, [renaming.caip.toLowerCase()]: symbol }))
+		} catch (e: any) {
+			console.warn('[AssetPage] setTokenName failed:', e.message)
+		}
+	}, [renaming])
+
 	const isZcash = chain.id === 'zcash'
 	const zcashShieldedDef = CHAINS.find(c => c.id === 'zcash-shielded')
 	const zcashShieldedSupported = isZcash && zcashShieldedDef && isChainSupported(zcashShieldedDef, firmwareVersion)
@@ -920,9 +942,31 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						/>
 						<Box>
 							<HStack gap="1">
-								<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2">
-									{tok.symbol}
-								</Text>
+								{renaming?.caip === tok.caip ? (
+									<Input
+										size="xs" w="110px" autoFocus maxLength={16}
+										value={renaming.value}
+										aria-label={t("renameToken")}
+										onClick={(e) => e.stopPropagation()}
+										onChange={(e) => setRenaming({ caip: tok.caip, value: e.target.value })}
+										onKeyDown={(e) => { if (e.key === 'Enter') saveTokenName(); if (e.key === 'Escape') setRenaming(null) }}
+										onBlur={saveTokenName}
+									/>
+								) : (
+									<>
+										<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2">
+											{tokenNames[tok.caip?.toLowerCase()] ?? tok.symbol}
+										</Text>
+										<IconButton
+											aria-label={t("renameToken")} title={t("renameToken")}
+											size="2xs" variant="ghost" color="kk.textMuted" minW="auto" h="auto" p="0.5"
+											_hover={{ color: "white" }}
+											onClick={(e) => { e.stopPropagation(); setRenaming({ caip: tok.caip, value: tokenNames[tok.caip?.toLowerCase()] ?? tok.symbol }) }}
+										>
+											<FaPen size={8} />
+										</IconButton>
+									</>
+								)}
 								{opts?.showSpamBadge && spamResult?.level === 'confirmed' && (
 									<Text fontSize="9px" bg="red.900" color="red.300" px="1" py="0.5" borderRadius="sm" lineHeight="1">
 										{t("scam")}
@@ -971,6 +1015,11 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							{tok.balanceUsd > 0 && (
 								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
 									{fmtCompact(tok.balanceUsd)}
+								</Text>
+							)}
+							{illiquidValue(tok) !== null && (
+								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
+									{fmtCompact(illiquidValue(tok)!)}<IlliquidMark />
 								</Text>
 							)}
 						</Box>
@@ -1240,7 +1289,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 											</Flex>
 										) : chain.id === 'zcash' ? (
 											<Text fontSize="10px" fontFamily="mono" color="var(--text-2)" title={t('zcashSeparateSync')}>
-												{shieldedSelected ? t('zcashShieldedPrivate') : lastSyncedAt ? t('zcashTransparentUpdated') : t('zcashTransparentOnly')}
+												{shieldedSelected ? t('zcashShieldedPrivate') : lastSyncedAt ? t('zcashTransparentUpdated') : zcashPrivacyEnabled && zcashShieldedSupported ? null : t('zcashTransparentOnly')}
 											</Text>
 									) : headerBalanceKnown ? (
 											<Flex align="center" gap="1" color="var(--teal)" className="v3-glass-chip" px="2" py="0.5"
@@ -1775,13 +1824,16 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 				    empty result renders empty instead of falling back to the legacy
 				    address-wide getDefiPositions RPC, which would surface this
 				    address's positions from OTHER chains on this chain's page. */}
-				{!selectedToken && isEvmChain && address && (activeBalance?.defiPositions?.length ?? 0) > 0 && (
+				{!selectedToken && (isEvmChain || chain.id === 'solana') && address && (activeBalance?.defiPositions?.length ?? 0) > 0 && (
 					<Box mt="6" className="v3-glass-card" p={{ base: "3", md: "4" }}>
 						<Suspense fallback={null}>
 							<DefiPositionsPanel address={address} color={chain.color} positions={activeBalance?.defiPositions ?? []} />
 						</Suspense>
 					</Box>
 				)}
+
+				{/* NFTs (KEEPKEY-215): opt-in scan, cards from the local DB. */}
+				{!selectedToken && (isEvmChain || chain.id === 'solana') && <NftSection chain={chain} />}
 
 				{showAddToken && (
 					<AddTokenDialog

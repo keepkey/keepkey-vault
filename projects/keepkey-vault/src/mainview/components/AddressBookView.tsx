@@ -1,4 +1,5 @@
 import { useUiTranslation } from "../i18n/ui"
+import { isEnsName } from "../../shared/ens"
 import { addressBookLabel } from "../lib/addressbook-label"
 import { useState, useMemo, useCallback, useEffect } from "react"
 import { Box, Flex, Text, Input, Button } from "@chakra-ui/react"
@@ -207,7 +208,7 @@ export function AddressBookView() {
         </Button>}
         {clearSignEnabled && clearSignSupported && <Button size="sm" variant="outline" borderColor="var(--teal)" color="var(--teal)" borderRadius="10px" px="3" h="34px"
                 onClick={reviewCertify} disabled={certifying || !clearSignSupported || certifyUnsupported}
-                title={certifyUnsupported ? "This firmware build cannot certify contacts" : undefined}>{certifying ? uiText("Review on device…") : uiText("Certify contacts")}</Button>}
+                title={certifyUnsupported ? uiText("This firmware build cannot certify contacts") : undefined}>{certifying ? uiText("Review on device…") : uiText("Certify contacts")}</Button>}
         <Button size="sm" variant="outline" borderColor="var(--gold)" color="var(--gold)" borderRadius="10px" px="3" h="34px"
                 _hover={{ bg: "rgba(233,196,106,0.10)" }} onClick={() => setAddOpen(true)} flexShrink={0} title={t("addAddressHint", { defaultValue: "Add an address to your Address Book" })}>
           <Flex align="center" gap="1.5">
@@ -291,7 +292,12 @@ export function AddressBookView() {
                 ) : (
                   <Box w="7px" h="7px" borderRadius="full" bg={tb.connected ? "var(--teal)" : "var(--text-2)"} title={tb.connected ? t("connected", { defaultValue: "Connected" }) : t("watchOnly", { defaultValue: "Watch-only" })} />
                 )}
-                <Text truncate maxW="140px">{tb.label}</Text>
+                {/* Device names can be long, so their tabs cut at 140px and show the full name on hover.
+                    "Saved recipients" is fixed copy: never cut, it outgrows 140px in Portuguese and French
+                    (the tab row scrolls sideways). */}
+                {tb.external
+                  ? <Text>{tb.label}</Text>
+                  : <Text truncate maxW="140px" title={tb.label}>{tb.label}</Text>}
               </Flex>
             )
           })}
@@ -410,6 +416,12 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
               </Flex>
             )}
             {entry.isEns && <Text fontSize="9px" color="var(--teal)" px="1" borderRadius="sm" border="1px solid var(--teal)" title={entry.ensName}>ENS</Text>}
+            {/* Older Vaults saved the ENS name itself. Never resolve it silently: the user re-adds it and confirms the address. */}
+            {entry.networkId.startsWith("eip155:") && isEnsName(entry.address) && (
+              <Text fontSize="9px" fontWeight="700" color="var(--rose)" px="1" borderRadius="sm" border="1px solid var(--rose)" title={uiText("Add this name again to confirm the address it points to")}>
+                {uiText("Unresolved name")}
+              </Text>
+            )}
             {entry.cosigner && (
               <Text fontSize="9px" fontWeight="700" color="var(--gold)" textTransform="uppercase" letterSpacing="0.04em" px="1" borderRadius="sm" border="1px solid var(--gold)">
                 {t("cosigner", { defaultValue: "Co-signer" })}
@@ -425,7 +437,7 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
           <Text fontSize="11px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all" lineHeight="1.4">
             {entry.address}
           </Text>
-          {isVault && <Text fontSize="10px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all">{uiText("Vault ·")}{" "}{entry.networkId} · {entry.vault!.threshold}{" "}{uiText("of")}{" "}{entry.vault!.cosigners.length}{" "}{uiText("cosigners")}{!entry.vault!.receiveEnabled ? ` · ${entry.vault!.fundingBlockedReason || 'Not deployed'} · do not fund` : ''}</Text>}
+          {isVault && <Text fontSize="10px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all">{uiText("Vault ·")}{" "}{chain?.coin || evmChainLabel(entry.networkId.split(":")[1])?.name || entry.networkId} · {entry.vault!.threshold}{" "}{uiText("of")}{" "}{entry.vault!.cosigners.length}{" "}{uiText("cosigners")}{!entry.vault!.receiveEnabled && <> · {entry.vault!.fundingBlockedReason ? uiText(entry.vault!.fundingBlockedReason) : uiText("Not deployed")} · {uiText("do not fund")}</>}</Text>}
           {!isOwn && entry.savedAt && (
             <Text fontSize="10px" color="var(--text-3)">
               {t("addedOn", { defaultValue: "Added {{date}}", date: new Date(entry.savedAt).toLocaleDateString(getDateLocale()) })}

@@ -77,3 +77,19 @@ export function defiManagementLinks(position: Pick<DefiPosition, 'protocol' | 'd
   const names: Record<string, string> = { aave: 'Aave', uniswap: 'Uniswap', lido: 'Lido', curve: 'Curve', yearn: 'Yearn' }
   return { url, protocol: names[id!.split('-')[0]] || position.displayName || position.protocol! }
 }
+
+/** The override key for a DeFi position (stored with the token overrides). */
+export function defiVisibilityKey(pos: Pick<DefiPosition, 'networkId' | 'network' | 'protocol' | 'name' | 'displayName' | 'pubkey'>): string {
+	return `${pos.networkId || pos.network}/defi:${pos.protocol || ''}:${pos.pubkey || ''}:${pos.name || pos.displayName || ''}`.toLowerCase()
+}
+
+/** Positions with a USD value, or marked safe, are listed; the rest are filtered. */
+export function splitDefiPositions(positions: DefiPosition[], visibility: Record<string, 'visible' | 'hidden'>): { live: DefiPosition[]; dust: DefiPosition[] } {
+	const live: DefiPosition[] = [], dust: DefiPosition[] = []
+	for (const p of positions) {
+		// An illiquid position (indicative value, never counted) is listed like a priced one.
+		if ((p.balanceUsd ?? 0) > 0 || (p.illiquid && (p.indicativeValueUsd ?? 0) > 0) || visibility[defiVisibilityKey(p)] === 'visible') live.push(p)
+		else dust.push(p)
+	}
+	return { live, dust }
+}

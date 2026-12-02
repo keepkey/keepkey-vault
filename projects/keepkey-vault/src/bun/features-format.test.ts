@@ -27,4 +27,21 @@ describe('formatFeatures', () => {
     expect(out.firmware_hash).toBe('99eb')
     expect(out.policies).toEqual([{ policy_name: 'AdvancedMode', enabled: false }])
   })
+
+  // Audit v9 V9-17: firmware puts the git commit in revision as ASCII text
+  // (SCM_REVISION "@GIT_SHA1@"), so it is shown as that text, not hex of it.
+  test('shows an ASCII commit id in revision as the commit id', () => {
+    const sha = 'f443f1356a1b2c3d4e5f60718293a4b5c6d7e8f9'
+    expect(formatFeatures({ revision: Buffer.from(sha, 'ascii').toString('base64') }).revision).toBe(sha)
+    expect(formatFeatures({ revision: new Uint8Array(Buffer.from(sha.toUpperCase(), 'ascii')) }).revision).toBe(sha)
+  })
+
+  test('keeps a binary revision and the hashes as hex', () => {
+    const raw = Buffer.from('f443f1356a1b2c3d4e5f60718293a4b5c6d7e8f9', 'hex')
+    expect(formatFeatures({ revision: raw.toString('base64') }).revision).toBe(raw.toString('hex'))
+    const asciiHash = Buffer.from('ab'.repeat(20), 'ascii')
+    const out = formatFeatures({ bootloaderHash: asciiHash, firmwareHash: asciiHash })
+    expect(out.bootloader_hash).toBe(asciiHash.toString('hex'))
+    expect(out.firmware_hash).toBe(asciiHash.toString('hex'))
+  })
 })

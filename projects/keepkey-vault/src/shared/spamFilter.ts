@@ -56,7 +56,7 @@ export function detectSpamToken(
 
 /**
  * Split a token array into clean / spam / zeroValue buckets.
- * Only confirmed spam is auto-hidden.
+ * Only confirmed spam is auto-hidden. A token the user marked safe is always clean.
  */
 export function categorizeTokens(
 	tokens: TokenBalance[],
@@ -68,11 +68,13 @@ export function categorizeTokens(
 
 	for (const t of tokens) {
 		const override = overrides?.get((t.caip || '').toLowerCase()) ?? null
+		// Marked safe means shown, even with no price (a game token, a new listing).
+		if (override === 'visible') { clean.push(t); continue }
 		const result = detectSpamToken(t, override)
 
 		if (result.isSpam && result.level === 'confirmed') {
 			spam.push(t)
-		} else if ((t.balanceUsd ?? 0) === 0) {
+		} else if ((t.balanceUsd ?? 0) === 0 && !(t.illiquid && (t.indicativeValueUsd ?? 0) > 0)) {
 			zeroValue.push(t)
 		} else {
 			clean.push(t)

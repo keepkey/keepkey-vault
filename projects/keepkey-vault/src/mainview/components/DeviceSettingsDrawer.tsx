@@ -10,12 +10,13 @@ import { LanguageSelector } from "../i18n/LanguageSelector"
 import { CurrencySelector } from "./CurrencySelector"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { IS_MAC, IS_WINDOWS } from "../lib/platform"
-import { AUTO_LOCK_CHOICES, DEFAULT_AUTO_LOCK_MS } from "../../shared/flags"
+import { AUTO_LOCK_CHOICES, DEFAULT_AUTO_LOCK_MS, MONERO_FEATURE } from "../../shared/flags"
 import { Z } from "../lib/z-index"
 import type { DeviceStateInfo, AppSettings, EmulatorWalletInfo, EmulatorBuildInfo, EmulatorNextBuild } from "../../shared/types"
 import { isBitcoinOnlyVariant } from "../../shared/flags"
 import { SelfHostNodePanel } from "./SelfHostNodePanel"
 import { MoneroNodePanel } from './MoneroNodePanel'
+import { moneroToggleError } from "../lib/monero-toggle-error"
 import { EmulatorBuildOptions, useEmulatorNames } from "./EmulatorIdentity"
 import { SigningReviewOverview } from "./device/SigningReviewOverview"
 import { ClearSignStudio } from "./ClearSignStudio"
@@ -346,7 +347,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
       setAppSettings(await rpcRequest<AppSettings>("setMoneroEnabled", { enabled }, 30000))
       window.dispatchEvent(new Event("keepkey-settings-changed"))
       await reloadEmuBuilds()
-    } catch (error) { setMoneroError(error instanceof Error ? error.message : "Unable to change Monero setting") }
+    } catch (error) { setMoneroError(moneroToggleError(error, uiText)) }
     finally { setMoneroBusy(false) }
   }
 	const [togglingPasswords, setTogglingPasswords] = useState(false)
@@ -356,9 +357,14 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 		try {
 			setAppSettings(await rpcRequest<AppSettings>('setPasswordManagerEnabled', { enabled }))
 			window.dispatchEvent(new Event('keepkey-settings-changed'))
-		} catch (e: any) { setPasswordsError(e?.message || 'Could not change password manager') }
+		} catch (e: any) {
+			// The bank's own errors are technical and in English ("Could not save the password bank"): keep them in the
+			// log and show the translated text.
+			console.error('[passwords] toggle failed:', e)
+			setPasswordsError(uiText('Could not change password manager'))
+		}
 		finally { setTogglingPasswords(false) }
-	}, [])
+	}, [uiText])
 	const [togglingPasskeys, setTogglingPasskeys] = useState(false)
 	const [passkeysError, setPasskeysError] = useState('')
 	const togglePasskeys = useCallback(async (enabled: boolean) => {
@@ -366,9 +372,9 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 		try {
 			setAppSettings(await rpcRequest<AppSettings>('setPasskeysEnabled', { enabled }))
 			window.dispatchEvent(new Event('keepkey-settings-changed'))
-		} catch (e: any) { setPasskeysError(e?.message || 'Could not change passkeys') }
+		} catch (e: any) { setPasskeysError(e?.message || uiText('Could not change passkeys')) }
 		finally { setTogglingPasskeys(false) }
-	}, [])
+	}, [uiText])
 	const [togglingMultisig,setTogglingMultisig]=useState(false)
     const [multisigError,setMultisigError]=useState<string|null>(null)
     const toggleMultisig=useCallback(async(enabled:boolean)=>{
@@ -1217,7 +1223,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										{Math.round((features?.autoLockDelayMs ?? 0) / 60000)}{" "}{uiText("min")}</option>
 								)}
 								{AUTO_LOCK_CHOICES.map(c => (
-									<option key={c.ms} value={String(c.ms)}>{c.labelKey}</option>
+									<option key={c.ms} value={String(c.ms)}>{uiText(c.labelKey)}</option>
 								))}
 							</select>
 						</Flex>
@@ -1625,7 +1631,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
                     {(appSettings.moneroEnabled || (appSettings.moneroPendingBroadcasts ?? 0) > 0) && <Section title={uiText("Monero (XMR)")} category="networks"><VStack gap="4" align="stretch">
                             <Box>
                                 {!appSettings.moneroEnabled && <Box>
-                                  <Text fontSize="sm" color="kk.textSecondary">{appSettings.moneroAvailable === false ? uiText("Monero is unavailable in this build.") : uiText("Enable Monero in Feature Flags to connect your wallet and manage its node.")}</Text>
+                                  <Text fontSize="sm" color="kk.textSecondary">{uiText("Enable Monero in Feature Flags to connect your wallet and manage its node.")}</Text>
                                   <Button mt="3" size="sm" variant="outline" onClick={() => setSettingsCategory('features')}>{uiText("Open Feature Flags")}</Button>
                                 </Box>}
                                 {(appSettings.moneroPendingBroadcasts ?? 0) > 0 && <Text data-monero-pending-kept="" fontSize="xs" color="orange.300" mt="2">{uiText("{{count}} Monero send(s) have an unknown broadcast result. They stay recorded even with Monero off or the device wiped, so no second payment is built from the same funds; open XMR to resolve them.", { count: appSettings.moneroPendingBroadcasts ?? 0 })}</Text>}
@@ -1724,14 +1730,14 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
                 </Box></Flex>
                 <Toggle label={t("alphaFirmware")} checked={appSettings.alphaFirmware} onChange={toggleAlphaFirmware} disabled={togglingAlphaFirmware} />
               </Flex>
-              <Box>
+              {MONERO_FEATURE && <Box>
               <Flex justify="space-between" align="center" gap="4">
                 <Flex align="center" gap="3" minW="0"><FeatureIcon kind="monero" /><Box><Text fontSize="md" fontWeight="500" color="kk.textPrimary">{uiText('Monero (XMR)')}</Text>
-                  <Text fontSize="sm" color="kk.textSecondary" mt="0.5">{appSettings.moneroAvailable === false ? uiText('Monero is unavailable in this build.') : !supportsMoneroSigning(deviceState.capabilities) && !deviceState.isEmulator ? uiText("Monero signing requires the monero-signing capability on KeepKey.") : uiText('Add Monero to your wallet. Manage its node and scan history in Settings → Networks.')}</Text></Box></Flex>
-                <Toggle label={uiText('Monero (XMR)')} checked={appSettings.moneroEnabled} disabled={moneroBusy || (!appSettings.moneroEnabled && (appSettings.moneroAvailable === false || (!supportsMoneroSigning(deviceState.capabilities) && !deviceState.isEmulator)))} onChange={toggleMonero} />
+                  <Text fontSize="sm" color="kk.textSecondary" mt="0.5">{!supportsMoneroSigning(deviceState.capabilities) && !deviceState.isEmulator ? uiText("Monero signing requires the monero-signing capability on KeepKey.") : uiText('Add Monero to your wallet. Manage its node and scan history in Settings → Networks.')}</Text></Box></Flex>
+                <Toggle label={uiText('Monero (XMR)')} checked={appSettings.moneroEnabled} disabled={moneroBusy || (!appSettings.moneroEnabled && (!supportsMoneroSigning(deviceState.capabilities) && !deviceState.isEmulator))} onChange={toggleMonero} />
               </Flex>
               {moneroError && <Text role="alert" fontSize="xs" color="kk.error" mt="2">{moneroError}</Text>}
-              </Box>
+              </Box>}
 
 							<Box>
 								<Flex justify="space-between" align="center" gap="4">
@@ -1742,8 +1748,8 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							</Box>
 							<Box>
 								<Flex justify="space-between" align="center" gap="4">
-									<Flex align="center" gap="3" minW="0"><FeatureIcon kind="passwords" /><Box><Text fontSize="md" color="kk.textPrimary" fontWeight="500">{uiText("Passkeys")}</Text><Text fontSize="sm" color="kk.textSecondary" mt="0.5">{uiText("Experimental. Adds a Passkeys tab to the Vault menu: device status and erasing all passkeys. Off by default.")}</Text></Box></Flex>
-									<Toggle label={uiText('Passkeys')} checked={appSettings.passkeysEnabled === true} onChange={togglePasskeys} disabled={togglingPasskeys} />
+									<Flex align="center" gap="3" minW="0"><FeatureIcon kind="passwords" /><Box><Text fontSize="md" color="kk.textPrimary" fontWeight="500">{uiText("Passkeys")}</Text><Text fontSize="sm" color="kk.textSecondary" mt="0.5">{IS_WINDOWS ? uiText("Not available on Windows: Windows blocks apps from talking to the KeepKey's passkey (FIDO) interface directly.") : uiText("Experimental. Adds a Passkeys tab to the Vault menu to see, name and delete the passkeys on your KeepKey one by one, or erase them all. Off by default.")}</Text></Box></Flex>
+									{!IS_WINDOWS && <Toggle label={uiText('Passkeys')} checked={appSettings.passkeysEnabled === true} onChange={togglePasskeys} disabled={togglingPasskeys} />}
 								</Flex>
 								{passkeysError && <Text role="alert" fontSize="xs" color="kk.error">{passkeysError}</Text>}
 							</Box>

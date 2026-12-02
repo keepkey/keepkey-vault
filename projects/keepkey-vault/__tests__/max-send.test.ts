@@ -1,12 +1,20 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, mock, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { tonSendAmountNano } from '../src/bun/txbuilder/ton'
 import {
   baseUnitsToDecimalString,
   decimalToBaseUnits,
+  L1_DATA_FEE_BUFFER_WEI,
+  l1DataFeeBufferWei,
   nativeMaxSpendableAmount,
   normalizeDecimals,
   tokenMaxPrecisionReserveUnits,
   tokenMaxSpendableAmount,
   tokenMaxSpendableBaseUnits,
+  TON_DEPLOY_FEE_RESERVE_NANO,
+  TON_FEE_RESERVE_NANO,
 } from '../src/shared/max-send'
 
 describe('token max send precision reserve', () => {
@@ -16,9 +24,12 @@ describe('token max send precision reserve', () => {
     expect(tokenMaxSpendableBaseUnits('27.49591932', 18)).toBe(27_495_919_310_000_000_000n)
   })
 
-  test('reserves one base unit for low-decimal tokens', () => {
-    expect(tokenMaxPrecisionReserveUnits(6)).toBe(1n)
-    expect(tokenMaxSpendableAmount('27.495919', 6)).toBe('27.495918')
+  test('low-decimal tokens send the whole balance (audit v8 B9, KEEPKEY-92)', () => {
+    expect(tokenMaxPrecisionReserveUnits(6)).toBe(0n)
+    expect(tokenMaxPrecisionReserveUnits(8)).toBe(0n)
+    expect(tokenMaxSpendableAmount('27.495919', 6)).toBe('27.495919')
+    expect(tokenMaxSpendableAmount('27.49591932', 8)).toBe('27.49591932')
+    expect(tokenMaxPrecisionReserveUnits(9)).toBe(10n)
   })
 
   test('does not reserve a whole zero-decimal token', () => {
@@ -58,5 +69,27 @@ describe('native max send fee reserve', () => {
 
   test('leaves native max unchanged when decimals are malformed', () => {
     expect(nativeMaxSpendableAmount('1.23', undefined, '0.01')).toBe('1.23')
+  })
+})
+
+const dir = mkdtempSync(join(tmpdir(), 'vault-txbuilder-load-'))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
+
+describe('native max reserves (one source each)', () => {
+  test('the txbuilder module loads (a SyntaxError there stops every chain)', async () => {
+    mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
+    const txbuilder = await import('../src/bun/txbuilder/index')
+    expect(typeof txbuilder.buildTx).toBe('function')
+  })
+
+  test('the TON builder keeps exactly the reserve max-send.ts defines', () => {
+    const balance = 5_000_000_000n
+    expect(BigInt(tonSendAmountNano('0', true, String(balance), false))).toBe(balance - TON_FEE_RESERVE_NANO)
+    expect(BigInt(tonSendAmountNano('0', true, String(balance), true))).toBe(balance - TON_DEPLOY_FEE_RESERVE_NANO)
+  })
+
+  test('L1 data fee buffer only on Base and Optimism, not Arbitrum', () => {
+    expect(['base', 'optimism', 'arbitrum', 'ethereum', 'polygon'].map(l1DataFeeBufferWei))
+      .toEqual([L1_DATA_FEE_BUFFER_WEI, L1_DATA_FEE_BUFFER_WEI, 0n, 0n, 0n])
   })
 })

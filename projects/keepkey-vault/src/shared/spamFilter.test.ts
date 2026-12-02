@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test'
-import { detectSpamToken } from './spamFilter'
+import { detectSpamToken, categorizeTokens } from './spamFilter'
 
 // The canonical issuer contracts. If the discovery catalog loses one of these,
 // the vault brands a real stablecoin "SCAM" in the user's token list — which is
@@ -45,5 +45,25 @@ describe('detectSpamToken', () => {
 	// The genuine BSC USDT must survive that removal.
 	it('does not flag real BSC USDT', () => {
 		expect(detectSpamToken({ caip: 'eip155:56/erc20:0x55d398326f99059ff775485246999027b3197955' } as any).isSpam).toBe(false)
+	})
+})
+
+describe('categorizeTokens', () => {
+	const unpriced = { caip: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:2kma6VS71GtVthg7eg7nm1r3HCDLEeXWPtVWbsH5dyZg', balance: '2099804', balanceUsd: 0 } as any
+	it('shows a token marked safe even when it has no price', () => {
+		const { clean, spam, zeroValue } = categorizeTokens([unpriced], new Map([[unpriced.caip.toLowerCase(), 'visible' as const]]))
+		expect([clean.length, spam.length, zeroValue.length]).toEqual([1, 0, 0])
+	})
+	it('an illiquid token with an indicative value is listed, and its value stays out of the total', () => {
+		const gold = { caip: 'eip155:8453/erc20:0x2218b3908b2f33b75241397a26fb27383cd8b35c', balance: '4199617', balanceUsd: 0, illiquid: true, indicativeValueUsd: 10_000_000 } as any
+		const { clean, zeroValue } = categorizeTokens([gold], new Map([[gold.caip, 'visible' as const]]))
+		expect(clean).toHaveLength(1)
+		expect(clean.reduce((sum, t) => sum + (t.balanceUsd || 0), 0)).toBe(0)
+		expect(categorizeTokens([{ ...gold, illiquid: false }]).zeroValue.length + categorizeTokens([{ ...gold, illiquid: false }]).spam.length).toBe(1)
+		expect(zeroValue).toHaveLength(0)
+	})
+	it('still files an unmarked unpriced token away', () => {
+		const { clean } = categorizeTokens([unpriced])
+		expect(clean).toHaveLength(0)
 	})
 })

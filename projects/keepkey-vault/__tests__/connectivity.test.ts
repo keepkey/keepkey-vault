@@ -49,3 +49,24 @@ test('connectivity checks the edge instead of starting the gateway container; HT
  const failed=await probeNetworkReachability('https://api-blue.keepkey.info', (async()=>{throw new TypeError('network unavailable')}) as unknown as typeof fetch)
  expect(failed.online).toBe(false)
 })
+
+test('a KeepKey server that does not answer is told apart from no network by a second, independent host (Audit v9 V9-18)',async()=>{
+ const run=async(answers:Record<string,boolean>)=>{
+  const calls:string[]=[]
+  const result=await probeNetworkReachability('https://api.keepkey.info', (async(input:any)=>{
+   const url=String(input);calls.push(url)
+   if(answers[new URL(url).host])return new Response('',{status:200})
+   throw new DOMException('timed out','TimeoutError')
+  }) as unknown as typeof fetch)
+  return {result,calls}
+ }
+ const serverDown=await run({'www.cloudflare.com':true})
+ expect(serverDown.calls).toEqual(['https://api.keepkey.info/cdn-cgi/trace','https://www.cloudflare.com/cdn-cgi/trace'])
+ expect(serverDown.result).toMatchObject({online:false,networkUp:true,host:'api.keepkey.info'})
+ const noNetwork=await run({})
+ expect(noNetwork.result).toMatchObject({online:false,networkUp:false})
+ // A reachable KeepKey server never sends a probe anywhere else.
+ const up=await run({'api.keepkey.info':true})
+ expect(up.calls).toEqual(['https://api.keepkey.info/cdn-cgi/trace'])
+ expect(up.result.online).toBe(true)
+})
