@@ -20,5 +20,5 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}}이(가) 응답하지 않습니다 — 인터넷 연결은 정상입니다. 기기, 주소, 받기, PSBT 서명(여기에 PSBT를 끌어다 놓기)은 계속 작동하며, 잔액, 내역, 보내기는 일시 중지됩니다.",
 	"deviceErrorNotAnswering": "KeepKey가 아직 응답하지 않습니다",
-	"deviceErrorNotAnsweringHint": "화면에 \"Previous PIN failures, wait\"가 표시되면 연결한 채로 이 창을 열어 두세요. 대기 시간이 끝나면 Desktop이 자동으로 연결됩니다. 분리하면 대기 시간이 다시 시작됩니다. 카운트다운이 보이지 않으면 다른 케이블이나 USB 포트를 사용해 보세요."
+	"deviceErrorNotAnsweringHint": "화면에 \"Previous PIN Failures: Wait\"가 표시되면 연결한 채로 이 창을 열어 두세요. 대기 시간이 끝나면 Desktop이 자동으로 연결됩니다. 분리하면 대기 시간이 다시 시작됩니다. 카운트다운이 보이지 않으면 다른 케이블이나 USB 포트를 사용해 보세요."
 }
