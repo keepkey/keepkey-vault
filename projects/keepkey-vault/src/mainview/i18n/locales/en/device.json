@@ -20,7 +20,10 @@
 		"wipeConfirmOnDevice": "Press and hold the button on your KeepKey to confirm the wipe.",
 		"wipeFailed": "Wipe failed: {{error}}. Unplug and reconnect your KeepKey, then try again.",
 		"incorrectPin": "Incorrect PIN",
-		"tryAgainDescription": "Check your KeepKey screen and try again"
+		"tryAgainDescription": "Check your KeepKey screen and try again",
+		"stopWhileWaiting": "Your KeepKey is still counting down. If you stop now, the next try may make you wait the whole time again.",
+		"keepWaiting": "Keep waiting",
+		"stopAnyway": "Stop anyway"
 	},
 	"passphrase": {
 		"title": "Enter Passphrase",

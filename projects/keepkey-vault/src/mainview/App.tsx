@@ -30,7 +30,7 @@ import { NodeStatusBar } from "./components/NodeStatusBar"
 import { NodeConnectedDialog } from "./components/NodeConnectedDialog"
 import { BitcoinOnlyOnboardingDialog } from "./components/BitcoinOnlyOnboardingDialog"
 import { NetworkPickerDialog } from "./components/NetworkPickerDialog"
-import { usbConnectionErrorKind, type UsbConnectionErrorKind } from "../shared/usb-connection-error"
+import { usbConnectionErrorKind, isPairTimeout, type UsbConnectionErrorKind } from "../shared/usb-connection-error"
 import { DeviceGrid } from "./components/DeviceGrid"
 import type { VaultIdentity } from "../shared/vault-identity"
 import { VaultIdentityDialog } from "./components/VaultCards"
@@ -81,6 +81,12 @@ const DEVICE_ERROR_DEFAULTS: Record<UsbConnectionErrorKind, { status: string; hi
 	"not-responding": { status: "Your KeepKey stopped responding", hint: "Unplug and replug your KeepKey. If it happens again, try another cable or USB port." },
 	unknown: { status: "Can't connect to your KeepKey", hint: "Try unplugging and replugging your KeepKey." },
 }
+
+// Pairing timed out on the claimed screen, which keeps retrying: mostly a KeepKey
+// counting down after wrong PINs. It answers nothing until the wait ends, and a
+// replug starts the wait again, so say to leave it plugged in.
+const NOT_ANSWERING = { status: "deviceErrorNotAnswering", hint: "deviceErrorNotAnsweringHint" }
+const NOT_ANSWERING_DEFAULTS = { status: "Your KeepKey isn't answering yet", hint: "If its screen says \"Previous PIN Failures: Wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port." }
 
 function App() {
   const uiText = useUiTranslation()
@@ -351,8 +357,14 @@ function App() {
 	const unlockAttempt = useRef(0)
 	const unlockPending = useRef(false)
 	const unlockConnection = useRef({ id: deviceState.deviceId, transport: deviceState.activeTransport })
+	const unlockPaused = !!deviceState.pinUnlockPaused
 	const handleRequestUnlock = useCallback(async () => {
-		if (unlockPending.current) return
+		// Cancelled during the countdown: the first request is still pending.
+		// Unlock again takes it back instead of starting a new full wait.
+		if (unlockPending.current) {
+			if (unlockPaused) void rpcRequest("requestDeviceUnlock", undefined, 0).catch(() => {})
+			return
+		}
 		const attempt = ++unlockAttempt.current
 		unlockPending.current = true
 		setUnlocking(true)
@@ -367,7 +379,7 @@ function App() {
 				setUnlocking(false)
 			}
 		}
-	}, [uiText])
+	}, [uiText, unlockPaused])
 	useEffect(() => {
 		const changed = unlockConnection.current.id !== deviceState.deviceId || unlockConnection.current.transport !== deviceState.activeTransport
 		unlockConnection.current = { id: deviceState.deviceId, transport: deviceState.activeTransport }
@@ -999,7 +1011,8 @@ function App() {
 		setAutoUnlockTried(autoUnlock)
 		void handleRequestUnlock()
 	}, [autoUnlock, autoUnlockTried, deviceState.state, handleRequestUnlock])
-	const showUnlockButton = !unlocking && (!autoUnlock || autoUnlockTried === autoUnlock)
+	const unlockBusy = unlocking && !unlockPaused
+	const showUnlockButton = !unlockBusy && (!autoUnlock || autoUnlockTried === autoUnlock)
 
 	// ── Overlays (render above everything) ──────────────────────────
 	// PIN is highest priority (z-index 2010) — must show above signing
@@ -1078,7 +1091,7 @@ function App() {
 
 	// Locked: a lock in the header status line, click to unlock (no banner).
 	const lockProps = deviceState.lockedPortfolioAvailable
-		? { locked: true, unlocking, unlockError, onUnlock: handleRequestUnlock } : {}
+		? { locked: true, unlocking: unlockBusy, unlockError, onUnlock: handleRequestUnlock } : {}
 
 	// Vault scope is independent of any owner's device portfolio. All balances
 	// and actions below remain bound to the vault's exact network and account.
@@ -1167,12 +1180,15 @@ function App() {
 
 	if (phase === "claimed") {
 		const kind = usbConnectionErrorKind(deviceState.error)
+		const countingDown = isPairTimeout(deviceState.error)
+		const copy = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[kind]
+		const copyDefaults = countingDown ? NOT_ANSWERING_DEFAULTS : DEVICE_ERROR_DEFAULTS[kind]
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
 				<SplashScreen statusText="" variant="claimed" childrenReady isBitcoinOnly={splashBitcoinOnly}>
 					<DeviceErrorDialog
-						title={t(DEVICE_ERROR_COPY[kind].status, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[kind].status })}
-						hint={t(DEVICE_ERROR_COPY[kind].hint, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[kind].hint })}
+						title={t(copy.status, { ns: "nav", defaultValue: copyDefaults.status })}
+						hint={t(copy.hint, { ns: "nav", defaultValue: copyDefaults.hint })}
 						code={deviceState.error} onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} />
 				</SplashScreen>
 			</>
@@ -1236,7 +1252,7 @@ function App() {
 						/* Unified device grid — registered devices + emulator wallets */
 						<>
 							{(needsPin || needsPassphrase) && !deviceState.wipePending && showUnlockButton && <Box textAlign="center" mb="4">
-								<Button size="sm" bg="kk.gold" color="black" loading={unlocking} loadingText={uiText("Unlocking…")} onClick={handleRequestUnlock}>{t("pin.unlock", { ns: "device" })}</Button>
+								<Button size="sm" bg="kk.gold" color="black" loading={unlockBusy} loadingText={uiText("Unlocking…")} onClick={handleRequestUnlock}>{t("pin.unlock", { ns: "device" })}</Button>
 								{unlockError && <Text fontSize="xs" color="kk.error" mt="2">{unlockError}</Text>}
 							</Box>}
 							{isError && <DeviceErrorDialog

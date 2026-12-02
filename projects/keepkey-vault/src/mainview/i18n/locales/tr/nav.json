@@ -18,5 +18,7 @@
 	"addresses": "Adresler",
 	"mobileApp": "Mobil Uygulama",
 	"walletConnect": "WalletConnect",
-	"offlineBannerServer": "{{host}} yanıt vermiyor — internet bağlantınız çalışıyor. Cihaz, adresler, alma ve PSBT imzalama (PSBT'yi buraya bırakın) çalışmaya devam ediyor; bakiyeler, geçmiş ve gönderme duraklatıldı."
+	"offlineBannerServer": "{{host}} yanıt vermiyor — internet bağlantınız çalışıyor. Cihaz, adresler, alma ve PSBT imzalama (PSBT'yi buraya bırakın) çalışmaya devam ediyor; bakiyeler, geçmiş ve gönderme duraklatıldı.",
+	"deviceErrorNotAnswering": "KeepKey henüz yanıt vermiyor",
+	"deviceErrorNotAnsweringHint": "Ekranında \"Previous PIN Failures: Wait\" yazıyorsa takılı bırakın ve bu pencereyi açık tutun: bekleme bitince Desktop kendiliğinden bağlanır. Çıkarmak beklemeyi yeniden başlatır. KeepKey geri sayım göstermiyorsa başka bir kablo veya USB bağlantı noktası deneyin."
 }

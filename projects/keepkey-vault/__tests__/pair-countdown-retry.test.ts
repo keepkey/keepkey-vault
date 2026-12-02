@@ -1,0 +1,85 @@
+import { describe, expect, mock, test } from 'bun:test'
+import { EventEmitter } from 'node:events'
+
+mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: { useKeyring: () => ({}) } }))
+mock.module('@keepkey/hdwallet-keepkey-nodewebusb', () => ({ NodeWebUSBKeepKeyAdapter: { useKeyring: () => ({}) } }))
+mock.module('usb', () => ({ usb: new EventEmitter() }))
+mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/tmp/kk-pair-countdown-unused' } } }))
+mock.module('electrobun/main/utils', () => ({ paths: { userData: '/tmp/kk-pair-countdown-unused' } }))
+
+const { EngineController } = await import('../src/bun/engine-controller')
+
+// A KeepKey counting down after wrong PINs (1024 s at 10 failures on 7.14.2)
+// reads no USB, so pairing times out. Desktop used to give up after ~2 min and
+// say "Unplug and re-plug", which starts the whole wait again (ticket 12-02).
+function engineAtRetryLimit(lastError: string) {
+  const engine = new EngineController() as any
+  engine.lastError = lastError
+  engine.retryCount = 24
+  engine.syncState = () => {}
+  return engine
+}
+
+describe('pairing retries while the KeepKey does not answer', () => {
+  test('a pairing timeout keeps retrying past the limit and never says to replug', () => {
+    const engine = engineAtRetryLimit('WebUSB pairRawDevice timed out after 10000ms')
+    engine.scheduleRetry()
+    expect(engine.lastState).not.toBe('error')
+    expect(engine.retryTimer).not.toBeNull()
+    expect(String(engine.lastError)).not.toMatch(/unplug|re-plug/i)
+    engine.clearRetry()
+  })
+
+  test('a stuck handle that only a replug frees still gives up and says to replug', () => {
+    const engine = engineAtRetryLimit('Your KeepKey is not responding. Unplug it and plug it back in.')
+    engine.scheduleRetry()
+    expect(engine.lastState).toBe('error')
+    expect(String(engine.lastError)).toMatch(/re-plug/i)
+    engine.clearRetry()
+  })
+
+  test('the give-up message and the PIN unlock timeout are not treated as a countdown', async () => {
+    const { isPairTimeout } = await import('../src/shared/usb-connection-error')
+    expect(isPairTimeout('WebUSB pairRawDevice timed out after 10000ms')).toBe(true)
+    expect(isPairTimeout('HID pairRawDevice timed out after 10000ms')).toBe(true)
+    expect(isPairTimeout('Could not connect to KeepKey after multiple attempts. Unplug and re-plug the device, or click the logo to retry.')).toBe(false)
+    expect(isPairTimeout('Your KeepKey is not responding. Unplug it and plug it back in.')).toBe(false)
+    expect(isPairTimeout('LIBUSB_ERROR_BUSY')).toBe(false)
+    expect(isPairTimeout(null)).toBe(false)
+  })
+
+  test('control: another app holding the KeepKey still gives up after the limit', () => {
+    const engine = engineAtRetryLimit('LIBUSB_ERROR_BUSY')
+    engine.scheduleRetry()
+    expect(engine.lastState).toBe('error')
+    engine.clearRetry()
+  })
+})
+
+// The UI side, checked in source like device-wipe.test.ts does for PinEntry;
+// the real clicks are covered by the Windows hardware handoff.
+describe('PIN window during the countdown', () => {
+  const read = (rel: string) => Bun.file(new URL(rel, import.meta.url)).text()
+  test('Cancel while counting down asks first; only "Stop anyway" cancels', async () => {
+    const pad = await read('../src/mainview/components/device/PinEntry.tsx')
+    expect(pad).toContain('onClick={deviceAsking ? onCancel : () => setConfirmStop(true)}')
+    expect(pad).toMatch(/onClick=\{\(\) => setConfirmStop\(false\)\}>\s*\{t\("pin\.keepWaiting"/)
+    expect(pad).toMatch(/onClick=\{onCancel\}>\s*\{t\("pin\.stopAnyway"/)
+  })
+  test('Unlock stays available while a cancelled countdown can be resumed', async () => {
+    const app = await read('../src/mainview/App.tsx')
+    expect(app).toContain('const unlockBusy = unlocking && !unlockPaused')
+    expect(app).toContain('const showUnlockButton = !unlockBusy &&')
+    expect(app).toContain('if (unlockPaused) void rpcRequest("requestDeviceUnlock", undefined, 0)')
+  })
+  test('only the retrying claimed screen says to stay plugged in; error screens keep the replug copy', async () => {
+    const app = await read('../src/mainview/App.tsx')
+    const claimed = app.slice(app.indexOf('if (phase === "claimed") {'), app.indexOf('if (phase === "leave-bootloader")'))
+    expect(claimed).toContain('const countingDown = isPairTimeout(deviceState.error)')
+    expect(claimed).toContain('const copy = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[kind]')
+    expect(app).toContain('"not-responding": { status: "deviceErrorNotResponding", hint: "deviceErrorNotRespondingHint" }')
+    const nav = JSON.parse(await read('../src/mainview/i18n/locales/en/nav.json'))
+    expect(nav.deviceErrorNotAnsweringHint).toMatch(/leave it plugged in/)
+    expect(nav.deviceErrorNotAnsweringHint).toContain('Previous PIN Failures: Wait') // the 7.14.2 screen text
+  })
+})

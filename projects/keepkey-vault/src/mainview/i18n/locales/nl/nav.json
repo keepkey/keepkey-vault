@@ -18,5 +18,7 @@
 	"addresses": "Adressen",
 	"mobileApp": "Mobiele app",
 	"walletConnect": "WalletConnect",
-	"offlineBannerServer": "{{host}} reageert niet — je internetverbinding werkt. Apparaat, adressen, ontvangen en PSBT-ondertekening (sleep hier een PSBT naartoe) werken nog; saldi, geschiedenis en verzenden zijn gepauzeerd."
+	"offlineBannerServer": "{{host}} reageert niet — je internetverbinding werkt. Apparaat, adressen, ontvangen en PSBT-ondertekening (sleep hier een PSBT naartoe) werken nog; saldi, geschiedenis en verzenden zijn gepauzeerd.",
+	"deviceErrorNotAnswering": "Je KeepKey antwoordt nog niet",
+	"deviceErrorNotAnsweringHint": "Als het scherm \"Previous PIN Failures: Wait\" toont, laat hem dan aangesloten en houd dit venster open: Desktop maakt vanzelf verbinding als het wachten voorbij is. Loskoppelen start het wachten opnieuw. Toont de KeepKey geen aftelling, probeer dan een andere kabel of USB-poort."
 }

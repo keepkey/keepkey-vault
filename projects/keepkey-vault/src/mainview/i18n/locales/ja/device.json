@@ -15,7 +15,10 @@
 		"wipeDevice": "デバイスを消去",
 		"wiping": "消去中...",
 		"incorrectPin": "PINが正しくありません",
-		"tryAgainDescription": "KeepKeyの画面を確認してもう一度お試しください"
+		"tryAgainDescription": "KeepKeyの画面を確認してもう一度お試しください",
+		"stopWhileWaiting": "KeepKey はまだカウントダウン中です。ここで中止すると、次回はまた最初から待つことになる場合があります。",
+		"keepWaiting": "待ち続ける",
+		"stopAnyway": "それでも中止"
 	},
 	"passphrase": {
 		"title": "パスフレーズを入力",

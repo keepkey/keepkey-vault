@@ -18,5 +18,7 @@
 	"swap": "Tauschen",
 	"mobileApp": "Mobile App",
 	"walletConnect": "WalletConnect",
-	"offlineBannerServer": "{{host}} antwortet nicht — deine Internetverbindung funktioniert. Gerät, Adressen, Empfangen und PSBT-Signieren (PSBT hier ablegen) funktionieren weiter; Guthaben, Verlauf und Senden sind pausiert."
+	"offlineBannerServer": "{{host}} antwortet nicht — deine Internetverbindung funktioniert. Gerät, Adressen, Empfangen und PSBT-Signieren (PSBT hier ablegen) funktionieren weiter; Guthaben, Verlauf und Senden sind pausiert.",
+	"deviceErrorNotAnswering": "Ihr KeepKey antwortet noch nicht",
+	"deviceErrorNotAnsweringHint": "Wenn auf dem Bildschirm \"Previous PIN Failures: Wait\" steht, lassen Sie ihn angeschlossen und dieses Fenster offen: Desktop verbindet sich von selbst, sobald die Wartezeit endet. Abziehen startet die Wartezeit neu. Zeigt der KeepKey keinen Countdown, versuchen Sie ein anderes Kabel oder einen anderen USB-Anschluss."
 }

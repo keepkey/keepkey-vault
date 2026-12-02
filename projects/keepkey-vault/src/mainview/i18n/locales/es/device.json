@@ -15,7 +15,10 @@
 		"wipeDevice": "Borrar dispositivo",
 		"wiping": "Borrando...",
 		"incorrectPin": "PIN incorrecto",
-		"tryAgainDescription": "Revisa la pantalla de tu KeepKey e inténtalo de nuevo"
+		"tryAgainDescription": "Revisa la pantalla de tu KeepKey e inténtalo de nuevo",
+		"stopWhileWaiting": "Tu KeepKey sigue en la cuenta atrás. Si te detienes ahora, el próximo intento puede hacerte esperar todo el tiempo otra vez.",
+		"keepWaiting": "Seguir esperando",
+		"stopAnyway": "Detener de todos modos"
 	},
 	"passphrase": {
 		"title": "Ingresar contraseña",
