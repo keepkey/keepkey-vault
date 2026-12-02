@@ -10,7 +10,7 @@ import { LanguageSelector } from "../i18n/LanguageSelector"
 import { CurrencySelector } from "./CurrencySelector"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { IS_MAC, IS_WINDOWS } from "../lib/platform"
-import { AUTO_LOCK_CHOICES, DEFAULT_AUTO_LOCK_MS } from "../../shared/flags"
+import { AUTO_LOCK_CHOICES, DEFAULT_AUTO_LOCK_MS, MONERO_FEATURE } from "../../shared/flags"
 import { Z } from "../lib/z-index"
 import type { DeviceStateInfo, AppSettings, EmulatorWalletInfo, EmulatorBuildInfo, EmulatorNextBuild } from "../../shared/types"
 import { isBitcoinOnlyVariant } from "../../shared/flags"
@@ -1730,14 +1730,14 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
                 </Box></Flex>
                 <Toggle label={t("alphaFirmware")} checked={appSettings.alphaFirmware} onChange={toggleAlphaFirmware} disabled={togglingAlphaFirmware} />
               </Flex>
-              <Box>
+              {MONERO_FEATURE && <Box>
               <Flex justify="space-between" align="center" gap="4">
                 <Flex align="center" gap="3" minW="0"><FeatureIcon kind="monero" /><Box><Text fontSize="md" fontWeight="500" color="kk.textPrimary">{uiText('Monero (XMR)')}</Text>
                   <Text fontSize="sm" color="kk.textSecondary" mt="0.5">{!supportsMoneroSigning(deviceState.capabilities) && !deviceState.isEmulator ? uiText("Monero signing requires the monero-signing capability on KeepKey.") : uiText('Add Monero to your wallet. Manage its node and scan history in Settings → Networks.')}</Text></Box></Flex>
                 <Toggle label={uiText('Monero (XMR)')} checked={appSettings.moneroEnabled} disabled={moneroBusy || (!appSettings.moneroEnabled && (!supportsMoneroSigning(deviceState.capabilities) && !deviceState.isEmulator))} onChange={toggleMonero} />
               </Flex>
               {moneroError && <Text role="alert" fontSize="xs" color="kk.error" mt="2">{moneroError}</Text>}
-              </Box>
+              </Box>}
 
 							<Box>
 								<Flex justify="space-between" align="center" gap="4">
