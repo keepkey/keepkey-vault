@@ -160,6 +160,7 @@
 		"recoveringWallet": "正在恢复钱包...",
 		"followPromptsCreate": "请按照 KeepKey 设备屏幕上的提示操作。请仔细记下助记词 — 这是您的备份。",
 		"followPromptsRecover": "请按照 KeepKey 设备屏幕上的提示操作。使用设备输入您的恢复助记词。",
+		"recoverAutoLockNote": "KeepKey 会先请求更改自动锁定时间。请确认，以便在您输入所有单词时设备保持唤醒。",
 		"followPrompts": "请按照 KeepKey 设备屏幕上的提示操作。",
 		"lookAtDevice": "请查看 KeepKey 设备并按照屏幕上的说明操作。",
 		"failedToCreate": "创建钱包失败",

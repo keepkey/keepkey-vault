@@ -2647,6 +2647,11 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                             ? t('initProgress.followPromptsRecover')
                             : t('initProgress.followPrompts')}
                       </Text>
+                      {setupType === 'recover' && (
+                        <Text fontSize="xs" color="kk.textSecondary" maxW="320px">
+                          {t('initProgress.recoverAutoLockNote')}
+                        </Text>
+                      )}
                     </VStack>
 
                     {setupType === 'create' && (

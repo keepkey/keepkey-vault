@@ -160,6 +160,7 @@
 		"recoveringWallet": "Wallet herstellen...",
 		"followPromptsCreate": "Volg de aanwijzingen op het scherm van je KeepKey. Schrijf de seed-woorden zorgvuldig op — dit is je back-up.",
 		"followPromptsRecover": "Volg de aanwijzingen op het scherm van je KeepKey. Voer je herstelzin in via het apparaat.",
+		"recoverAutoLockNote": "Je KeepKey vraagt eerst om de automatische vergrendeltijd te wijzigen. Bevestig dit, zodat het apparaat actief blijft terwijl je alle woorden invoert.",
 		"followPrompts": "Volg de aanwijzingen op het scherm van je KeepKey.",
 		"lookAtDevice": "Kijk naar je KeepKey-apparaat en volg de instructies op het scherm.",
 		"failedToCreate": "Wallet aanmaken mislukt",

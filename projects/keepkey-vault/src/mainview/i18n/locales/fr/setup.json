@@ -160,6 +160,7 @@
 		"recoveringWallet": "Récupération du portefeuille...",
 		"followPromptsCreate": "Suivez les instructions sur l'écran de votre KeepKey. Notez soigneusement les mots de récupération — ils sont votre sauvegarde.",
 		"followPromptsRecover": "Suivez les instructions sur l'écran de votre KeepKey. Entrez votre phrase de récupération en utilisant l'appareil.",
+		"recoverAutoLockNote": "Votre KeepKey demande d'abord de modifier le délai de verrouillage automatique. Confirmez-le pour que l'appareil reste actif pendant que vous saisissez tous les mots.",
 		"followPrompts": "Suivez les instructions sur l'écran de votre KeepKey.",
 		"lookAtDevice": "Regardez votre KeepKey et suivez les instructions à l'écran.",
 		"failedToCreate": "Échec de la création du portefeuille",

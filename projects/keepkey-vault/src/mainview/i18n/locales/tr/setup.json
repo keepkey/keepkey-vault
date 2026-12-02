@@ -160,6 +160,7 @@
 		"recoveringWallet": "Cüzdan kurtarılıyor...",
 		"followPromptsCreate": "KeepKey ekranındaki yönergeleri izleyin. Tohum kelimelerini dikkatlice yazın — bu sizin yedeğinizdir.",
 		"followPromptsRecover": "KeepKey ekranındaki yönergeleri izleyin. Kurtarma ifadenizi cihazı kullanarak girin.",
+		"recoverAutoLockNote": "KeepKey önce otomatik kilitleme süresini değiştirmek isteyecek. Tüm kelimeleri girerken cihazın açık kalması için bunu onaylayın.",
 		"followPrompts": "KeepKey ekranındaki yönergeleri izleyin.",
 		"lookAtDevice": "KeepKey cihazına bakın ve ekrandaki yönergeleri izleyin.",
 		"failedToCreate": "Cüzdan oluşturulamadı",

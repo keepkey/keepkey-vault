@@ -160,6 +160,7 @@
 		"recoveringWallet": "Recuperando billetera...",
 		"followPromptsCreate": "Sigue las instrucciones en la pantalla de tu KeepKey. Anota las palabras semilla cuidadosamente — son tu respaldo.",
 		"followPromptsRecover": "Sigue las instrucciones en la pantalla de tu KeepKey. Ingresa tu frase semilla de recuperación usando el dispositivo.",
+		"recoverAutoLockNote": "Primero tu KeepKey pide cambiar el tiempo de bloqueo automático. Confírmalo para que el dispositivo siga activo mientras introduces todas las palabras.",
 		"followPrompts": "Sigue las instrucciones en la pantalla de tu KeepKey.",
 		"lookAtDevice": "Mira tu dispositivo KeepKey y sigue las instrucciones en pantalla.",
 		"failedToCreate": "Error al crear la billetera",

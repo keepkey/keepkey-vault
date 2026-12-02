@@ -2224,12 +2224,16 @@ export class EngineController extends EventEmitter {
       // passes (10 min on a wiped device); RecoveryDevice's own delay is only
       // written at the end. Store a long one first (one button press). Best
       // effort on every firmware: a refusal or a "no" just recovers as before.
-      if (sendAutoLock) {
+      // Wiped devices only: on a set-up wallet RecoveryDevice is refused anyway
+      // and must not change its lock on the way.
+      if (sendAutoLock && this.cachedFeatures?.initialized === false) {
         try {
           await this.confirmDeviceSetup(() => this.wallet!.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS }), 'recoveryAutoLock')
         } catch (err) {
+          if (isTransportTimeout(err)) { this.setupInProgress = false; throw err }
           console.warn('[Engine] Recovery auto-lock not applied, recovering anyway:', extractErrorMessage(err))
         }
+        if (!this.wallet) { this.setupInProgress = false; throw new Error('No device connected') }
       }
     }
 

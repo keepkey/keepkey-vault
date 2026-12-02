@@ -160,6 +160,7 @@
 		"recoveringWallet": "ウォレットを復元中...",
 		"followPromptsCreate": "KeepKeyデバイスの画面の指示に従ってください。シードワードを慎重に書き留めてください — これがバックアップです。",
 		"followPromptsRecover": "KeepKeyデバイスの画面の指示に従ってください。デバイスを使用してリカバリーシードフレーズを入力してください。",
+		"recoverAutoLockNote": "まず KeepKey が自動ロック時間の変更を求めます。すべての単語を入力する間デバイスがスリープしないよう、確認してください。",
 		"followPrompts": "KeepKeyデバイスの画面の指示に従ってください。",
 		"lookAtDevice": "KeepKeyデバイスを見て、画面の指示に従ってください。",
 		"failedToCreate": "ウォレットの作成に失敗しました",

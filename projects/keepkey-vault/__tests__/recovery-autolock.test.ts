@@ -18,7 +18,7 @@ const { DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } = await import('../src/sha
 // Firmware 7.14.2 aborts a cipher recovery when the STORED auto-lock delay runs
 // out (10 min on a wiped device); the delay inside RecoveryDevice is only
 // written at the end. So the longer delay must reach the device first.
-function fixture(opts: { settingsError?: string; recoverErrors?: string[] } = {}) {
+function fixture(opts: { settingsError?: string | Error; recoverErrors?: string[]; initialized?: boolean } = {}) {
   const engine = new EngineController()
   const internal = engine as any
   const calls: Array<[string, unknown]> = []
@@ -28,7 +28,7 @@ function fixture(opts: { settingsError?: string; recoverErrors?: string[] } = {}
     transport: new EventEmitter(),
     applySettings: async (s: unknown) => {
       calls.push(['applySettings', s])
-      if (opts.settingsError) throw new Error(opts.settingsError)
+      if (opts.settingsError) throw typeof opts.settingsError === 'string' ? new Error(opts.settingsError) : opts.settingsError
     },
     recover: async (r: any) => {
       calls.push(['recover', r.autoLockDelayMs])
@@ -38,6 +38,7 @@ function fixture(opts: { settingsError?: string; recoverErrors?: string[] } = {}
     getFeatures: async () => features,
   }
   internal.activeTransport = 'webusb'
+  internal.cachedFeatures = { ...features, initialized: opts.initialized ?? false }
   engine.on('recovery-error', () => {})
   return { engine, internal, calls }
 }
@@ -76,6 +77,20 @@ describe('recovery auto-lock', () => {
     ])
   })
 
+  test('a set-up wallet is never asked to change its lock', async () => {
+    const { engine, calls } = fixture({ initialized: true, recoverErrors: ['Device is already initialized'] })
+    await expect(engine.recoverDevice(RECOVER)).rejects.toThrow('already initialized')
+    expect(calls.map(c => c[0])).toEqual(['recover'])
+  })
+
+  test('a transport timeout on the auto-lock prompt is not hidden as "recovering anyway"', async () => {
+    const { TransportTimeoutError } = await import('@keepkey/hdwallet-keepkey/dist/transport')
+    const { engine, internal, calls } = fixture({ settingsError: new TransportTimeoutError('ApplySettings', 300000) as Error })
+    await expect(engine.recoverDevice(RECOVER)).rejects.toThrow()
+    expect(calls.map(c => c[0])).toEqual(['applySettings'])
+    expect(internal.setupInProgress).toBe(false)
+  })
+
   test('a word-not-found restart does not ask for the setting again', async () => {
     const { engine, calls } = fixture({ recoverErrors: ['Word not found'] })
     await engine.recoverDevice(RECOVER)
@@ -92,5 +107,6 @@ describe('REST recover-device', () => {
     const settings = route.indexOf('applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS })')
     expect(settings).toBeGreaterThan(-1)
     expect(settings).toBeLessThan(route.indexOf('wallet.recover('))
+    expect(route.indexOf("getDeviceState().state === 'needs_init'")).toBeLessThan(settings)
   })
 })

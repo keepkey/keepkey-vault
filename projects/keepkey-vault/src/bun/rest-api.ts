@@ -5246,11 +5246,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           try {
             // Same as engine.recoverDevice: firmware 7.14.2 aborts a recovery
             // when the stored auto-lock runs out, so store a long one first.
-            // Best effort; a refusal recovers as before.
-            try {
-              await wallet.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS })
-            } catch (err) {
-              console.warn('[REST] Recovery auto-lock not applied, recovering anyway:', err instanceof Error ? err.message : String(err))
+            // Best effort; a refusal recovers as before. Wiped devices only:
+            // a set-up wallet refuses RecoveryDevice and keeps its own lock.
+            if (engine.getDeviceState().state === 'needs_init') {
+              try {
+                await wallet.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS })
+              } catch (err) {
+                console.warn('[REST] Recovery auto-lock not applied, recovering anyway:', err instanceof Error ? err.message : String(err))
+              }
             }
             await wallet.recover({
               entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, number>)[body.word_count] || 128 : 128,
