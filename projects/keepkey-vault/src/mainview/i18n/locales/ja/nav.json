@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "KeepKey に再接続しています",
 	"deviceErrorReconnectingHint": "接続したままにしてください。Desktop が接続をもう一度開いています。",
 	"deviceErrorWipePending": "KeepKey の消去が待機中です",
-	"deviceErrorWipePendingHint": "KeepKey で消去を確認してください。Desktop から接続し直すよう求められた場合は、取り外してからもう一度接続してください。"
+	"deviceErrorWipePendingHint": "KeepKey で消去を確認してください。Desktop から接続し直すよう求められた場合は、取り外してからもう一度接続してください。",
+	"deviceErrorCantOpen": "KeepKey を開けません",
+	"deviceErrorCantOpenHint": "別のアプリまたはコンピューターが使用している可能性があります。接続中の他のウォレットアプリやブラウザのタブを閉じてから、KeepKey を取り外して再接続してください。",
+	"deviceErrorEmulatorStopped": "エミュレーターが PIN の待機を終了しました",
+	"deviceErrorEmulatorStoppedHint": "もう一度ロックを解除するには、エミュレーターを停止して再起動するか、ウォレットを切り替えてください。"
 }

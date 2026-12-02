@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "Повторное подключение к KeepKey",
 	"deviceErrorReconnectingHint": "Оставьте устройство подключённым. Desktop заново открывает соединение.",
 	"deviceErrorWipePending": "KeepKey ожидает сброса",
-	"deviceErrorWipePendingHint": "Подтвердите сброс на KeepKey. Если Desktop попросил переподключить устройство, отключите его и подключите снова."
+	"deviceErrorWipePendingHint": "Подтвердите сброс на KeepKey. Если Desktop попросил переподключить устройство, отключите его и подключите снова.",
+	"deviceErrorCantOpen": "Не удаётся открыть KeepKey",
+	"deviceErrorCantOpenHint": "Возможно, его занимает другое приложение или ваш компьютер. Закройте другие приложения-кошельки или вкладки браузера, подключённые к нему, затем отключите и снова подключите KeepKey.",
+	"deviceErrorEmulatorStopped": "Эмулятор перестал ждать PIN-код",
+	"deviceErrorEmulatorStoppedHint": "Остановите и снова запустите эмулятор или переключите кошелёк, чтобы снова его разблокировать."
 }

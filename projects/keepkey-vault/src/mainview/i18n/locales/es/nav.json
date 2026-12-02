@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "Volviendo a conectar con tu KeepKey",
 	"deviceErrorReconnectingHint": "Déjala conectada. Desktop está abriendo de nuevo la conexión.",
 	"deviceErrorWipePending": "Hay un borrado pendiente en tu KeepKey",
-	"deviceErrorWipePendingHint": "Confirma el borrado en tu KeepKey. Si Desktop te pidió volver a conectarla, desconéctala y vuelve a conectarla."
+	"deviceErrorWipePendingHint": "Confirma el borrado en tu KeepKey. Si Desktop te pidió volver a conectarla, desconéctala y vuelve a conectarla.",
+	"deviceErrorCantOpen": "No se puede abrir tu KeepKey",
+	"deviceErrorCantOpenHint": "Puede que otra app o tu ordenador la esté usando. Cierra otras apps de billetera o pestañas del navegador conectadas a ella, y luego desconecta y vuelve a conectar tu KeepKey.",
+	"deviceErrorEmulatorStopped": "El emulador dejó de esperar su PIN",
+	"deviceErrorEmulatorStoppedHint": "Detén e inicia el emulador, o cambia de billetera, para desbloquearlo de nuevo."
 }

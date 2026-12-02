@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "Verbindung zu Ihrem KeepKey wird wiederhergestellt",
 	"deviceErrorReconnectingHint": "Lassen Sie ihn angeschlossen. Desktop öffnet die Verbindung erneut.",
 	"deviceErrorWipePending": "Auf Ihrem KeepKey wartet eine Löschung",
-	"deviceErrorWipePendingHint": "Bestätigen Sie die Löschung auf Ihrem KeepKey. Wenn Desktop Sie gebeten hat, ihn neu anzuschließen, ziehen Sie ihn ab und stecken Sie ihn wieder ein."
+	"deviceErrorWipePendingHint": "Bestätigen Sie die Löschung auf Ihrem KeepKey. Wenn Desktop Sie gebeten hat, ihn neu anzuschließen, ziehen Sie ihn ab und stecken Sie ihn wieder ein.",
+	"deviceErrorCantOpen": "Ihr KeepKey lässt sich nicht öffnen",
+	"deviceErrorCantOpenHint": "Eine andere App oder Ihr Computer blockiert ihn möglicherweise. Schließen Sie andere Wallet-Apps oder Browser-Tabs, die mit ihm verbunden sind, ziehen Sie dann Ihren KeepKey ab und schließen Sie ihn wieder an.",
+	"deviceErrorEmulatorStopped": "Der Emulator wartet nicht mehr auf seine PIN",
+	"deviceErrorEmulatorStoppedHint": "Stoppen und starten Sie den Emulator oder wechseln Sie die Wallet, um ihn wieder zu entsperren."
 }

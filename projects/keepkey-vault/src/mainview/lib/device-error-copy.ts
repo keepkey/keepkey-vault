@@ -21,6 +21,10 @@ const BY_KIND: Record<UsbConnectionErrorKind, DeviceErrorCopy> = {
 		'deviceErrorReconnectingHint', 'Leave it plugged in. Desktop is opening the connection again.'),
 	'wipe-pending': copy('deviceErrorWipePending', 'A wipe is waiting on your KeepKey',
 		'deviceErrorWipePendingHint', 'Confirm the wipe on your KeepKey. If Desktop asked you to replug it, unplug it and plug it back in.'),
+	'cant-open': copy('deviceErrorCantOpen', "Can't open your KeepKey",
+		'deviceErrorCantOpenHint', 'Another app or your computer may be holding it. Close other wallet apps or browser tabs connected to it, then unplug and replug your KeepKey.'),
+	'emulator-stopped': copy('deviceErrorEmulatorStopped', 'The emulator stopped waiting for its PIN',
+		'deviceErrorEmulatorStoppedHint', 'Stop and start the emulator, or switch wallets, to unlock it again.'),
 	unknown: copy('deviceErrorUnknown', "Can't connect to your KeepKey", 'tryUnplugging', 'Try unplugging and replugging your KeepKey.'),
 }
 
@@ -28,6 +32,15 @@ const BY_KIND: Record<UsbConnectionErrorKind, DeviceErrorCopy> = {
 // counting down after wrong PINs. It answers nothing until the wait ends.
 const PAIR_TIMEOUT = copy('deviceErrorNotAnswering', "Your KeepKey isn't answering yet",
 	'deviceErrorNotAnsweringHint', 'If its screen says "Previous PIN Failures: Wait", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port.')
+
+// hdwallet's TransportTimeoutError ends with this. The dialog's hint says what to
+// do; for a KeepKey counting down after wrong PINs this advice restarts the wait.
+const HDWALLET_REPLUG_ADVICE = /\s*Unplug and reconnect your KeepKey before trying again\./g
+
+/** The raw error for the dialog's "Error code" line, without hdwallet's advice. */
+export function deviceErrorCode(error: string): string {
+	return error.replace(HDWALLET_REPLUG_ADVICE, '')
+}
 
 /** `retrying`: the claimed screen, where the engine retries pairing by itself. */
 export function deviceErrorCopy(error: string | null | undefined, retrying = false): DeviceErrorCopy {

@@ -1619,8 +1619,6 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         .replace(/keepkey:\/\/wc/g, 'keepkey-vault://wc')
         .replace(/keepkey%3A%2F%2Flaunch%2Fwc/gi, 'keepkey-vault%3A%2F%2Flaunch%2Fwc')
         .replace(/keepkey%3A%2F%2Fwc/gi, 'keepkey-vault%3A%2F%2Fwc')
-        .replace(/KeepKey Desktop/g, 'KeepKey Vault')
-        .replace(/Launch Desktop/g, 'Launch Vault')
 
       // Primary: everything under /wc/ is always proxied
       const isWcPrimaryPath = path === '/wc' || path.startsWith('/wc/')

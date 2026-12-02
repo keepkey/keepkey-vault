@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "Opnieuw verbinden met je KeepKey",
 	"deviceErrorReconnectingHint": "Laat hem aangesloten. Desktop opent de verbinding opnieuw.",
 	"deviceErrorWipePending": "Er wacht een wisactie op je KeepKey",
-	"deviceErrorWipePendingHint": "Bevestig het wissen op je KeepKey. Als Desktop je vroeg hem opnieuw aan te sluiten, koppel hem dan los en sluit hem weer aan."
+	"deviceErrorWipePendingHint": "Bevestig het wissen op je KeepKey. Als Desktop je vroeg hem opnieuw aan te sluiten, koppel hem dan los en sluit hem weer aan.",
+	"deviceErrorCantOpen": "Je KeepKey kan niet worden geopend",
+	"deviceErrorCantOpenHint": "Een andere app of je computer houdt hem mogelijk vast. Sluit andere wallet-apps of browsertabbladen die ermee verbonden zijn, koppel je KeepKey daarna los en sluit hem opnieuw aan.",
+	"deviceErrorEmulatorStopped": "De emulator wacht niet meer op zijn pincode",
+	"deviceErrorEmulatorStoppedHint": "Stop en start de emulator, of wissel van wallet, om hem opnieuw te ontgrendelen."
 }

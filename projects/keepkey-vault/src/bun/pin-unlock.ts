@@ -54,7 +54,4 @@ export function isTransportTimeout(err: unknown): boolean {
   return (err as any)?.name === 'TransportTimeoutError'
 }
 
-export { UNLOCK_TIMEOUT_MESSAGE } from '../shared/device-messages'
-
-export const EMULATOR_UNLOCK_TIMEOUT_MESSAGE =
-  'The emulator stopped waiting for its PIN. Stop and start the emulator, or switch wallets, to unlock it again.'
+export { UNLOCK_TIMEOUT_MESSAGE, EMULATOR_UNLOCK_TIMEOUT_MESSAGE } from '../shared/device-messages'

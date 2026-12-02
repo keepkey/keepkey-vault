@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "กำลังเชื่อมต่อ KeepKey ของคุณอีกครั้ง",
 	"deviceErrorReconnectingHint": "เสียบไว้ตามเดิม Desktop กำลังเปิดการเชื่อมต่ออีกครั้ง",
 	"deviceErrorWipePending": "มีการล้างอุปกรณ์รออยู่บน KeepKey ของคุณ",
-	"deviceErrorWipePendingHint": "ยืนยันการล้างอุปกรณ์บน KeepKey ของคุณ หาก Desktop ขอให้เสียบใหม่ ให้ถอดออกแล้วเสียบกลับเข้าไป"
+	"deviceErrorWipePendingHint": "ยืนยันการล้างอุปกรณ์บน KeepKey ของคุณ หาก Desktop ขอให้เสียบใหม่ ให้ถอดออกแล้วเสียบกลับเข้าไป",
+	"deviceErrorCantOpen": "ไม่สามารถเปิด KeepKey ของคุณได้",
+	"deviceErrorCantOpenHint": "แอปอื่นหรือคอมพิวเตอร์ของคุณอาจกำลังใช้งานอยู่ ปิดแอปกระเป๋าเงินอื่นหรือแท็บเบราว์เซอร์ที่เชื่อมต่ออยู่ แล้วถอดและเสียบ KeepKey ของคุณใหม่",
+	"deviceErrorEmulatorStopped": "อีมูเลเตอร์หยุดรอ PIN แล้ว",
+	"deviceErrorEmulatorStoppedHint": "หยุดแล้วเริ่มอีมูเลเตอร์ใหม่ หรือสลับกระเป๋าเงิน เพื่อปลดล็อกอีกครั้ง"
 }

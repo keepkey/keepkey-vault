@@ -12,6 +12,7 @@ const db = await import('../src/bun/db')
 const { AuthStore } = await import('../src/bun/auth')
 const { startRestApi } = await import('../src/bun/rest-api')
 const { DeviceOperationCoordinator } = await import('../src/bun/device-operation')
+const { WIPE_AFTER_REPLUG_MESSAGE } = await import('../src/shared/device-messages')
 const nativeFetch = globalThis.fetch
 const sleep = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms))
 async function until(check: () => boolean) { const end = Date.now() + 2000; while (!check() && Date.now() < end) await sleep(); expect(check()).toBe(true) }
@@ -163,5 +164,17 @@ describe('API availability is separate from device access', () => {
   await until(() => f.state.unlocks === 1); expect(f.state.approvals).toBe(0)
   f.unlock(); expect((await pending).status).toBeGreaterThanOrEqual(400)
   expect(f.state.approvals).toBe(1); expect(f.state.signs).toBe(0); expect(f.state.releases).toBe(1)
+ })
+})
+// A wipe on a locked KeepKey that can't hear Desktop (wrong-PIN countdown) is
+// scheduled for the replug: engine.wipeDevice() returns 'deferred'. REST callers
+// must still get the explanation as an error, never { success: true }.
+describe('wipe-device while locked', () => {
+ test.each([['deferred', 500, { error: WIPE_AFTER_REPLUG_MESSAGE }], ['wiped', 200, { success: true }]] as const)('%s wipe answers %d', async (outcome, status, data) => {
+  const f = fixture(); let wipes = 0
+  f.engine.wipeDevice = async () => { wipes++; return outcome }
+  const response = await f.request('/system/wipe-device', {})
+  expect(response.status).toBe(status); expect(response.data).toEqual(data)
+  expect(wipes).toBe(1); expect(f.state.unlocks).toBe(0)
  })
 })

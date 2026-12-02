@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "Đang kết nối lại với KeepKey của bạn",
 	"deviceErrorReconnectingHint": "Hãy để thiết bị cắm. Desktop đang mở lại kết nối.",
 	"deviceErrorWipePending": "Có một lệnh xóa đang chờ trên KeepKey của bạn",
-	"deviceErrorWipePendingHint": "Hãy xác nhận lệnh xóa trên KeepKey của bạn. Nếu Desktop yêu cầu cắm lại, hãy rút ra rồi cắm lại."
+	"deviceErrorWipePendingHint": "Hãy xác nhận lệnh xóa trên KeepKey của bạn. Nếu Desktop yêu cầu cắm lại, hãy rút ra rồi cắm lại.",
+	"deviceErrorCantOpen": "Không thể mở KeepKey của bạn",
+	"deviceErrorCantOpenHint": "Một ứng dụng khác hoặc máy tính của bạn có thể đang giữ thiết bị. Hãy đóng các ứng dụng ví hoặc tab trình duyệt khác đang kết nối với nó, rồi rút ra và cắm lại KeepKey.",
+	"deviceErrorEmulatorStopped": "Trình giả lập đã ngừng chờ mã PIN",
+	"deviceErrorEmulatorStoppedHint": "Hãy dừng và khởi động lại trình giả lập, hoặc chuyển ví, để mở khóa lại."
 }

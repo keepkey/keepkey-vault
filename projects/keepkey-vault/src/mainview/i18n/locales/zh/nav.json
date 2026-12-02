@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "正在重新连接你的 KeepKey",
 	"deviceErrorReconnectingHint": "请保持连接。Desktop 正在重新打开连接。",
 	"deviceErrorWipePending": "你的 KeepKey 有一项擦除正在等待",
-	"deviceErrorWipePendingHint": "请在 KeepKey 上确认擦除。如果 Desktop 要求你重新插入，请拔出后再插回。"
+	"deviceErrorWipePendingHint": "请在 KeepKey 上确认擦除。如果 Desktop 要求你重新插入，请拔出后再插回。",
+	"deviceErrorCantOpen": "无法打开你的 KeepKey",
+	"deviceErrorCantOpenHint": "可能有其他应用或你的电脑正在占用它。请关闭与它连接的其他钱包应用或浏览器标签页，然后拔出并重新插入你的 KeepKey。",
+	"deviceErrorEmulatorStopped": "模拟器已停止等待 PIN",
+	"deviceErrorEmulatorStoppedHint": "请停止并重新启动模拟器，或切换钱包，以再次解锁。"
 }

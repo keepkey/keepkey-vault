@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "Ponowne łączenie z KeepKey",
 	"deviceErrorReconnectingHint": "Zostaw go podłączonego. Desktop ponownie otwiera połączenie.",
 	"deviceErrorWipePending": "Na KeepKey czeka wyczyszczenie",
-	"deviceErrorWipePendingHint": "Potwierdź wyczyszczenie na KeepKey. Jeśli Desktop poprosił o ponowne podłączenie, odłącz go i podłącz ponownie."
+	"deviceErrorWipePendingHint": "Potwierdź wyczyszczenie na KeepKey. Jeśli Desktop poprosił o ponowne podłączenie, odłącz go i podłącz ponownie.",
+	"deviceErrorCantOpen": "Nie można otworzyć KeepKey",
+	"deviceErrorCantOpenHint": "Inna aplikacja lub komputer może go blokować. Zamknij inne aplikacje portfeli lub karty przeglądarki z nim połączone, a następnie odłącz i ponownie podłącz KeepKey.",
+	"deviceErrorEmulatorStopped": "Emulator przestał czekać na PIN",
+	"deviceErrorEmulatorStoppedHint": "Zatrzymaj i uruchom emulator ponownie albo przełącz portfel, aby znów go odblokować."
 }

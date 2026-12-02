@@ -1,6 +1,7 @@
 import { Box, Button, Flex, Text } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { actionToneProps } from "./ui/ActionButton"
+import { deviceErrorCode } from "../lib/device-error-copy"
 
 /** A KeepKey Desktop can't talk to: the reason, what to do and Retry, as one
  * dialog. Not red — a replug is routine, not danger. The raw code is for support. */
@@ -18,7 +19,7 @@ export function DeviceErrorDialog({ title, hint, code, onRetry }: {
 			<Text mt="2" fontSize="14px" lineHeight="1.55" color="var(--text-1)">{hint}</Text>
 			<Flex mt="4" align="center" justify="space-between" gap="3">
 				<Text fontSize="11px" fontFamily="mono" color="var(--text-3)" wordBreak="break-word">
-					{code ? t("deviceErrorDetail", { ns: "nav", defaultValue: "Error code: {{code}}", code }) : null}
+					{code ? t("deviceErrorDetail", { ns: "nav", defaultValue: "Error code: {{code}}", code: deviceErrorCode(code) }) : null}
 				</Text>
 				<Button {...actionToneProps("primary")} size="sm" flexShrink={0} onClick={onRetry}>{t("retry", { ns: "common" })}</Button>
 			</Flex>

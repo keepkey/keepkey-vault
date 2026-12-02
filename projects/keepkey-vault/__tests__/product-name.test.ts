@@ -29,12 +29,12 @@ const ALLOWED: { why: string; text: RegExp; file?: string }[] = [
   // these strings name that installed app or are identifiers other services see.
   { why: 'macOS bundle name', text: /KeepKey Vault\.app/ },
   { why: 'two installed copies, named by the bundle', text: /KeepKey Vault/, file: 'src/bun/legacy-app-cleanup.ts' },
+  // macOS titles the app menu with the bundle name whatever label it is given.
   { why: 'legacy-copy dialog title and the app menu, named by the bundle', text: /^KeepKey Vault$/, file: 'src/bun/index.ts' },
   { why: 'System Settings lists the app by its bundle name', text: /\(listed as KeepKey Vault\)/, file: 'src/bun/volume-images.ts' },
   { why: 'the agent prompt names what the app may still show', text: /may still show 'KeepKey Vault'/, file: 'src/shared/browser-agent-prompt.ts' },
   { why: 'WalletConnect dapp metadata name (identifier)', text: /^KeepKey Vault$/, file: 'src/bun/walletconnect.ts' },
   { why: 'Safe transaction service origin (identifier)', text: /^KeepKey Vault$/, file: 'src/bun/safe-transaction-service.ts' },
-  { why: 'WalletConnect proxy page rewrite (owner decision)', text: /^(?:KeepKey Vault|Launch Vault)$/, file: 'src/bun/rest-api.ts' },
 ]
 const allowed = (text: string, file?: string) => ALLOWED.some(a => a.text.test(text) && (!a.file || a.file === file))
 
@@ -82,6 +82,16 @@ describe('product name: KeepKey Desktop, never Vault', () => {
       })
     expect(offenders).toEqual([])
   }, 60_000) // parses every source file that says "Vault"; slow on a loaded machine
+
+  test('the window title and the Developer Center API docs', () => {
+    const html = fs.readFileSync(path.join(app, 'src/mainview/index.html'), 'utf8').replace(/<[^>]+>/g, '\n')
+    const swagger = flat(JSON.parse(fs.readFileSync(path.join(app, 'src/bun/swagger.json'), 'utf8')))
+    const offenders = [
+      ...html.split('\n').filter(line => VAULT.test(line) && !allowed(line.trim())).map(line => `index.html: ${line.trim()}`),
+      ...swagger.filter(([, v]) => VAULT.test(v) && !allowed(v)).map(([k, v]) => `swagger.json:${k}: ${v}`),
+    ]
+    expect(offenders).toEqual([])
+  })
 
   test('control: the product-name uses are caught', () => {
     for (const text of ['Welcome to KeepKey Vault', 'No network — Vault is offline.', 'Update Vault before sending ZEC.', 'The Vault could not decode'])

@@ -30,11 +30,12 @@ describe('pairing retries while the KeepKey does not answer', () => {
     engine.clearRetry()
   })
 
-  test('a stuck handle that only a replug frees still gives up and says to replug', () => {
+  test('a stuck handle that only a replug frees still gives up and says to replug', async () => {
+    const { deviceErrorCopy } = await import('../src/mainview/lib/device-error-copy')
     const engine = engineAtRetryLimit('Your KeepKey is not responding. Unplug it and plug it back in.')
     engine.scheduleRetry()
     expect(engine.lastState).toBe('error')
-    expect(String(engine.lastError)).toMatch(/re-plug/i)
+    expect(deviceErrorCopy(engine.lastError).hintDefault).toMatch(/unplug and replug/i)
     engine.clearRetry()
   })
 
@@ -42,7 +43,7 @@ describe('pairing retries while the KeepKey does not answer', () => {
     const { isPairTimeout } = await import('../src/shared/usb-connection-error')
     expect(isPairTimeout('WebUSB pairRawDevice timed out after 10000ms')).toBe(true)
     expect(isPairTimeout('HID pairRawDevice timed out after 10000ms')).toBe(true)
-    expect(isPairTimeout('Could not connect to KeepKey after multiple attempts. Unplug and re-plug the device, or click the logo to retry.')).toBe(false)
+    expect(isPairTimeout('Could not connect to KeepKey after multiple attempts. First error: WebUSB pairRawDevice timed out after 10000ms')).toBe(false)
     expect(isPairTimeout('Your KeepKey is not responding. Unplug it and plug it back in.')).toBe(false)
     expect(isPairTimeout('LIBUSB_ERROR_BUSY')).toBe(false)
     expect(isPairTimeout(null)).toBe(false)
@@ -60,7 +61,25 @@ describe('pairing retries while the KeepKey does not answer', () => {
     expect(engine.lastState).toBe('error')
     expect(engine.lastError).toContain('after multiple attempts')
     expect(engine.lastError).toContain('LIBUSB_ERROR_ACCESS')
-    expect(usbConnectionErrorKind(engine.lastError)).toBe('in-use')
+    expect(usbConnectionErrorKind(engine.lastError)).toBe('cant-open')
+    engine.clearRetry()
+  })
+
+  // Timeouts retry without limit, but only the newest error is checked: one
+  // BUSY after 24 timeouts gives up. The first error says it was counting down.
+  test('giving up after pairing timeouts reads as "not answering" and never says to replug', async () => {
+    const { usbConnectionErrorKind } = await import('../src/shared/usb-connection-error')
+    const engine = new EngineController() as any
+    engine.syncState = () => {}
+    engine.lastError = 'WebUSB pairRawDevice timed out after 10000ms'
+    for (let i = 0; i < 30; i++) engine.scheduleRetry()
+    expect(engine.lastState).not.toBe('error')
+    engine.lastError = 'LIBUSB_ERROR_BUSY'
+    engine.scheduleRetry()
+    expect(engine.lastState).toBe('error')
+    expect(engine.lastError).toContain('First error: WebUSB pairRawDevice timed out')
+    expect(usbConnectionErrorKind(engine.lastError)).toBe('not-answering')
+    expect(String(engine.lastError)).not.toMatch(/unplug|re-plug/i)
     engine.clearRetry()
   })
 

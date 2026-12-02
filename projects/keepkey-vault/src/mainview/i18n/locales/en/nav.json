@@ -54,6 +54,10 @@
 	"deviceErrorReconnectingHint": "Leave it plugged in. Desktop is opening the connection again.",
 	"deviceErrorWipePending": "A wipe is waiting on your KeepKey",
 	"deviceErrorWipePendingHint": "Confirm the wipe on your KeepKey. If Desktop asked you to replug it, unplug it and plug it back in.",
+	"deviceErrorCantOpen": "Can't open your KeepKey",
+	"deviceErrorCantOpenHint": "Another app or your computer may be holding it. Close other wallet apps or browser tabs connected to it, then unplug and replug your KeepKey.",
+	"deviceErrorEmulatorStopped": "The emulator stopped waiting for its PIN",
+	"deviceErrorEmulatorStoppedHint": "Stop and start the emulator, or switch wallets, to unlock it again.",
 	"deviceErrorUnknown": "Can't connect to your KeepKey",
 	"deviceErrorDetail": "Error code: {{code}}"
 }

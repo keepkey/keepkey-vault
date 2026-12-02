@@ -7,21 +7,25 @@
 import * as M from './device-messages'
 
 /** 'not-answering': no reply yet, maybe a wrong-PIN countdown, so never advise a replug.
- * 'not-responding': the connection is stuck and a replug frees it. */
-export type UsbConnectionErrorKind = 'in-use' | 'disconnected' | 'not-responding' | 'not-answering' | 'reconnecting' | 'wipe-pending' | 'unknown'
+ * 'not-responding': the connection is stuck and a replug frees it.
+ * 'cant-open': pairing retries ran out; another app or the OS may hold it. */
+export type UsbConnectionErrorKind = 'in-use' | 'disconnected' | 'not-responding' | 'not-answering' | 'reconnecting' | 'wipe-pending' | 'cant-open' | 'emulator-stopped' | 'unknown'
 
 /** The engine's own messages, by identity: their words ("timed out", "stopped
  * answering") would otherwise be read as a dead cable. */
 function engineMessageKind(raw: string): UsbConnectionErrorKind | undefined {
   switch (raw) {
     case M.UNLOCK_TIMEOUT_MESSAGE: return 'not-answering'
+    case M.EMULATOR_UNLOCK_TIMEOUT_MESSAGE: return 'emulator-stopped'
     case M.DEVICE_RECONNECTING_MESSAGE: return 'reconnecting'
     case M.DEVICE_UNRESPONSIVE_MESSAGE: return 'not-responding'
     case M.WIPE_BUSY_MESSAGE: case M.WIPE_REPLUG_PENDING_MESSAGE: case M.WIPE_AFTER_REPLUG_MESSAGE: return 'wipe-pending'
     case M.WIPE_UNREACHABLE_MESSAGE: return 'not-responding'
   }
   // Retries ran out before the device ever opened: the first error says why.
-  if (raw.startsWith(M.PAIR_GAVE_UP_MESSAGE)) return 'in-use'
+  // Timeouts retry without limit, so a first timeout means it was most likely
+  // counting down after wrong PINs, and one other error ended the retries.
+  if (raw.startsWith(M.PAIR_GAVE_UP_MESSAGE)) return isPairTimeout(raw.split('First error:')[1]) ? 'not-answering' : 'cant-open'
   // Paired, but Initialize got no reply: what a KeepKey counting down after
   // wrong PINs looks like when Desktop starts (or restarts) mid-wait.
   if (raw.startsWith(M.DEVICE_READ_FAILED_PREFIX) && /\btimed out\b/i.test(raw)) return 'not-answering'

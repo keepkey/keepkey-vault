@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "Reconnexion à votre KeepKey",
 	"deviceErrorReconnectingHint": "Laissez-la branchée. Desktop rouvre la connexion.",
 	"deviceErrorWipePending": "Un effacement attend sur votre KeepKey",
-	"deviceErrorWipePendingHint": "Confirmez l'effacement sur votre KeepKey. Si Desktop vous a demandé de la rebrancher, débranchez-la puis rebranchez-la."
+	"deviceErrorWipePendingHint": "Confirmez l'effacement sur votre KeepKey. Si Desktop vous a demandé de la rebrancher, débranchez-la puis rebranchez-la.",
+	"deviceErrorCantOpen": "Impossible d'ouvrir votre KeepKey",
+	"deviceErrorCantOpenHint": "Une autre application ou votre ordinateur la retient peut-être. Fermez les autres applications de portefeuille ou onglets du navigateur connectés à elle, puis débranchez et rebranchez votre KeepKey.",
+	"deviceErrorEmulatorStopped": "L'émulateur n'attend plus son PIN",
+	"deviceErrorEmulatorStoppedHint": "Arrêtez puis redémarrez l'émulateur, ou changez de portefeuille, pour le déverrouiller à nouveau."
 }

@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "KeepKey'inize yeniden bağlanılıyor",
 	"deviceErrorReconnectingHint": "Takılı bırakın. Desktop bağlantıyı yeniden açıyor.",
 	"deviceErrorWipePending": "KeepKey'inizde bekleyen bir sıfırlama var",
-	"deviceErrorWipePendingHint": "Sıfırlamayı KeepKey'inizde onaylayın. Desktop yeniden takmanızı istediyse çıkarıp tekrar takın."
+	"deviceErrorWipePendingHint": "Sıfırlamayı KeepKey'inizde onaylayın. Desktop yeniden takmanızı istediyse çıkarıp tekrar takın.",
+	"deviceErrorCantOpen": "KeepKey'iniz açılamıyor",
+	"deviceErrorCantOpenHint": "Başka bir uygulama veya bilgisayarınız onu tutuyor olabilir. Ona bağlı diğer cüzdan uygulamalarını veya tarayıcı sekmelerini kapatın, ardından KeepKey'inizi çıkarıp yeniden takın.",
+	"deviceErrorEmulatorStopped": "Emülatör PIN beklemeyi bıraktı",
+	"deviceErrorEmulatorStoppedHint": "Yeniden kilidini açmak için emülatörü durdurup başlatın veya cüzdan değiştirin."
 }

@@ -3775,7 +3775,7 @@
       "post": {
         "operationId": "solana_signTransaction",
         "summary": "Sign a Solana transaction",
-        "description": "Sign a raw Solana transaction on the KeepKey device. raw_tx is a base64-encoded serialized transaction. Self-contained legacy/v0 transactions may use a root-certified instruction schema; v0 transactions with address lookups additionally require a transaction-bound LUT proof. An x402 caller may include the exact PaymentRequirements object so Vault can bind sponsor, mint, amount, signer and recipient ATA to the signed bytes before the device displays the verified merchant owner. Unsupported routes remain behind explicit one-request blind-signing consent.",
+        "description": "Sign a raw Solana transaction on the KeepKey device. raw_tx is a base64-encoded serialized transaction. Self-contained legacy/v0 transactions may use a root-certified instruction schema; v0 transactions with address lookups additionally require a transaction-bound LUT proof. An x402 caller may include the exact PaymentRequirements object so KeepKey Desktop can bind sponsor, mint, amount, signer and recipient ATA to the signed bytes before the device displays the verified merchant owner. Unsupported routes remain behind explicit one-request blind-signing consent.",
         "parameters": [],
         "requestBody": {
           "content": {
@@ -3795,7 +3795,7 @@
                   },
                   "x402": {
                     "type": "object",
-                    "description": "Optional x402 v2 SVM exact PaymentRequirements. Vault validates every payment field against the signed zero-LUT v0 message before forwarding device display metadata.",
+                    "description": "Optional x402 v2 SVM exact PaymentRequirements. KeepKey Desktop validates every payment field against the signed zero-LUT v0 message before forwarding device display metadata.",
                     "additionalProperties": false,
                     "properties": {
                       "scheme": { "type": "string", "enum": ["exact"] },
@@ -4642,7 +4642,7 @@
       "get": {
         "operationId": "GetDocs",
         "summary": "Interactive API documentation",
-        "description": "Serves a branded Swagger UI page for exploring the KeepKey Vault API.",
+        "description": "Serves a branded Swagger UI page for exploring the KeepKey Desktop API.",
         "parameters": [],
         "responses": {
           "200": {
@@ -4709,7 +4709,7 @@
     "/api/shutdown": {
       "post": {
         "operationId": "Shutdown",
-        "summary": "Gracefully shut down the Vault process",
+        "summary": "Gracefully shut down the KeepKey Desktop process",
         "description": "Sends a shutdown signal. The process exits after ~500ms. Used to kill stuck instances before relaunching.",
         "responses": {
           "200": {

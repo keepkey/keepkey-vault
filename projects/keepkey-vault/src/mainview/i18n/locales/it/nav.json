@@ -25,5 +25,9 @@
 	"deviceErrorReconnecting": "Riconnessione al tuo KeepKey",
 	"deviceErrorReconnectingHint": "Lascialo collegato. Desktop sta riaprendo la connessione.",
 	"deviceErrorWipePending": "Una cancellazione è in attesa sul tuo KeepKey",
-	"deviceErrorWipePendingHint": "Conferma la cancellazione sul tuo KeepKey. Se Desktop ti ha chiesto di ricollegarlo, scollegalo e ricollegalo."
+	"deviceErrorWipePendingHint": "Conferma la cancellazione sul tuo KeepKey. Se Desktop ti ha chiesto di ricollegarlo, scollegalo e ricollegalo.",
+	"deviceErrorCantOpen": "Impossibile aprire il tuo KeepKey",
+	"deviceErrorCantOpenHint": "Un'altra app o il computer potrebbe tenerlo occupato. Chiudi le altre app wallet o le schede del browser collegate, poi scollega e ricollega il tuo KeepKey.",
+	"deviceErrorEmulatorStopped": "L'emulatore ha smesso di attendere il PIN",
+	"deviceErrorEmulatorStoppedHint": "Arresta e riavvia l'emulatore, oppure cambia wallet, per sbloccarlo di nuovo."
 }

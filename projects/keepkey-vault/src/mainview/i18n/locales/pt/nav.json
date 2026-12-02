@@ -55,5 +55,9 @@
 	"deviceErrorReconnecting": "Reconectando à sua KeepKey",
 	"deviceErrorReconnectingHint": "Deixe-a conectada. O Desktop está abrindo a conexão novamente.",
 	"deviceErrorWipePending": "Uma limpeza está aguardando na sua KeepKey",
-	"deviceErrorWipePendingHint": "Confirme a limpeza na sua KeepKey. Se o Desktop pediu para reconectá-la, desconecte-a e conecte-a novamente."
+	"deviceErrorWipePendingHint": "Confirme a limpeza na sua KeepKey. Se o Desktop pediu para reconectá-la, desconecte-a e conecte-a novamente.",
+	"deviceErrorCantOpen": "Não foi possível abrir sua KeepKey",
+	"deviceErrorCantOpenHint": "Outro app ou seu computador pode estar usando ela. Feche outros apps de carteira ou abas do navegador conectados a ela, depois desconecte e reconecte sua KeepKey.",
+	"deviceErrorEmulatorStopped": "O emulador parou de esperar pelo PIN",
+	"deviceErrorEmulatorStoppedHint": "Pare e inicie o emulador, ou troque de carteira, para desbloqueá-lo novamente."
 }
