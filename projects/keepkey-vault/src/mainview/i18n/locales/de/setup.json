@@ -160,6 +160,7 @@
 		"recoveringWallet": "Wallet wird wiederhergestellt...",
 		"followPromptsCreate": "Folgen Sie den Anweisungen auf Ihrem KeepKey-Bildschirm. Notieren Sie die Seed-Wörter sorgfältig — sie sind Ihre Sicherung.",
 		"followPromptsRecover": "Folgen Sie den Anweisungen auf Ihrem KeepKey-Bildschirm. Geben Sie Ihre Wiederherstellungs-Seed-Phrase über das Gerät ein.",
+		"recoverAutoLockNote": "Zuerst fragt Ihr KeepKey, ob die automatische Sperrzeit geändert werden soll. Bestätigen Sie dies, damit das Gerät aktiv bleibt, während Sie alle Wörter eingeben.",
 		"followPrompts": "Folgen Sie den Anweisungen auf Ihrem KeepKey-Bildschirm.",
 		"lookAtDevice": "Schauen Sie auf Ihr KeepKey-Gerät und folgen Sie den Bildschirmanweisungen.",
 		"failedToCreate": "Wallet-Erstellung fehlgeschlagen",

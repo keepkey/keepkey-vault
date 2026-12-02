@@ -184,6 +184,7 @@
 		"recoveringWallet": "Recovering Wallet...",
 		"followPromptsCreate": "Follow the prompts on your KeepKey device screen. Write down the seed words carefully — they are your backup.",
 		"followPromptsRecover": "Follow the prompts on your KeepKey device screen. Enter your recovery seed phrase using the device.",
+		"recoverAutoLockNote": "First your KeepKey asks to change its auto-lock delay. Confirm it, so the device stays awake while you enter every word.",
 		"followPrompts": "Follow the prompts on your KeepKey device screen.",
 		"lookAtDevice": "Look at your KeepKey device and follow the on-screen instructions.",
 		"failedToCreate": "Failed to create wallet",

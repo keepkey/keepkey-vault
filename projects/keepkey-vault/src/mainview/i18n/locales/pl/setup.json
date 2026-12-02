@@ -160,6 +160,7 @@
 		"recoveringWallet": "Odzyskiwanie portfela...",
 		"followPromptsCreate": "Postępuj zgodnie z instrukcjami na ekranie KeepKey. Starannie zapisz słowa seed — to twoja kopia zapasowa.",
 		"followPromptsRecover": "Postępuj zgodnie z instrukcjami na ekranie KeepKey. Wprowadź frazę odzyskiwania za pomocą urządzenia.",
+		"recoverAutoLockNote": "Najpierw KeepKey poprosi o zmianę czasu automatycznej blokady. Potwierdź to, aby urządzenie pozostało aktywne podczas wpisywania wszystkich słów.",
 		"followPrompts": "Postępuj zgodnie z instrukcjami na ekranie KeepKey.",
 		"lookAtDevice": "Spójrz na urządzenie KeepKey i postępuj zgodnie z instrukcjami na ekranie.",
 		"failedToCreate": "Nie udało się utworzyć portfela",

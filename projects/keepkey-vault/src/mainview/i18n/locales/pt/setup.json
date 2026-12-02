@@ -184,6 +184,7 @@
 		"recoveringWallet": "Recuperando carteira...",
 		"followPromptsCreate": "Siga as instruções na tela da sua KeepKey. Anote as palavras semente cuidadosamente — elas são seu backup.",
 		"followPromptsRecover": "Siga as instruções na tela da sua KeepKey. Insira sua frase semente de recuperação usando o dispositivo.",
+		"recoverAutoLockNote": "Primeiro a sua KeepKey pede para alterar o tempo de bloqueio automático. Confirme para que o dispositivo continue ativo enquanto você digita todas as palavras.",
 		"followPrompts": "Siga as instruções na tela da sua KeepKey.",
 		"lookAtDevice": "Olhe para a sua KeepKey e siga as instruções na tela.",
 		"failedToCreate": "Falha ao criar a carteira",

@@ -160,6 +160,7 @@
 		"recoveringWallet": "Đang khôi phục ví...",
 		"followPromptsCreate": "Thực hiện theo hướng dẫn trên màn hình KeepKey. Ghi lại cẩn thận các từ seed — đây là bản sao lưu của bạn.",
 		"followPromptsRecover": "Thực hiện theo hướng dẫn trên màn hình KeepKey. Nhập cụm từ khôi phục bằng thiết bị.",
+		"recoverAutoLockNote": "Trước tiên KeepKey sẽ hỏi đổi thời gian tự khóa. Hãy xác nhận để thiết bị không bị khóa trong lúc bạn nhập tất cả các từ.",
 		"followPrompts": "Thực hiện theo hướng dẫn trên màn hình KeepKey.",
 		"lookAtDevice": "Nhìn vào thiết bị KeepKey và thực hiện theo hướng dẫn trên màn hình.",
 		"failedToCreate": "Không thể tạo ví",

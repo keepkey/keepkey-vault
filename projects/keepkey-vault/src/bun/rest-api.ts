@@ -30,7 +30,7 @@ import { getEvmSimulationEndpoint } from './evm-simulation-config'
 import { getEvmGasPrice } from './evm-rpc'
 import { addContractFacts } from './contract-facts'
 import { versionCompare, HIVE_OPERATIONS_MIN_FIRMWARE, firmwareSupportsHiveOperations } from '../shared/firmware-versions'
-import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS } from '../shared/flags'
+import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
 import {
   initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance,
   buildShieldedTx, finalizeShieldedTx, broadcastShieldedTx,
@@ -5244,6 +5244,17 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // drive the character input.
           engine.beginRecovery(client.apiKey)
           try {
+            // Same as engine.recoverDevice: firmware 7.14.2 aborts a recovery
+            // when the stored auto-lock runs out, so store a long one first.
+            // Best effort; a refusal recovers as before. Wiped devices only:
+            // a set-up wallet refuses RecoveryDevice and keeps its own lock.
+            if (engine.getDeviceState().state === 'needs_init') {
+              try {
+                await wallet.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS })
+              } catch (err) {
+                console.warn('[REST] Recovery auto-lock not applied, recovering anyway:', err instanceof Error ? err.message : String(err))
+              }
+            }
             await wallet.recover({
               entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, number>)[body.word_count] || 128 : 128,
               label: body.label || 'KeepKey',

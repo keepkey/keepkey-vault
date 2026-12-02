@@ -160,6 +160,7 @@
 		"recoveringWallet": "지갑 복구 중...",
 		"followPromptsCreate": "KeepKey 기기 화면의 안내를 따르세요. 시드 단어를 신중하게 적어두세요 — 이것이 백업입니다.",
 		"followPromptsRecover": "KeepKey 기기 화면의 안내를 따르세요. 기기를 사용하여 복구 시드 구문을 입력하세요.",
+		"recoverAutoLockNote": "먼저 KeepKey가 자동 잠금 시간 변경을 요청합니다. 모든 단어를 입력하는 동안 기기가 꺼지지 않도록 확인을 눌러 주세요.",
 		"followPrompts": "KeepKey 기기 화면의 안내를 따르세요.",
 		"lookAtDevice": "KeepKey 기기를 보고 화면의 지시를 따르세요.",
 		"failedToCreate": "지갑 생성 실패",
