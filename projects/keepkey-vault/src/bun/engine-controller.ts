@@ -12,7 +12,7 @@ import { NodeWebUSBKeepKeyAdapter } from '@keepkey/hdwallet-keepkey-nodewebusb'
 import { usb } from 'usb'
 import { saveDeviceSnapshot, saveEmulatorWalletMeta, clearNonBitcoinBalances, getSnapshotFeaturesByFirmwareHash } from './db'
 import { HttpError } from './auth'
-import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS } from '../shared/flags'
+import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
 import type { DeviceStateInfo, ActiveTransport, UpdatePhase, DeviceState, FirmwareManifest, PinRequestType, Bip85DeriveParams, Bip85DisplayResult } from '../shared/types'
 import { resolveOndeviceFirmwareVersion } from '../shared/firmware-versions'
 import { OFFICIAL_RELEASE_TAG, assertInstallAllowed, installedFromBootloader, installedInFirmwareMode, isBitcoinOnlyImage, latestFor, mergeManifests, needsFirmware, planInstall, type CoinVariant, type InstalledFirmware } from '../shared/firmware-install'
@@ -2219,6 +2219,18 @@ export class EngineController extends EventEmitter {
       if (!this.wallet) throw new Error('No device connected')
       this.setupInProgress = true
       this.pinRequestCount = 0
+
+      // Firmware 7.14.2 aborts a recovery once the STORED auto-lock delay
+      // passes (10 min on a wiped device); RecoveryDevice's own delay is only
+      // written at the end. Store a long one first (one button press). Best
+      // effort on every firmware: a refusal or a "no" just recovers as before.
+      if (sendAutoLock) {
+        try {
+          await this.confirmDeviceSetup(() => this.wallet!.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS }), 'recoveryAutoLock')
+        } catch (err) {
+          console.warn('[Engine] Recovery auto-lock not applied, recovering anyway:', extractErrorMessage(err))
+        }
+      }
     }
 
     try {
