@@ -2163,6 +2163,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 		const items: ChainMenuItem[] = [
 			{ key: 'refresh', label: uiText("Refresh balance"), onSelect: () => { refreshChain(chain.id) }, disabled: refreshingChainIds.has(chain.id) },
 		]
+		// Receive: the address shown there can be checked on the KeepKey screen ("Show on KeepKey").
+		items.push({ key: 'receive', label: uiText("Receive"), onSelect: () => openChainPage(chain, "receive") })
 		if (address) items.push({ key: 'copy', label: uiText("Copy address"), onSelect: () => { navigator.clipboard?.writeText(address).catch(() => {}) } })
 		items.push(canHideNetwork(chain.id)
 			? { key: 'hide', label: uiText("Hide chain"), onSelect: () => { setChainHidden(chain.id, true).catch(e => console.warn('[Dashboard] hide chain failed:', e?.message || e)) } }
