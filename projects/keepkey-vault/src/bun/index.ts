@@ -1,4 +1,5 @@
 import type { SyncProgress } from '../shared/sync-progress'
+import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
 import { probeNetworkReachability } from './network-probe'
 import { createSyncProgressTracker } from './sync-progress'
 import {readEvmConfirmationRows} from './evm-confirmation-watch'
@@ -938,6 +939,10 @@ function txidRecentlyPushed(txid: string | undefined): boolean {
 // "Syncing…" when it mounts mid-scan instead of a false "no activity".
 let activityScanRunning = false
 
+// Only a Linux install the Electrobun updater laid out can update itself; AppImage and
+// .deb installs (and macOS/Windows) get the download page.
+const selfUpdates = () => process.platform === 'linux' && linuxUpdaterManagesInstall(process.execPath, process.env, os.homedir())
+
 function openUpdatePage() {
 	// Target version the user should upgrade to (latest available).
 	const target = pendingUpdateVersion || Updater.updateInfo()?.version
@@ -948,13 +953,7 @@ function openUpdatePage() {
 	if (appVersionCache) params.set('current', appVersionCache)
 	const url = `${UPDATE_PAGE}?${params.toString()}`
 	console.log(`[Update] Opening update page: ${url}`)
-	// `cmd /c start` re-parses its command line with cmd.exe's own (non-backslash-aware)
-	// quoting rules, which collide with Bun.spawn's Win32 argv-escaping and mangle the
-	// URL (observed: quote gets corrupted into a stray leading backslash, "Windows cannot
-	// find '\https://...'"). rundll32 takes the URL as a normal argv element — no shell
-	// re-parsing, so `&` in the query string and Bun's escaping both just work.
-	const cmd = process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler', url] : ['open', url]
-	Bun.spawn(cmd, { stdio: ['ignore', 'ignore', 'ignore'] })
+	Bun.spawn(openUrlCommand(process.platform, url), { stdio: ['ignore', 'ignore', 'ignore'] })
 }
 
 // ── Pioneer chain discovery catalog (lazy-loaded, 30-min cache) ──────
@@ -11946,14 +11945,14 @@ udevadm trigger --subsystem-match=usb --attr-match=idVendor=2b24 || udevadm trig
 			},
 			downloadUpdate: async () => {
 				requireOnline('app update download')
-				if (process.platform === 'win32' || process.platform === 'darwin') {
+				if (!selfUpdates()) {
 					openUpdatePage()
 					return
 				}
 				await Updater.downloadUpdate()
 			},
 			applyUpdate: async () => {
-				if (process.platform === 'win32' || process.platform === 'darwin') {
+				if (!selfUpdates()) {
 					openUpdatePage()
 					return
 				}
