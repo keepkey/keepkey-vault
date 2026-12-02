@@ -33,10 +33,12 @@
 	"bootloaderMode": {
 		"title": "KeepKey가 업데이트 모드입니다",
 		"unrecognisedTitle": "KeepKey 공식 펌웨어가 아닙니다",
+		"unconfirmedTitle": "KeepKey Desktop에서 이 펌웨어를 확인할 수 없습니다",
 		"noFirmwareTitle": "KeepKey에 펌웨어가 없습니다",
 		"officialBody": "설치된 공식 펌웨어가 최신입니다.",
 		"inHouseBody": "KeepKey 개발자 빌드({{release}})로 실행 중이며, 공식 릴리스가 아닙니다.",
 		"unrecognisedBody": "KeepKey Desktop이 이 KeepKey의 펌웨어를 인식하지 못합니다. 테스트 빌드, 사용자 지정 빌드 또는 이 버전의 KeepKey Desktop보다 새로운 릴리스일 수 있습니다.",
+		"unconfirmedBody": "이전 공식 릴리스, 테스트 빌드 또는 사용자 지정 빌드일 수 있습니다.",
 		"noFirmwareBody": "사용하려면 공식 펌웨어를 설치하세요. 설치하면 이 KeepKey에 남아 있는 지갑이 모두 지워지므로 복구 문구를 준비하세요.",
 		"official": "공식",
 		"developerBuild": "개발자 빌드",

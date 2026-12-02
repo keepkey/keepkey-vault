@@ -60,11 +60,18 @@ describe('recognised in-house build', () => {
 })
 
 describe('unrecognised firmware', () => {
-  test('says plainly it is not an official KeepKey firmware, with the hash', () => {
-    const html = render('unrecognised', { installedFirmwareVersion: undefined, firmwareRelease: undefined, firmwareHash: 'cd'.repeat(32), needsFirmwareUpdate: true })
+  test('version at or above the latest: says plainly it is not an official KeepKey firmware, with the hash', () => {
+    const html = render('unrecognised', { installedFirmwareVersion: undefined, firmwareRelease: undefined, firmwareHash: 'cd'.repeat(32), needsFirmwareUpdate: false })
     expect(text(html)).toContain('This isn\'t an official KeepKey firmware')
     expect(text(html)).toContain('Firmware version unknown Not recognised')
     expect(text(html)).toContain(`${'cd'.repeat(8)}…`)
+  })
+
+  test('older or unknown version: the table starts at 6.0.0, so factory and 5.x official are only "can\'t confirm"', () => {
+    const shown = text(render('unrecognised', { installedFirmwareVersion: '4.0.0', firmwareRelease: undefined, needsFirmwareUpdate: true }))
+    expect(shown).toContain('KeepKey Desktop can\'t confirm this firmware')
+    expect(shown).not.toContain('isn\'t an official')
+    expect(shown).toContain('older official release')
   })
 
   test('version at or above the latest (a 7.17 RC): keep it first, install official second', () => {
@@ -83,6 +90,21 @@ describe('unrecognised firmware', () => {
     expect(html).toContain(PRIMARY)
     expect(shown.indexOf('Install official firmware')).toBeLessThan(shown.indexOf(`Or keep this firmware: ${REPLUG}`))
     expect(shown).toContain('can erase the wallet on this KeepKey')
+  })
+})
+
+describe('while a flash runs', () => {
+  test('never says to unplug, and offers no install over it', () => {
+    for (const [view, needsFirmwareUpdate] of [['official', false], ['in-house', true], ['unrecognised', false], ['unrecognised', true], ['no-firmware', true]] as const) {
+      const html = render(view, { updatePhase: 'flashing', firmwareRelease: view === 'in-house' ? 'v7.14.0-zcash' : undefined, needsFirmwareUpdate })
+      expect(text(html)).not.toContain('Unplug')
+      expect(html).not.toContain('Install official firmware')
+    }
+  })
+  test('after the flash, while it reboots, every view says to replug', () => {
+    for (const view of ['official', 'in-house', 'unrecognised', 'no-firmware']) {
+      expect(text(render(view, { updatePhase: 'rebooting' }))).toContain(REPLUG)
+    }
   })
 })
 

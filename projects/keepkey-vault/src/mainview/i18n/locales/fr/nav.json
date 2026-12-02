@@ -33,10 +33,12 @@
 	"bootloaderMode": {
 		"title": "Votre KeepKey est en mode mise à jour",
 		"unrecognisedTitle": "Ce n'est pas un firmware officiel KeepKey",
+		"unconfirmedTitle": "KeepKey Desktop ne peut pas confirmer ce firmware",
 		"noFirmwareTitle": "Votre KeepKey n'a pas de firmware",
 		"officialBody": "Le firmware officiel installé est à jour.",
 		"inHouseBody": "Elle utilise une version de développement KeepKey ({{release}}), pas une version officielle.",
 		"unrecognisedBody": "KeepKey Desktop ne reconnaît pas le firmware de cette KeepKey. Il peut s'agir d'une version de test, d'une version personnalisée ou d'une version plus récente que cette version de KeepKey Desktop.",
+		"unconfirmedBody": "Il peut s'agir d'une ancienne version officielle, d'une version de test ou d'une version personnalisée.",
 		"noFirmwareBody": "Installez le firmware officiel pour l'utiliser. L'installation efface tout portefeuille encore présent sur cette KeepKey : gardez votre phrase de récupération à portée de main.",
 		"official": "Officiel",
 		"developerBuild": "Version de développement",

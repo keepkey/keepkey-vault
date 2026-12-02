@@ -82,8 +82,13 @@ describe('bootloaderView: what a KeepKey in bootloader mode is shown instead of 
     }
   })
 
-  test('a new KeepKey (factory firmware seen this session) stays in setup', () => {
-    expect(bootloaderView({ ...official, firmwareHash: 'ab'.repeat(32), firmwareVerified: false, firmwareRelease: undefined, factoryFirmware: true, needsFirmwareUpdate: true })).toBeNull()
+  test('the session factory flag is not tied to a device: it never hides the keep/replug exit', () => {
+    // A new KeepKey's setup keeps the wizard through its own oobLock; the flag can
+    // still be set from another KeepKey seen earlier (a 7.17 RC with no snapshot, say).
+    const unknown = { ...official, firmwareHash: 'ab'.repeat(32), firmwareVerified: false, firmwareRelease: undefined, factoryFirmware: true }
+    expect(bootloaderView({ ...unknown, needsFirmwareUpdate: true })).toBe('unrecognised')
+    expect(bootloaderView({ ...unknown, needsFirmwareUpdate: false })).toBe('unrecognised')
+    expect(resolveAppPhase({ ...base, state: 'bootloader', oobLock: true, bootloaderIdle: true })).toBe('setup')
   })
 
   test('only bootloader mode has a bootloader view', () => {

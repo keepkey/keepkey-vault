@@ -14,22 +14,35 @@ export function BootloaderModeView({ view, device, onInstall }: { view: Bootload
 	const { t } = useTranslation()
 	// Facts describe the firmware as last read; a flash in progress replaces it.
 	const live = device.updatePhase === "idle"
+	// Never "unplug" mid-flash; after it, while the KeepKey reboots, every view says to replug.
+	const showReplug = view === "official" ? device.updatePhase !== "flashing" : device.updatePhase === "rebooting"
 	const replug = t("bootloaderMode.replug", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in without holding the button." })
 	const version = device.installedFirmwareVersion
 	const variant = device.installedBitcoinOnly === true ? t("bootloaderMode.bitcoinOnly", { ns: "nav", defaultValue: "Bitcoin-only" }) : undefined
 
+	// Keeping the firmware leads when there is nothing newer to install over it
+	// (a 7.17 RC, say): installing official firmware would be a downgrade and a wipe.
+	const keepFirst = !device.needsFirmwareUpdate
+	// The release table starts at 6.0.0: factory and older official firmware
+	// is not in it either, so an older unrecognised build is only "can't confirm".
+	const unconfirmed = view === "unrecognised" && !keepFirst
+
 	const title = view === "official" || view === "in-house"
 		? t("bootloaderMode.title", { ns: "nav", defaultValue: "Your KeepKey is in update mode" })
-		: view === "unrecognised"
-			? t("bootloaderMode.unrecognisedTitle", { ns: "nav", defaultValue: "This isn't an official KeepKey firmware" })
-			: t("bootloaderMode.noFirmwareTitle", { ns: "nav", defaultValue: "Your KeepKey has no firmware" })
+		: unconfirmed
+			? t("bootloaderMode.unconfirmedTitle", { ns: "nav", defaultValue: "KeepKey Desktop can't confirm this firmware" })
+			: view === "unrecognised"
+				? t("bootloaderMode.unrecognisedTitle", { ns: "nav", defaultValue: "This isn't an official KeepKey firmware" })
+				: t("bootloaderMode.noFirmwareTitle", { ns: "nav", defaultValue: "Your KeepKey has no firmware" })
 	const body = view === "official"
 		? live ? t("bootloaderMode.officialBody", { ns: "nav", defaultValue: "The official firmware on it is up to date." }) : undefined
 		: view === "in-house"
 			? t("bootloaderMode.inHouseBody", { ns: "nav", defaultValue: "It runs a KeepKey developer build ({{release}}), not an official release.", release: device.firmwareRelease })
-			: view === "unrecognised"
-				? t("bootloaderMode.unrecognisedBody", { ns: "nav", defaultValue: "KeepKey Desktop doesn't recognise the firmware on this KeepKey. It can be a test build, a custom build, or a release newer than this version of KeepKey Desktop." })
-				: t("bootloaderMode.noFirmwareBody", { ns: "nav", defaultValue: "Install the official firmware to use it. Installing erases any wallet still on this KeepKey, so have your recovery sentence ready." })
+			: unconfirmed
+				? t("bootloaderMode.unconfirmedBody", { ns: "nav", defaultValue: "It can be an older official release, a test build, or a custom build." })
+				: view === "unrecognised"
+					? t("bootloaderMode.unrecognisedBody", { ns: "nav", defaultValue: "KeepKey Desktop doesn't recognise the firmware on this KeepKey. It can be a test build, a custom build, or a release newer than this version of KeepKey Desktop." })
+					: t("bootloaderMode.noFirmwareBody", { ns: "nav", defaultValue: "Install the official firmware to use it. Installing erases any wallet still on this KeepKey, so have your recovery sentence ready." })
 
 	const badge = view === "official" ? { text: t("bootloaderMode.official", { ns: "nav", defaultValue: "Official" }), color: "var(--teal)" }
 		: view === "in-house" ? { text: t("bootloaderMode.developerBuild", { ns: "nav", defaultValue: "Developer build" }), color: "var(--violet)" }
@@ -39,9 +52,6 @@ export function BootloaderModeView({ view, device, onInstall }: { view: Bootload
 		: device.bootloaderVerified === false ? t("bootloaderMode.notRecognised", { ns: "nav", defaultValue: "Not recognised" })
 		: t("bootloaderMode.unknown", { ns: "nav", defaultValue: "Unknown" })
 
-	// Keeping the firmware leads when there is nothing newer to install over it
-	// (a 7.17 RC, say): installing official firmware would be a downgrade and a wipe.
-	const keepFirst = !device.needsFirmwareUpdate
 	const install = (primary: boolean) => (
 		<Button {...actionToneProps(primary ? "primary" : "gold")} size="sm" onClick={onInstall}>
 			{t("bootloaderMode.install", { ns: "nav", defaultValue: "Install official firmware" })}
@@ -78,11 +88,11 @@ export function BootloaderModeView({ view, device, onInstall }: { view: Bootload
 				</Box>
 			)}
 
-			{view === "official" && <Text mt="4" fontSize="14px" fontWeight="600" color="var(--text-0)">{replug}</Text>}
+			{showReplug && <Text mt="4" fontSize="14px" fontWeight="600" color="var(--text-0)">{replug}</Text>}
 
-			{view === "no-firmware" && <Flex mt="4" justify="flex-end">{install(true)}</Flex>}
+			{view === "no-firmware" && live && <Flex mt="4" justify="flex-end">{install(true)}</Flex>}
 
-			{(view === "in-house" || view === "unrecognised") && (keepFirst ? (
+			{(view === "in-house" || view === "unrecognised") && live && (keepFirst ? (
 				<Flex mt="4" direction="column" gap="3">
 					<Text fontSize="14px" fontWeight="600" color="var(--text-0)">
 						{t("bootloaderMode.keep", { ns: "nav", defaultValue: "To keep this firmware: {{replug}}", replug })}

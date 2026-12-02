@@ -67,15 +67,15 @@ export type BootloaderView = 'official' | 'in-house' | 'unrecognised' | 'no-firm
  * - in-house: the release table names it, but as an unsigned in-house build.
  * - unrecognised: not in the table. Its version, if known, is a snapshot's.
  * - no-firmware: the bootloader reports no firmware hash (empty or all zero).
- * null: setup, which also keeps a new KeepKey's factory firmware (not in the
- * table) on the setup path.
+ * null: setup. A new KeepKey (factory firmware, not in the table) stays in setup
+ * through the wizard's own lock; the session factory flag is not tied to a
+ * device, so it never decides here.
  */
 export function bootloaderView(d: {
   state: string
   firmwareHash?: string
   firmwareVerified?: boolean
   firmwareRelease?: string
-  factoryFirmware?: boolean
   needsFirmwareUpdate?: boolean
   needsBootloaderUpdate?: boolean
 }): BootloaderView | null {
@@ -83,7 +83,6 @@ export function bootloaderView(d: {
   if (!d.firmwareHash || /^0+$/.test(d.firmwareHash)) return 'no-firmware'
   if (d.firmwareVerified === true) return d.needsFirmwareUpdate || d.needsBootloaderUpdate ? null : 'official'
   if (d.firmwareRelease) return 'in-house'
-  if (d.factoryFirmware) return null
   return 'unrecognised'
 }
 

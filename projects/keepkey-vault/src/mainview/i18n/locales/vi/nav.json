@@ -33,10 +33,12 @@
 	"bootloaderMode": {
 		"title": "KeepKey của bạn đang ở chế độ cập nhật",
 		"unrecognisedTitle": "Đây không phải firmware chính thức của KeepKey",
+		"unconfirmedTitle": "KeepKey Desktop không thể xác nhận firmware này",
 		"noFirmwareTitle": "KeepKey của bạn chưa có firmware",
 		"officialBody": "Firmware chính thức trên thiết bị đã là bản mới nhất.",
 		"inHouseBody": "Thiết bị đang chạy bản dựng dành cho nhà phát triển của KeepKey ({{release}}), không phải bản phát hành chính thức.",
 		"unrecognisedBody": "KeepKey Desktop không nhận ra firmware trên KeepKey này. Đó có thể là bản dựng thử nghiệm, bản dựng tùy chỉnh hoặc bản phát hành mới hơn so với phiên bản KeepKey Desktop này.",
+		"unconfirmedBody": "Đây có thể là bản phát hành chính thức cũ hơn, bản dựng thử nghiệm hoặc bản dựng tùy chỉnh.",
 		"noFirmwareBody": "Hãy cài firmware chính thức để sử dụng. Việc cài đặt sẽ xóa mọi ví còn trên KeepKey này, vì vậy hãy chuẩn bị sẵn cụm từ khôi phục của bạn.",
 		"official": "Chính thức",
 		"developerBuild": "Bản dựng nhà phát triển",

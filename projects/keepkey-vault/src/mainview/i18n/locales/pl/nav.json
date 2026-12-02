@@ -33,10 +33,12 @@
 	"bootloaderMode": {
 		"title": "Twój KeepKey jest w trybie aktualizacji",
 		"unrecognisedTitle": "To nie jest oficjalne oprogramowanie KeepKey",
+		"unconfirmedTitle": "KeepKey Desktop nie może potwierdzić tego oprogramowania",
 		"noFirmwareTitle": "Twój KeepKey nie ma oprogramowania",
 		"officialBody": "Oficjalne oprogramowanie na nim jest aktualne.",
 		"inHouseBody": "Działa na nim deweloperska wersja KeepKey ({{release}}), a nie oficjalne wydanie.",
 		"unrecognisedBody": "KeepKey Desktop nie rozpoznaje oprogramowania na tym KeepKey. Może to być wersja testowa, własna kompilacja lub wydanie nowsze, niż zna ta wersja KeepKey Desktop.",
+		"unconfirmedBody": "Może to być starsza oficjalna wersja, wersja testowa lub wersja niestandardowa.",
 		"noFirmwareBody": "Zainstaluj oficjalne oprogramowanie, aby go używać. Instalacja usuwa każdy portfel, który nadal jest na tym KeepKey, więc przygotuj swoją frazę odzyskiwania.",
 		"official": "Oficjalne",
 		"developerBuild": "Wersja deweloperska",

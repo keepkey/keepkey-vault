@@ -33,10 +33,12 @@
 	"bootloaderMode": {
 		"title": "Ihr KeepKey ist im Update-Modus",
 		"unrecognisedTitle": "Dies ist keine offizielle KeepKey-Firmware",
+		"unconfirmedTitle": "KeepKey Desktop kann diese Firmware nicht bestätigen",
 		"noFirmwareTitle": "Ihr KeepKey hat keine Firmware",
 		"officialBody": "Die offizielle Firmware darauf ist aktuell.",
 		"inHouseBody": "Er läuft mit einem KeepKey-Entwickler-Build ({{release}}), keiner offiziellen Version.",
 		"unrecognisedBody": "KeepKey Desktop erkennt die Firmware auf diesem KeepKey nicht. Es kann ein Test-Build, ein eigener Build oder eine neuere Version sein, als diese Version von KeepKey Desktop kennt.",
+		"unconfirmedBody": "Es kann eine ältere offizielle Version, ein Test-Build oder ein eigener Build sein.",
 		"noFirmwareBody": "Installieren Sie die offizielle Firmware, um ihn zu nutzen. Die Installation löscht jede Wallet, die noch auf diesem KeepKey ist. Halten Sie Ihren Wiederherstellungssatz bereit.",
 		"official": "Offiziell",
 		"developerBuild": "Entwickler-Build",

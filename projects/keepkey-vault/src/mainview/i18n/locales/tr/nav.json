@@ -33,10 +33,12 @@
 	"bootloaderMode": {
 		"title": "KeepKey'iniz güncelleme modunda",
 		"unrecognisedTitle": "Bu resmi bir KeepKey yazılımı değil",
+		"unconfirmedTitle": "KeepKey Desktop bu yazılımı doğrulayamıyor",
 		"noFirmwareTitle": "KeepKey'inizde yazılım yok",
 		"officialBody": "Üzerindeki resmi yazılım güncel.",
 		"inHouseBody": "Resmi bir sürüm değil, bir KeepKey geliştirici derlemesi ({{release}}) çalıştırıyor.",
 		"unrecognisedBody": "KeepKey Desktop bu KeepKey'deki yazılımı tanımıyor. Bir test derlemesi, özel bir derleme veya KeepKey Desktop'un bu sürümünden daha yeni bir sürüm olabilir.",
+		"unconfirmedBody": "Daha eski bir resmi sürüm, bir test derlemesi veya özel bir derleme olabilir.",
 		"noFirmwareBody": "Kullanmak için resmi yazılımı yükleyin. Yükleme, bu KeepKey'de kalan tüm cüzdanları siler; kurtarma cümlenizi hazır bulundurun.",
 		"official": "Resmi",
 		"developerBuild": "Geliştirici derlemesi",

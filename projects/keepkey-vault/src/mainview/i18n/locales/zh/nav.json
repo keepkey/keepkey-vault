@@ -33,10 +33,12 @@
 	"bootloaderMode": {
 		"title": "您的 KeepKey 处于更新模式",
 		"unrecognisedTitle": "这不是 KeepKey 官方固件",
+		"unconfirmedTitle": "KeepKey Desktop 无法确认此固件",
 		"noFirmwareTitle": "您的 KeepKey 没有固件",
 		"officialBody": "其上的官方固件已是最新版本。",
 		"inHouseBody": "它运行的是 KeepKey 开发者版本（{{release}}），不是官方版本。",
 		"unrecognisedBody": "KeepKey Desktop 无法识别此 KeepKey 上的固件。它可能是测试版本、自定义版本，或比此版本 KeepKey Desktop 所知更新的版本。",
+		"unconfirmedBody": "它可能是较早的官方版本、测试版本或自定义版本。",
 		"noFirmwareBody": "请安装官方固件后使用。安装会清除此 KeepKey 上仍存在的任何钱包，请准备好您的恢复短语。",
 		"official": "官方",
 		"developerBuild": "开发者版本",

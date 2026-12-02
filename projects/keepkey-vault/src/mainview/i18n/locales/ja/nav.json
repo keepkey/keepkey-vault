@@ -33,10 +33,12 @@
 	"bootloaderMode": {
 		"title": "KeepKeyはアップデートモードです",
 		"unrecognisedTitle": "これはKeepKeyの公式ファームウェアではありません",
+		"unconfirmedTitle": "KeepKey Desktopはこのファームウェアを確認できません",
 		"noFirmwareTitle": "KeepKeyにファームウェアがありません",
 		"officialBody": "搭載されている公式ファームウェアは最新です。",
 		"inHouseBody": "KeepKeyの開発者ビルド（{{release}}）で動作しています。公式リリースではありません。",
 		"unrecognisedBody": "KeepKey DesktopはこのKeepKeyのファームウェアを認識できません。テストビルド、カスタムビルド、またはこのバージョンのKeepKey Desktopより新しいリリースの可能性があります。",
+		"unconfirmedBody": "古い公式リリース、テストビルド、またはカスタムビルドの可能性があります。",
 		"noFirmwareBody": "使用するには公式ファームウェアをインストールしてください。インストールすると、このKeepKeyに残っているウォレットはすべて消去されます。リカバリーセンテンスを用意してください。",
 		"official": "公式",
 		"developerBuild": "開発者ビルド",
