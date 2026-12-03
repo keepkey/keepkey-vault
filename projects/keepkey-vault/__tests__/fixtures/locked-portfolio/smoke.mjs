@@ -12,12 +12,12 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 const checks = {}, failures = [], browserErrors = []
 page.on('pageerror', e => browserErrors.push(e.message))
 await page.route('**/*', r => r.request().url().startsWith(base) ? r.continue() : r.abort())
-const load = async (initial = 'ready') => { await page.goto(base + '/?initial=' + initial); await expect(initial === 'ready' ? page.getByTestId('portfolio') : page.getByTestId('splash')).toBeVisible() }
+const load = async (initial = 'ready', params = {}) => { await page.goto(base + '/?' + new URLSearchParams({ initial, ...params })); await expect(initial === 'ready' ? page.getByTestId('portfolio') : page.getByTestId('splash')).toBeVisible() }
 const push = changes => page.evaluate(changes => window.__setDevice(changes), changes)
-const pin = () => page.getByText('Enter PIN', { exact: true }).locator('..')
+const pin = () => page.getByRole('form', { name: 'Enter PIN', exact: true })
 const calls = () => page.evaluate(() => window.__calls)
-const unlock = () => page.getByRole('button', { name: 'Unlock', exact: true })
-const submitPin = async () => { await page.keyboard.type('1'); await pin().getByRole('button', { name: 'Unlock', exact: true }).click() }
+const unlock = () => page.getByTestId('nav').getByRole('button', { name: 'KeepKey locked', exact: true })
+const submitPin = async () => { await pin().focus(); await page.keyboard.type('1'); await pin().getByRole('button', { name: 'Unlock', exact: true }).click() }
 const check = async (name, run) => {
  try { await run(); checks[name] = true; console.log('PASS ' + name) }
  catch (e) { checks[name] = false; failures.push({ name, error: e.message }); console.log('FAIL ' + name + ': ' + e.message.slice(0, 600)); await page.screenshot({ path: path.join(out, name + '-failure.png'), fullPage: true }).catch(() => {}) }
@@ -26,7 +26,7 @@ try {
  await check('locked-portfolio-keeps-mounted-normal-device-actions', async () => {
   await load(); const instance = await page.getByTestId('portfolio').getAttribute('data-instance')
   await push({ state: 'needs_pin' })
-  await expect(page.getByText('KeepKey locked', { exact: true })).toBeVisible()
+  await expect(unlock()).toBeVisible()
   await expect(pin()).toHaveCount(0)
   assert.equal(await page.getByTestId('portfolio').getAttribute('data-instance'), instance)
   await expect(page.getByTestId('portfolio')).toHaveAttribute('data-watch-only', 'false')
@@ -40,7 +40,7 @@ try {
   await unlock().click(); await expect(pin()).toBeVisible()
   assert.equal((await calls()).filter(c => c.method === 'requestDeviceUnlock').length, 1)
   await submitPin(); await expect(pin()).toHaveCount(0)
-  await expect(page.getByText('KeepKey locked', { exact: true })).toHaveCount(0)
+  await expect(unlock()).toHaveCount(0)
   await expect(page.getByTestId('portfolio')).toBeVisible()
  })
  await check('cancel-does-not-reopen-an-unasked-pin', async () => {
@@ -54,13 +54,38 @@ try {
  await check('wrong-pin-is-visible-and-user-can-retry', async () => {
   await page.evaluate(() => { window.__wrongPin = true })
   await unlock().click(); await expect(pin()).toBeVisible(); await submitPin()
-  await expect(pin()).toHaveCount(0); await expect(page.getByText('Incorrect PIN', { exact: true })).toBeVisible()
+  await expect(pin()).toHaveCount(0); await expect(unlock()).toHaveAttribute('title', /incorrect pin/i)
   await expect(unlock()).toBeEnabled(); await unlock().click(); await expect(pin()).toBeVisible()
   await submitPin(); await expect(pin()).toHaveCount(0); await expect(page.getByTestId('portfolio')).toBeVisible()
  })
+ await check('cold-device-wait-becomes-one-inline-matrix', async () => {
+  await load('needs_pin', { deferMatrix: '1' })
+  const splash = page.getByTestId('splash')
+  await expect(splash.locator('section[data-device-view="pin-wait"]')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /keypad position/i })).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.screenshot({ path: path.join(out, 'startup-wait.png') })
+  await push({ pinUnlockWaiting: true, pinPromptOpen: true })
+  await page.evaluate(() => window.__push('pin-request', { type: 'current' }))
+  await expect(splash.getByRole('form', { name: 'Enter PIN' })).toBeVisible()
+  await expect(splash.locator('section[data-device-view]')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: /keypad position/i })).toHaveCount(9)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.screenshot({ path: path.join(out, 'startup-grid.png') })
+ })
+ await check('genuine-startup-passphrase-is-inline', async () => {
+  await load('needs_passphrase')
+  const splash = page.getByTestId('splash')
+  await expect(splash.locator('input[type="password"]')).toHaveCount(0)
+  await page.evaluate(() => window.__push('passphrase-request', {}))
+  await expect(splash.locator('input[type="password"]')).toBeVisible()
+  await expect(splash.locator('section[data-device-view]')).toHaveCount(1)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.screenshot({ path: path.join(out, 'startup-passphrase.png') })
+ })
  await check('cold-locked-start-opens-pin-without-a-click', async () => {
   await load('needs_pin'); await expect(page.getByTestId('portfolio')).toHaveCount(0)
-  await expect(pin()).toBeVisible(); await expect(page.getByTestId('splash').getByRole('button', { name: 'Unlock', exact: true })).toHaveCount(0)
+  await expect(pin()).toBeVisible(); await expect(page.getByTestId('splash').getByText('Enter PIN', { exact: true })).toHaveCount(1)
   assert.equal((await calls()).filter(c => c.method === 'requestDeviceUnlock').length, 1)
  })
  await check('cancelled-auto-unlock-offers-unlock-and-never-reopens', async () => {

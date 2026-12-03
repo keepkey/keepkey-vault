@@ -7,7 +7,7 @@
  * Run: bun test __tests__/app-phase.test.ts
  */
 import { describe, expect, test } from 'bun:test'
-import { autoUnlockKey, bootloaderView, resolveAppPhase, retainLivePortfolioSession, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from '../src/shared/app-phase'
+import { autoUnlockKey, bootloaderView, deviceLockPresentation, resolveAppPhase, retainLivePortfolioSession, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from '../src/shared/app-phase'
 
 const base = { state: 'disconnected', oobLock: false, isClaimed: false, firmwareSkipped: false, wizardComplete: false }
 
@@ -201,5 +201,32 @@ describe('Unlock button error text (audit v4 V8)', () => {
     expect(unlockErrorText(new Error('Invalid PIN'), 'fallback')).toBe('Invalid PIN')
     expect(unlockErrorText(new Error(''), 'fallback')).toBe('fallback')
     expect(unlockErrorText(undefined, 'fallback')).toBe('fallback')
+  })
+})
+
+describe('PIN surface on the current App route', () => {
+  const options = { preReady: true, pinType: null, wipeDeferred: false, passphraseRequested: false } as const
+
+  test('a cold lock, a firmware wait, and its current matrix occupy the same inline card', () => {
+    expect(deviceLockPresentation({ ...options, view: 'locked' })).toBe('inline')
+    expect(deviceLockPresentation({ ...options, view: 'pin-wait' })).toBe('inline')
+    expect(deviceLockPresentation({ ...options, view: 'locked', pinType: 'current' })).toBe('inline')
+  })
+
+  test('a previously opened portfolio stays readable at idle and shows active requests on top', () => {
+    const portfolio = { ...options, preReady: false } as const
+    expect(deviceLockPresentation({ ...portfolio, view: 'locked' })).toBeNull()
+    expect(deviceLockPresentation({ ...portfolio, view: 'pin-wait' })).toBe('overlay')
+    expect(deviceLockPresentation({ ...portfolio, view: 'locked', pinType: 'current' })).toBe('overlay')
+    expect(deviceLockPresentation({ ...portfolio, view: 'locked', passphraseRequested: true })).toBeNull()
+  })
+
+  test('setup and settings own their requested matrices, and a deferred wipe survives a replug', () => {
+    for (const pinType of ['new-first', 'new-second'] as const) {
+      expect(deviceLockPresentation({ ...options, preReady: false, view: null, pinType })).toBe('overlay')
+    }
+    expect(deviceLockPresentation({ ...options, view: 'wipe-pending', wipeDeferred: true })).toBe('inline')
+    expect(deviceLockPresentation({ ...options, preReady: false, view: 'wipe-pending', wipeDeferred: true })).toBe('overlay')
+    expect(deviceLockPresentation({ ...options, view: 'no-device' })).toBeNull()
   })
 })

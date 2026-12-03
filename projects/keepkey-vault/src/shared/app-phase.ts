@@ -2,7 +2,25 @@
  * Which top-level screen App renders. Kept out of App.tsx so the precedence
  * rules — the setup lock above all — have a test.
  */
+import type { DeviceView } from './device-view'
+import type { PinRequestType } from './types'
+
 export type AppPhase = "splash" | "claimed" | "setup" | "ready" | "leave-bootloader"
+
+/** Put the live lock flow in the startup card while that screen owns the window.
+ * Other screens keep their content and show the card only for an active request. */
+export function deviceLockPresentation(p: {
+  preReady: boolean
+  view: DeviceView | null
+  pinType: PinRequestType | null
+  wipeDeferred: boolean
+  passphraseRequested: boolean
+}): 'inline' | 'overlay' | null {
+  if (p.passphraseRequested) return null
+  if (p.preReady && (p.view === 'locked' || p.view === 'pin-wait' || p.wipeDeferred || p.pinType)) return 'inline'
+  if (p.pinType || p.view === 'pin-wait' || p.wipeDeferred) return 'overlay'
+  return null
+}
 
 /** RAM-only continuity of a wallet already opened on this connection. Device id
  * alone is insufficient: disconnects, setup and passphrase changes end it. */

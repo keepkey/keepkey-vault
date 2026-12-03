@@ -1,4 +1,5 @@
 import { Box, Button, Text } from '@chakra-ui/react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DeviceStateInfo } from '../../shared/types'
 import type { DeviceView } from '../../shared/device-view'
@@ -14,6 +15,8 @@ import { actionToneProps } from './ui/ActionButton'
 interface Props {
   device: DeviceStateInfo
   view: DeviceView
+  lockCard?: ReactNode
+  enteringCredential?: boolean
   bitcoinOnly: boolean
   emulatorEnabled: boolean
   showUnlockButton: boolean
@@ -31,7 +34,7 @@ export function PreReadyScreen(p: Props) {
   const retry = ['error', 'cant-open', 'not-answering', 'no-device', 'emulator-error'].includes(p.view)
   const showWallets = retry || unlock || p.view === 'pin-wait' || p.view === 'connecting'
   return <SplashScreen statusText="" variant="claimed" childrenReady isBitcoinOnly={p.bitcoinOnly}>
-      <DeviceStatusCard device={p.device} view={p.view} onInstall={p.onInstall} actions={<>
+      {p.lockCard ?? <DeviceStatusCard device={p.device} view={p.view} onInstall={p.onInstall} actions={<>
         {unlock && p.showUnlockButton && <Box mt="3">
           <Button {...actionToneProps('primary')} size="sm" onClick={p.onUnlock}>{t('pin.unlock', { ns: 'device' })}</Button>
           {p.unlockError && <Text role="alert" mt="2" color="kk.error">{p.unlockError}</Text>}
@@ -39,8 +42,8 @@ export function PreReadyScreen(p: Props) {
         {retry && <Button mt="3" size="sm" onClick={p.onRetry}>{t('retry', { ns: 'common' })}</Button>}
         {IS_WINDOWS && p.view === 'no-device' && <WindowsUsbTroubleshooter />}
         {p.view === 'linux-udev-blocked' && <LinuxUdevWarning />}
-      </>} />
-      {showWallets && <DeviceGrid onOpenVault={p.onOpenVault} onViewPortfolio={p.onViewPortfolio}
+      </>} />}
+      {showWallets && !p.enteringCredential && <DeviceGrid onOpenVault={p.onOpenVault} onViewPortfolio={p.onViewPortfolio}
         emulatorEnabled={p.emulatorEnabled} bitcoinOnly={p.bitcoinOnly} />}
     </SplashScreen>
 }

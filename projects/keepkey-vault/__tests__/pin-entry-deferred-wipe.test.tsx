@@ -1,85 +1,168 @@
-// "Forgot your PIN? Wipe" on a KeepKey counting down after wrong PINs: the wipe
-// is scheduled for the replug. The PIN window said "Wipe failed: …" and hid the
-// replug step (design 12-02, slice 1; device-wipe.ts deferral). Real component,
-// Chakra replaced by plain elements that keep the handlers.
+// Real lock card and matrix. Chakra is replaced by native elements to exercise the handlers.
 import { JSDOM } from 'jsdom'
-import { describe, expect, mock, test } from 'bun:test'
+import { afterEach, expect, mock, test } from 'bun:test'
 import * as React from 'react'
+import type { DeviceLockCardProps } from '../src/mainview/components/device/DeviceLockCard'
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
-for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node']) (globalThis as any)[key] = (dom.window as any)[key]
+for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Event']) (globalThis as any)[key] = (dom.window as any)[key]
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-const KEEP = new Set(['onClick', 'onChange', 'checked', 'disabled', 'type', 'children'])
+const KEEP = new Set(['onClick', 'onChange', 'checked', 'disabled', 'type', 'children', 'role', 'open', 'aria-label', 'data-device-view'])
 const element = (tag: string) => ({ as, ...props }: any) =>
-  React.createElement(typeof as === 'string' ? as : tag, Object.fromEntries(Object.entries(props).filter(([k]) => KEEP.has(k))))
+  React.createElement(typeof as === 'string' ? as : tag, Object.fromEntries(Object.entries(props).filter(([key]) => KEEP.has(key))))
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), VStack: element('div'), Text: element('span'), Button: element('button') }))
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: any) => o?.error ? `${key}: ${o.error}` : o?.seconds !== undefined ? `${key} ${o.seconds}` : key }) }))
+mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o: any = {}) =>
+  o.error ? `${key}: ${o.error}` : o.seconds !== undefined ? `${key} ${o.seconds}` : o.position ? `Position ${o.position}` : key }) }))
 mock.module('../src/mainview/i18n/ui', () => ({ useUiTranslation: () => (text: string) => text }))
-mock.module('../src/mainview/lib/rpc', () => ({ rpcRequest: async () => ({}), onRpcMessage: () => () => {} }))
 mock.module('../src/mainview/components/DocsLink', () => ({ DocsLink: () => null }))
-mock.module('../src/mainview/components/logo/keepkey-ui', () => ({ KeepKeyUILogo: () => null }))
+
+const helpRequests: any[] = []
+mock.module('../src/mainview/lib/rpc', () => ({ rpcRequest: async (_method: string, params: any) => {
+  helpRequests.push(params)
+  return { json: { state: 'needs_pin' }, text: 'synthetic report' }
+} }))
+dom.window.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+dom.window.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 
 const { act } = React
 const { createRoot } = await import('react-dom/client')
-const { PinEntry } = await import('../src/mainview/components/device/PinEntry')
-
-async function mount(onWipe: () => Promise<{ deferred?: boolean } | void>) {
-  const container = document.createElement('div'); document.body.appendChild(container)
-  const root = createRoot(container)
-  const render = (wipeDeferred: boolean) => act(async () => root.render(
-    <PinEntry type="current" deviceAsking={false} onSubmit={() => {}} onCancel={() => {}} onWipe={onWipe} wipeDeferred={wipeDeferred} />))
-  await render(false)
-  const click = async (el: Element | null | undefined) => { await act(async () => { (el as HTMLElement).click() }) }
-  const byText = (text: string) => [...container.querySelectorAll('span,button')].find(e => e.textContent === text)
-  await click(byText('pin.forgotPinWipe'))
-  await click(container.querySelector('input[type="checkbox"]'))
-  await click(byText('pin.wipeDevice'))
-  return { text: () => container.textContent ?? '', render, unmount: async () => { await act(async () => root.unmount()); container.remove() } }
-}
-
-describe('PIN window: a wipe scheduled for the replug', () => {
-  test('shows the replug step, never "Wipe failed", before the wipePending push arrives', async () => {
-    const view = await mount(async () => ({ deferred: true }))
-    expect(view.text()).toContain('replugToWipe')
-    expect(view.text()).not.toContain('pin.wipeFailed')
-    await view.render(true) // the engine's wipePending: 'replug' push
-    expect(view.text()).toContain('replugToWipe')
-    expect(view.text()).not.toContain('pin.wipeFailed')
-    await view.unmount()
-  })
-
-  test('control: a real failure still says the wipe failed', async () => {
-    const view = await mount(async () => { throw new Error('Action cancelled by user') })
-    expect(view.text()).toContain('pin.wipeFailed: Action cancelled by user')
-    expect(view.text()).not.toContain('replugToWipe')
-    await view.unmount()
-  })
-})
-
-test('the wait explains only observed failures and estimates from the total printed on the device', async () => {
+const { DeviceLockCard } = await import('../src/mainview/components/device/DeviceLockCard')
+const { SUPPORT_DIALOG_EVENT } = await import('../src/mainview/lib/support-dialog')
+const cleanups: Array<() => Promise<void>> = []
+afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup() })
+async function mount(props: Partial<DeviceLockCardProps> = {}) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
-  const started = Date.now() - 8_000
-  const render = async (n?: number, retryAfterWrongPin = false) => act(async () => root.render(
-    <PinEntry deviceAsking={false} onSubmit={() => {}} onCancel={() => {}}
-      waitInfo={{ desktopPinFailures: n, retryAfterWrongPin, unlockRequestedAt: started, unlockRequester: 'paired-app' }} />))
+  let current: DeviceLockCardProps = { device: { state: 'needs_pin', updatePhase: 'idle', activeTransport: 'hid', deviceId: 'test',
+    firmwareVersion: '7.14.2', pinUnlockWaiting: true, unlockRequestedAt: Date.now() - 8_000 },
+    view: 'pin-wait', pinType: null, requestSeq: 0, failed: false, errorDetail: null, unlockError: null, showUnlockButton: true,
+    onUnlock() {}, onSubmit() {}, onCancel() {}, onWipe: async () => {}, onCancelDeferredWipe: async () => {}, ...props }
+  const render = async (update: Partial<DeviceLockCardProps> = {}) => {
+    current = { ...current, ...update }
+    await act(async () => root.render(<DeviceLockCard {...current} />))
+  }
+  const button = (text: string) => [...container.querySelectorAll('button')].find(node => node.textContent === text)!
+  const click = async (target: string | HTMLElement) => { await act(async () => { (typeof target === 'string' ? button(target) : target).click() }) }
+  const key = async (value: string) => { await act(async () => { document.activeElement?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { bubbles: true, key: value })) }) }
+  cleanups.push(async () => { await act(async () => root.unmount()); container.remove() })
+  await render()
+  return { container, device: current.device, text: () => container.textContent ?? '', render, button, click, key }
+}
+
+test('waiting shows elapsed time, observed failures, requester and help; Stop requires a second click and Unlock resumes', async () => {
+  let stops = 0, resumes = 0, helps = 0
+  const v = await mount({ onCancel() { stops++ }, onUnlock() { resumes++ } })
+  expect(v.text()).toContain('status.waitForPin')
+  expect(v.text()).toContain('pin.waitingForDevice')
+  expect(v.text()).toMatch(/status.elapsed [89]/)
+  expect(v.text()).not.toContain('pin.waitKnownFailures')
+  expect(v.container.querySelector('input[type=number], form')).toBeNull()
+  const onHelp = () => { helps++ }
+  window.addEventListener(SUPPORT_DIALOG_EVENT, onHelp, { once: true })
+  await v.click('status.help')
+  expect(helps).toBe(1)
+  await v.render({ device: { ...v.device, desktopPinFailures: 4, retryAfterWrongPin: true, unlockRequester: 'paired-app' }, failed: true, errorDetail: { code: 7 } })
+  expect(v.text()).toContain('pin.incorrectPin')
+  expect(v.text()).toContain('pin.waitKnownFailures')
+  expect(v.text()).toContain('pin.waitDoubled')
+  expect(v.text()).toContain('pin.waitRequester')
+  await v.click('cancel')
+  expect(stops).toBe(0)
+  await v.click('pin.keepWaiting')
+  expect(v.text()).not.toContain('pin.stopAnyway')
+  await v.click('cancel')
+  await v.click('pin.stopAnyway')
+  expect(stops).toBe(1)
+  await v.render({ view: 'locked', device: { ...v.device, pinUnlockWaiting: false, pinUnlockPaused: true, desktopPinFailures: 4 } })
+  expect(v.text()).toContain('pin.stopWhileWaiting')
+  expect(v.text()).toContain('pin.waitKnownFailures')
+  await v.click('pin.unlock')
+  expect(resumes).toBe(1)
+})
+
+test('only a real matrix accepts positions; another matrix discards partial input, and each submits once', async () => {
+  const sent: string[] = []
+  const v = await mount({ onSubmit(pin) { sent.push(pin) } })
+  await v.key('1'); await v.key('Enter')
+  expect(sent).toEqual([])
+  await v.render({ view: 'locked', pinType: 'current', requestSeq: 1 })
+  expect(document.activeElement?.tagName).toBe('FORM')
+  expect(v.container.querySelectorAll('button[aria-label^="Position "]')).toHaveLength(9)
+  await v.key('9')
+  await v.render({ requestSeq: 2 })
+  expect(v.button('pin.unlock').disabled).toBe(true)
+  await v.click(v.container.querySelector<HTMLButtonElement>('[aria-label="Position 7"]')!)
+  await v.key('2'); await v.key('Backspace'); await v.key('1'); await v.key('Enter')
+  await v.key('3'); await v.key('Enter')
+  expect(sent).toEqual(['71'])
+  const other = document.createElement('input')
+  document.body.appendChild(other); other.focus()
   try {
-    await render()
-    expect(container.textContent).not.toContain('pin.enterPin')
-    expect(container.textContent).toContain('status.waitForPin')
-    expect(container.textContent).toContain('pin.waitingForDevice')
-    expect(container.textContent).toContain('pin.waitRequester')
-    expect(container.textContent).not.toContain('pin.waitKnownFailures')
-    await render(2); expect(container.textContent).not.toContain('pin.waitKnownFailures')
-    await render(3); expect(container.textContent).toContain('pin.waitKnownFailures')
-    await render(4, true); expect(container.textContent).toContain('pin.waitDoubled')
-    const input = container.querySelector('input[type="number"]') as HTMLInputElement
-    expect(input).toBeTruthy()
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, '32')
-      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
-    })
-    expect(container.textContent).toMatch(/pin.waitRemaining 2[34]/)
-  } finally { await act(async () => root.unmount()); container.remove() }
+    await v.render({ view: 'not-set-up', device: { ...v.device, state: 'needs_init' }, pinType: 'new-first', requestSeq: 3 })
+    expect(document.activeElement).toBe(other)
+    expect(v.container.querySelector('[data-device-view="not-set-up"]')).toBeTruthy()
+    expect(v.text()).toContain('pin.createDescription')
+    expect(v.text()).not.toContain('pin.forgotPinWipe')
+    await v.key('1'); await v.key('Enter')
+    expect(sent).toEqual(['71'])
+  } finally { other.remove() }
+  await v.render({ pinType: 'new-second', requestSeq: 4 })
+  expect(v.text()).toContain('pin.confirmDescription')
+  expect(v.button('confirm').disabled).toBe(true)
+})
+
+test('wipe requires acknowledgement, takes precedence over the pad, and a deferred wipe can be cancelled before or after the snapshot', async () => {
+  let wipes = 0, cancellations = 0
+  const v = await mount({ pinType: 'current', view: 'locked', onWipe: async () => { wipes++; return { deferred: true } },
+    onCancelDeferredWipe: async () => { cancellations++ } })
+  await v.click('pin.forgotPinWipe')
+  expect(v.container.querySelector('form')).toBeNull()
+  expect(v.button('pin.wipeDevice').disabled).toBe(true)
+  await v.click(v.container.querySelector('input')!)
+  await v.render({ requestSeq: 1 })
+  expect(v.text()).not.toContain('pin.wipeAcknowledge')
+  expect(wipes).toBe(0)
+  await v.click('pin.forgotPinWipe')
+  await v.click(v.container.querySelector('input')!)
+  await v.click('pin.wipeDevice')
+  expect(wipes).toBe(1)
+  expect(v.text()).toContain('replugToWipe')
+  expect(v.text()).not.toContain('pin.wipeFailed')
+  expect(v.container.querySelector('form')).toBeNull()
+  await v.click('cancel')
+  expect(cancellations).toBe(1)
+  await v.render({ device: { ...v.device, wipePending: 'replug' } })
+  await v.click('cancel')
+  expect(cancellations).toBe(2)
+  await v.render({ device: { ...v.device, wipePending: 'confirm' } })
+  expect(v.text()).toContain('confirmWipeOnDevice')
+  expect(v.button('cancel')).toBeUndefined()
+})
+
+test('a failed wipe retains the warning and presents the actual reason', async () => {
+  const v = await mount({ onWipe: async () => { throw new Error('Action cancelled by user') } })
+  await v.click('pin.forgotPinWipe')
+  await v.click(v.container.querySelector('input')!)
+  await v.click('pin.wipeDevice')
+  expect(v.text()).toContain('pin.wipeFailed: Action cancelled by user')
+  expect(v.text()).not.toContain('replugToWipe')
+})
+
+test('Help from the active lock card opens its own headline and context above an earlier card', async () => {
+  const { SupportDialogHost } = await import('../src/mainview/components/SupportDialog')
+  const background = document.createElement('div')
+  background.dataset.appPhase = 'setup'
+  background.innerHTML = '<section data-device-view="not-set-up" aria-label="Setup"></section>'
+  document.body.appendChild(background)
+  const hostRoot = createRoot(background.appendChild(document.createElement('div')))
+  cleanups.push(async () => { await act(async () => hostRoot.unmount()); background.remove() })
+  await act(async () => hostRoot.render(<SupportDialogHost />))
+  const v = await mount({ view: 'locked', pinType: 'current' })
+  v.container.dataset.appPhase = 'main'
+  await v.click('status.help')
+  expect(document.querySelector('dialog[open]')).toBeTruthy()
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)) })
+  expect(helpRequests.at(-1)).toMatchObject({ deviceView: 'locked', appPhase: 'main' })
+  expect(document.querySelector('dialog')?.textContent).toContain('pin.enterPin')
 })

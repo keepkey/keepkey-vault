@@ -1,6 +1,7 @@
 {
 	"pin": {
-		"waitingForDevice": "Keep your KeepKey plugged in while you wait for its PIN grid.",
+		"position": "Keypad position {{position}}",
+		"waitingForDevice": "If your KeepKey asks you to wait, its progress bar shows how much time is left. PIN entry opens here automatically.",
 		"enterPin": "Enter PIN",
 		"createPin": "Create a NEW PIN",
 		"confirmPin": "Enter the SAME PIN again",
@@ -26,10 +27,7 @@
 		"stopAnyway": "Stop anyway",
 		"waitKnownFailures": "Desktop observed {{number}} incorrect PIN entries on this KeepKey.",
 		"waitDoubled": "The next PIN wait is twice as long.",
-		"waitRequester": "A paired app requested this unlock.",
-		"waitElapsed": "Waiting {{seconds}} s",
-		"waitTotal": "Wait time shown on your KeepKey (seconds)",
-		"waitRemaining": "Approximately {{seconds}} s remaining"
+		"waitRequester": "A paired app requested this unlock."
 	},
 	"passphrase": {
 		"title": "Enter Passphrase",

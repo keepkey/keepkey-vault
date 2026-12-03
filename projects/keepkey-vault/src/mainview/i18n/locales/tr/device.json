@@ -19,13 +19,11 @@
 		"stopWhileWaiting": "KeepKey bir bekleme süresi gösteriyorsa cihazı bağlı bırakın. Kilidi Aç ile devam edebilirsiniz.",
 		"keepWaiting": "Beklemeye devam et",
 		"stopAnyway": "Yine de durdur",
-		"waitingForDevice": "PIN tablosu görünene kadar KeepKey cihazınızın bağlantısını kesmeyin.",
+		"position": "Tuş takımındaki {{position}} numaralı konum",
+		"waitingForDevice": "KeepKey beklemenizi isterse cihazdaki ilerleme çubuğu ne kadar süre kaldığını gösterir. PIN giriş ekranı burada otomatik olarak açılır.",
 		"waitKnownFailures": "Desktop bu KeepKey cihazında {{number}} hatalı PIN girişi gözlemledi.",
 		"waitDoubled": "Bir sonraki PIN bekleme süresi iki katına çıkar.",
-		"waitRequester": "Eşleştirilmiş bir uygulama kilidin açılmasını istedi.",
-		"waitElapsed": "Geçen süre: {{seconds}} sn",
-		"waitTotal": "KeepKey üzerinde gösterilen bekleme süresi (saniye)",
-		"waitRemaining": "Yaklaşık {{seconds}} sn kaldı"
+		"waitRequester": "Eşleştirilmiş bir uygulama kilidin açılmasını istedi."
 	},
 	"passphrase": {
 		"title": "Parola girin",

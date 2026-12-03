@@ -119,16 +119,9 @@ describe('pairing retries while the KeepKey does not answer', () => {
   })
 })
 
-// The UI side, checked in source like device-wipe.test.ts does for PinEntry;
-// the real clicks are covered by the Windows hardware handoff.
+// The rendered Stop and Resume controls are exercised in pin-entry-deferred-wipe.test.tsx.
 describe('PIN window during the countdown', () => {
   const read = (rel: string) => Bun.file(new URL(rel, import.meta.url)).text()
-  test('Cancel while counting down asks first; only "Stop anyway" cancels', async () => {
-    const pad = await read('../src/mainview/components/device/PinEntry.tsx')
-    expect(pad).toContain('onClick={deviceAsking ? onCancel : () => setConfirmStop(true)}')
-    expect(pad).toMatch(/onClick=\{\(\) => setConfirmStop\(false\)\}>\s*\{t\("pin\.keepWaiting"/)
-    expect(pad).toMatch(/onClick=\{onCancel\}>\s*\{t\("pin\.stopAnyway"/)
-  })
   test('Unlock stays available while a cancelled countdown can be resumed', async () => {
     const app = await read('../src/mainview/App.tsx')
     expect(app).toContain('const unlockBusy = unlocking && !unlockPaused')

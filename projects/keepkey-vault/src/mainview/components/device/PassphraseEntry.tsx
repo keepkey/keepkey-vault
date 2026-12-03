@@ -6,16 +6,16 @@ import { DocsLink } from "../DocsLink"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
 
 interface PassphraseEntryProps {
+	embedded?: boolean
 	onSubmit: (passphrase: string) => Promise<void>
 	onCancel: () => void
 }
 
 /**
- * Passphrase entry overlay — full-screen modal with password input.
- * Triggered when the device requests a passphrase (BIP-39 passphrase protection).
+ * Shown when the device requests a BIP-39 passphrase.
  * Submit empty string to use default (no passphrase) wallet.
  */
-export function PassphraseEntry({ onSubmit, onCancel }: PassphraseEntryProps) {
+export function PassphraseEntry({ embedded = false, onSubmit, onCancel }: PassphraseEntryProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("device")
@@ -26,7 +26,9 @@ export function PassphraseEntry({ onSubmit, onCancel }: PassphraseEntryProps) {
 
 	// Auto-focus the input on mount
 	useEffect(() => {
-		if (!submitting) setTimeout(() => inputRef.current?.focus(), 100)
+		if (submitting) return
+		const timer = setTimeout(() => inputRef.current?.focus(), 100)
+		return () => clearTimeout(timer)
 	}, [submitting])
 
 	const handleSubmit = useCallback(async () => {
@@ -59,39 +61,25 @@ export function PassphraseEntry({ onSubmit, onCancel }: PassphraseEntryProps) {
 	}, [handleSubmit])
 
 	useEffect(() => {
+		if (embedded) return
 		const onKeyDown = (e: KeyboardEvent) => {
 			if (e.key === "Escape") handleCancel()
 		}
 		window.addEventListener("keydown", onKeyDown)
 		return () => window.removeEventListener("keydown", onKeyDown)
-	}, [handleCancel])
+	}, [embedded, handleCancel])
 
-	return (
-		<Flex
-			position="fixed"
-			top={0}
-			left={0}
-			w="100vw"
-			h="100vh"
-			bg="rgba(0,0,0,0.3)"
-			align="center"
-			justify="center"
-			zIndex={2000}
-			backdropFilter="blur(2px)"
-		>
+	const form = (
 			<Box
-				bg="kk.cardBg"
-				borderRadius="xl"
-				border="1px solid"
-				borderColor="kk.gold"
-				p="8"
+				onKeyDown={embedded ? event => { if (event.key === "Escape") handleCancel() } : undefined}
+				{...(embedded ? { mx: "auto", mt: "3" } : { bg: "kk.cardBg", borderRadius: "xl", border: "1px solid", borderColor: "kk.gold",
+					p: "8", boxShadow: "0 4px 24px rgba(233,196,106, 0.3), 0 8px 32px rgba(0,0,0,0.6)" })}
 				maxW="420px"
-				w="90%"
-				boxShadow="0 4px 24px rgba(233,196,106, 0.3), 0 8px 32px rgba(0,0,0,0.6)"
+				w={embedded ? "100%" : "90%"}
 				position="relative"
 			>
 				{/* Close button — hidden during device-confirm to prevent dismissing */}
-				{!submitting && (
+				{!submitting && !embedded && (
 					<Box
 						as="button"
 						type="button"
@@ -132,9 +120,9 @@ export function PassphraseEntry({ onSubmit, onCancel }: PassphraseEntryProps) {
 				) : (
 					/* ── Passphrase input state ── */
 					<>
-						<Text fontSize="xl" fontWeight="bold" mb="2" textAlign="center" color="kk.textPrimary">
+						{!embedded && <Text fontSize="xl" fontWeight="bold" mb="2" textAlign="center" color="kk.textPrimary">
 							{t("passphrase.title")}
-						</Text>
+						</Text>}
 						<Flex justify="center" gap="3" mb="2">
 							<DocsLink href={DOCS_LINKS.passphrase} />
 							<DocsLink href={watch('course-09-passphrase')} label={uiText("Watch video")} />
@@ -226,6 +214,9 @@ export function PassphraseEntry({ onSubmit, onCancel }: PassphraseEntryProps) {
 					</>
 				)}
 			</Box>
-		</Flex>
 	)
+	if (embedded) return form
+	return <Flex position="fixed" inset="0" bg="rgba(0,0,0,0.3)" align="center" justify="center" zIndex={2000} backdropFilter="blur(2px)">
+		{form}
+	</Flex>
 }

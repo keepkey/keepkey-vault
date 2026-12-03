@@ -19,13 +19,11 @@
 		"stopWhileWaiting": "KeepKey に待ち時間が表示されている場合は、接続したままにしてください。「ロック解除」で再開できます。",
 		"keepWaiting": "待ち続ける",
 		"stopAnyway": "それでも中止",
-		"waitingForDevice": "PIN 入力用の数字が表示されるまで KeepKey を接続したままお待ちください。",
+		"position": "キーパッドの位置 {{position}}",
+		"waitingForDevice": "KeepKey に待機画面が表示されたら、画面のバーで待ち時間の進み具合を確認できます。待機が終わると、ここに PIN 入力画面が自動で開きます。",
 		"waitKnownFailures": "Desktop はこの KeepKey で PIN の入力間違いを {{number}} 回確認しました。",
 		"waitDoubled": "次の PIN 入力までの待ち時間は 2 倍になります。",
-		"waitRequester": "ペアリング済みのアプリがロック解除を要求しました。",
-		"waitElapsed": "待機時間：{{seconds}} 秒",
-		"waitTotal": "KeepKey に表示された待ち時間（秒）",
-		"waitRemaining": "残り約 {{seconds}} 秒"
+		"waitRequester": "ペアリング済みのアプリがロック解除を要求しました。"
 	},
 	"passphrase": {
 		"title": "パスフレーズを入力",

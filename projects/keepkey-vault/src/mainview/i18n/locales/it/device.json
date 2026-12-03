@@ -19,13 +19,11 @@
 		"stopWhileWaiting": "Se il KeepKey indica di attendere, lascialo collegato. Puoi riprendere con Sblocca.",
 		"keepWaiting": "Continua ad aspettare",
 		"stopAnyway": "Interrompi comunque",
-		"waitingForDevice": "Lascia collegato il KeepKey finché non compare la griglia del PIN.",
+		"position": "Posizione {{position}} sul tastierino",
+		"waitingForDevice": "Se il tuo KeepKey ti chiede di attendere, la barra di avanzamento indica quanto manca. Il campo per il PIN si aprirà qui automaticamente.",
 		"waitKnownFailures": "Desktop ha rilevato {{number}} inserimenti errati del PIN su questo KeepKey.",
 		"waitDoubled": "La prossima attesa per il PIN durerà il doppio.",
-		"waitRequester": "Un’app abbinata ha richiesto lo sblocco.",
-		"waitElapsed": "Attesa trascorsa: {{seconds}} s",
-		"waitTotal": "Attesa indicata sul KeepKey (secondi)",
-		"waitRemaining": "Restano circa {{seconds}} s"
+		"waitRequester": "Un’app abbinata ha richiesto lo sblocco."
 	},
 	"passphrase": {
 		"title": "Inserisci passphrase",

@@ -429,13 +429,8 @@ describe('wiring', () => {
     const failures = engine.slice(failureStart, engine.indexOf('transport.on(', failureStart + 1))
     expect(failures).toContain('this.setPinPromptOpen(false)')
     const sendPin = engine.slice(engine.indexOf('  async sendPin(pin: string) {'), engine.indexOf('  async sendPin(pin: string) {') + 600)
+    expect(sendPin).toContain("if (awaitingInput((this.wallet as any).transport) !== 'pin') throw")
     expect(sendPin).toContain('this.setPinPromptOpen(false)')
-    const app = readFileSync(path.join(import.meta.dir, '../src/mainview/App.tsx'), 'utf8')
-    expect(app).toContain('deviceAsking={!!pinRequestType && (deviceState.pinPromptOpen ?? true)}')
-    const pad = readFileSync(path.join(import.meta.dir, '../src/mainview/components/device/PinEntry.tsx'), 'utf8')
-    expect(pad).toContain('if (!deviceAsking) return')
-    expect(pad).toContain('disabled={pin.length >= 9 || !deviceAsking}')
-    expect(pad).toContain('if (pin.length > 0 && deviceAsking)')
   })
 
   test('REST and UI wipes both go through the engine, never straight to wallet.wipe()', () => {

@@ -19,13 +19,11 @@
 		"stopWhileWaiting": "หาก KeepKey แสดงเวลารอ ให้เสียบไว้ คุณสามารถกดปลดล็อกเพื่อดำเนินการต่อ",
 		"keepWaiting": "รอต่อ",
 		"stopAnyway": "หยุดเลย",
-		"waitingForDevice": "เสียบ KeepKey ไว้จนกว่าตารางป้อน PIN จะปรากฏ",
+		"position": "ตำแหน่งที่ {{position}} บนแป้นตัวเลข",
+		"waitingForDevice": "หาก KeepKey แจ้งให้รอ ให้ดูแถบความคืบหน้าบนหน้าจอเครื่องว่าเหลือเวลาอีกเท่าไร เมื่อครบเวลา หน้าจอป้อน PIN จะเปิดขึ้นที่นี่โดยอัตโนมัติ",
 		"waitKnownFailures": "Desktop ตรวจพบการป้อน PIN ผิดบน KeepKey เครื่องนี้ {{number}} ครั้ง",
 		"waitDoubled": "ระยะเวลารอก่อนป้อน PIN ครั้งถัดไปจะนานเป็นสองเท่า",
-		"waitRequester": "แอปที่จับคู่ได้ขอปลดล็อก",
-		"waitElapsed": "รอมาแล้ว {{seconds}} วินาที",
-		"waitTotal": "เวลารอที่แสดงบน KeepKey (วินาที)",
-		"waitRemaining": "เหลือประมาณ {{seconds}} วินาที"
+		"waitRequester": "แอปที่จับคู่ได้ขอปลดล็อก"
 	},
 	"passphrase": {
 		"title": "ป้อนรหัสผ่าน",

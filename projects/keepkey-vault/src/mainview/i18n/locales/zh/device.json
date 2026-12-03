@@ -19,13 +19,11 @@
 		"stopWhileWaiting": "如果 KeepKey 显示等待时间，请保持连接。你可以按“解锁”继续。",
 		"keepWaiting": "继续等待",
 		"stopAnyway": "仍然停止",
-		"waitingForDevice": "请保持 KeepKey 连接，等待 PIN 输入网格出现。",
+		"position": "键盘位置 {{position}}",
+		"waitingForDevice": "如果 KeepKey 提示你等待，可通过设备上的进度条查看还需等待多久。PIN 输入界面会在这里自动打开。",
 		"waitKnownFailures": "Desktop 在此 KeepKey 上记录到 {{number}} 次 PIN 输入错误。",
 		"waitDoubled": "下次输入 PIN 前的等待时间将加倍。",
-		"waitRequester": "一个已配对的应用请求解锁。",
-		"waitElapsed": "已等待 {{seconds}} 秒",
-		"waitTotal": "KeepKey 上显示的等待时间（秒）",
-		"waitRemaining": "约剩 {{seconds}} 秒"
+		"waitRequester": "一个已配对的应用请求解锁。"
 	},
 	"passphrase": {
 		"title": "输入密码短语",

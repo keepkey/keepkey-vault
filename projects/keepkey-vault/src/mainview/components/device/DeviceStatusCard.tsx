@@ -10,7 +10,7 @@ import { openSupportDialog } from '../../lib/support-dialog'
 import { useUiTranslation } from '../../i18n/ui'
 import { BootloaderModeView } from '../BootloaderModeView'
 
-type Props = { device: DeviceStateInfo; view: DeviceView; compact?: boolean; actions?: ReactNode; onInstall?: () => void }
+type Props = { device: DeviceStateInfo; view: DeviceView; compact?: boolean; heading?: string; actions?: ReactNode; onInstall?: () => void }
 
 function ElapsedWait({ start }: { start: number }) {
   const { t } = useTranslation('nav')
@@ -22,7 +22,7 @@ function ElapsedWait({ start }: { start: number }) {
   return <Text>{t('status.elapsed', { defaultValue: 'Waiting for {{seconds}} s', seconds: Math.max(0, Math.floor((now - start) / 1000)) })}</Text>
 }
 
-export function DeviceStatusCard({ device: d, view, actions, compact, onInstall }: Props) {
+export function DeviceStatusCard({ device: d, view, actions, compact, heading, onInstall }: Props) {
   const { t } = useTranslation('nav')
   const uiText = useUiTranslation()
   const nav = (key: string, fallback: string) => t(key, { defaultValue: fallback })
@@ -64,7 +64,8 @@ export function DeviceStatusCard({ device: d, view, actions, compact, onInstall 
     }
   }
 
-  const [title, hint] = message()
+  const [statusTitle, hint] = message()
+  const title = heading ?? statusTitle
   const help = <Button type="button" size="xs" variant="ghost" onClick={openSupportDialog}>{nav('status.help', 'Get help with this')}</Button>
   const flashing = view === 'flashing' || view === 'awaiting-replug-after-flash'
   function knownVersion(version?: string) {
@@ -100,7 +101,7 @@ export function DeviceStatusCard({ device: d, view, actions, compact, onInstall 
         <Text as="h2" fontWeight="600" fontSize="lg" role="status">{title}</Text>
         {hint && <Text mt="2" fontSize="sm" color="var(--text-1)">{hint}</Text>}
       </>}
-      {view === 'pin-wait' && d.unlockRequestedAt !== undefined && <ElapsedWait start={d.unlockRequestedAt} />}
+      {view === 'pin-wait' && !heading && d.unlockRequestedAt !== undefined && <ElapsedWait start={d.unlockRequestedAt} />}
       {(d.usbDeviceCount ?? 0) > 1 && <Text mt="2" fontSize="sm">{nav('status.multiple', 'More than one KeepKey is connected.')}</Text>}
       {actions}
       <Box mt="3" fontSize="sm">

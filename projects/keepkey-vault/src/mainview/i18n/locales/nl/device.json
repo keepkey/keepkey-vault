@@ -19,13 +19,11 @@
 		"stopWhileWaiting": "Als je KeepKey een wachttijd toont, laat hem dan aangesloten. Met Ontgrendelen kun je doorgaan.",
 		"keepWaiting": "Blijven wachten",
 		"stopAnyway": "Toch stoppen",
-		"waitingForDevice": "Laat je KeepKey aangesloten tot het PIN-raster verschijnt.",
+		"position": "Positie {{position}} op het toetsenblok",
+		"waitingForDevice": "Als je KeepKey je vraagt te wachten, zie je op de voortgangsbalk hoelang het nog duurt. Het invoerveld voor je pincode verschijnt hier automatisch.",
 		"waitKnownFailures": "Desktop heeft op deze KeepKey {{number}} onjuiste PIN-invoeren waargenomen.",
 		"waitDoubled": "De volgende wachttijd voor de PIN is twee keer zo lang.",
-		"waitRequester": "Een gekoppelde app heeft gevraagd om te ontgrendelen.",
-		"waitElapsed": "Al {{seconds}} s gewacht",
-		"waitTotal": "Wachttijd op je KeepKey (seconden)",
-		"waitRemaining": "Nog ongeveer {{seconds}} s"
+		"waitRequester": "Een gekoppelde app heeft gevraagd om te ontgrendelen."
 	},
 	"passphrase": {
 		"title": "Voer wachtwoordzin in",

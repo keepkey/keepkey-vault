@@ -13,11 +13,12 @@ type Context = { deviceView?: string; appPhase?: string; headline?: string }
 export function SupportDialogHost() {
   const [context, setContext] = useState<Context | null>(null)
   useEffect(() => {
-    const open = () => {
-      const card = document.querySelector<HTMLElement>('[data-device-view]')
+    const open = (event?: Event) => {
+      const source = event?.target instanceof HTMLElement ? event.target : null
+      const card = source?.closest<HTMLElement>('[data-device-view]') ?? document.querySelector<HTMLElement>('[data-device-view]')
       setContext({
         deviceView: card?.dataset.deviceView,
-        appPhase: document.querySelector<HTMLElement>('[data-app-phase]')?.dataset.appPhase,
+        appPhase: (card?.closest<HTMLElement>('[data-app-phase]') ?? document.querySelector<HTMLElement>('[data-app-phase]'))?.dataset.appPhase,
         headline:
           card?.getAttribute('aria-label') || card?.querySelector('[role=status]')?.textContent || undefined,
       })

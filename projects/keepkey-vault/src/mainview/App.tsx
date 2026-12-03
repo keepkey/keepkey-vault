@@ -3,10 +3,10 @@ import { PreReadyScreen } from "./components/PreReadyScreen"
 import { resolveDeviceView } from "../shared/device-view"
 import { useUiTranslation } from "./i18n/ui"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { autoUnlockKey, bootloaderView, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
-import { Box, Flex, Text, Button } from "@chakra-ui/react"
+import { autoUnlockKey, bootloaderView, deviceLockPresentation, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
+import { Box, Dialog, Flex, Portal, Text, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
-import { PinEntry } from "./components/device/PinEntry"
+import { DeviceLockCard } from "./components/device/DeviceLockCard"
 import { PassphraseEntry } from "./components/device/PassphraseEntry"
 import { RecoveryWordEntry } from "./components/device/RecoveryWordEntry"
 import { PairingApproval } from "./components/device/PairingApproval"
@@ -407,7 +407,7 @@ function App() {
 	}, [])
 
 	const handlePinWipe = useCallback(async () => {
-		// Errors propagate to PinEntry, which shows them and keeps the overlay open.
+		// Keep the lock card open if the wipe fails or needs a replug.
 		const result = await rpcRequest<{ deferred?: boolean }>("wipeDevice", undefined, 0)
 		// Scheduled for the replug: the overlay stays and shows the replug step.
 		if (result?.deferred) return { deferred: true }
@@ -426,7 +426,7 @@ function App() {
 	}, [])
 
 	const handlePassphraseSubmit = useCallback(async (passphrase: string) => {
-		try { await rpcRequest("sendPassphrase", { passphrase }) } catch (e) { console.error("sendPassphrase:", e) }
+		await rpcRequest("sendPassphrase", { passphrase })
 		setPinRequestType(null)
 		// Don't dismiss overlay here — sendPassphrase returns instantly (omitLock/noWait)
 		// but the device still needs physical confirmation. The overlay stays visible
@@ -1013,16 +1013,34 @@ function App() {
 		{pairRequest && <PairingApproval request={pairRequest} onApprove={handleApprovePairing} onReject={handleRejectPairing} />}
 	</>
 
-	const passphraseOverlay = passphraseRequested ? (
-		<PassphraseEntry onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />
-	) : null
-
-	const waitingForPin = deviceState.state === "needs_pin" && deviceState.pinUnlockWaiting
+	const deviceView = resolveDeviceView(deviceState)
+	const preReady = !!deviceView && !(viewingVault && !setupInProgress) && !watchOnlyShown
+		&& (phase === "claimed" || phase === "leave-bootloader" || phase === "splash")
+	const pinType = deviceState.pinPromptOpen !== false && !unlockPaused ? pinRequestType : null
 	const wipeDeferred = deviceState.wipePending === "replug"
-	const pinOverlay = (pinRequestType || waitingForPin || wipeDeferred) && !passphraseRequested ? (
-		<PinEntry waitInfo={deviceState} type={pinRequestType ?? "current"} failed={pinFailed} errorDetail={pinErrorDetail} requestSeq={pinRequestSeq} onSubmit={handlePinSubmit} onCancel={handlePinCancel} onWipe={handlePinWipe}
-			deviceAsking={!!pinRequestType && (deviceState.pinPromptOpen ?? true)} wipeDeferred={wipeDeferred}
+	const lockPresentation = deviceLockPresentation({ preReady, view: deviceView, pinType, wipeDeferred, passphraseRequested })
+	const lockCard = lockPresentation ? (
+		<DeviceLockCard device={deviceState}
+			view={wipeDeferred ? "wipe-pending" : deviceView ?? "locked"} pinType={pinType} requestSeq={pinRequestSeq}
+			failed={pinFailed} errorDetail={pinErrorDetail} unlockError={unlockError} showUnlockButton={showUnlockButton}
+			onUnlock={handleRequestUnlock} onSubmit={handlePinSubmit} onCancel={handlePinCancel} onWipe={handlePinWipe}
 			onCancelDeferredWipe={() => rpcRequest("cancelDeferredWipe")} />
+	) : null
+	const pinOverlay = lockPresentation === "overlay" && (
+		<Dialog.Root open placement="center" closeOnEscape={false} closeOnInteractOutside={false}>
+			<Portal>
+				<Dialog.Backdrop bg="blackAlpha.700" zIndex={Z.overlay + 10} />
+				<Dialog.Positioner zIndex={Z.overlay + 11} p="4">
+					<Dialog.Content aria-label={t("pin.unlock", { ns: "device" })} maxW="640px" maxH="100%" overflowY="auto" bg="transparent">
+						{lockCard}
+					</Dialog.Content>
+				</Dialog.Positioner>
+			</Portal>
+		</Dialog.Root>
+	)
+	const inlinePassphrase = preReady && passphraseRequested
+	const passphraseOverlay = passphraseRequested && !inlinePassphrase ? (
+		<PassphraseEntry onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />
 	) : null
 
 	const charOverlay = (charRequest || recoveryError) ? (
@@ -1166,11 +1184,19 @@ function App() {
 	const showNodeBar = !offline && !!nodeStatus?.active
 	const bottomBar = offline || showNodeBar
 
-	const deviceView = resolveDeviceView(deviceState)
-	if (deviceView && (phase === "claimed" || phase === "leave-bootloader" || phase === "splash")) {
+	if (preReady && deviceView) {
+		// Keep the in-progress credential form mounted when a paired app asks for
+		// approval. Its pending request is presented after unlock or cancellation.
+		const activeCredential = !!pinType || passphraseRequested || wipeDeferred
+		const awaitingDevice = activeCredential || deviceView === "pin-wait"
 		return (
-			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
+			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}
+				{!awaitingDevice && <>{signingOverlay}{pairingOverlay}{charOverlay}</>}
 				<PreReadyScreen device={deviceState} view={deviceView}
+					lockCard={inlinePassphrase
+						? <DeviceStatusCard device={deviceState} view="passphrase" actions={<PassphraseEntry embedded onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />} />
+						: lockPresentation === "inline" ? lockCard : undefined}
+					enteringCredential={activeCredential}
 					bitcoinOnly={splashBitcoinOnly || !!deviceState.installedBitcoinOnly} emulatorEnabled={emulatorEnabled}
 					showUnlockButton={showUnlockButton} unlockError={unlockError} onUnlock={handleRequestUnlock}
 					onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} onInstall={() => setBootloaderInstall(true)}
@@ -1219,7 +1245,7 @@ function App() {
 	}
 	// Before the Dashboard mounts, so the first load already skips what was turned off.
 	if (!networksChosen && !splashBitcoinOnly) {
-		return <NetworkPickerDialog chains={pickerChains} initialDisabled={disabledNetworks} onDone={saveNetworks} />
+		return <><NetworkPickerDialog chains={pickerChains} initialDisabled={disabledNetworks} onDone={saveNetworks} />{passphraseOverlay}{pinOverlay}</>
 	}
 
 	// ── Ready phase ─────────────────────────────────────────────────
