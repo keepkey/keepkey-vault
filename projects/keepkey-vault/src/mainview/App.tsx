@@ -1029,9 +1029,9 @@ function App() {
 	const pinOverlay = lockPresentation === "overlay" && (
 		<Dialog.Root open placement="center" closeOnEscape={false} closeOnInteractOutside={false}>
 			<Portal>
-				<Dialog.Backdrop bg="blackAlpha.700" zIndex={Z.overlay + 10} />
-				<Dialog.Positioner zIndex={Z.overlay + 11} p="4">
-					<Dialog.Content aria-label={t("pin.unlock", { ns: "device" })} maxW="640px" maxH="100%" overflowY="auto" bg="transparent">
+				<Dialog.Backdrop bg="rgba(11,11,14,0.28)" backdropFilter="blur(20px) saturate(140%)" zIndex={Z.overlay + 10} />
+				<Dialog.Positioner zIndex={Z.overlay + 11} p="4" overflowY="auto">
+					<Dialog.Content aria-label={t("pin.unlock", { ns: "device" })} maxW="var(--kk-pin-card-width)" my="auto" flexShrink={0} bg="transparent" borderRadius="22px" boxShadow="none">
 						{lockCard}
 					</Dialog.Content>
 				</Dialog.Positioner>
