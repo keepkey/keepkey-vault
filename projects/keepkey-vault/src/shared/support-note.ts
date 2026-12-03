@@ -1,6 +1,7 @@
-import english from 'bip39/src/wordlists/english.json'
+import { wordlists } from 'bip39'
 
-const words = new Set(english)
+// Use the package API so Bun and the library share the same wordlist instance.
+const words = new Set(wordlists.english)
 
 /** Refuse even a partial recovery sentence pasted with punctuation or line breaks. */
 export function containsRecoveryWords(note: string): boolean {

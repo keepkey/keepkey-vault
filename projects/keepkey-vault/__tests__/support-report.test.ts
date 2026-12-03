@@ -43,6 +43,12 @@ const input = {
   } as DeviceStateInfo,
 }
 describe('Desktop support report', () => {
+  test('loading the note guard preserves standard BIP39 checksum validation', async () => {
+    const { validateMnemonic } = await import('bip39')
+    expect(containsRecoveryWords('abandon abandon abandon')).toBe(true)
+    expect(validateMnemonic('abandon '.repeat(11) + 'about')).toBe(true)
+  })
+
   for (const state of [
     'disconnected',
     'connected_unpaired',
