@@ -1,6 +1,6 @@
 import { Box, Flex, Text, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { UpdatePhaseUI } from "../hooks/useUpdateState"
 
 interface UpdateBannerProps {
@@ -16,6 +16,25 @@ interface UpdateBannerProps {
 export function UpdateBanner({ phase, progress, message, error, onDownload, onApply, onDismiss }: UpdateBannerProps) {
   const { t } = useTranslation("update")
   const [toastVisible, setToastVisible] = useState(false)
+  const bannerRef = useRef<HTMLDivElement>(null)
+  const isTopBanner = phase !== "idle" && phase !== "checking" && phase !== "warning" && phase !== "error"
+
+  // The top banner wraps (narrow windows, long translations, progress bar),
+  // so publish its real height; layout.ts NAV_CONTENT_OFFSET_WITH_BANNER
+  // pads the page by it instead of guessing a fixed 50px.
+  useLayoutEffect(() => {
+    const el = bannerRef.current
+    if (!isTopBanner || !el) return
+    const root = document.documentElement
+    const publish = () => root.style.setProperty("--kk-update-banner-h", `${el.offsetHeight}px`)
+    publish()
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(publish) : null
+    ro?.observe(el)
+    return () => {
+      ro?.disconnect()
+      root.style.removeProperty("--kk-update-banner-h")
+    }
+  }, [isTopBanner])
 
   // Auto-dismiss warning/error toasts after 20 seconds
   useEffect(() => {
@@ -103,7 +122,7 @@ export function UpdateBanner({ phase, progress, message, error, onDownload, onAp
     : t("applying")
 
   return (
-    <Box position="fixed" top="50px" left="0" right="0" zIndex={999} px="4">
+    <Box ref={bannerRef} position="fixed" top="50px" left="0" right="0" zIndex={999} px="4">
       <Flex
         role="status"
         align="center"

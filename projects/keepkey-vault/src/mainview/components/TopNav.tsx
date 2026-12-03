@@ -407,21 +407,29 @@ export function TopNav({
 				</Flex>
 			</Flex>
 
-			{/* Center: pill-style section nav */}
+			{/* Center: pill-style section nav. Icons only below 900px, and it may
+			    shrink and scroll, so the right-side buttons always stay on screen. */}
 			<HStack
 				gap="0"
 				bg="var(--ink-2)"
 				border="1px solid var(--line)"
 				borderRadius="999px"
 				p="3px"
+				minW={0}
+				overflowX="auto"
+				css={{ scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}
 				className="electrobun-webkit-app-region-no-drag"
 			>
 				{TAB_DEFS.filter((tab) => (!vaultView || tab.id === 'vault') && !(isBitcoinOnly && tab.id === "shapeshift") && !(tab.id === "multisig" && (isBitcoinOnly || watchOnly || !multisigEnabled))).map((tab) => {
 					const isActive = activeTab === tab.id
+					const tabLabel = vaultView ? uiText("Vault") : tab.label
 					return (
 						<Box
 							key={tab.id}
 							as="button"
+							aria-label={tabLabel}
+							title={tabLabel}
+							flexShrink={0}
 							display="flex"
 							alignItems="center"
 							gap="1.5"
@@ -440,14 +448,14 @@ export function TopNav({
 							onClick={() => onTabChange(tab.id)}
 						>
 							{tab.icon}
-							{vaultView ? uiText("Vault") : tab.label}
+							<Box as="span" css={{ "@media (max-width: 899px)": { display: "none" } }}>{tabLabel}</Box>
 						</Box>
 					)
 				})}
 			</HStack>
 
 			{/* Right: walletconnect + mobile + settings */}
-			<Flex flex="1" justify="flex-end" align="center" gap="2">
+			<Flex flex="1" justify="flex-end" align="center" gap="2" pl="2">
 				{onWalletConnectToggle && !isBitcoinOnly && (
 					<IconButton
 						aria-label={t("walletConnect", { defaultValue: "WalletConnect" })}

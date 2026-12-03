@@ -69,6 +69,8 @@ export function AddTokenDialog({ defaultChainId, onClose, onAdded }: AddTokenDia
 				p="5"
 				w="420px"
 				maxW="90vw"
+				maxH="calc(100vh - 32px)"
+				overflowY="auto"
 				onClick={(e) => e.stopPropagation()}
 			>
 				<Text fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="3">
