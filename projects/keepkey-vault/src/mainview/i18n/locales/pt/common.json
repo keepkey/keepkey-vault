@@ -43,7 +43,7 @@
 		"state": "Estado do dispositivo",
 		"words": "Remova as palavras de recuperação antes de compartilhar.",
 		"tag": "Incluir um ID que vincule minhas solicitações de suporte",
-		"label": "Incluir o nome do meu KeepKey",
+		"label": "Incluir o nome da minha KeepKey",
 		"privacy": "O diagnóstico exclui palavras de recuperação, PINs, frases secretas, chaves, endereços, saldos, transações, aplicativos pareados e registros brutos. Confira sua nota antes de compartilhar.",
 		"preview": "Prévia do relatório",
 		"copy": "Copiar relatório",

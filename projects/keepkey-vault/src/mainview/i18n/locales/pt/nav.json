@@ -81,14 +81,14 @@
 	"deviceErrorEmulatorStoppedHint": "Pare e inicie o emulador, ou troque de carteira, para desbloqueá-lo novamente.",
 	"status": {
 		"elapsed": "Em espera há {{seconds}} s",
-		"waitForPin": "A aguardar que o KeepKey solicite o PIN",
-		"erased": "Este KeepKey foi apagado após a introdução do PIN.",
+		"waitForPin": "Aguardando a KeepKey solicitar o PIN",
+		"erased": "Esta KeepKey foi apagada depois que o PIN foi inserido.",
 		"help": "Obter ajuda",
-		"lastSeen": "Última ligação como {{name}}",
-		"multiple": "Há mais de um KeepKey ligado.",
-		"retries": "Tentativas de ligação: {{count}}",
+		"lastSeen": "Última conexão como {{name}}",
+		"multiple": "Há mais de uma KeepKey conectada.",
+		"retries": "Tentativas de conexão: {{count}}",
 		"lastVersion": "Última versão observada: {{version}}",
-		"waitToReplug": "Mantenha o KeepKey ligado até que o ecrã lhe peça para o desligar.",
-		"replugWhenAsked": "Quando solicitado, desligue o cabo e volte a ligá-lo sem manter o botão premido."
+		"waitToReplug": "Mantenha sua KeepKey conectada até que a tela peça para desconectá-la.",
+		"replugWhenAsked": "Quando a tela pedir, desconecte e reconecte o cabo sem segurar o botão."
 	}
 }
