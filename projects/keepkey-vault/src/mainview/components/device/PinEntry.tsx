@@ -94,13 +94,13 @@ function MatrixForm({ type, onSubmit, onCancel }: Props) {
       <DocsLink href={watch('intro-more-forgot-pin')} label={uiText('Watch video')} />
     </Flex>
     <Box aria-hidden="true" bg="transparent" border="1px solid" borderRadius="12px"
-      borderColor={positionsEntered ? 'kk.gold' : 'rgba(255,255,255,0.10)'} p="3" mb="5" minH="48px"
+      borderColor={positionsEntered ? 'kk.gold' : 'rgba(255,255,255,0.10)'} px="3" py="2" mb="5" minH="48px"
       textAlign="center" fontFamily="mono" fontSize="2xl" letterSpacing="8px" color="kk.gold" transition="border-color 0.2s ease">
       {positionsEntered.length ? Array.from({ length: positionsEntered.length }, (_, i) =>
         <span className="kk-pin-mask-dot" key={i} style={{ animationDelay: `${i * 0.03}s` }}>•</span>) : '\u00a0'}
     </Box>
     <Box display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" maxW="324px" mx="auto" gap="3" mb="5">
-      {positions.map(position => <Button type="button" key={position} w="100%" minW="0" h="clamp(52px, calc(16vh - 50px), 72px)" fontSize="xl" fontWeight="bold"
+      {positions.map(position => <Button type="button" key={position} w="100%" minW="0" h="clamp(52px, calc(16vh - 57px), 72px)" fontSize="xl" fontWeight="bold"
         color="kk.textPrimary" bg="rgba(255,255,255,0.03)" border="1px solid rgba(255,255,255,0.10)" borderRadius="16px"
         transition="all 0.15s ease" css={{ backdropFilter: 'blur(12px) saturate(140%)' }}
         _hover={{ borderColor: 'rgba(233,196,106,0.6)', bg: 'rgba(233,196,106,0.08)', transform: 'scale(1.05)' }}
