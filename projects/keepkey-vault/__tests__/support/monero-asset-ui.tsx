@@ -320,7 +320,7 @@ for (const state of ['waiting', 'failed', 'checking']) {
 
 // A healthy daemon can answer even when opening the local watch wallet fails.
 {
- const error='A remote Monero node responded, but Vault could not open the local watch wallet. Vault will try again automatically.'
+ const error='A remote Monero node responded, but KeepKey Desktop could not open the local watch wallet. KeepKey Desktop will try again automatically.'
  const client=fakeClient({...notConnected,error,connection:{preferredNode:'https://first.example',activeNode:'https://second.example',automaticFailover:true,state:'failed',
   retryAt:'2026-11-08T12:01:00Z',attempts:[{url:'https://second.example',state:'responding',height:3801979,lastResponseAt:'2026-11-08T12:00:10Z'}]}})
  client.holdConnect=true

@@ -15,7 +15,15 @@
 		"wipeDevice": "Borrar dispositivo",
 		"wiping": "Borrando...",
 		"incorrectPin": "PIN incorrecto",
-		"tryAgainDescription": "Revisa la pantalla de tu KeepKey e inténtalo de nuevo"
+		"tryAgainDescription": "Revisa la pantalla de tu KeepKey e inténtalo de nuevo",
+		"stopWhileWaiting": "Si tu KeepKey indica que debes esperar, déjalo conectado. Puedes continuar con Desbloquear.",
+		"keepWaiting": "Seguir esperando",
+		"stopAnyway": "Detener de todos modos",
+		"position": "Posición {{position}} del teclado",
+		"waitingForDevice": "Si tu KeepKey te pide que esperes, la barra de progreso indica cuánto falta. El campo para introducir el PIN aparecerá aquí automáticamente.",
+		"waitKnownFailures": "Desktop ha observado {{number}} intentos de PIN incorrectos en este KeepKey.",
+		"waitDoubled": "La siguiente espera del PIN dura el doble.",
+		"waitRequester": "Una aplicación vinculada ha solicitado el desbloqueo."
 	},
 	"passphrase": {
 		"title": "Ingresar contraseña",
@@ -102,10 +110,10 @@
 		"solanaAlts": "Tablas de búsqueda de direcciones",
 		"solanaBlindSignDescription": "Esta es una transacción de Solana versionada (v0). El firmware de KeepKey no puede interpretarla, por lo que la pantalla del dispositivo mostrará solo un hash opaco en lugar de los detalles de cada instrucción. Aprueba solo si confías plenamente en esta dApp.",
 		"solanaBlindSignTitle": "⚠ Firma ciega — Transacción versionada",
-		"solanaDecodeFailedDescription": "El Vault no pudo decodificar esta transacción de Solana para la vista previa. Al aprobar se firmará un mensaje opaco — verifica los detalles en la pantalla de tu KeepKey antes de confirmar.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop no pudo decodificar esta transacción de Solana para la vista previa. Al aprobar se firmará un mensaje opaco — verifica los detalles en la pantalla de tu KeepKey antes de confirmar.",
 		"solanaDecodeFailedTitle": "Firma clara no disponible",
 		"solanaTx": "Transacción Solana",
-		"solanaUnknownProgram": "Contiene instrucciones de programas que el Vault no puede firmar de forma clara."
+		"solanaUnknownProgram": "Contiene instrucciones de programas que KeepKey Desktop no puede firmar de forma clara."
 	},
 	"claimed": {
 		"title": "Dispositivo en uso",

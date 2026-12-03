@@ -15,7 +15,15 @@
 		"wipeDevice": "Gerät löschen",
 		"wiping": "Lösche...",
 		"incorrectPin": "Falsche PIN",
-		"tryAgainDescription": "Prüfen Sie den Bildschirm Ihres KeepKey und versuchen Sie es erneut"
+		"tryAgainDescription": "Prüfen Sie den Bildschirm Ihres KeepKey und versuchen Sie es erneut",
+		"stopWhileWaiting": "Wenn dein KeepKey eine Wartezeit anzeigt, lass ihn angeschlossen. Mit „Entsperren“ kannst du fortfahren.",
+		"keepWaiting": "Weiter warten",
+		"stopAnyway": "Trotzdem abbrechen",
+		"position": "Position {{position}} auf dem Ziffernfeld",
+		"waitingForDevice": "Wenn dein KeepKey dich bittet zu warten, zeigt der Fortschrittsbalken, wie lange es noch dauert. Die PIN-Eingabe öffnet sich hier automatisch.",
+		"waitKnownFailures": "Desktop hat auf diesem KeepKey {{number}} falsche PIN-Eingaben erkannt.",
+		"waitDoubled": "Die nächste PIN-Wartezeit ist doppelt so lang.",
+		"waitRequester": "Eine gekoppelte App hat die Entsperrung angefordert."
 	},
 	"passphrase": {
 		"title": "Passphrase eingeben",
@@ -102,10 +110,10 @@
 		"solanaAlts": "Address Lookup Tables",
 		"solanaBlindSignDescription": "Dies ist eine versionierte (v0) Solana-Transaktion. Die KeepKey-Firmware kann sie nicht auswerten, daher zeigt der Gerätebildschirm nur einen undurchsichtigen Hash anstelle der Details pro Instruktion an. Genehmigen Sie nur, wenn Sie dieser dApp vollständig vertrauen.",
 		"solanaBlindSignTitle": "⚠ Blindsignierung – versionierte Transaktion",
-		"solanaDecodeFailedDescription": "Der Vault konnte diese Solana-Transaktion nicht für die Vorschau decodieren. Beim Genehmigen wird eine undurchsichtige Nachricht signiert – überprüfen Sie die Details auf dem Bildschirm Ihres KeepKey, bevor Sie bestätigen.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop konnte diese Solana-Transaktion nicht für die Vorschau decodieren. Beim Genehmigen wird eine undurchsichtige Nachricht signiert – überprüfen Sie die Details auf dem Bildschirm Ihres KeepKey, bevor Sie bestätigen.",
 		"solanaDecodeFailedTitle": "Klartextsignierung nicht verfügbar",
 		"solanaTx": "Solana-Transaktion",
-		"solanaUnknownProgram": "Enthält Instruktionen von Programmen, die der Vault nicht im Klartext signieren kann."
+		"solanaUnknownProgram": "Enthält Instruktionen von Programmen, die KeepKey Desktop nicht im Klartext signieren kann."
 	},
 	"claimed": {
 		"title": "Gerät wird verwendet",

@@ -1,6 +1,7 @@
 {
 	"pin": {
-		"waitingForDevice": "Waiting for your KeepKey. After wrong PINs it makes you wait before it asks again; the keypad turns on when it does.",
+		"position": "Keypad position {{position}}",
+		"waitingForDevice": "If your KeepKey asks you to wait, its progress bar shows how much time is left. PIN entry opens here automatically.",
 		"enterPin": "Enter PIN",
 		"createPin": "Create a NEW PIN",
 		"confirmPin": "Enter the SAME PIN again",
@@ -20,7 +21,13 @@
 		"wipeConfirmOnDevice": "Press and hold the button on your KeepKey to confirm the wipe.",
 		"wipeFailed": "Wipe failed: {{error}}. Unplug and reconnect your KeepKey, then try again.",
 		"incorrectPin": "Incorrect PIN",
-		"tryAgainDescription": "Check your KeepKey screen and try again"
+		"tryAgainDescription": "Check your KeepKey screen and try again",
+		"stopWhileWaiting": "If your KeepKey shows a wait, leave it plugged in. You can resume this request with Unlock.",
+		"keepWaiting": "Keep waiting",
+		"stopAnyway": "Stop anyway",
+		"waitKnownFailures": "Desktop observed {{number}} incorrect PIN entries on this KeepKey.",
+		"waitDoubled": "The next PIN wait is twice as long.",
+		"waitRequester": "A paired app requested this unlock."
 	},
 	"passphrase": {
 		"title": "Enter Passphrase",
@@ -121,13 +128,13 @@
 		"solanaAlts": "Address Lookup Tables",
 		"solanaBlindSignDescription": "This is a versioned (v0) Solana transaction. The KeepKey firmware cannot parse it, so the device screen will show only an opaque hash instead of per-instruction details. Only approve if you fully trust this dApp.",
 		"solanaBlindSignTitle": "⚠ Blind Signing — Versioned Transaction",
-		"solanaDecodeFailedDescription": "The Vault could not decode this Solana transaction for preview. Approving will sign an opaque message — verify the details on your KeepKey screen before confirming.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop could not decode this Solana transaction for preview. Approving will sign an opaque message — verify the details on your KeepKey screen before confirming.",
 		"solanaDecodeFailedTitle": "Clear-Signing Unavailable",
 		"solanaTx": "Solana Transaction",
-		"solanaUnknownProgram": "Contains instructions from programs the Vault can't clear-sign.",
+		"solanaUnknownProgram": "Contains instructions from programs KeepKey Desktop can't clear-sign.",
 		"solanaBlindSignAllowedOnce": "Blind signing allowed for this request",
 		"solanaBlindSignConsentTitle": "Opaque Solana transaction",
-		"solanaBlindSignConsentDescription": "The Vault and device cannot fully verify this transaction. Only continue if you trust the requesting app and independently verified the payload. This permission applies once.",
+		"solanaBlindSignConsentDescription": "KeepKey Desktop and the device cannot fully verify this transaction. Only continue if you trust the requesting app and independently verified the payload. This permission applies once.",
 		"allowBlindSigningOnce": "Allow once",
 		"reviewQueued": "Requested. KeepKey reviewers will audit this contract; once published, future signings show a reviewed description and risk rating.",
 		"reviewOffer": "KeepKey has not reviewed this contract. You can ask for a review. Only the contract address, function selector and call length are sent — not your address or amounts.",

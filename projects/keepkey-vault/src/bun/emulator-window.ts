@@ -1061,7 +1061,7 @@ function buildEmulatorHTML(bridgePort: number, loadId: string): string {
     var heading = data.type === 'new-first' ? 'Create PIN (1 of 2)'
       : data.type === 'new-second' ? 'Confirm PIN (2 of 2)' : 'Enter current PIN';
     confirmMeta.innerHTML = '<div class="op-label">' + heading + '</div>'
-      + '<div class="detail">Use the numbers on this screen to select the matching positions in KeepKey Vault.</div>';
+      + '<div class="detail">Use the numbers on this screen to select the matching positions in KeepKey Desktop.</div>';
     confirmMeta.classList.add('visible');
   }
 

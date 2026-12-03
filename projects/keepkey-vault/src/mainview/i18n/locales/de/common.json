@@ -34,5 +34,21 @@
 	"reload": "Neu laden",
 	"signingCancelled": "Transaktion auf Ihrem KeepKey abgebrochen.",
 	"signingDeviceLost": "Ihr KeepKey reagiert nicht mehr. Trennen Sie ihn, schließen Sie ihn wieder an, starten Sie die App neu und versuchen Sie es erneut — das ist direkt nach einem Firmware-Update oft nötig.",
-	"signingReconnectHint": "Funktioniert es immer noch nicht? Trennen Sie Ihren KeepKey, schließen Sie ihn wieder an, starten Sie die App neu und versuchen Sie es erneut."
+	"signingReconnectHint": "Funktioniert es immer noch nicht? Trennen Sie Ihren KeepKey, schließen Sie ihn wieder an, starten Sie die App neu und versuchen Sie es erneut.",
+	"supportReport": {
+		"title": "Hilfe erhalten",
+		"happening": "Was passiert?",
+		"state": "Gerätestatus",
+		"words": "Entferne vor dem Teilen alle Wiederherstellungswörter.",
+		"tag": "Kennung zum Verknüpfen meiner Supportanfragen einschließen",
+		"label": "Namen meines KeepKey einschließen",
+		"privacy": "Die Diagnose enthält keine Wiederherstellungswörter, PINs, Passphrasen, Schlüssel, Adressen, Guthaben, Transaktionen, gekoppelten Apps oder Rohprotokolle. Prüfe deine Notiz vor dem Teilen.",
+		"preview": "Berichtsvorschau",
+		"copy": "Bericht kopieren",
+		"save": "In Downloads speichern",
+		"open": "Support mit Bericht öffnen",
+		"usb": "USB prüfen",
+		"saved": "In Downloads gespeichert",
+		"error": "Aktion fehlgeschlagen. Bitte erneut versuchen."
+	}
 }

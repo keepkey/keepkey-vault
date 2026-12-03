@@ -207,7 +207,7 @@ function SolanaDecodeFailureBanner({
 			<Text fontSize="2xs" color="kk.textSecondary">
 				{t(
 					"signing.solanaDecodeFailedDescription",
-					"The Vault could not decode this Solana transaction for preview. Approving will sign an opaque message — verify the details on your KeepKey screen before confirming.",
+					"KeepKey Desktop could not decode this Solana transaction for preview. Approving will sign an opaque message — verify the details on your KeepKey screen before confirming.",
 				)}
 			</Text>
 			{error && (
@@ -270,7 +270,7 @@ function SolanaBlindSigningConsent({
 					<Text fontSize="2xs" color="kk.textSecondary">
 						{t(
 							"signing.solanaBlindSignConsentDescription",
-							"The Vault and device cannot fully verify this transaction. Only continue if you trust the requesting app and independently verified the payload. This permission applies once.",
+							"KeepKey Desktop and the device cannot fully verify this transaction. Only continue if you trust the requesting app and independently verified the payload. This permission applies once.",
 						)}
 					</Text>
 				</Box>
@@ -763,7 +763,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 				</Text>
 			) : (
 				<Text fontSize="2xs" color="orange.300" bg="rgba(255,140,0,0.1)" px="2" py="1" borderRadius="md">
-					⚠ {t("signing.solanaUnknownProgram", "Contains instructions from programs the Vault can't clear-sign.")}
+					⚠ {t("signing.solanaUnknownProgram", "Contains instructions from programs KeepKey Desktop can't clear-sign.")}
 				</Text>
 			))}
 			{decoded.altResolutionIncomplete && (

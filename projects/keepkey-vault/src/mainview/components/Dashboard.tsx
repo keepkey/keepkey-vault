@@ -1,6 +1,7 @@
 import { BalanceSyncProgress } from './BalanceSyncProgress'
 import { paidProviderRefreshOptions, type ProviderRefreshReason } from '../../shared/provider-refresh'
 import { getNumberLocale } from "../lib/number-locale"
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { Component, Fragment, lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type ReactNode, type ErrorInfo } from "react"
 import { Box, Flex, Text, Spinner, Image, Button } from "@chakra-ui/react"
@@ -3035,7 +3036,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								borderRadius="md"
 								cursor="pointer"
 								_hover={{ borderColor: "kk.textMuted", color: "white" }}
-								onClick={() => rpcRequest('openUrl', { url: "https://support.keepkey.com" }).catch((e: any) => console.warn('[openUrl]', e?.message))}
+								onClick={openSupportDialog}
 							>
 								{t("getSupport")}
 							</Box>

@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "펌웨어 업데이트",
 		"oobDescription": "기기에 공장 펌웨어가 설치되어 있습니다. 중요 업데이트가 필요합니다.",
+		"noFirmwareDescription": "펌웨어가 설치되어 있지 않습니다. 설치하면 이 KeepKey에 남아 있는 지갑이 모두 지워지므로 복구 문구를 준비하세요.",
 		"description": "기기의 펌웨어 업데이트를 사용할 수 있습니다.",
 		"firmwareLabel": "펌웨어",
 		"notInstalled": "설치되지 않음",

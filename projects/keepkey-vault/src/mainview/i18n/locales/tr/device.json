@@ -15,7 +15,15 @@
 		"wipeDevice": "Cihazı sıfırla",
 		"wiping": "Sıfırlanıyor...",
 		"incorrectPin": "Yanlış PIN",
-		"tryAgainDescription": "KeepKey ekranınızı kontrol edin ve tekrar deneyin"
+		"tryAgainDescription": "KeepKey ekranınızı kontrol edin ve tekrar deneyin",
+		"stopWhileWaiting": "KeepKey bir bekleme süresi gösteriyorsa cihazı bağlı bırakın. Kilidi Aç ile devam edebilirsiniz.",
+		"keepWaiting": "Beklemeye devam et",
+		"stopAnyway": "Yine de durdur",
+		"position": "Tuş takımındaki {{position}} numaralı konum",
+		"waitingForDevice": "KeepKey beklemenizi isterse cihazdaki ilerleme çubuğu ne kadar süre kaldığını gösterir. PIN giriş ekranı burada otomatik olarak açılır.",
+		"waitKnownFailures": "Desktop bu KeepKey cihazında {{number}} hatalı PIN girişi gözlemledi.",
+		"waitDoubled": "Bir sonraki PIN bekleme süresi iki katına çıkar.",
+		"waitRequester": "Eşleştirilmiş bir uygulama kilidin açılmasını istedi."
 	},
 	"passphrase": {
 		"title": "Parola girin",
@@ -102,10 +110,10 @@
 		"solanaAlts": "Adres arama tabloları",
 		"solanaBlindSignDescription": "Bu, sürümlü (v0) bir Solana işlemidir. KeepKey donanım yazılımı bunu çözümleyemez, bu nedenle cihaz ekranı talimat bazlı ayrıntılar yerine yalnızca anlaşılmaz bir hash gösterir. Yalnızca bu dApp'e tam olarak güveniyorsanız onaylayın.",
 		"solanaBlindSignTitle": "⚠ Kör imzalama — Sürümlü işlem",
-		"solanaDecodeFailedDescription": "Vault bu Solana işlemini önizleme için çözümleyemedi. Onaylamak anlaşılmaz bir mesajı imzalar — onaylamadan önce ayrıntıları KeepKey ekranınızda doğrulayın.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop bu Solana işlemini önizleme için çözümleyemedi. Onaylamak anlaşılmaz bir mesajı imzalar — onaylamadan önce ayrıntıları KeepKey ekranınızda doğrulayın.",
 		"solanaDecodeFailedTitle": "Açık imzalama kullanılamıyor",
 		"solanaTx": "Solana işlemi",
-		"solanaUnknownProgram": "Vault'un açık imzalayamadığı programlardan talimatlar içeriyor."
+		"solanaUnknownProgram": "KeepKey Desktop'un açık imzalayamadığı programlardan talimatlar içeriyor."
 	},
 	"recovery": {
 		"title": "Cüzdanınızı kurtarın",

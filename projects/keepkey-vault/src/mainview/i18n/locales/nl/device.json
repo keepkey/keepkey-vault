@@ -15,7 +15,15 @@
 		"wipeDevice": "Apparaat wissen",
 		"wiping": "Wissen...",
 		"incorrectPin": "Onjuiste PIN",
-		"tryAgainDescription": "Controleer het scherm van uw KeepKey en probeer het opnieuw"
+		"tryAgainDescription": "Controleer het scherm van uw KeepKey en probeer het opnieuw",
+		"stopWhileWaiting": "Als je KeepKey een wachttijd toont, laat hem dan aangesloten. Met Ontgrendelen kun je doorgaan.",
+		"keepWaiting": "Blijven wachten",
+		"stopAnyway": "Toch stoppen",
+		"position": "Positie {{position}} op het toetsenblok",
+		"waitingForDevice": "Als je KeepKey je vraagt te wachten, zie je op de voortgangsbalk hoelang het nog duurt. Het invoerveld voor je pincode verschijnt hier automatisch.",
+		"waitKnownFailures": "Desktop heeft op deze KeepKey {{number}} onjuiste PIN-invoeren waargenomen.",
+		"waitDoubled": "De volgende wachttijd voor de PIN is twee keer zo lang.",
+		"waitRequester": "Een gekoppelde app heeft gevraagd om te ontgrendelen."
 	},
 	"passphrase": {
 		"title": "Voer wachtwoordzin in",
@@ -102,10 +110,10 @@
 		"solanaAlts": "Address Lookup Tables",
 		"solanaBlindSignDescription": "Dit is een versioned (v0) Solana-transactie. De KeepKey-firmware kan deze niet verwerken, dus het apparaatscherm toont alleen een ondoorzichtige hash in plaats van details per instructie. Keur alleen goed als je deze dApp volledig vertrouwt.",
 		"solanaBlindSignTitle": "⚠ Blind ondertekenen — Versioned-transactie",
-		"solanaDecodeFailedDescription": "De Vault kon deze Solana-transactie niet decoderen voor een voorbeeld. Goedkeuren ondertekent een ondoorzichtig bericht — controleer de details op het scherm van je KeepKey voordat je bevestigt.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop kon deze Solana-transactie niet decoderen voor een voorbeeld. Goedkeuren ondertekent een ondoorzichtig bericht — controleer de details op het scherm van je KeepKey voordat je bevestigt.",
 		"solanaDecodeFailedTitle": "Clear-signing niet beschikbaar",
 		"solanaTx": "Solana-transactie",
-		"solanaUnknownProgram": "Bevat instructies van programma's die de Vault niet kan clear-signen."
+		"solanaUnknownProgram": "Bevat instructies van programma's die KeepKey Desktop niet kan clear-signen."
 	},
 	"recovery": {
 		"title": "Herstel je wallet",

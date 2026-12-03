@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "固件更新",
 		"oobDescription": "您的设备使用出厂固件。需要进行关键更新。",
+		"noFirmwareDescription": "未安装固件。安装会清除此 KeepKey 上仍存在的任何钱包，请准备好您的恢复短语。",
 		"description": "您的设备有可用的固件更新。",
 		"firmwareLabel": "固件",
 		"notInstalled": "未安装",

@@ -15,7 +15,15 @@
 		"wipeDevice": "擦除设备",
 		"wiping": "正在擦除...",
 		"incorrectPin": "PIN码错误",
-		"tryAgainDescription": "请查看KeepKey屏幕并重试"
+		"tryAgainDescription": "请查看KeepKey屏幕并重试",
+		"stopWhileWaiting": "如果 KeepKey 显示等待时间，请保持连接。你可以按“解锁”继续。",
+		"keepWaiting": "继续等待",
+		"stopAnyway": "仍然停止",
+		"position": "键盘位置 {{position}}",
+		"waitingForDevice": "如果 KeepKey 提示你等待，可通过设备上的进度条查看还需等待多久。PIN 输入界面会在这里自动打开。",
+		"waitKnownFailures": "Desktop 在此 KeepKey 上记录到 {{number}} 次 PIN 输入错误。",
+		"waitDoubled": "下次输入 PIN 前的等待时间将加倍。",
+		"waitRequester": "一个已配对的应用请求解锁。"
 	},
 	"passphrase": {
 		"title": "输入密码短语",
@@ -102,10 +110,10 @@
 		"solanaAlts": "地址查找表",
 		"solanaBlindSignDescription": "这是一笔版本化（v0）Solana 交易。KeepKey 固件无法解析它，因此设备屏幕将仅显示不透明的哈希，而非各指令的详细信息。请仅在您完全信任此 dApp 时批准。",
 		"solanaBlindSignTitle": "⚠ 盲签 — 版本化交易",
-		"solanaDecodeFailedDescription": "Vault 无法解码此 Solana 交易以供预览。批准将签署一条不透明的消息 — 请在确认前在 KeepKey 屏幕上核对详细信息。",
+		"solanaDecodeFailedDescription": "KeepKey Desktop 无法解码此 Solana 交易以供预览。批准将签署一条不透明的消息 — 请在确认前在 KeepKey 屏幕上核对详细信息。",
 		"solanaDecodeFailedTitle": "无法明文签名",
 		"solanaTx": "Solana 交易",
-		"solanaUnknownProgram": "包含来自 Vault 无法明文签名的程序的指令。"
+		"solanaUnknownProgram": "包含来自 KeepKey Desktop 无法明文签名的程序的指令。"
 	},
 	"claimed": {
 		"title": "设备正在使用中",

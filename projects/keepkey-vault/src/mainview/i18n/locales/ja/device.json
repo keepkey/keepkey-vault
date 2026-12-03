@@ -15,7 +15,15 @@
 		"wipeDevice": "デバイスを消去",
 		"wiping": "消去中...",
 		"incorrectPin": "PINが正しくありません",
-		"tryAgainDescription": "KeepKeyの画面を確認してもう一度お試しください"
+		"tryAgainDescription": "KeepKeyの画面を確認してもう一度お試しください",
+		"stopWhileWaiting": "KeepKey に待ち時間が表示されている場合は、接続したままにしてください。「ロック解除」で再開できます。",
+		"keepWaiting": "待ち続ける",
+		"stopAnyway": "それでも中止",
+		"position": "キーパッドの位置 {{position}}",
+		"waitingForDevice": "KeepKey に待機画面が表示されたら、画面のバーで待ち時間の進み具合を確認できます。待機が終わると、ここに PIN 入力画面が自動で開きます。",
+		"waitKnownFailures": "Desktop はこの KeepKey で PIN の入力間違いを {{number}} 回確認しました。",
+		"waitDoubled": "次の PIN 入力までの待ち時間は 2 倍になります。",
+		"waitRequester": "ペアリング済みのアプリがロック解除を要求しました。"
 	},
 	"passphrase": {
 		"title": "パスフレーズを入力",
@@ -102,10 +110,10 @@
 		"solanaAlts": "アドレスルックアップテーブル",
 		"solanaBlindSignDescription": "これはバージョン管理された（v0）Solanaトランザクションです。KeepKeyファームウェアは解析できないため、デバイス画面には命令ごとの詳細ではなく不透明なハッシュのみが表示されます。このdAppを完全に信頼できる場合にのみ承認してください。",
 		"solanaBlindSignTitle": "⚠ ブラインド署名 — バージョン管理トランザクション",
-		"solanaDecodeFailedDescription": "VaultはこのSolanaトランザクションをプレビュー用にデコードできませんでした。承認すると不透明なメッセージに署名されます — 確認する前にKeepKeyの画面で詳細を確認してください。",
+		"solanaDecodeFailedDescription": "KeepKey Desktop はこのSolanaトランザクションをプレビュー用にデコードできませんでした。承認すると不透明なメッセージに署名されます — 確認する前にKeepKeyの画面で詳細を確認してください。",
 		"solanaDecodeFailedTitle": "クリア署名は利用できません",
 		"solanaTx": "Solanaトランザクション",
-		"solanaUnknownProgram": "Vaultがクリア署名できないプログラムからの命令が含まれています。"
+		"solanaUnknownProgram": "KeepKey Desktop がクリア署名できないプログラムからの命令が含まれています。"
 	},
 	"claimed": {
 		"title": "デバイス使用中",

@@ -15,7 +15,15 @@
 		"wipeDevice": "Wyczyść urządzenie",
 		"wiping": "Czyszczenie...",
 		"incorrectPin": "Nieprawidłowy PIN",
-		"tryAgainDescription": "Sprawdź ekran swojego KeepKey i spróbuj ponownie"
+		"tryAgainDescription": "Sprawdź ekran swojego KeepKey i spróbuj ponownie",
+		"stopWhileWaiting": "Jeśli KeepKey wyświetla czas oczekiwania, pozostaw go podłączonego. Aby wznowić, wybierz Odblokuj.",
+		"keepWaiting": "Czekaj dalej",
+		"stopAnyway": "Przerwij mimo to",
+		"position": "Pozycja {{position}} na klawiaturze numerycznej",
+		"waitingForDevice": "Jeśli KeepKey prosi o chwilę cierpliwości, pasek postępu na urządzeniu pokazuje, ile jeszcze trzeba czekać. Pole do wpisania PIN-u pojawi się tutaj automatycznie.",
+		"waitKnownFailures": "Liczba błędnych kodów PIN wykrytych przez Desktop na tym KeepKey: {{number}}.",
+		"waitDoubled": "Czas oczekiwania na kolejne wprowadzenie kodu PIN jest dwa razy dłuższy.",
+		"waitRequester": "Sparowana aplikacja zażądała odblokowania."
 	},
 	"passphrase": {
 		"title": "Wprowadź hasło",
@@ -102,10 +110,10 @@
 		"solanaAlts": "Tabele wyszukiwania adresów",
 		"solanaBlindSignDescription": "To jest wersjonowana (v0) transakcja Solana. Firmware KeepKey nie potrafi jej odczytać, więc ekran urządzenia pokaże jedynie nieczytelny skrót zamiast szczegółów poszczególnych instrukcji. Zatwierdź tylko wtedy, gdy w pełni ufasz tej dApp.",
 		"solanaBlindSignTitle": "⚠ Podpisywanie na ślepo — transakcja wersjonowana",
-		"solanaDecodeFailedDescription": "Vault nie mógł zdekodować tej transakcji Solana do podglądu. Zatwierdzenie podpisze nieczytelną wiadomość — zweryfikuj szczegóły na ekranie KeepKey przed potwierdzeniem.",
+		"solanaDecodeFailedDescription": "KeepKey Desktop nie mógł zdekodować tej transakcji Solana do podglądu. Zatwierdzenie podpisze nieczytelną wiadomość — zweryfikuj szczegóły na ekranie KeepKey przed potwierdzeniem.",
 		"solanaDecodeFailedTitle": "Czytelne podpisywanie niedostępne",
 		"solanaTx": "Transakcja Solana",
-		"solanaUnknownProgram": "Zawiera instrukcje z programów, których Vault nie potrafi czytelnie podpisać."
+		"solanaUnknownProgram": "Zawiera instrukcje z programów, których KeepKey Desktop nie potrafi czytelnie podpisać."
 	},
 	"recovery": {
 		"title": "Odzyskaj swój portfel",

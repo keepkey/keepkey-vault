@@ -5,7 +5,7 @@ import { takeDeviceRefusal } from './device-refusal'
 import { withPermit2SpenderName } from './permit2-spender-name'
 import type { AuthStore } from './auth'
 import { HttpError, OAUTH_CLIENT_PREFIX } from './auth'
-import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE } from './device-wipe'
+import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, WIPE_AFTER_REPLUG_MESSAGE } from './device-wipe'
 import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
 import { WalletCacheSession, WalletSessionChangedError, WalletSessionMap } from './wallet-session-cache'
 import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo } from '../shared/types'
@@ -559,7 +559,7 @@ export function getSwaggerUiHtml(): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>KeepKey Vault &mdash; Developer Center</title>
+  <title>KeepKey Desktop &mdash; Developer Center</title>
   <link rel="stylesheet" href="${SWAGGER_UI_CSS.href}" integrity="${SWAGGER_UI_CSS.integrity}" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <style>
     *{box-sizing:border-box}
@@ -690,7 +690,7 @@ export function getSwaggerUiHtml(): string {
         <path d="M30 70V30h10v15l15-15h14L52 47l18 23H56L43 53l-3 3v14H30z" fill="#1a1a2e"/>
       </svg>
       <div>
-        <h1>KeepKey Vault &mdash; Developer Center</h1>
+        <h1>KeepKey Desktop &mdash; Developer Center</h1>
         <span class="sub">Build on the KeepKey hardware wallet</span>
       </div>
     </div>
@@ -744,11 +744,11 @@ export function getSwaggerUiHtml(): string {
   <div class="kk-panel" id="panel-guide">
     <div class="guide">
       <h2>Quick Start</h2>
-      <p>The KeepKey Vault exposes a local REST API on <code>localhost:1646</code>.
+      <p>KeepKey Desktop exposes a local REST API on <code>localhost:1646</code>.
          Any app &mdash; web, mobile, CLI, or bot &mdash; can pair and interact
          with the hardware wallet.</p>
       <div class="steps">
-        <div class="sn">1</div><div class="sc"><strong>Enable the API bridge</strong><p>Vault &rarr; Settings &rarr; toggle <em>API Bridge</em> on.</p></div>
+        <div class="sn">1</div><div class="sc"><strong>Enable the API bridge</strong><p>KeepKey Desktop &rarr; Settings &rarr; toggle <em>API Bridge</em> on.</p></div>
         <div class="sn">2</div><div class="sc"><strong>Pair your app</strong><p><code>POST /auth/pair</code> with your app name. Approve on device. Get a bearer token.</p></div>
         <div class="sn">3</div><div class="sc"><strong>Make API calls</strong><p>Include the token in the <code>Authorization: Bearer ...</code> header.</p></div>
       </div>
@@ -1619,8 +1619,6 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         .replace(/keepkey:\/\/wc/g, 'keepkey-vault://wc')
         .replace(/keepkey%3A%2F%2Flaunch%2Fwc/gi, 'keepkey-vault%3A%2F%2Flaunch%2Fwc')
         .replace(/keepkey%3A%2F%2Fwc/gi, 'keepkey-vault%3A%2F%2Fwc')
-        .replace(/KeepKey Desktop/g, 'KeepKey Vault')
-        .replace(/Launch Desktop/g, 'Launch Vault')
 
       // Primary: everything under /wc/ is always proxied
       const isWcPrimaryPath = path === '/wc' || path.startsWith('/wc/')
@@ -1896,7 +1894,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // ZEC before device acquisition or host approval; receiving ZEC stays
           // available. Nu7's validated transparent send flow is Desktop-only.
           if (validatedSwapPreview.fromChainId === 'zcash') {
-            return json({ error: 'Zcash swap signing over REST is not supported. Use KeepKey Vault Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
+            return json({ error: 'Zcash swap signing over REST is not supported. Use KeepKey Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
           }
         }
 
@@ -1906,7 +1904,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (method === 'POST' && path === '/utxo/sign-transaction') {
           auth.requireAuth(req)
           if (typeof reqBody?.coin === 'string' && reqBody.coin.trim().toLowerCase() === 'zcash') {
-            return json({ error: 'Zcash signing over REST is not supported. Use KeepKey Vault Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
+            return json({ error: 'Zcash signing over REST is not supported. Use KeepKey Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
           }
         }
 
@@ -5203,7 +5201,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/system/wipe-device' && method === 'POST') {
           auth.requireAuth(req)
           await requireWallet(engine, { whileLocked: true })
-          await engine.wipeDevice()
+          // Scheduled for the replug: REST callers keep getting the explanation as an error.
+          if (await engine.wipeDevice() === 'deferred') throw new Error(WIPE_AFTER_REPLUG_MESSAGE)
           featuresCache = null
           return json({ success: true })
         }

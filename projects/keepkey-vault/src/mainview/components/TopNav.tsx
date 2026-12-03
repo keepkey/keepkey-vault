@@ -1,3 +1,4 @@
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { HeaderLock } from "./HeaderLock"
 import { useRef, useState } from "react"
@@ -121,6 +122,7 @@ const LogoTile = ({ glow, onClick, title }: { glow?: 'idle' | 'connected' | 'sig
 
 /** Minimal nav bar for splash / setup phases. */
 export function SplashNav() {
+  const { t } = useTranslation("common")
   const uiText = useUiTranslation()
 
 	const windowDrag = useWindowDrag()
@@ -143,8 +145,9 @@ export function SplashNav() {
 		>
 			<Flex align="center" gap="2.5">
 				<LogoTile />
-				<Text fontSize="13px" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)" fontFamily={FONT_SANS}>{uiText("KeepKey Vault")}</Text>
+				<Text fontSize="13px" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)" fontFamily={FONT_SANS}>{uiText("KeepKey Desktop")}</Text>
 			</Flex>
+			<Box as="button" ml="auto" mr={IS_WINDOWS ? "110px" : "2"} className="electrobun-webkit-app-region-no-drag" onClick={openSupportDialog}>{t("supportReport.title", {defaultValue:"Get help"})}</Box>
 		</Flex>
 	)
 }
@@ -351,7 +354,7 @@ export function TopNav({
 						{offline && (
 							<Flex align="center" gap="0.5" bg="rgba(224,140,123,0.12)" px="1.5" py="0.5" borderRadius="sm" color="var(--rose)" title={unreachableServer
 								? t("offlineBannerServer", { host: unreachableServer, defaultValue: "{{host}} is not responding — your internet connection works. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })
-								: t("offlineHint", { defaultValue: "No network — Vault is offline. Device, addresses, and signing still work." })}>
+								: t("offlineHint", { defaultValue: "No network — KeepKey Desktop is offline. Device, addresses, and signing still work." })}>
 								<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
 									<line x1="2" y1="2" x2="22" y2="22" />
 									<path d="M8.5 16.5a5 5 0 0 1 7 0" />

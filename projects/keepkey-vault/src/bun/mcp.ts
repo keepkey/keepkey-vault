@@ -260,7 +260,7 @@ export async function handleMcpRequest(req: Request, cors: Record<string, string
       if (typeof name !== 'string' || name === '') {
         return rpcError(id, -32602, 'Invalid params: name must be a non-empty string', undefined, cors)
       }
-      if (isPasswordTool(name)) return rpcError(id, -32601, 'Password operations are only available in Vault Desktop', undefined, cors)
+      if (isPasswordTool(name)) return rpcError(id, -32601, 'Password operations are only available in KeepKey Desktop', undefined, cors)
       if (name === 'bex_browsers') {
         const browsers = await Promise.all(listBrowsers().map(async b => {
           try {

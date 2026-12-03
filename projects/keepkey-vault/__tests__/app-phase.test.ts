@@ -7,7 +7,7 @@
  * Run: bun test __tests__/app-phase.test.ts
  */
 import { describe, expect, test } from 'bun:test'
-import { autoUnlockKey, resolveAppPhase, retainLivePortfolioSession, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from '../src/shared/app-phase'
+import { autoUnlockKey, bootloaderView, deviceLockPresentation, resolveAppPhase, retainLivePortfolioSession, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from '../src/shared/app-phase'
 
 const base = { state: 'disconnected', oobLock: false, isClaimed: false, firmwareSkipped: false, wizardComplete: false }
 
@@ -48,6 +48,51 @@ describe('resolveAppPhase', () => {
     expect(resolveAppPhase({ ...base, state: 'bootloader', bootloaderIdle: true, oobLock: true })).toBe('setup')
     // Something to install: setup as before.
     expect(resolveAppPhase({ ...base, state: 'bootloader', bootloaderIdle: false })).toBe('setup')
+  })
+})
+
+describe('bootloaderView: what a KeepKey in bootloader mode is shown instead of setup', () => {
+  // As getDeviceState reports it: hash hex, the verdict from the release table,
+  // and needsFirmwareUpdate from the installed version (table, else snapshot).
+  const official = { state: 'bootloader', firmwareHash: 'ca'.repeat(32), firmwareVerified: true, firmwareRelease: 'v7.14.2', needsFirmwareUpdate: false, needsBootloaderUpdate: false }
+
+  test('official firmware, up to date: replug', () => {
+    expect(bootloaderView(official)).toBe('official')
+  })
+
+  test('official firmware with an update to install: setup, as before', () => {
+    expect(bootloaderView({ ...official, needsFirmwareUpdate: true })).toBeNull()
+    expect(bootloaderView({ ...official, needsBootloaderUpdate: true })).toBeNull()
+  })
+
+  test('custom firmware whose snapshot version is at or above the latest is not "official, up to date"', () => {
+    const custom = { ...official, firmwareHash: 'cd'.repeat(32), firmwareVerified: false, firmwareRelease: undefined }
+    expect(bootloaderView(custom)).toBe('unrecognised')
+    // Older or unknown version: the same view, which leads with the official install.
+    expect(bootloaderView({ ...custom, needsFirmwareUpdate: true })).toBe('unrecognised')
+  })
+
+  test('a recognised in-house build (suffixed tag) is its own view', () => {
+    expect(bootloaderView({ ...official, firmwareVerified: false, firmwareRelease: 'v7.14.0-zcash', needsFirmwareUpdate: true })).toBe('in-house')
+  })
+
+  test('no firmware: an all-zero or empty hash', () => {
+    for (const firmwareHash of ['0'.repeat(64), '', undefined]) {
+      expect(bootloaderView({ ...official, firmwareHash, firmwareVerified: undefined, firmwareRelease: undefined, needsFirmwareUpdate: true })).toBe('no-firmware')
+    }
+  })
+
+  test('the session factory flag is not tied to a device: it never hides the keep/replug exit', () => {
+    // A new KeepKey's setup keeps the wizard through its own oobLock; the flag can
+    // still be set from another KeepKey seen earlier (a 7.17 RC with no snapshot, say).
+    const unknown = { ...official, firmwareHash: 'ab'.repeat(32), firmwareVerified: false, firmwareRelease: undefined, factoryFirmware: true }
+    expect(bootloaderView({ ...unknown, needsFirmwareUpdate: true })).toBe('unrecognised')
+    expect(bootloaderView({ ...unknown, needsFirmwareUpdate: false })).toBe('unrecognised')
+    expect(resolveAppPhase({ ...base, state: 'bootloader', oobLock: true, bootloaderIdle: true })).toBe('setup')
+  })
+
+  test('only bootloader mode has a bootloader view', () => {
+    for (const state of ['needs_firmware', 'needs_init', 'ready', 'disconnected']) expect(bootloaderView({ ...official, state })).toBeNull()
   })
 })
 
@@ -156,5 +201,32 @@ describe('Unlock button error text (audit v4 V8)', () => {
     expect(unlockErrorText(new Error('Invalid PIN'), 'fallback')).toBe('Invalid PIN')
     expect(unlockErrorText(new Error(''), 'fallback')).toBe('fallback')
     expect(unlockErrorText(undefined, 'fallback')).toBe('fallback')
+  })
+})
+
+describe('PIN surface on the current App route', () => {
+  const options = { preReady: true, pinType: null, wipeDeferred: false, passphraseRequested: false } as const
+
+  test('a cold lock, a firmware wait, and its current matrix occupy the same inline card', () => {
+    expect(deviceLockPresentation({ ...options, view: 'locked' })).toBe('inline')
+    expect(deviceLockPresentation({ ...options, view: 'pin-wait' })).toBe('inline')
+    expect(deviceLockPresentation({ ...options, view: 'locked', pinType: 'current' })).toBe('inline')
+  })
+
+  test('a previously opened portfolio stays readable at idle and shows active requests on top', () => {
+    const portfolio = { ...options, preReady: false } as const
+    expect(deviceLockPresentation({ ...portfolio, view: 'locked' })).toBeNull()
+    expect(deviceLockPresentation({ ...portfolio, view: 'pin-wait' })).toBe('overlay')
+    expect(deviceLockPresentation({ ...portfolio, view: 'locked', pinType: 'current' })).toBe('overlay')
+    expect(deviceLockPresentation({ ...portfolio, view: 'locked', passphraseRequested: true })).toBeNull()
+  })
+
+  test('setup and settings own their requested matrices, and a deferred wipe survives a replug', () => {
+    for (const pinType of ['new-first', 'new-second'] as const) {
+      expect(deviceLockPresentation({ ...options, preReady: false, view: null, pinType })).toBe('overlay')
+    }
+    expect(deviceLockPresentation({ ...options, view: 'wipe-pending', wipeDeferred: true })).toBe('inline')
+    expect(deviceLockPresentation({ ...options, preReady: false, view: 'wipe-pending', wipeDeferred: true })).toBe('overlay')
+    expect(deviceLockPresentation({ ...options, view: 'no-device' })).toBeNull()
   })
 })

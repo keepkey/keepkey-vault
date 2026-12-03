@@ -9,7 +9,7 @@ import { describe, test, expect } from 'bun:test'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import {
-  assertInstallAllowed, installedFromBootloader, installedInFirmwareMode, isBitcoinOnlyImage, latestFor,
+  assertInstallAllowed, firmwareVersionShown, installedFromBootloader, installedInFirmwareMode, isBitcoinOnlyImage, latestFor,
   mergeManifests, needsFirmware, planInstall, stepAfterAuthenticity, wizardCoinMode,
   type ChannelFirmware, type InstalledFirmware,
 } from '../src/shared/firmware-install'
@@ -369,5 +369,34 @@ describe('setup wizard: the choice page comes before the tutorial', () => {
 
   test('no features yet: every device looks unidentified, so no choice page', () => {
     expect(next({}, false)).toBe('intro')
+  })
+})
+
+describe('verified flag of the installed firmware, every branch', () => {
+  // Bootloader mode reads only the hash; "official" comes from the release table alone.
+  test.each([
+    ['official release (table)', inBootloader(MULTI_7142), true],
+    ['in-house build (table, suffixed tag)', inBootloader(ZCASH_UNSIGNED), false],
+    ['custom build named by a snapshot', inBootloader(UNKNOWN, { snapshot: { version: '7.17.0', bitcoinOnly: false } }), false],
+    ['unknown build, no snapshot', inBootloader(UNKNOWN), undefined],
+    ['new KeepKey (factory seen)', inBootloader(UNKNOWN, { factorySeen: true }), undefined],
+    ['no firmware', inBootloader('0'.repeat(64)), undefined],
+    ['firmware mode, official', inFirmware('7.14.2', false, true), true],
+    ['firmware mode, not official', inFirmware('7.17.0', false, false), false],
+    ['firmware mode, no hash reported', inFirmware('5.2.4', false, 'unknown', true), undefined],
+  ] as const)('%s', (_name, installed, verified) => {
+    expect(installed.verified).toBe(verified)
+  })
+})
+
+describe('the firmware version shown for a device', () => {
+  // In bootloader mode Features' version fields are the BOOTLOADER's: the welcome
+  // screen showed "v2.1.4" as the firmware.
+  test('bootloader mode shows the installed firmware, never the bootloader version', () => {
+    expect(firmwareVersionShown({ bootloaderMode: true, firmwareVersion: '2.1.4', installedFirmwareVersion: '7.14.2' })).toBe('7.14.2')
+    expect(firmwareVersionShown({ bootloaderMode: true, firmwareVersion: '2.1.4' })).toBeUndefined()
+  })
+  test('firmware mode shows the version the firmware reports', () => {
+    expect(firmwareVersionShown({ bootloaderMode: false, firmwareVersion: '7.14.2', installedFirmwareVersion: '7.14.2' })).toBe('7.14.2')
   })
 })

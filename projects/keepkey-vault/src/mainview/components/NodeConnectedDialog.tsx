@@ -94,7 +94,7 @@ export function NodeConnectedDialog({ onClose }: { onClose: () => void }) {
                 <Box h="100%" borderRadius="full" bg="var(--gold)" w={`${pct ?? 0}%`} transition="width 0.6s" />
               </Box>
               <Text fontSize="11px" color="kk.textSecondary" mt="2">
-                {behind !== undefined ? `${behind.toLocaleString(getNumberLocale())} blocks behind. ` : ""}{uiText("Balances may be incomplete until it catches up — you can keep using Vault; this keeps running in the background.")}</Text>
+                {behind !== undefined ? `${behind.toLocaleString(getNumberLocale())} blocks behind. ` : ""}{uiText("Balances may be incomplete until it catches up — you can keep using KeepKey Desktop; this keeps running in the background.")}</Text>
             </Box>
           ) : (
             <Box p="3" borderRadius="10px" bg="rgba(139,227,196,0.08)" border="1px solid rgba(139,227,196,0.30)">

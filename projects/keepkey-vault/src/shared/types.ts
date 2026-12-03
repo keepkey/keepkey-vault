@@ -77,6 +77,17 @@ export interface DeviceStateInfo {
   /** The device is showing its PIN grid and waiting for the PIN; false while it counts down after wrong PINs. */
   pinPromptOpen?: boolean
   pinUnlockWaiting?: boolean
+  lastPinRequestAt?: number
+  lastFailure?: { code?: number; message?: string; at: number }
+  desktopPinFailures?: number
+  lastWrongPinAt?: number
+  /** A retry of the current unlock after the device rejected the last PIN. */
+  retryAfterWrongPin?: boolean
+  erasedAfterPinFailure?: boolean
+  unlockRequestedAt?: number
+  unlockRequester?: 'desktop' | 'paired-app'
+  /** A cancelled countdown whose existing request Unlock can resume. */
+  pinUnlockPaused?: boolean
   /** Why installing each official build may wipe or lock this device's wallet
    *  (see flashWipeReason); undefined = it does not. The install must carry an
    *  explicit acknowledgement when set. */
@@ -98,6 +109,11 @@ export interface DeviceStateInfo {
   /** Features.capabilities as the device reports them (7.15+); absent before. */
   capabilities?: number[]
   resolvedFwVersion?: string  // firmware version resolved from on-device hash (bootloader mode only)
+  /** Version (no 'v') of the firmware installed on the device: in bootloader mode
+   *  from the release table, else a firmware-mode snapshot with the same hash;
+   *  undefined when unknown. Never the bootloader's version, which is what
+   *  firmwareVersion holds in bootloader mode. */
+  installedFirmwareVersion?: string
   firmwareHash?: string
   bootloaderHash?: string
   /** true = on-device hash matches an official release; false = hash not
@@ -126,6 +142,9 @@ export interface DeviceStateInfo {
    *  WebUSB nor HID could open it. Almost always means /etc/udev/rules.d
    *  is missing the 51-keepkey.rules entry. The UI surfaces an auto-fix flow
    *  (writes the rule via pkexec, reloads udev). */
+  connectionRetries?: number
+  usbDeviceCount?: number
+  lastFirmwareModeIdentity?: { label: string; disconnectedAt: number }
   linuxUdevPermissionDenied?: boolean
 }
 

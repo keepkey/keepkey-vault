@@ -606,6 +606,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       wcRejectPair: { params: { id: string }; response: void }
 
       // ── Utility ───────────────────────────────────────────────────────
+      getSupportReport: { params: import('./support-report-schema').SupportOptions & {deviceView?: string; appPhase?: string}; response: import('./support-report-schema').SupportPreview }
+      saveSupportReport: { params: {json: import('./support-report-schema').SupportReport}; response: void }
       openUrl: { params: { url: string }; response: void }
       getPendingDeepLink: { params: void; response: string | null }
       consumePendingDeepLink: { params: void; response: void }

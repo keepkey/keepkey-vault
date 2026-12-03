@@ -83,6 +83,13 @@ export function installedFromBootloader(p: {
   return { version: null, present, factory: p.factorySeen || undefined }
 }
 
+/** The firmware version to show for a device. In bootloader mode
+ *  firmwareVersion is the BOOTLOADER's; the installed firmware's version is
+ *  installedFirmwareVersion, or unknown. */
+export function firmwareVersionShown(d: { bootloaderMode?: boolean; firmwareVersion?: string; installedFirmwareVersion?: string }): string | undefined {
+  return d.bootloaderMode ? d.installedFirmwareVersion : d.firmwareVersion
+}
+
 /** Latest version (no 'v') of the lineage a device belongs to. */
 export function latestFor(channel: ChannelFirmware | null | undefined, bitcoinOnly: boolean | undefined, fallbackMulti?: string): string | undefined {
   const ref = bitcoinOnly === true ? channel?.firmwareBitcoinOnly : channel?.firmware

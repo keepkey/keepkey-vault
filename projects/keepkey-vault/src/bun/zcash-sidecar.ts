@@ -129,11 +129,11 @@ function getBinaryPath(): string {
 export async function startSidecar(options?: { transparentOnly?: boolean }): Promise<void> {
 	if (sidecarProc && ready) {
 		if (options?.transparentOnly && transparentCapability !== ZCASH_NU7_BUILDER_CAPABILITY) {
-			throw new Error('The running Zcash builder does not support the required transparent mode. Restart the updated Vault before sending ZEC.')
+			throw new Error('The running Zcash builder does not support the required transparent mode. Restart the updated KeepKey Desktop before sending ZEC.')
 		}
 		if (options?.transparentOnly) {
 			if (!qualifiedBuilderAtLaunch || qualifiedBuilder(qualifiedBuilderAtLaunch.path).sha256 !== qualifiedBuilderAtLaunch.sha256) {
-				throw new Error('The running Zcash builder has not been qualified for Nu7 transparent sends. Restart the updated Vault before sending ZEC.')
+				throw new Error('The running Zcash builder has not been qualified for Nu7 transparent sends. Restart the updated KeepKey Desktop before sending ZEC.')
 			}
 		}
 		return
@@ -183,7 +183,7 @@ export async function startSidecar(options?: { transparentOnly?: boolean }): Pro
 			transparentCapability = readyResponse.transparent_capability ?? null
 			if (options?.transparentOnly && (transparentCapability !== ZCASH_NU7_BUILDER_CAPABILITY || readyResponse.transparent_only !== true)) {
 				stopSidecar()
-				throw new Error('This Zcash builder does not support Nu7 transparent sends. Update Vault before sending ZEC.')
+				throw new Error('This Zcash builder does not support Nu7 transparent sends. Update KeepKey Desktop before sending ZEC.')
 			}
 
 			ready = true

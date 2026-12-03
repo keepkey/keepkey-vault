@@ -15,7 +15,15 @@
 		"wipeDevice": "ล้างอุปกรณ์",
 		"wiping": "กำลังล้าง...",
 		"incorrectPin": "PIN ไม่ถูกต้อง",
-		"tryAgainDescription": "ตรวจสอบหน้าจอ KeepKey แล้วลองอีกครั้ง"
+		"tryAgainDescription": "ตรวจสอบหน้าจอ KeepKey แล้วลองอีกครั้ง",
+		"stopWhileWaiting": "หาก KeepKey แสดงเวลารอ ให้เสียบไว้ คุณสามารถกดปลดล็อกเพื่อดำเนินการต่อ",
+		"keepWaiting": "รอต่อ",
+		"stopAnyway": "หยุดเลย",
+		"position": "ตำแหน่งที่ {{position}} บนแป้นตัวเลข",
+		"waitingForDevice": "หาก KeepKey แจ้งให้รอ ให้ดูแถบความคืบหน้าบนหน้าจอเครื่องว่าเหลือเวลาอีกเท่าไร เมื่อครบเวลา หน้าจอป้อน PIN จะเปิดขึ้นที่นี่โดยอัตโนมัติ",
+		"waitKnownFailures": "Desktop ตรวจพบการป้อน PIN ผิดบน KeepKey เครื่องนี้ {{number}} ครั้ง",
+		"waitDoubled": "ระยะเวลารอก่อนป้อน PIN ครั้งถัดไปจะนานเป็นสองเท่า",
+		"waitRequester": "แอปที่จับคู่ได้ขอปลดล็อก"
 	},
 	"passphrase": {
 		"title": "ป้อนรหัสผ่าน",
@@ -102,10 +110,10 @@
 		"solanaAlts": "ตารางค้นหาที่อยู่",
 		"solanaBlindSignDescription": "นี่เป็นธุรกรรม Solana แบบมีเวอร์ชัน (v0) เฟิร์มแวร์ KeepKey ไม่สามารถแยกวิเคราะห์ได้ ดังนั้นหน้าจออุปกรณ์จะแสดงเพียงแฮชที่ไม่ชัดเจนแทนรายละเอียดของแต่ละคำสั่ง อนุมัติเฉพาะเมื่อคุณไว้วางใจ dApp นี้อย่างเต็มที่",
 		"solanaBlindSignTitle": "⚠ การลงนามแบบปิดตา — ธุรกรรมแบบมีเวอร์ชัน",
-		"solanaDecodeFailedDescription": "Vault ไม่สามารถถอดรหัสธุรกรรม Solana นี้เพื่อแสดงตัวอย่างได้ การอนุมัติจะลงนามข้อความที่ไม่ชัดเจน — ตรวจสอบรายละเอียดบนหน้าจอ KeepKey ก่อนยืนยัน",
+		"solanaDecodeFailedDescription": "KeepKey Desktop ไม่สามารถถอดรหัสธุรกรรม Solana นี้เพื่อแสดงตัวอย่างได้ การอนุมัติจะลงนามข้อความที่ไม่ชัดเจน — ตรวจสอบรายละเอียดบนหน้าจอ KeepKey ก่อนยืนยัน",
 		"solanaDecodeFailedTitle": "การลงนามแบบชัดเจนไม่พร้อมใช้งาน",
 		"solanaTx": "ธุรกรรม Solana",
-		"solanaUnknownProgram": "มีคำสั่งจากโปรแกรมที่ Vault ไม่สามารถลงนามแบบชัดเจนได้"
+		"solanaUnknownProgram": "มีคำสั่งจากโปรแกรมที่ KeepKey Desktop ไม่สามารถลงนามแบบชัดเจนได้"
 	},
 	"recovery": {
 		"title": "กู้คืนกระเป๋าของคุณ",

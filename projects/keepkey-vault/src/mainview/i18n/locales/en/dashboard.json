@@ -10,7 +10,7 @@
 	"tokensCount_one": "+{{count}} token",
 	"tokensCount_other": "+{{count}} tokens",
 	"watchOnlyBanner": "Watch Only — Connect device for full access",
-	"welcomeTitle": "Welcome to KeepKey Vault",
+	"welcomeTitle": "Welcome to KeepKey Desktop",
 	"welcomeSubtitle": "Your wallet is ready. Here's how to get started:",
 	"welcomeTip1": "Tap any chain below, then hit Receive to get your deposit address",
 	"welcomeTip2": "Send crypto to your address — your balance will appear here automatically",

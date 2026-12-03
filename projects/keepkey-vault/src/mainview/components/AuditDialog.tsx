@@ -412,7 +412,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
   const buildHandoff = useCallback((chain: AuditChainFinding, l: Ladder, balanceUsd: number) => {
     const all = [...l.scanned, ...l.customResults, ...l.extraFound]
     const lines: string[] = []
-    lines.push('KeepKey Vault — Balance Audit handoff')
+    lines.push('KeepKey Desktop — Balance Audit handoff')
     lines.push(`Time: ${new Date().toISOString()}`)
     lines.push(`Chain: ${chain.symbol} (${chain.chainId})`)
     lines.push(`Dashboard balance: $${balanceUsd.toFixed(2)}`)

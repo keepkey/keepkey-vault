@@ -36,5 +36,21 @@
 	"reload": "Recarregar",
 	"signingCancelled": "Transação cancelada na sua KeepKey.",
 	"signingDeviceLost": "Sua KeepKey parou de responder. Desconecte-a, conecte de novo, reinicie o app e tente outra vez — isso costuma ser necessário logo após uma atualização de firmware.",
-	"signingReconnectHint": "Ainda falhando? Desconecte a KeepKey, conecte de novo, reinicie o app e tente outra vez."
+	"signingReconnectHint": "Ainda falhando? Desconecte a KeepKey, conecte de novo, reinicie o app e tente outra vez.",
+	"supportReport": {
+		"title": "Obter ajuda",
+		"happening": "O que está acontecendo?",
+		"state": "Estado do dispositivo",
+		"words": "Remova as palavras de recuperação antes de compartilhar.",
+		"tag": "Incluir um ID que vincule minhas solicitações de suporte",
+		"label": "Incluir o nome da minha KeepKey",
+		"privacy": "O diagnóstico exclui palavras de recuperação, PINs, frases secretas, chaves, endereços, saldos, transações, aplicativos pareados e registros brutos. Confira sua nota antes de compartilhar.",
+		"preview": "Prévia do relatório",
+		"copy": "Copiar relatório",
+		"save": "Salvar em Downloads",
+		"open": "Abrir suporte com relatório",
+		"usb": "Verificar USB",
+		"saved": "Salvo em Downloads",
+		"error": "A ação falhou. Tente novamente."
+	}
 }

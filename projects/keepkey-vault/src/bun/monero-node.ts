@@ -114,7 +114,7 @@ export function createMoneroNodeManager(options: { stateFile: string; binary?: (
     monitor.unref?.()
   }
   const signalStop = (reason?: string, ownerChecked = false) => {
-    if (!ownerChecked && !owned()) throw new Error('Vault cannot verify ownership of the running node; it has not stopped another process')
+    if (!ownerChecked && !owned()) throw new Error('KeepKey Desktop cannot verify ownership of the running node; it has not stopped another process')
     if (!saved.stopping) { process.kill(saved.pid!, 'SIGTERM'); saved.stopping = true; saved.error = reason; save() }
   }
   async function readStatus(): Promise<MoneroNodeStatus> {
@@ -125,7 +125,7 @@ export function createMoneroNodeManager(options: { stateFile: string; binary?: (
     if (checking !== JSON.stringify([saved.dataDir, saved.device, saved.pid, saved.stopping])) return readStatus()
     let state: MoneroNodeStatus['state'] = 'stopped'
     if (alive(saved.pid)) {
-      if (!await ownedForStatus()) { state = 'error'; error = 'The saved node process does not belong to Vault. It has not been changed.' }
+      if (!await ownedForStatus()) { state = 'error'; error = 'The saved node process does not belong to KeepKey Desktop. It has not been changed.' }
       else {
         startMonitor()
         if ((freeBytes === null || freeBytes < reserveBytes) && !saved.stopping) {
@@ -171,7 +171,7 @@ export function createMoneroNodeManager(options: { stateFile: string; binary?: (
     return status()
   }
   async function start() {
-    if (alive(saved.pid)) { if (!owned()) throw new Error('The saved node process does not belong to Vault'); return status() }
+    if (alive(saved.pid)) { if (!owned()) throw new Error('The saved node process does not belong to KeepKey Desktop'); return status() }
     const binary = await (options.binary ?? verifiedMonerod)(); available = true
     const disk = await checkDisk()
     // Only existing chain data reduces the remaining download estimate. Logs
@@ -184,13 +184,13 @@ export function createMoneroNodeManager(options: { stateFile: string; binary?: (
     if (disk.freeBytes < Math.max(0, estimatedBytes - used) + reserveBytes) throw new Error('Not enough free space for a pruned Monero node and the 25 GiB reserve. Choose another drive or free space first.')
     await new Promise<void>((resolve, reject) => {
       const server = createServer()
-      server.once('error', () => reject(new Error(`Port ${port} is already in use. Vault will not stop or replace another node.`)))
+      server.once('error', () => reject(new Error(`Port ${port} is already in use. KeepKey Desktop will not stop or replace another node.`)))
       server.listen(port, '127.0.0.1', () => server.close(() => resolve()))
     })
     mkdirSync(saved.dataDir, { recursive: true, mode: 0o700 }); saved.dataDir = realpathSync(saved.dataDir); saved.device = disk.device
     mkdirSync(dirname(options.stateFile), { recursive: true, mode: 0o700 })
     const configPath = join(dirname(options.stateFile), `monerod-${randomBytes(16).toString('hex')}.conf`)
-    writeFileSync(configPath, '# Managed by KeepKey Vault. Options are supplied explicitly.\n', { mode: 0o600 })
+    writeFileSync(configPath, '# Managed by KeepKey Desktop. Options are supplied explicitly.\n', { mode: 0o600 })
     const command = [binary, '--config-file', configPath, '--data-dir', saved.dataDir, '--non-interactive', '--prune-blockchain', '--sync-pruned-blocks',
       '--rpc-bind-ip', '127.0.0.1', '--rpc-bind-port', String(port), '--restricted-rpc', '--no-igd', '--hide-my-port',
       '--p2p-bind-ip', '127.0.0.1', '--out-peers', '8', '--in-peers', '0', '--max-concurrency', '2',

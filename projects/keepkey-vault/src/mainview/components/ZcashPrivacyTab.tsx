@@ -1,5 +1,6 @@
 import { normalizeAmountInput } from '../../shared/locale'
 import { getNumberLocale } from "../lib/number-locale"
+import { inSupportDialog } from '../lib/support-dialog'
 import { useUiTranslation } from "../i18n/ui"
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react"
@@ -1585,7 +1586,7 @@ function TxFlowStatus({ step, batch = null, awaitingButton, kind, intent, scanPr
 	useEffect(() => {
 		if (!active) return
 		;(document.activeElement as HTMLElement | null)?.blur?.()
-		const blockTab = (e: KeyboardEvent) => { if (e.key === "Tab") e.preventDefault() }
+		const blockTab = (e: KeyboardEvent) => { if (!inSupportDialog(e) && e.key === "Tab") e.preventDefault() }
 		window.addEventListener("keydown", blockTab, true)
 		return () => window.removeEventListener("keydown", blockTab, true)
 	}, [active])

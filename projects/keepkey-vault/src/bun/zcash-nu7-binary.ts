@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 
 export const ZCASH_NU7_BUILDER_CAPABILITY = 'keepkey-zcash-cli:nu7-transparent:v1'
-const UPDATE_BUILDER = 'This Vault build needs the updated Zcash Nu7 transaction builder. Update Vault before sending ZEC.'
+const UPDATE_BUILDER = 'This KeepKey Desktop build needs the updated Zcash Nu7 transaction builder. Update KeepKey Desktop before sending ZEC.'
 
 /** Verify without executing: older sidecars ignore new flags and open a profile. */
 export function requireZcashNu7Builder(path: string): string {

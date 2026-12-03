@@ -57,7 +57,7 @@ export function BitcoinOnlyOnboardingDialog({ onClose }: { onClose: () => void }
               </Box>
             </Flex>
 
-            <Text fontSize="sm" color="kk.textSecondary" lineHeight="1.6">{uiText("Choose how Vault gets Bitcoin data. You can change this any time in")}{" "}<b>{uiText("Settings → Bitcoin node")}</b>.
+            <Text fontSize="sm" color="kk.textSecondary" lineHeight="1.6">{uiText("Choose how KeepKey Desktop gets Bitcoin data. You can change this any time in")}{" "}<b>{uiText("Settings → Bitcoin node")}</b>.
             </Text>
 
             <OptionCard

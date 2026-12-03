@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "Yazılım güncellemesi",
 		"oobDescription": "Cihazınızda fabrika yazılımı var. Kritik bir güncelleme gerekiyor.",
+		"noFirmwareDescription": "Yüklü yazılım yok. Yükleme, bu KeepKey'de kalan tüm cüzdanları siler; kurtarma cümlenizi hazır bulundurun.",
 		"description": "Cihazınız için bir yazılım güncellemesi mevcut.",
 		"firmwareLabel": "Yazılım",
 		"notInstalled": "Yüklü değil",

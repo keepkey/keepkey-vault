@@ -12,7 +12,7 @@ export function zcashNu7SupportError(firmwareVersion: string | undefined, sideca
     || versionCompare(firmwareVersion.replace(/^v/, ''), ZCASH_NU7_MIN_FIRMWARE) < 0) {
     return ZCASH_NU7_UNSUPPORTED_MESSAGE
   }
-  if (!sidecarAvailable) return 'This Vault build does not include the Zcash Nu7 transaction builder. Update Vault before sending ZEC.'
+  if (!sidecarAvailable) return 'This KeepKey Desktop build does not include the Zcash Nu7 transaction builder. Update KeepKey Desktop before sending ZEC.'
   return undefined
 }
 

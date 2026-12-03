@@ -2,8 +2,8 @@
  *  Synthetic RPC replies and device-state pushes only; no device, network or user data. */
 import { JSDOM } from 'jsdom'
 import { mock } from 'bun:test'
-const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
-for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'localStorage', 'sessionStorage']) {
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true })
+for (const key of ['window', 'document', 'navigator', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLFormElement', 'HTMLButtonElement', 'HTMLTextAreaElement', 'HTMLSelectElement', 'Node', 'Event', 'MouseEvent', 'KeyboardEvent', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'localStorage', 'sessionStorage']) {
   ;(globalThis as any)[key] = key === 'window' ? dom.window : (dom.window as any)[key]
 }
 ;(window as any).matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
@@ -13,10 +13,12 @@ const React = await import('react')
 const { act } = React
 const listeners = new Map<string, Set<(value: any) => void>>()
 const calls: string[] = []
+const submittedLengths: number[] = []
 let rejectUnlock: ((error: Error) => void) | undefined
 mock.module('../../src/mainview/lib/rpc', () => ({
-  rpcRequest: (method: string) => {
+  rpcRequest: (method: string, params?: { pin?: string }) => {
     calls.push(method)
+    if (method === 'sendPin') submittedLengths.push(params!.pin!.length)
     // The PIN prompt stays open until the user cancels it on the pad.
     if (method === 'requestDeviceUnlock') return new Promise((_resolve, reject) => { rejectUnlock = reject })
     if (method === 'getDeviceState') return Promise.resolve(device('disconnected'))
@@ -33,6 +35,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({
     return () => listeners.get(name)!.delete(callback)
   },
 }))
+mock.module('../../src/mainview/components/OobSetupWizard', () => ({ OobSetupWizard: () => <div data-setup /> }))
 mock.module('../../src/mainview/components/Dashboard', () => ({ Dashboard: ({ watchOnly }: any) => <div data-dashboard={watchOnly ? 'view-only' : 'live'} /> }))
 mock.module('../../src/mainview/components/DeviceGrid', () => ({ DeviceGrid: ({ onViewPortfolio, onReady }: any) => {
   React.useEffect(() => { onReady?.() }, [])
@@ -53,12 +56,44 @@ const root = createRoot(container)
 const unlocks = () => calls.filter(c => c === 'requestDeviceUnlock').length
 const view = () => container.querySelector('[data-dashboard]')?.getAttribute('data-dashboard') ?? null
 const result: Record<string, unknown> = {}
+const matrices = () => container.querySelectorAll('form[aria-label="Enter PIN"]').length
+const key = async (target: Element, key: string) => {
+  await act(async () => { target.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
+}
 try {
   await act(async () => root.render(<ChakraProvider value={defaultSystem}><App /></ChakraProvider>))
   await settle()
   await push('device-state', device('needs_pin'))
   result.pluggedInLocked = { unlockRequests: unlocks(), view: view() }
-  // Cancel on the PIN pad: the unlock request ends without unlocking.
+  // The first wait belongs on the startup screen, with no keypad or input listener.
+  const locked = device('needs_pin')
+  await push('device-state', { ...locked, pinUnlockWaiting: true, pinPromptOpen: false, unlockRequestedAt: Date.now() })
+  await key(document.body, '9'); await key(document.body, 'Enter')
+  result.waiting = { matrices: matrices(), positions: container.querySelectorAll('button[aria-label^="Keypad position"]').length,
+    overlays: container.querySelectorAll('[role="dialog"][aria-modal="true"]').length, submissions: [...submittedLengths] }
+
+  await push('device-state', { ...locked, pinUnlockWaiting: true, pinPromptOpen: true })
+  await push('pin-request', { type: 'current' })
+  const matrix = container.querySelector('form[aria-label="Enter PIN"]')!
+  const inlineMatrices = matrices()
+  const inlineCards = container.querySelectorAll('section[data-device-view]').length
+  // Input outside the form must not be captured even while the inline card is visible.
+  await key(document.body, '7')
+  await key(matrix, '2')
+  await push('pair-request', { name: 'Fixture offline client', url: 'http://localhost', origin: '', imageUrl: '', requestId: 'fixture-pair' })
+  result.pairingDuringEntry = { sameForm: container.querySelector('form[aria-label="Enter PIN"]') === matrix,
+    clientVisible: document.body.textContent?.includes('Fixture offline client') }
+  await key(matrix, 'Enter')
+  result.coldMatrix = { matrices: inlineMatrices, cards: inlineCards, submissions: [...submittedLengths], unlockRequests: unlocks() }
+
+  // A previous request's type must not open the grid after pausing a retry.
+  await push('pin-request', { type: 'current' })
+  await push('device-state', { ...locked, pinUnlockWaiting: false, pinUnlockPaused: true, pinPromptOpen: false })
+  result.pausedRetry = { matrices: matrices(), unlockRequests: unlocks() }
+  // Once the owner pauses this unlock, the pending pairing review can be shown.
+  result.pairingAfterPause = document.body.textContent?.includes('Fixture offline client')
+  await push('pair-dismissed', {})
+  // Cancel the pending unlock before entering the cached wallet.
   await act(async () => { rejectUnlock?.(new Error('PIN cancelled')) }); await settle()
   await act(async () => { container.querySelector('[data-open-view-only]')!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await settle(); await settle()
@@ -72,5 +107,10 @@ try {
   result.replugLocked = { unlockRequests: unlocks(), view: view() }
   await push('device-state', device('ready'))
   result.unlockedOnDevice = { view: view() }
+  // A setup matrix belongs to its open wizard even though there is no pre-ready lock.
+  await push('device-state', { ...device('needs_init'), initialized: false, pinPromptOpen: true })
+  await push('pin-request', { type: 'new-first' })
+  const setupForm = document.querySelector('form[aria-label="Create a NEW PIN"]')
+  result.setupMatrix = { wizardMounted: !!container.querySelector('[data-setup]'), dialogContainsMatrix: !!setupForm?.closest('[role="dialog"]') }
 } finally { await act(async () => root.unmount()); container.remove(); dom.window.close() }
 console.log(JSON.stringify(result))

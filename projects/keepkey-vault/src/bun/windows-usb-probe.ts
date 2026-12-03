@@ -94,7 +94,7 @@ function classify(
       cause: "detected",
       headline: "Your KeepKey is detected by the system.",
       guidance:
-        "The device is reachable. If the app still doesn't show it, fully quit KeepKey Vault (check the system tray) and relaunch. If it persists, restart your computer.",
+        "The device is reachable. If the app still doesn't show it, fully quit KeepKey Desktop (check the system tray) and relaunch. If it persists, restart your computer.",
     }
   }
   if (!win || win.probeErrorPresent) {
@@ -147,7 +147,7 @@ function classify(
 
 function buildText(r: Omit<UsbDiagnosticReport, "text">): string {
   const lines: string[] = []
-  lines.push("KeepKey Vault — USB diagnostic")
+  lines.push("KeepKey Desktop — USB diagnostic")
   lines.push(`Time: ${new Date(r.timestamp).toISOString()}`)
   lines.push(`App: ${r.appVersion}`)
   lines.push(`OS: ${r.platform} ${r.osVersion}`)
@@ -189,7 +189,7 @@ export async function runUsbDiagnostic(appVersion: string): Promise<UsbDiagnosti
         ? "Your KeepKey is detected by the system."
         : "USB driver diagnostics are only available on Windows.",
       guidance: libusbDetected
-        ? "The device is reachable. If the app doesn't show it, fully quit and relaunch KeepKey Vault."
+        ? "The device is reachable. If the app doesn't show it, fully quit and relaunch KeepKey Desktop."
         : "On macOS/Linux, use the on-screen guidance for your platform. Copy this report if contacting support.",
     }
     return { ...base, text: buildText(base) }
@@ -202,13 +202,13 @@ export async function runUsbDiagnostic(appVersion: string): Promise<UsbDiagnosti
     const parsed = JSON.parse(out.trim()) as WinProbeRaw
     win = {
       present: Boolean(parsed.present),
-      status: parsed.status ?? null,
-      service: parsed.service ?? null,
-      osvc: parsed.osvc ?? null,
+      status: /^(ok|error|degraded|unknown)$/i.test(parsed.status ?? "") ? parsed.status : null,
+      service: parsed.service ? (/^(winusb|libusbk|libusb0|hidusb)$/i.test(parsed.service) ? parsed.service : "other") : null,
+      osvc: /^(?:[A-F0-9]{2} ){1,3}[A-F0-9]{2}$/.test(parsed.osvc ?? "") ? parsed.osvc : null,
       probeErrorPresent: false,
     }
-  } catch (err: any) {
-    probeError = err?.message || String(err)
+  } catch {
+    probeError = "Windows USB query failed"
     win = { present: false, status: null, service: null, osvc: null, probeErrorPresent: true }
   }
 

@@ -1,10 +1,11 @@
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { useState } from "react"
 import { Box, Button, Code, Flex, Text, VStack } from "@chakra-ui/react"
 import { rpcRequest } from "../lib/rpc"
 import type { UsbDiagnosticReport } from "../../shared/types"
 
-const SUPPORT_URL = "https://support.keepkey.com"
+
 
 // Shown under the device grid on the Windows "Searching for KeepKey" splash.
 // Starts as an unobtrusive link; on click it runs a read-only USB diagnostic
@@ -40,7 +41,7 @@ export function WindowsUsbTroubleshooter() {
 	}
 
 	const openSupport = () => {
-		rpcRequest("openUrl", { url: SUPPORT_URL }).catch(() => {})
+		openSupportDialog()
 	}
 
 	if (phase === "collapsed") {
@@ -154,8 +155,6 @@ export function WindowsUsbTroubleshooter() {
 					>{uiText("Contact support")}</Button>
 				</Flex>
 
-				<Text fontSize="11px" color="var(--text-3)" textAlign="center" letterSpacing="0.02em">{uiText("Copy the report and paste it at")}{" "}{SUPPORT_URL.replace("https://", "")}
-				</Text>
 			</VStack>
 		</Box>
 	)

@@ -11,7 +11,7 @@
 	"tokensCount_one": "+{{count}} トークン",
 	"tokensCount_other": "+{{count}} トークン",
 	"watchOnlyBanner": "閲覧専用 — フルアクセスにはデバイスを接続してください",
-	"welcomeTitle": "KeepKey Vault へようこそ",
+	"welcomeTitle": "KeepKey Desktop へようこそ",
 	"welcomeSubtitle": "ウォレットの準備ができました。始め方はこちら：",
 	"welcomeTip1": "下のチェーンをタップして「受取」を押し、入金アドレスを取得します",
 	"welcomeTip2": "アドレスに暗号通貨を送信 — 残高はここに自動的に表示されます",
