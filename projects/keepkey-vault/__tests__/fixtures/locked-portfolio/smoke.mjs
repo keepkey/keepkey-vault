@@ -12,7 +12,8 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
 const checks = {}, failures = [], browserErrors = []
 page.on('pageerror', e => browserErrors.push(e.message))
 await page.route('**/*', r => r.request().url().startsWith(base) ? r.continue() : r.abort())
-const load = async (initial = 'ready', params = {}) => { await page.goto(base + '/?' + new URLSearchParams({ initial, ...params })); await expect(initial === 'ready' ? page.getByTestId('portfolio') : page.getByTestId('splash')).toBeVisible() }
+const startupCard = () => page.getByTestId('splash').locator('section[data-device-view]')
+const load = async (initial = 'ready', params = {}) => { await page.goto(base + '/?' + new URLSearchParams({ initial, ...params })); await expect(initial === 'ready' ? page.getByTestId('portfolio') : startupCard()).toBeVisible() }
 const push = changes => page.evaluate(changes => window.__setDevice(changes), changes)
 const pin = () => page.getByRole('form', { name: 'Enter PIN', exact: true })
 const calls = () => page.evaluate(() => window.__calls)
@@ -97,7 +98,7 @@ try {
  })
  await check('quick-same-id-replug-does-not-inherit-verification', async () => {
   await load(); await page.evaluate(() => { window.__setDevice({ state: 'disconnected' }); window.__setDevice({ state: 'needs_pin' }) })
-  await expect(page.getByTestId('portfolio')).toHaveCount(0); await expect(page.getByTestId('splash')).toBeVisible()
+  await expect(page.getByTestId('portfolio')).toHaveCount(0); await expect(startupCard()).toBeVisible()
   await expect(pin()).toBeVisible() // the replugged connection asks for its own PIN
   assert.equal((await calls()).filter(c => c.method === 'requestDeviceUnlock').length, 1)
  })
@@ -105,22 +106,22 @@ try {
   await load(); await push({ state: 'needs_pin' }); await unlock().click(); await expect(pin()).toBeVisible()
   await page.evaluate(() => { window.__setDevice({ state: 'disconnected', pinPromptOpen: false }); window.__setDevice({ state: 'needs_pin', pinPromptOpen: false }) })
   // The old matrix is retired; the new connection opens exactly one fresh prompt.
-  await expect(page.getByTestId('splash')).toBeVisible(); await expect(pin()).toBeVisible()
+  await expect(startupCard()).toBeVisible(); await expect(pin()).toBeVisible()
   assert.equal((await calls()).filter(c => c.method === 'requestDeviceUnlock').length, 2)
  })
  await check('different-locked-device-does-not-show-prior-portfolio', async () => {
   await load(); await push({ state: 'needs_pin', deviceId: 'synthetic-b' })
-  await expect(page.getByTestId('portfolio')).toHaveCount(0); await expect(page.getByTestId('splash')).toBeVisible()
+  await expect(page.getByTestId('portfolio')).toHaveCount(0); await expect(startupCard()).toBeVisible()
  })
  await check('seed-purge-invalidates-locked-continuity', async () => {
   await load(); await page.evaluate(() => { window.__push('wallet-data-purged', { reason: 'seed-changed' }); window.__setDevice({ state: 'needs_pin' }) })
-  await expect(page.getByTestId('portfolio')).toHaveCount(0); await expect(page.getByTestId('splash')).toBeVisible()
+  await expect(page.getByTestId('portfolio')).toHaveCount(0); await expect(startupCard()).toBeVisible()
  })
  await check('hidden-wallet-pin-continuity-ends-at-passphrase-boundary', async () => {
   await load(); await push({ state: 'ready', isHiddenWallet: true }); await push({ state: 'needs_pin' })
   await expect(page.getByTestId('portfolio')).toBeVisible()
   await push({ state: 'needs_passphrase' }); await expect(page.getByTestId('portfolio')).toHaveCount(0)
-  await expect(page.getByTestId('splash')).toBeVisible(); await expect(page.getByText('Enter Passphrase', { exact: true })).toHaveCount(0)
+  await expect(startupCard()).toBeVisible(); await expect(page.getByText('Enter Passphrase', { exact: true })).toHaveCount(0)
  })
  await check('setup-still-replaces-the-portfolio', async () => {
   await load(); await push({ state: 'needs_init', initialized: false })
