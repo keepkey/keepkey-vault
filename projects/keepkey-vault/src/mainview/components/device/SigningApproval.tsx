@@ -996,7 +996,7 @@ function SigningReference({ request }: { request: SigningRequestInfo }) {
 	const translate = (key: string, fallback?: string): string => t(key, fallback ?? key)
 	return <VStack w="100%" gap="3" maxH="42vh" overflowY="auto" textAlign="left" flexShrink={1} minH="0">
 		<Row label={uiText("Account")} value={request.from} />
-		<Row label={uiText("Recipient")} value={request.to} />
+		<Row label={request.swapOutput ? uiText("Router") : uiText("Recipient")} value={request.to} />
 		<SelfTransferNote from={request.from} to={request.to} />
 		<Row label={uiText("Value")} value={request.chain === 'eth' ? evmNativeValue(request.value, request.chainId) ?? request.value : request.value} />
 		{request.method === '/eth/sign-transaction' && <Row label={uiText("Max network fee")} value={evmMaxFee(request.rawRequestBody, request.chainId) ?? undefined} />}
@@ -1348,6 +1348,12 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					</Flex>
 					{whoLine}
 					<p className="kk-pf-lede">{uiText(guide.purpose)}</p>
+					{request.swapOutput && <section aria-label={uiText("You receive")}>
+						<b>{uiText("You receive")}</b>
+						<Row label={uiText("Asset")} value={request.swapOutput.asset} />
+						<Row label={uiText("Network")} value={request.swapOutput.network} />
+						<Row label={uiText("Recipient")} value={request.swapOutput.recipient} />
+					</section>}
 					{/* The KeepKey, large, as in the confirm phase: its first screen when exact. */}
 					{deviceOnLeft && <SigningDevicePanel request={request} scale={mirrorScale} />}
 					<PreflightList rows={preflight} />
@@ -1537,7 +1543,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 									<Text fontSize="2xs" fontWeight="600" color="kk.textSecondary" alignSelf="flex-start">{uiText("Transaction")}</Text>
 									<Row label={uiText("Chain")} value={evmChainName ?? networkName} />
 									<Row label={uiText("From")} value={request.from} />
-									<Row label={uiText("To")} value={request.to} />
+									<Row label={request.swapOutput ? uiText("Router") : uiText("To")} value={request.to} />
 									<SelfTransferNote from={request.from} to={request.to} />
 									<Row label={uiText("Value")} value={request.method === '/eth/sign-transaction'
 										? (evmNativeValue(request.value, request.chainId) ?? request.value) : request.value} />

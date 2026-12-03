@@ -286,6 +286,7 @@ import { HIVE_KEY_DISPLAY_FIRMWARE_ERROR } from "../shared/hive-onboarding"
 import { createActiveWalletWatch, refreshWatchedChain, type OwnedWatch } from "./active-wallet-watch"
 import { createDurableWalletMonitor, type DurableMonitorSession } from "./durable-wallet-monitor"
 import { createWalletMonitorRegistry } from "./wallet-monitor-registry"
+import { isActivePioneerServer, normalizePioneerServer } from "../shared/pioneer-server"
 import { createPioneerServerSwitch } from "./pioneer-server-switch"
 import { startEventStream, stopEventStream, type AddressEntry, type StreamEvent } from "./event-stream"
 import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-capabilities"
@@ -2401,8 +2402,8 @@ const restCallbacks: RestApiCallbacks = {
 	sendSwapCmd: (cmd) => {
 		try { rpc.send['swap-cmd'](cmd) } catch { /* webview not ready */ }
 	},
-	// Headless swap (BEX swap epic): same engine as the in-app dialog, no GUI in
-	// the loop. The device still gates every signature. NOOP substage push.
+	// Headless clients supply their own quote UI. REST requires local payout
+	// review before execution, and the device approves each signature.
 	getSwapQuoteHeadless: (params) => headlessSwapQuote(params),
 	executeSwapHeadless: (params) => headlessExecuteSwap(params, () => { /* headless: no WebView substage */ }),
 	refreshSwapStatus: async (txid, scope, rescan) => {
@@ -2437,9 +2438,6 @@ const restCallbacks: RestApiCallbacks = {
 	},
 	getPioneer: () => getPioneer(),
 	getPioneerApiBase: () => getPioneerApiBase(),
-	setPioneerApiBase: async (url: string) => {
-		await setConfiguredPioneerServer(url)
-	},
 }
 
 /** Start or stop the REST API server based on the persisted setting */
@@ -9508,14 +9506,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 			addPioneerServer: async (params) => {
 				requireOnline('Pioneer server test')
-				const url = (params.url || '').trim().replace(/\/+$/, '')
+				const url = normalizePioneerServer(params.url || '')
 				const label = (params.label || '').trim()
-				if (!url || !/^https?:\/\//i.test(url)) throw new Error('URL must start with http:// or https://')
 				if (!label) throw new Error('Label is required')
 				// Health-check the server before adding
 				const healthUrl = `${url}/api/v1/health`
 				try {
-					const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(10000) })
+					const resp = await fetch(healthUrl, { redirect: 'error', signal: AbortSignal.timeout(10000) })
 					if (!resp.ok) throw new Error(`${healthUrl} returned HTTP ${resp.status}`)
 				} catch (e: any) {
 					throw new Error(`Health check failed for ${healthUrl}: ${e.message}`)
@@ -9529,7 +9526,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!url) throw new Error('URL is required')
 				// If the removed server was the active one, reset to default
 				const currentBase = getPioneerApiBase()
-				if (currentBase === url) {
+				if (isActivePioneerServer(currentBase, url)) {
 					await setConfiguredPioneerServer('')
 					console.log('[settings] Active server removed, reset to default')
 				}
@@ -9539,15 +9536,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			setActivePioneerServer: async (params) => {
 				requireOnline('Pioneer server test')
-				const url = (params.url || '').trim().replace(/\/+$/, '')
-				if (!url) throw new Error('URL is required')
+				const url = normalizePioneerServer(params.url || '')
 				// Verify the server exists in our list
 				const servers = getPioneerServers()
-				if (!servers.find(s => s.url === url)) throw new Error(`Server "${url}" not found in saved list (have: ${servers.map(s => s.url).join(', ')})`)
+				if (!servers.some(s => isActivePioneerServer(url, s.url))) throw new Error(`Server "${url}" not found in saved list`)
 				// Health-check before switching
 				const healthUrl = `${url}/api/v1/health`
 				try {
-					const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(10000) })
+					const resp = await fetch(healthUrl, { redirect: 'error', signal: AbortSignal.timeout(10000) })
 					if (!resp.ok) throw new Error(`${healthUrl} returned HTTP ${resp.status}`)
 				} catch (e: any) {
 					throw new Error(`Health check failed for ${healthUrl}: ${e.message}`)

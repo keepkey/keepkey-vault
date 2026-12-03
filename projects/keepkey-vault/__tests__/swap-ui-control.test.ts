@@ -3,7 +3,7 @@ import { handleSwapRoute } from '../src/bun/rest-swap'
 import { blocksSwapUiCommand } from '../src/shared/swap-ui-control'
 const json = (data: unknown, status = 200) => Response.json(data, { status })
 for (const phase of ['approving', 'signing', 'broadcasting', 'submitted']) {
-  for (const command of ['open', 'set', 'requote', 'advance', 'confirm']) {
+  for (const command of ['open', 'set', 'requote', 'advance']) {
     test(`${phase}: REST ${command} cannot change an active operation or receipt`, async () => {
       const sent: any[] = []
       const response = await handleSwapRoute(`/api/v2/swap/${command}`, 'POST',
@@ -20,6 +20,17 @@ for (const phase of ['approving', 'signing', 'broadcasting', 'submitted']) {
     expect(blocksSwapUiCommand(phase, 'close')).toBe(false)
   })
 }
+test('remote dialog controls stop at review even when a quote is ready', async () => {
+  const sent: unknown[] = []
+  const callbacks = { getSwapUiState: () => ({ state: { phase: 'review' }, updatedAt: 1 }), sendSwapCmd: (cmd: unknown) => sent.push(cmd) }
+  for (const [command, status] of [['advance', 200], ['confirm', 403]] as const) {
+    const path = `/api/v2/swap/${command}`
+    const response = await handleSwapRoute(path, 'POST', new Request(`http://localhost${path}`, { method: 'POST' }),
+      { requireAuth: () => ({}) } as any, json, callbacks as any)
+    expect(response?.status).toBe(status)
+  }
+  expect(sent).toEqual([{ kind: 'advance' }])
+})
 test('input updates still work before review or signing', async () => {
   const sent: any[] = []
   const response = await handleSwapRoute('/api/v2/swap/set', 'POST',

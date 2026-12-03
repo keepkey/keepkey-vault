@@ -30,5 +30,10 @@ test('swap review names the recipient, refuses burn addresses and gates high sli
     slippageAckSent: true,
     customSlippageResetAfterSwap: true,
     outputSwitchClearsError: true,
+    localReviewRequired: true,
+    reviewedOutput: '0.009900 ETH',
+    reviewedNetwork: 'Arbitrum',
+    reviewedRecipient: '0x1111111111111111111111111111111111111111',
+    localClickSignsReviewedQuote: true,
   })
 }, 150000)

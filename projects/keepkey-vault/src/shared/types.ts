@@ -1325,6 +1325,8 @@ export interface SigningRequestInfo {
   value?: string
   data?: string
   chainId?: number
+  /** Swap payout bound to the validated quote, separate from the inbound transaction. */
+  swapOutput?: { asset: string; network: string; recipient: string }
   typedDataDecoded?: EIP712DecodedInfo
   calldataDecoded?: CalldataDecodedInfo   // Clear-signing: decoded contract calldata
   /** Clear-signing: decoded EIP-191 personal_sign message. Always set for /eth/sign requests. */
@@ -2709,16 +2711,12 @@ export interface SwapUiState {
   refundReason?: string | null
 }
 
-/** Bun → WebView commands: nudge the SwapDialog the same way a user click
- *  would. The physical KeepKey button press still requires the user — REST
- *  can drive every UI button up to the device prompt, then the user must
- *  confirm on hardware. */
+/** REST clients may prepare the swap and open its local review. */
 export type SwapUiCommand =
   | { kind: 'open'; fromAsset?: string; toAsset?: string; fromAssetDefinition?: SwapAsset; toAssetDefinition?: SwapAsset; amount?: string; slippageBps?: number; useCustomAddress?: boolean; customToAddress?: string }
   | { kind: 'set'; fromAsset?: string; toAsset?: string; fromAssetDefinition?: SwapAsset; toAssetDefinition?: SwapAsset; amount?: string; slippageBps?: number; inputMode?: 'crypto' | 'fiat'; isMax?: boolean; useCustomAddress?: boolean; customToAddress?: string }
   | { kind: 'requote' }
   | { kind: 'advance' }   // input → review (UI navigation only)
-  | { kind: 'confirm' }   // click "Confirm Swap" → kicks off executeSwap
   | { kind: 'close' }
 
 // ── Recent Activity types ──────────────────────────────────────────────
