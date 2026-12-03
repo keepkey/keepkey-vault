@@ -34,5 +34,21 @@
 	"reload": "Yeniden yükle",
 	"signingCancelled": "İşlem KeepKey'inizde iptal edildi.",
 	"signingDeviceLost": "KeepKey'iniz yanıt vermeyi bıraktı. Çıkarın, yeniden takın, ardından uygulamayı yeniden başlatıp tekrar deneyin — bu genellikle bir yazılım güncellemesinden hemen sonra gerekir.",
-	"signingReconnectHint": "Hâlâ başarısız mı? KeepKey'inizi çıkarın, yeniden bağlayın, ardından uygulamayı yeniden başlatıp tekrar deneyin."
+	"signingReconnectHint": "Hâlâ başarısız mı? KeepKey'inizi çıkarın, yeniden bağlayın, ardından uygulamayı yeniden başlatıp tekrar deneyin.",
+	"supportReport": {
+		"title": "Yardım al",
+		"happening": "Neler oluyor?",
+		"state": "Cihaz durumu",
+		"words": "Paylaşmadan önce kurtarma sözcüklerini kaldırın.",
+		"tag": "Destek isteklerimi birbirine bağlayan bir kimlik ekle",
+		"label": "KeepKey cihazımın adını ekle",
+		"privacy": "Tanılama verileri kurtarma sözcüklerini, PIN kodlarını, parola ifadelerini, anahtarları, adresleri, bakiyeleri, işlemleri, eşlenmiş uygulamaları ve ham günlükleri içermez. Paylaşmadan önce notunuzu kontrol edin.",
+		"preview": "Rapor önizlemesi",
+		"copy": "Raporu kopyala",
+		"save": "İndirilenler klasörüne kaydet",
+		"open": "Raporla birlikte desteği aç",
+		"usb": "USB denetimi yap",
+		"saved": "İndirilenler klasörüne kaydedildi",
+		"error": "İşlem başarısız oldu. Tekrar deneyin."
+	}
 }

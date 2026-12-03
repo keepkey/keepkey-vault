@@ -1,3 +1,4 @@
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { useState } from "react"
 import { Box, Button, Code, Flex, Text, VStack, Link } from "@chakra-ui/react"
@@ -143,7 +144,7 @@ export function LinuxUdevWarning() {
 					href="https://support.keepkey.com"
 					onClick={(e) => {
 						e.preventDefault()
-						rpcRequest("openUrl", { url: "https://support.keepkey.com" }).catch(() => {})
+						openSupportDialog()
 					}}
 					fontSize="12px"
 					color="var(--text-3)"

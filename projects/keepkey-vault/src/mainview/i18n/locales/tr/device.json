@@ -16,9 +16,16 @@
 		"wiping": "Sıfırlanıyor...",
 		"incorrectPin": "Yanlış PIN",
 		"tryAgainDescription": "KeepKey ekranınızı kontrol edin ve tekrar deneyin",
-		"stopWhileWaiting": "KeepKey hâlâ geri sayıyor. Şimdi durdurursanız bir sonraki denemede tüm süreyi yeniden beklemeniz gerekebilir.",
+		"stopWhileWaiting": "KeepKey bir bekleme süresi gösteriyorsa cihazı bağlı bırakın. Kilidi Aç ile devam edebilirsiniz.",
 		"keepWaiting": "Beklemeye devam et",
-		"stopAnyway": "Yine de durdur"
+		"stopAnyway": "Yine de durdur",
+		"waitingForDevice": "PIN tablosu görünene kadar KeepKey cihazınızın bağlantısını kesmeyin.",
+		"waitKnownFailures": "Desktop bu KeepKey cihazında {{number}} hatalı PIN girişi gözlemledi.",
+		"waitDoubled": "Bir sonraki PIN bekleme süresi iki katına çıkar.",
+		"waitRequester": "Eşleştirilmiş bir uygulama kilidin açılmasını istedi.",
+		"waitElapsed": "Geçen süre: {{seconds}} sn",
+		"waitTotal": "KeepKey üzerinde gösterilen bekleme süresi (saniye)",
+		"waitRemaining": "Yaklaşık {{seconds}} sn kaldı"
 	},
 	"passphrase": {
 		"title": "Parola girin",

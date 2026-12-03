@@ -20,7 +20,35 @@ function engineAtRetryLimit(lastError: string) {
   return engine
 }
 
+test('a disconnected firmware-mode label is marked historical for five minutes only', () => {
+  const engine = new EngineController() as any
+  engine.cachedFeatures = { label: 'Office', bootloaderMode: false }
+  engine.clearWallet()
+  const last = engine.getDeviceState().lastFirmwareModeIdentity
+  expect(last?.label).toBe('Office')
+  expect(engine.getDeviceState().label).toBeUndefined()
+  engine.cachedFeatures = { label: 'Replacement', bootloaderMode: true }
+  engine.clearWallet()
+  expect(engine.getDeviceState().lastFirmwareModeIdentity).toEqual(last)
+  // A suspended machine can wake after expiry, before a timer callback runs.
+  engine.lastFirmwareModeIdentity = { ...last, disconnectedAt: Date.now() - 5 * 60_000 }
+  expect(engine.getDeviceState().lastFirmwareModeIdentity).toBeUndefined()
+  engine.stop()
+})
+
 describe('pairing retries while the KeepKey does not answer', () => {
+  test('support diagnostics drop the previous pairing failure on manual reconnect', async () => {
+    const engine = new EngineController() as any
+    engine.syncState = () => {}
+    engine.lastState = 'connected_unpaired'
+    engine.lastError = 'EACCES old connection'
+    engine.scheduleRetry()
+    expect(engine.getSupportDiagnostics().firstError).toBe(engine.lastError)
+    await engine.retryConnect()
+    expect(engine.getSupportDiagnostics().firstError).toBeUndefined()
+    engine.stop()
+  })
+
   test('a pairing timeout keeps retrying past the limit and never says to replug', () => {
     const engine = engineAtRetryLimit('WebUSB pairRawDevice timed out after 10000ms')
     engine.scheduleRetry()
@@ -107,13 +135,7 @@ describe('PIN window during the countdown', () => {
     expect(app).toContain('const showUnlockButton = !unlockBusy &&')
     expect(app).toContain('if (unlockPaused) void rpcRequest("requestDeviceUnlock", undefined, 0)')
   })
-  // The copy itself: device-error-copy.test.ts.
-  test('only the retrying claimed screen says Desktop connects by itself', async () => {
-    const app = await read('../src/mainview/App.tsx')
-    const claimed = app.slice(app.indexOf('if (phase === "claimed") {'), app.indexOf('if (phase === "leave-bootloader")'))
-    expect(claimed).toContain('deviceErrorCopy(deviceState.error, true)')
-    const splash = app.slice(app.indexOf('if (phase === "splash") {'), app.indexOf('if (phase === "setup")'))
-    expect(splash).toContain('deviceErrorCopy(deviceState.error)')
+  test('the automatic-wait hint names the firmware 7.14.2 screen', async () => {
     const nav = JSON.parse(await read('../src/mainview/i18n/locales/en/nav.json'))
     expect(nav.deviceErrorNotAnsweringHint).toMatch(/leave it plugged in/)
     expect(nav.deviceErrorNotAnsweringHint).toContain('Previous PIN Failures: Wait') // the 7.14.2 screen text

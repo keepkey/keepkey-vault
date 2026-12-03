@@ -53,5 +53,17 @@
 		"installWipe": "Instalacja oficjalnego oprogramowania w jego miejsce może usunąć portfel z tego KeepKey. Potwierdzasz, zanim cokolwiek zostanie usunięte.",
 		"keep": "Aby zachować to oprogramowanie: {{replug}}",
 		"keepSecondary": "Albo zachowaj to oprogramowanie: {{replug}}"
+	},
+	"status": {
+		"elapsed": "Czas oczekiwania: {{seconds}} s",
+		"waitForPin": "Oczekiwanie na żądanie kodu PIN przez KeepKey",
+		"erased": "Po wprowadzeniu kodu PIN dane na tym urządzeniu KeepKey zostały usunięte.",
+		"help": "Uzyskaj pomoc",
+		"lastSeen": "Ostatnio połączono jako {{name}}",
+		"multiple": "Podłączono więcej niż jedno urządzenie KeepKey.",
+		"retries": "Próby połączenia: {{count}}",
+		"lastVersion": "Ostatnio widziana wersja: {{version}}",
+		"waitToReplug": "Nie odłączaj urządzenia KeepKey, dopóki na jego ekranie nie pojawi się polecenie odłączenia.",
+		"replugWhenAsked": "Po wyświetleniu polecenia odłącz urządzenie i podłącz je ponownie bez przytrzymywania przycisku."
 	}
 }

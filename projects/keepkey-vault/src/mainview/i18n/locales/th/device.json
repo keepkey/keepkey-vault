@@ -16,9 +16,16 @@
 		"wiping": "กำลังล้าง...",
 		"incorrectPin": "PIN ไม่ถูกต้อง",
 		"tryAgainDescription": "ตรวจสอบหน้าจอ KeepKey แล้วลองอีกครั้ง",
-		"stopWhileWaiting": "KeepKey ยังนับถอยหลังอยู่ หากหยุดตอนนี้ ครั้งถัดไปอาจต้องรอทั้งหมดใหม่อีกครั้ง",
+		"stopWhileWaiting": "หาก KeepKey แสดงเวลารอ ให้เสียบไว้ คุณสามารถกดปลดล็อกเพื่อดำเนินการต่อ",
 		"keepWaiting": "รอต่อ",
-		"stopAnyway": "หยุดเลย"
+		"stopAnyway": "หยุดเลย",
+		"waitingForDevice": "เสียบ KeepKey ไว้จนกว่าตารางป้อน PIN จะปรากฏ",
+		"waitKnownFailures": "Desktop ตรวจพบการป้อน PIN ผิดบน KeepKey เครื่องนี้ {{number}} ครั้ง",
+		"waitDoubled": "ระยะเวลารอก่อนป้อน PIN ครั้งถัดไปจะนานเป็นสองเท่า",
+		"waitRequester": "แอปที่จับคู่ได้ขอปลดล็อก",
+		"waitElapsed": "รอมาแล้ว {{seconds}} วินาที",
+		"waitTotal": "เวลารอที่แสดงบน KeepKey (วินาที)",
+		"waitRemaining": "เหลือประมาณ {{seconds}} วินาที"
 	},
 	"passphrase": {
 		"title": "ป้อนรหัสผ่าน",

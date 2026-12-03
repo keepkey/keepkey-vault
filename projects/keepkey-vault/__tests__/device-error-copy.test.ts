@@ -100,13 +100,15 @@ describe('device error dialog copy', () => {
 // Under a "leave it plugged in" hint that was opposite advice on one card.
 const element = (tag: string) => ({ children }: any) => React.createElement(tag, null, children)
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), Button: element('button') }))
+mock.module('../src/mainview/i18n/ui', () => ({ useUiTranslation: () => (text: string) => text }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: any) => o?.defaultValue?.replace('{{code}}', o.code) ?? key }) }))
 
 describe('device error dialog as shown', () => {
   const dialog = async (error: string) => {
-    const { DeviceErrorDialog } = await import('../src/mainview/components/DeviceErrorDialog')
-    const { title, hint } = shown(error)
-    return renderToStaticMarkup(React.createElement(DeviceErrorDialog, { title, hint, code: error, onRetry: () => {} }))
+    const { DeviceStatusCard } = await import('../src/mainview/components/device/DeviceStatusCard')
+    const { resolveDeviceView } = await import('../src/shared/device-view')
+    const device = { state: 'error', updatePhase: 'idle', error } as any
+    return renderToStaticMarkup(React.createElement(DeviceStatusCard, { device, view: resolveDeviceView(device)! }))
       .replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/&#x27;/g, "'")
   }
   for (const [name, error] of [
@@ -119,7 +121,7 @@ describe('device error dialog as shown', () => {
     expect(text).toContain('timed out') // the raw reason stays for support
     expect(text.replace('unplugging starts the wait again', '')).not.toMatch(REPLUG)
   })
-  test('control: a stuck connection keeps its replug advice', async () => {
-    expect(await dialog(M.DEVICE_UNRESPONSIVE_MESSAGE)).toMatch(/Unplug and replug your KeepKey/)
+  test('an unresponsive KeepKey may be waiting for a PIN', async () => {
+    expect(await dialog(M.DEVICE_UNRESPONSIVE_MESSAGE)).toContain('Leave it plugged in')
   })
 })

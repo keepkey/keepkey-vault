@@ -1,4 +1,5 @@
 import { SettingsLayout, useSettingsCategory, type SettingsCategory } from "./SettingsLayout"
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { supportsMoneroSigning } from "../../shared/monero-capability"
 import { useState, useEffect, useCallback, useRef } from "react"
@@ -825,6 +826,9 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 				<SettingsLayout category={settingsCategory} onChange={category => { setSettingsCategory(category); setWipeConfirm(false); setResetConfirm(false); setRemovePinConfirm(false) }}>
 
 					{/* ── Language & Currency ─────────────────────────── */}
+					<Section title={t("supportReport.title",{ns:"common",defaultValue:"Get help"})} category="general">
+						<Button size="sm" variant="outline" onClick={openSupportDialog}>{t("supportReport.preview",{ns:"common",defaultValue:"Report preview"})}</Button>
+					</Section>
 					<Section title={t("language")} category="general">
 						<LanguageSelector />
 						<Box mt="2">

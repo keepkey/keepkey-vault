@@ -1,3 +1,6 @@
+import { DeviceStatusCard } from "./components/device/DeviceStatusCard"
+import { PreReadyScreen } from "./components/PreReadyScreen"
+import { resolveDeviceView } from "../shared/device-view"
 import { useUiTranslation } from "./i18n/ui"
 import { useState, useEffect, useCallback, useRef } from "react"
 import { autoUnlockKey, bootloaderView, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
@@ -30,16 +33,9 @@ import { NodeStatusBar } from "./components/NodeStatusBar"
 import { NodeConnectedDialog } from "./components/NodeConnectedDialog"
 import { BitcoinOnlyOnboardingDialog } from "./components/BitcoinOnlyOnboardingDialog"
 import { NetworkPickerDialog } from "./components/NetworkPickerDialog"
-import { deviceErrorCopy } from "./lib/device-error-copy"
-import { DeviceGrid } from "./components/DeviceGrid"
 import type { VaultIdentity } from "../shared/vault-identity"
 import { VaultIdentityDialog } from "./components/VaultCards"
 import { EmulatorWalletChooser, loadEmulatorFirmware, type EmulatorFirmwareChoices } from "./components/EmulatorWalletChooser"
-import { DeviceErrorDialog } from "./components/DeviceErrorDialog"
-import { BootloaderModeView } from "./components/BootloaderModeView"
-import { LinuxUdevWarning } from "./components/LinuxUdevWarning"
-import { WindowsUsbTroubleshooter } from "./components/WindowsUsbTroubleshooter"
-import { IS_WINDOWS } from "./lib/platform"
 import { OobSetupWizard } from "./components/OobSetupWizard"
 import { TopNav, SplashNav } from "./components/TopNav"
 import { WindowResizeHandles } from "./components/WindowResizeHandles"
@@ -123,7 +119,6 @@ function App() {
 		prevDeviceStateRef.current = deviceState.state
 	}, [deviceState.state])
 	const [portfolioLoaded, setPortfolioLoaded] = useState(false)
-	const [gridReady, setGridReady] = useState(false)
 	// Hold the bitcoin-only branded splash for a beat on startup so it's actually
 	// seen — a purged btc-only device loads its (BTC-only) portfolio near-instantly,
 	// which would otherwise flash the splash by. Cleared by a timer once connected.
@@ -969,6 +964,11 @@ function App() {
 
 	const phase = resolveAppPhase({ state: deviceState.state, oobLock, isClaimed, firmwareSkipped, wizardComplete, bootloaderIdle, lockedPortfolioAvailable: deviceState.lockedPortfolioAvailable })
 
+	useEffect(() => {
+		document.documentElement.dataset.appPhase = phase
+		return () => { delete document.documentElement.dataset.appPhase }
+	}, [phase])
+
 	// Bun lets a Bitcoin-only saved wallet use the user's own node only while it is on screen.
 	const watchOnlyShown = showWatchOnly(watchOnlyMode, phase)
 	// Until the selected snapshot answers, keep the UI within Bitcoin. A scope
@@ -1020,7 +1020,7 @@ function App() {
 	const waitingForPin = deviceState.state === "needs_pin" && deviceState.pinUnlockWaiting
 	const wipeDeferred = deviceState.wipePending === "replug"
 	const pinOverlay = (pinRequestType || waitingForPin || wipeDeferred) && !passphraseRequested ? (
-		<PinEntry type={pinRequestType ?? "current"} failed={pinFailed} errorDetail={pinErrorDetail} requestSeq={pinRequestSeq} onSubmit={handlePinSubmit} onCancel={handlePinCancel} onWipe={handlePinWipe}
+		<PinEntry waitInfo={deviceState} type={pinRequestType ?? "current"} failed={pinFailed} errorDetail={pinErrorDetail} requestSeq={pinRequestSeq} onSubmit={handlePinSubmit} onCancel={handlePinCancel} onWipe={handlePinWipe}
 			deviceAsking={!!pinRequestType && (deviceState.pinPromptOpen ?? true)} wipeDeferred={wipeDeferred}
 			onCancelDeferredWipe={() => rpcRequest("cancelDeferredWipe")} />
 	) : null
@@ -1166,86 +1166,16 @@ function App() {
 	const showNodeBar = !offline && !!nodeStatus?.active
 	const bottomBar = offline || showNodeBar
 
-	if (phase === "claimed") {
-		const copy = deviceErrorCopy(deviceState.error, true) // this screen keeps retrying
+	const deviceView = resolveDeviceView(deviceState)
+	if (deviceView && (phase === "claimed" || phase === "leave-bootloader" || phase === "splash")) {
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<SplashScreen statusText="" variant="claimed" childrenReady isBitcoinOnly={splashBitcoinOnly}>
-					<DeviceErrorDialog
-						title={t(copy.status, { ns: "nav", defaultValue: copy.statusDefault })}
-						hint={t(copy.hint, { ns: "nav", defaultValue: copy.hintDefault })}
-						code={deviceState.error} onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} />
-				</SplashScreen>
-			</>
-		)
-	}
-
-	if (phase === "leave-bootloader" && blView) {
-		return (
-			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<SplashScreen statusText="" variant="claimed" childrenReady isBitcoinOnly={!!deviceState.installedBitcoinOnly}>
-					<BootloaderModeView view={blView} device={deviceState} onInstall={() => setBootloaderInstall(true)} />
-				</SplashScreen>
-			</>
-		)
-	}
-
-	if (phase === "splash") {
-		const isConnecting = deviceState.state === "connected_unpaired"
-		const isError = deviceState.state === "error"
-		const needsPin = deviceState.state === "needs_pin"
-		const needsPassphrase = deviceState.state === "needs_passphrase"
-		const linuxUdevBlocked = !!deviceState.linuxUdevPermissionDenied
-		// Plain reason + what to do; the raw libusb/WebUSB text stays as a small detail line.
-		const errorCopy = deviceErrorCopy(deviceState.error)
-		return (
-			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<SplashScreen
-					statusText={
-						linuxUdevBlocked ? "KeepKey detected — install udev rules to continue"
-						: needsPin && deviceState.wipePending === "confirm" ? t("confirmWipeOnDevice", { ns: "nav", defaultValue: "Confirm the wipe on your KeepKey" })
-						: needsPin && deviceState.wipePending === "replug" ? t("replugToWipe", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in to wipe it" })
-						: needsPin ? t("unlockYourKeepKey", { ns: "nav" })
-						: needsPassphrase ? t("passphraseRequired", { ns: "nav" })
-						: isConnecting ? t("keepkeyDetectedConnecting", { ns: "nav" })
-						: isError ? "" // the DeviceErrorDialog below carries the reason
-						: t("searchingForKeepKey", { ns: "nav" })
-					}
-					hintText={isError ? undefined
-						// The device has no reject button on this screen: unplugging is the way out.
-						: needsPin && deviceState.wipePending === "confirm" ? t("unplugToCancelWipe", { ns: "nav", defaultValue: "Changed your mind? Unplug your KeepKey to cancel." })
-						: undefined}
-					variant={linuxUdevBlocked ? "error" : needsPin || needsPassphrase || isConnecting ? "connecting" : isError ? "error" : "searching"}
-					childrenReady={linuxUdevBlocked || needsPin || needsPassphrase || isError ? true : gridReady}
-					onLogoClick={linuxUdevBlocked || needsPin || needsPassphrase ? undefined : () => { rpcRequest("retryConnect").catch(() => {}) }}
-					isBitcoinOnly={splashBitcoinOnly}
-				>
-					{linuxUdevBlocked ? (
-						<LinuxUdevWarning />
-					) : (
-						/* Unified device grid — registered devices + emulator wallets */
-						<>
-							{(needsPin || needsPassphrase) && !deviceState.wipePending && showUnlockButton && <Box textAlign="center" mb="4">
-								<Button size="sm" bg="kk.gold" color="black" loading={unlockBusy} loadingText={uiText("Unlocking…")} onClick={handleRequestUnlock}>{t("pin.unlock", { ns: "device" })}</Button>
-								{unlockError && <Text fontSize="xs" color="kk.error" mt="2">{unlockError}</Text>}
-							</Box>}
-							{isError && <DeviceErrorDialog
-								title={t(errorCopy.status, { ns: "nav", defaultValue: errorCopy.statusDefault })}
-								hint={t(errorCopy.hint, { ns: "nav", defaultValue: errorCopy.hintDefault })}
-								code={deviceState.error} onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} />}
-							<DeviceGrid
-								onOpenVault={handleOpenVault}
-								onViewPortfolio={(id, label) => { setWatchOnlyDeviceId(id); setWatchOnlyLabel(label); setWatchOnlyMode(true) }}
-								onReady={() => setGridReady(true)}
-								emulatorEnabled={emulatorEnabled}
-								bitcoinOnly={splashBitcoinOnly}
-							/>
-							{/* Windows: a connected KeepKey can be invisible to the app if WinUSB
-							    didn't bind. Offer a read-only diagnostic when nothing is detected. */}
-							{IS_WINDOWS && deviceState.state === "disconnected" && <WindowsUsbTroubleshooter />}
-						</>
-					)}
-				</SplashScreen>
+				<PreReadyScreen device={deviceState} view={deviceView}
+					bitcoinOnly={splashBitcoinOnly || !!deviceState.installedBitcoinOnly} emulatorEnabled={emulatorEnabled}
+					showUnlockButton={showUnlockButton} unlockError={unlockError} onUnlock={handleRequestUnlock}
+					onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} onInstall={() => setBootloaderInstall(true)}
+					onOpenVault={handleOpenVault}
+					onViewPortfolio={(id, label) => { setWatchOnlyDeviceId(id); setWatchOnlyLabel(label); setWatchOnlyMode(true) }} />
 			</>
 		)
 	}
@@ -1253,7 +1183,7 @@ function App() {
 	if (phase === "setup") {
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<OobSetupWizard onComplete={() => { setWizardComplete(true); setSetupInProgress(false); setBootloaderInstall(false) }} onSkipFirmware={() => { setFirmwareSkipped(true); setWizardComplete(true); setSetupInProgress(false); setBootloaderInstall(false) }} onSetupInProgress={setSetupInProgress} onWordCountChange={setRecoveryWordCount} onWalletCreated={handleWalletCreated} />
+				<OobSetupWizard statusCard={deviceView && <DeviceStatusCard compact device={deviceState} view={deviceView} />} onComplete={() => { setWizardComplete(true); setSetupInProgress(false); setBootloaderInstall(false) }} onSkipFirmware={() => { setFirmwareSkipped(true); setWizardComplete(true); setSetupInProgress(false); setBootloaderInstall(false) }} onSetupInProgress={setSetupInProgress} onWordCountChange={setRecoveryWordCount} onWalletCreated={handleWalletCreated} />
 				{/* Developer-only: shown once the emulator is enabled in Settings. */}
 				{emulatorEnabled && <Box position="fixed" right="24px" bottom="24px" zIndex={1900} textAlign="right">
 					{emulatorStartError && <Text mb="2" maxW="340px" fontSize="12px" color="kk.error">{emulatorStartError}</Text>}

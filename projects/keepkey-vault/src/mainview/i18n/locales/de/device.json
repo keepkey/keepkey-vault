@@ -16,9 +16,16 @@
 		"wiping": "Lösche...",
 		"incorrectPin": "Falsche PIN",
 		"tryAgainDescription": "Prüfen Sie den Bildschirm Ihres KeepKey und versuchen Sie es erneut",
-		"stopWhileWaiting": "Ihr KeepKey zählt noch herunter. Wenn Sie jetzt abbrechen, müssen Sie beim nächsten Versuch womöglich die ganze Zeit erneut warten.",
+		"stopWhileWaiting": "Wenn dein KeepKey eine Wartezeit anzeigt, lass ihn angeschlossen. Mit „Entsperren“ kannst du fortfahren.",
 		"keepWaiting": "Weiter warten",
-		"stopAnyway": "Trotzdem abbrechen"
+		"stopAnyway": "Trotzdem abbrechen",
+		"waitingForDevice": "Lass deinen KeepKey angeschlossen, bis das PIN-Feld erscheint.",
+		"waitKnownFailures": "Desktop hat auf diesem KeepKey {{number}} falsche PIN-Eingaben erkannt.",
+		"waitDoubled": "Die nächste PIN-Wartezeit ist doppelt so lang.",
+		"waitRequester": "Eine gekoppelte App hat die Entsperrung angefordert.",
+		"waitElapsed": "Wartezeit bisher: {{seconds}} s",
+		"waitTotal": "Auf dem KeepKey angezeigte Wartezeit (Sekunden)",
+		"waitRemaining": "Noch etwa {{seconds}} s"
 	},
 	"passphrase": {
 		"title": "Passphrase eingeben",

@@ -2,14 +2,51 @@ import { useUiTranslation } from "../../i18n/ui"
 import { useState, useEffect, useCallback } from "react"
 import { Box, Text, VStack, Flex, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
-import type { PinRequestType } from "../../../shared/types"
+import type { DeviceStateInfo, PinRequestType } from "../../../shared/types"
 import { KeepKeyUILogo } from "../logo/keepkey-ui"
 import { Z } from "../../lib/z-index"
 import { rpcRequest } from "../../lib/rpc"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
 import { DocsLink } from "../DocsLink"
 
+type WaitInfo = Pick<DeviceStateInfo, "desktopPinFailures" | "unlockRequestedAt" | "unlockRequester" | "retryAfterWrongPin">
+
+function PinWait({ info }: { info?: WaitInfo }) {
+	const { t } = useTranslation("device")
+	const [now, setNow] = useState(Date.now)
+	const [total, setTotal] = useState("")
+	const start = info?.unlockRequestedAt
+	useEffect(() => {
+		if (start === undefined) return
+		const timer = window.setInterval(() => setNow(Date.now()), 1000)
+		return () => window.clearInterval(timer)
+	}, [start])
+	const elapsed = start === undefined ? undefined : Math.max(0, Math.floor((now - start) / 1000))
+	const seconds = /^\d{1,10}$/.test(total) ? Number(total) : 0
+	const hasTotal = seconds > 0 && seconds <= 0xffffffff
+	const failures = info?.desktopPinFailures ?? 0
+	return (
+		<VStack gap="2" mb="3" fontSize="sm" color="kk.textSecondary" textAlign="center">
+			<Text>{t("pin.waitingForDevice", { defaultValue: "Keep your KeepKey plugged in while you wait for its PIN grid." })}</Text>
+			{failures >= 3 && <Text>{t("pin.waitKnownFailures", { number: failures, defaultValue: "Desktop observed {{number}} incorrect PIN entries on this KeepKey." })}</Text>}
+			{info?.retryAfterWrongPin && failures >= 4 && failures < 32 && <Text>{t("pin.waitDoubled", { defaultValue: "The next PIN wait is twice as long." })}</Text>}
+			{info?.unlockRequester === "paired-app" && <Text>{t("pin.waitRequester", { defaultValue: "A paired app requested this unlock." })}</Text>}
+			{elapsed !== undefined && <>
+				<Text>{t("pin.waitElapsed", { seconds: elapsed, defaultValue: "Waiting {{seconds}} s" })}</Text>
+				<label>
+					{t("pin.waitTotal", { defaultValue: "Wait time shown on your KeepKey (seconds)" })}
+					<input type="number" min="1" max="4294967295" step="1" inputMode="numeric" autoComplete="off"
+						style={{ width: "7em", marginInlineStart: "0.5em", border: "1px solid currentColor", borderRadius: 4, paddingInline: 6 }}
+						value={total} onChange={e => setTotal(e.currentTarget.value)} />
+				</label>
+				{hasTotal && <Text>{t("pin.waitRemaining", { seconds: Math.max(0, seconds - elapsed), defaultValue: "Approximately {{seconds}} s remaining" })}</Text>}
+			</>}
+		</VStack>
+	)
+}
+
 interface PinEntryProps {
+	waitInfo?: WaitInfo
 	type?: PinRequestType
 	failed?: boolean
 	/** Device's Failure for the last PIN sent; code 7 = Failure_PinInvalid. */
@@ -26,17 +63,17 @@ interface PinEntryProps {
 	deviceAsking?: boolean
 }
 
-const TITLE_KEYS: Record<PinRequestType, string> = {
+const TITLE_KEYS = {
 	"current": "pin.enterPin",
 	"new-first": "pin.createPin",
 	"new-second": "pin.confirmPin",
-}
+} as const satisfies Record<PinRequestType, string>
 
-const DESCRIPTION_KEYS: Record<PinRequestType, string> = {
+const DESCRIPTION_KEYS = {
 	"current": "pin.enterDescription",
 	"new-first": "pin.createDescription",
 	"new-second": "pin.confirmDescription",
-}
+} as const satisfies Record<PinRequestType, string>
 
 const PIN_ANIMATIONS = `
 	@keyframes pinFadeIn {
@@ -72,7 +109,7 @@ const PIN_ANIMATIONS = `
  * The device screen shows scrambled numbers; the user taps
  * position-based buttons (1-9) on this grid.
  */
-export function PinEntry({ type = "current", failed, errorDetail, requestSeq, onSubmit, onCancel, onWipe, deviceAsking = true, wipeDeferred = false, onCancelDeferredWipe }: PinEntryProps) {
+export function PinEntry({ waitInfo, type = "current", failed, errorDetail, requestSeq, onSubmit, onCancel, onWipe, deviceAsking = true, wipeDeferred = false, onCancelDeferredWipe }: PinEntryProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("device")
@@ -207,10 +244,10 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 					</Flex>
 				)}
 				<Text fontSize="xl" fontWeight="bold" mb="2" textAlign="center" color="kk.textPrimary">
-					{t(TITLE_KEYS[type])}
+					{!showingWipe && (deviceAsking ? t(TITLE_KEYS[type]) : t("status.waitForPin", { ns: "nav", defaultValue: "Waiting for your KeepKey to ask for the PIN" }))}
 				</Text>
 				<Text color="kk.textSecondary" fontSize="sm" mb="2" textAlign="center">
-					{t(DESCRIPTION_KEYS[type])}
+					{deviceAsking && t(DESCRIPTION_KEYS[type])}
 				</Text>
 				{/* openUrl RPC: target="_blank" is a dead click in Electrobun. */}
 				<Flex justify="center" align="center" gap="3" mb="5">
@@ -223,7 +260,7 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 
 				{!showingWipe && (<>
 				{/* Incorrect PIN error banner */}
-				{showError && type === "current" && (
+				{showError && type === "current" && (deviceAsking || errorDetail?.code !== 7) && (
 					<Box
 						bg="rgba(255, 59, 48, 0.08)"
 						borderRadius="md"
@@ -278,11 +315,7 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 					}
 				</Box>
 
-				{!deviceAsking && (
-					<Text fontSize="sm" color="kk.textSecondary" textAlign="center" mb="3">
-						{t("pin.waitingForDevice", { defaultValue: "Waiting for your KeepKey. After wrong PINs it makes you wait before it asks again; the keypad turns on when it does." })}
-					</Text>
-				)}
+				{!deviceAsking && <PinWait key={waitInfo?.unlockRequestedAt} info={waitInfo} />}
 
 				{/* 3x3 PIN pad */}
 				<VStack gap="3" mb="5" opacity={deviceAsking ? 1 : 0.4}>
@@ -353,7 +386,7 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 				{type === "current" && !showingWipe && confirmStop && !deviceAsking && (
 					<VStack gap="2" mt="3" data-testid="pin-stop-confirm">
 						<Text fontSize="sm" color="kk.warning" textAlign="center">
-							{t("pin.stopWhileWaiting", { defaultValue: "Your KeepKey is still counting down. If you stop now, the next try may make you wait the whole time again." })}
+							{t("pin.stopWhileWaiting", { defaultValue: "If your KeepKey shows a wait, leave it plugged in. You can resume this request with Unlock." })}
 						</Text>
 						<Button size="sm" bg="kk.gold" color="black" w="100%" onClick={() => setConfirmStop(false)}>
 							{t("pin.keepWaiting", { defaultValue: "Keep waiting" })}

@@ -53,5 +53,17 @@
 		"installWipe": "Officiële firmware eroverheen installeren kan de wallet op deze KeepKey wissen. Je bevestigt voordat er iets wordt gewist.",
 		"keep": "Om deze firmware te houden: {{replug}}",
 		"keepSecondary": "Of houd deze firmware: {{replug}}"
+	},
+	"status": {
+		"elapsed": "Wachttijd: {{seconds}} s",
+		"waitForPin": "Wachten tot je KeepKey om de pincode vraagt",
+		"erased": "Deze KeepKey is gewist na het invoeren van de pincode.",
+		"help": "Hulp krijgen",
+		"lastSeen": "Laatst verbonden als {{name}}",
+		"multiple": "Er zijn meerdere KeepKeys aangesloten.",
+		"retries": "Verbindingspogingen: {{count}}",
+		"lastVersion": "Laatst gezien: {{version}}",
+		"waitToReplug": "Laat je KeepKey aangesloten totdat op het scherm staat dat je hem kunt loskoppelen.",
+		"replugWhenAsked": "Koppel hem dan los en sluit hem weer aan zonder de knop ingedrukt te houden."
 	}
 }

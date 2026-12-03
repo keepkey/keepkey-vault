@@ -11,6 +11,8 @@ import { VolumesView } from './VolumesView'
 
 /** One entry for password and seed tools; feature switches never add
  * another global navigation tab. */
+import { inSupportDialog } from '../lib/support-dialog'
+
 export function VaultToolsButton({ seedVaultAvailable, passwordsAvailable = true, passkeysAvailable = false, volumesAvailable = false }: {
   seedVaultAvailable: boolean; passwordsAvailable?: boolean; passkeysAvailable?: boolean; volumesAvailable?: boolean
 }) {
@@ -37,6 +39,7 @@ export function VaultToolsButton({ seedVaultAvailable, passwordsAvailable = true
     // A completed operation can remove its focused button. Escape must still
     // close the panel when the browser has returned focus to the document.
     const escape = (event: KeyboardEvent) => {
+      if (inSupportDialog(event)) return
       if (event.key !== 'Escape') return
       event.preventDefault(); event.stopPropagation()
       setOpen(false); trigger.current?.focus()

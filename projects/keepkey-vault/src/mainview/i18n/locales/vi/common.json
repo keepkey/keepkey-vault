@@ -34,5 +34,21 @@
 	"reload": "Tải lại",
 	"signingCancelled": "Đã hủy giao dịch trên KeepKey.",
 	"signingDeviceLost": "KeepKey đã ngừng phản hồi. Hãy rút ra, cắm lại, khởi động lại ứng dụng rồi thử lại — việc này thường cần thiết ngay sau khi cập nhật firmware.",
-	"signingReconnectHint": "Vẫn lỗi? Hãy rút KeepKey, kết nối lại, khởi động lại ứng dụng rồi thử lại."
+	"signingReconnectHint": "Vẫn lỗi? Hãy rút KeepKey, kết nối lại, khởi động lại ứng dụng rồi thử lại.",
+	"supportReport": {
+		"title": "Nhận trợ giúp",
+		"happening": "Chuyện gì đang xảy ra?",
+		"state": "Trạng thái thiết bị",
+		"words": "Hãy xóa các từ khôi phục trước khi chia sẻ.",
+		"tag": "Thêm mã liên kết các yêu cầu hỗ trợ của tôi",
+		"label": "Thêm tên KeepKey của tôi",
+		"privacy": "Dữ liệu chẩn đoán không chứa từ khôi phục, mã PIN, cụm mật khẩu, khóa, địa chỉ, số dư, giao dịch, ứng dụng đã ghép đôi hay nhật ký thô. Hãy kiểm tra ghi chú trước khi chia sẻ.",
+		"preview": "Xem trước báo cáo",
+		"copy": "Sao chép báo cáo",
+		"save": "Lưu vào Tải xuống",
+		"open": "Mở hỗ trợ kèm báo cáo",
+		"usb": "Kiểm tra USB",
+		"saved": "Đã lưu vào Tải xuống",
+		"error": "Thao tác thất bại. Hãy thử lại."
+	}
 }

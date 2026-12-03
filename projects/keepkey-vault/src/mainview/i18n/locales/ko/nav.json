@@ -53,5 +53,17 @@
 		"installWipe": "그 위에 공식 펌웨어를 설치하면 이 KeepKey의 지갑이 지워질 수 있습니다. 무엇이든 지워지기 전에 확인을 받습니다.",
 		"keep": "이 펌웨어를 유지하려면: {{replug}}",
 		"keepSecondary": "또는 이 펌웨어 유지: {{replug}}"
+	},
+	"status": {
+		"elapsed": "{{seconds}}초 동안 대기 중",
+		"waitForPin": "KeepKey가 PIN을 요청할 때까지 기다리는 중",
+		"erased": "PIN 입력 후 이 KeepKey의 데이터가 삭제되었습니다.",
+		"help": "도움 받기",
+		"lastSeen": "마지막 연결 이름: {{name}}",
+		"multiple": "KeepKey가 여러 대 연결되어 있습니다.",
+		"retries": "연결 시도 횟수: {{count}}",
+		"lastVersion": "마지막으로 확인한 버전: {{version}}",
+		"waitToReplug": "KeepKey 화면에 분리하라는 안내가 나올 때까지 연결을 유지하세요.",
+		"replugWhenAsked": "안내가 나오면 케이블을 분리한 뒤 버튼을 누르지 말고 다시 연결하세요."
 	}
 }

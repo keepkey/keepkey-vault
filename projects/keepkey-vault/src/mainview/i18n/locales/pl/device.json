@@ -16,9 +16,16 @@
 		"wiping": "Czyszczenie...",
 		"incorrectPin": "Nieprawidłowy PIN",
 		"tryAgainDescription": "Sprawdź ekran swojego KeepKey i spróbuj ponownie",
-		"stopWhileWaiting": "KeepKey wciąż odlicza. Jeśli przerwiesz teraz, przy następnej próbie możesz znowu czekać cały czas.",
+		"stopWhileWaiting": "Jeśli KeepKey wyświetla czas oczekiwania, pozostaw go podłączonego. Aby wznowić, wybierz Odblokuj.",
 		"keepWaiting": "Czekaj dalej",
-		"stopAnyway": "Przerwij mimo to"
+		"stopAnyway": "Przerwij mimo to",
+		"waitingForDevice": "Pozostaw KeepKey podłączony, aż pojawi się siatka do wprowadzenia kodu PIN.",
+		"waitKnownFailures": "Liczba błędnych kodów PIN wykrytych przez Desktop na tym KeepKey: {{number}}.",
+		"waitDoubled": "Czas oczekiwania na kolejne wprowadzenie kodu PIN jest dwa razy dłuższy.",
+		"waitRequester": "Sparowana aplikacja zażądała odblokowania.",
+		"waitElapsed": "Czas oczekiwania: {{seconds}} s",
+		"waitTotal": "Czas oczekiwania wyświetlany na KeepKey (sekundy)",
+		"waitRemaining": "Pozostało około {{seconds}} s"
 	},
 	"passphrase": {
 		"title": "Wprowadź hasło",

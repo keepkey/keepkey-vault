@@ -157,6 +157,24 @@ describe('intentional device operations', () => {
     }
   })
 
+  test('an active Desktop PIN countdown can outlive the queue deadline', async () => {
+    const f = fixture({ waitMs: 10 })
+    f.snapshot.state = 'needs_pin'
+    const owner = f.coordinator.acquire({ unlock: true, origin: 'desktop' })
+    owner.catch(() => {})
+    await new Promise(resolve => setTimeout(resolve, 30))
+    expect(f.cancellations()).toBe(0)
+    f.snapshot.state = 'ready'; f.unlock.resolve()
+    ;(await owner)()
+  })
+
+  test('an active paired-app request keeps its deadline', async () => {
+    const f = fixture({ waitMs: 10 })
+    f.snapshot.state = 'needs_pin'
+    await expect(f.coordinator.acquire({ unlock: true, origin: 'paired-app' })).rejects.toMatchObject({ status: 504 })
+    expect(f.cancellations()).toBe(1)
+  })
+
   test('a waiting deadline expires without dispatching that request', async () => {
     const f = fixture({ waitMs: 10 }), release = await f.coordinator.acquire()
     const next = f.coordinator.acquire()

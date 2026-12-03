@@ -1,3 +1,4 @@
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { HeaderLock } from "./HeaderLock"
 import { useRef, useState } from "react"
@@ -121,6 +122,7 @@ const LogoTile = ({ glow, onClick, title }: { glow?: 'idle' | 'connected' | 'sig
 
 /** Minimal nav bar for splash / setup phases. */
 export function SplashNav() {
+  const { t } = useTranslation("common")
   const uiText = useUiTranslation()
 
 	const windowDrag = useWindowDrag()
@@ -145,6 +147,7 @@ export function SplashNav() {
 				<LogoTile />
 				<Text fontSize="13px" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)" fontFamily={FONT_SANS}>{uiText("KeepKey Desktop")}</Text>
 			</Flex>
+			<Box as="button" ml="auto" mr={IS_WINDOWS ? "110px" : "2"} className="electrobun-webkit-app-region-no-drag" onClick={openSupportDialog}>{t("supportReport.title", {defaultValue:"Get help"})}</Box>
 		</Flex>
 	)
 }

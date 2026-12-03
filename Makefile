@@ -42,7 +42,7 @@ include .env
 export ELECTROBUN_DEVELOPER_ID ELECTROBUN_TEAMID ELECTROBUN_APPLEID ELECTROBUN_APPLEIDPASS
 endif
 
-.PHONY: FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle release-sums monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements publish release upload-dmg upload-all-dmgs sign-release sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
+.PHONY: FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle release-sums monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements publish release upload-dmg upload-all-dmgs sign-release sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin test-emu-device-state-7142 build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
 
 # --- Submodules (auto-init on fresh worktrees/clones) ---
 
@@ -465,6 +465,9 @@ test-i18n:
 	cd $(PROJECT_DIR) && bun scripts/check-i18n.ts && bun test __tests__/i18n-safety.test.ts __tests__/report-fonts.test.ts
 
 test-unit:
+	cd $(PROJECT_DIR) && bun test __tests__/support-interactions.test.tsx
+	cd $(PROJECT_DIR) && bun test __tests__/device-status-card.test.tsx
+	cd $(PROJECT_DIR) && bun test __tests__/device-view.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/monero-stream-signer.test.ts __tests__/monero-core-verifier-artifact.test.ts __tests__/platform-policy.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-zcash-admission.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-hive-sign-operations.test.ts
@@ -513,6 +516,8 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-transport-abort.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-countdown.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/pin-wait-guard.test.ts __tests__/pair-countdown-retry.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/support-report.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/support-dialog.test.tsx
 	# Device-state slice 1: engine messages classified by identity, no replug advice during a PIN countdown,
 	# a wipe scheduled for the replug is not "Wipe failed", and the product is KeepKey Desktop, never Vault.
 	cd $(PROJECT_DIR) && bun test __tests__/usb-connection-error.test.ts
@@ -707,6 +712,11 @@ test-emu-pin:
 	@test -f "$(KK_EMU_DYLIB)" || (echo "ERROR: set KK_EMU_DYLIB to the libkkemu.dylib under test"; exit 1)
 	cd $(PROJECT_DIR) && KK_EMU_DYLIB="$(KK_EMU_DYLIB)" bun test tests/emulator/12-pin-setup.test.ts
 	cd $(PROJECT_DIR) && KK_EMU_DYLIB="$(KK_EMU_DYLIB)" bun test tests/emulator/13-pin-prompt-traffic.test.ts
+
+# Standalone, release-tagged 7.14.2 debug-link executable. Uses fresh temporary flash.
+test-emu-device-state-7142:
+	@test -x "$(KKEMU_7142)" || (echo "Set KKEMU_7142 to the v7.14.2 kkemu executable"; exit 1)
+	cd $(PROJECT_DIR) && KKEMU_7142="$(abspath $(KKEMU_7142))" bun test tests/emulator/15-device-state-7142.test.ts
 
 # --- Emulator (developer feature) ---
 # Build the native emulator from the firmware submodule on the current

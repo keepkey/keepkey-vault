@@ -36,5 +36,21 @@
 	"reload": "Reload",
 	"signingCancelled": "Transaction cancelled on your KeepKey.",
 	"signingDeviceLost": "Your KeepKey stopped responding. Unplug it, plug it back in, then restart the app and try again — this is often needed right after a firmware update.",
-	"signingReconnectHint": "Still failing? Unplug your KeepKey, reconnect it, then restart the app and try again."
+	"signingReconnectHint": "Still failing? Unplug your KeepKey, reconnect it, then restart the app and try again.",
+	"supportReport": {
+		"title": "Get help",
+		"happening": "What's happening?",
+		"state": "Device state",
+		"words": "Remove recovery words before sharing.",
+		"tag": "Include an ID that links your support requests",
+		"label": "Include my KeepKey’s name",
+		"privacy": "Diagnostics exclude recovery words, PINs, passphrases, keys, addresses, balances, transactions, paired apps and raw logs. Check your note before sharing.",
+		"preview": "Report preview",
+		"copy": "Copy report",
+		"save": "Save to Downloads",
+		"open": "Open support with report",
+		"usb": "Run USB check",
+		"saved": "Saved to Downloads",
+		"error": "The action failed. Try again."
+	}
 }

@@ -78,5 +78,17 @@
 	"deviceErrorEmulatorStopped": "The emulator stopped waiting for its PIN",
 	"deviceErrorEmulatorStoppedHint": "Stop and start the emulator, or switch wallets, to unlock it again.",
 	"deviceErrorUnknown": "Can't connect to your KeepKey",
-	"deviceErrorDetail": "Error code: {{code}}"
+	"deviceErrorDetail": "Error code: {{code}}",
+	"status": {
+		"elapsed": "Waiting for {{seconds}} s",
+		"waitForPin": "Waiting for your KeepKey to ask for the PIN",
+		"erased": "This KeepKey was erased after the PIN entry.",
+		"help": "Get help with this",
+		"lastSeen": "Last connected as {{name}}",
+		"multiple": "More than one KeepKey is connected.",
+		"retries": "Connection attempts: {{count}}",
+		"lastVersion": "Last seen: {{version}}",
+		"waitToReplug": "Keep your KeepKey connected until its screen asks you to unplug it.",
+		"replugWhenAsked": "When prompted, unplug it and plug it back in without holding the button."
+	}
 }

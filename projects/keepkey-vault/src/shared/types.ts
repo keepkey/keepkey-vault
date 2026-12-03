@@ -77,7 +77,16 @@ export interface DeviceStateInfo {
   /** The device is showing its PIN grid and waiting for the PIN; false while it counts down after wrong PINs. */
   pinPromptOpen?: boolean
   pinUnlockWaiting?: boolean
-  /** A PIN unlock cancelled during the countdown; its request is still on the device and Unlock resumes it. */
+  lastPinRequestAt?: number
+  lastFailure?: { code?: number; message?: string; at: number }
+  desktopPinFailures?: number
+  lastWrongPinAt?: number
+  /** A retry of the current unlock after the device rejected the last PIN. */
+  retryAfterWrongPin?: boolean
+  erasedAfterPinFailure?: boolean
+  unlockRequestedAt?: number
+  unlockRequester?: 'desktop' | 'paired-app'
+  /** A cancelled countdown whose existing request Unlock can resume. */
   pinUnlockPaused?: boolean
   /** Why installing each official build may wipe or lock this device's wallet
    *  (see flashWipeReason); undefined = it does not. The install must carry an
@@ -133,6 +142,9 @@ export interface DeviceStateInfo {
    *  WebUSB nor HID could open it. Almost always means /etc/udev/rules.d
    *  is missing the 51-keepkey.rules entry. The UI surfaces an auto-fix flow
    *  (writes the rule via pkexec, reloads udev). */
+  connectionRetries?: number
+  usbDeviceCount?: number
+  lastFirmwareModeIdentity?: { label: string; disconnectedAt: number }
   linuxUdevPermissionDenied?: boolean
 }
 

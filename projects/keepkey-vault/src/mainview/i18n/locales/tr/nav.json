@@ -53,5 +53,17 @@
 		"installWipe": "Üzerine resmi yazılım yüklemek bu KeepKey'deki cüzdanı silebilir. Herhangi bir şey silinmeden önce onaylarsınız.",
 		"keep": "Bu yazılımı korumak için: {{replug}}",
 		"keepSecondary": "Ya da bu yazılımı koruyun: {{replug}}"
+	},
+	"status": {
+		"elapsed": "{{seconds}} saniyedir bekleniyor",
+		"waitForPin": "KeepKey’in PIN istemesi bekleniyor",
+		"erased": "PIN girildikten sonra bu KeepKey’deki veriler silindi.",
+		"help": "Yardım al",
+		"lastSeen": "Son bağlantı adı: {{name}}",
+		"multiple": "Birden fazla KeepKey bağlı.",
+		"retries": "Bağlantı denemeleri: {{count}}",
+		"lastVersion": "Son görülen sürüm: {{version}}",
+		"waitToReplug": "Ekranında bağlantıyı kesmeniz istenene kadar KeepKey’i bağlı tutun.",
+		"replugWhenAsked": "İstendiğinde kabloyu çıkarın ve düğmeyi basılı tutmadan yeniden takın."
 	}
 }

@@ -16,9 +16,16 @@
 		"wiping": "Cancellazione...",
 		"incorrectPin": "PIN errato",
 		"tryAgainDescription": "Controlla lo schermo del tuo KeepKey e riprova",
-		"stopWhileWaiting": "Il tuo KeepKey sta ancora facendo il conto alla rovescia. Se ti fermi ora, il prossimo tentativo potrebbe farti aspettare di nuovo tutto il tempo.",
+		"stopWhileWaiting": "Se il KeepKey indica di attendere, lascialo collegato. Puoi riprendere con Sblocca.",
 		"keepWaiting": "Continua ad aspettare",
-		"stopAnyway": "Interrompi comunque"
+		"stopAnyway": "Interrompi comunque",
+		"waitingForDevice": "Lascia collegato il KeepKey finché non compare la griglia del PIN.",
+		"waitKnownFailures": "Desktop ha rilevato {{number}} inserimenti errati del PIN su questo KeepKey.",
+		"waitDoubled": "La prossima attesa per il PIN durerà il doppio.",
+		"waitRequester": "Un’app abbinata ha richiesto lo sblocco.",
+		"waitElapsed": "Attesa trascorsa: {{seconds}} s",
+		"waitTotal": "Attesa indicata sul KeepKey (secondi)",
+		"waitRemaining": "Restano circa {{seconds}} s"
 	},
 	"passphrase": {
 		"title": "Inserisci passphrase",

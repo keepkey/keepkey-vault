@@ -53,5 +53,17 @@
 		"installWipe": "Installer le firmware officiel par-dessus peut effacer le portefeuille de cette KeepKey. Vous confirmez avant que quoi que ce soit soit effacé.",
 		"keep": "Pour garder ce firmware : {{replug}}",
 		"keepSecondary": "Ou gardez ce firmware : {{replug}}"
+	},
+	"status": {
+		"elapsed": "En attente depuis {{seconds}} s",
+		"waitForPin": "En attente de la demande de code PIN du KeepKey",
+		"erased": "Ce KeepKey a été effacé après la saisie du code PIN.",
+		"help": "Obtenir de l’aide",
+		"lastSeen": "Dernière connexion sous le nom {{name}}",
+		"multiple": "Plusieurs KeepKey sont connectés.",
+		"retries": "Tentatives de connexion : {{count}}",
+		"lastVersion": "Dernière version observée: {{version}}",
+		"waitToReplug": "Gardez votre KeepKey branché jusqu’à ce que son écran vous demande de le débrancher.",
+		"replugWhenAsked": "À ce moment-là, débranchez-le puis rebranchez-le sans maintenir le bouton enfoncé."
 	}
 }

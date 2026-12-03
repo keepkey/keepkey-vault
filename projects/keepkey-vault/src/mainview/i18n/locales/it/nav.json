@@ -53,5 +53,17 @@
 		"installWipe": "Installare il firmware ufficiale sopra di esso può cancellare il wallet su questa KeepKey. Confermi prima che venga cancellato qualcosa.",
 		"keep": "Per mantenere questo firmware: {{replug}}",
 		"keepSecondary": "Oppure mantieni questo firmware: {{replug}}"
+	},
+	"status": {
+		"elapsed": "In attesa da {{seconds}} s",
+		"waitForPin": "In attesa che KeepKey richieda il PIN",
+		"erased": "Questo KeepKey è stato cancellato dopo l’inserimento del PIN.",
+		"help": "Richiedi assistenza",
+		"lastSeen": "Ultima connessione come {{name}}",
+		"multiple": "Sono collegati più dispositivi KeepKey.",
+		"retries": "Tentativi di connessione: {{count}}",
+		"lastVersion": "Ultima versione rilevata: {{version}}",
+		"waitToReplug": "Lascia collegato il KeepKey finché sullo schermo non ti viene chiesto di scollegarlo.",
+		"replugWhenAsked": "Quando richiesto, scollegalo e ricollegalo senza tenere premuto il pulsante."
 	}
 }

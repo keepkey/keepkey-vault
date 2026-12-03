@@ -202,13 +202,13 @@ export async function runUsbDiagnostic(appVersion: string): Promise<UsbDiagnosti
     const parsed = JSON.parse(out.trim()) as WinProbeRaw
     win = {
       present: Boolean(parsed.present),
-      status: parsed.status ?? null,
-      service: parsed.service ?? null,
-      osvc: parsed.osvc ?? null,
+      status: /^(ok|error|degraded|unknown)$/i.test(parsed.status ?? "") ? parsed.status : null,
+      service: parsed.service ? (/^(winusb|libusbk|libusb0|hidusb)$/i.test(parsed.service) ? parsed.service : "other") : null,
+      osvc: /^(?:[A-F0-9]{2} ){1,3}[A-F0-9]{2}$/.test(parsed.osvc ?? "") ? parsed.osvc : null,
       probeErrorPresent: false,
     }
-  } catch (err: any) {
-    probeError = err?.message || String(err)
+  } catch {
+    probeError = "Windows USB query failed"
     win = { present: false, status: null, service: null, osvc: null, probeErrorPresent: true }
   }
 

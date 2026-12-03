@@ -53,5 +53,17 @@
 		"installWipe": "在其上安装官方固件可能会清除此 KeepKey 上的钱包。清除任何内容之前都会请您确认。",
 		"keep": "要保留此固件：{{replug}}",
 		"keepSecondary": "或保留此固件：{{replug}}"
+	},
+	"status": {
+		"elapsed": "已等待 {{seconds}} 秒",
+		"waitForPin": "正在等待 KeepKey 请求输入 PIN 码",
+		"erased": "输入 PIN 码后，此 KeepKey 上的数据已被清除。",
+		"help": "获取帮助",
+		"lastSeen": "上次连接的名称：{{name}}",
+		"multiple": "已连接多个 KeepKey。",
+		"retries": "连接尝试次数：{{count}}",
+		"lastVersion": "上次检测到的版本: {{version}}",
+		"waitToReplug": "请保持 KeepKey 连接，直到设备屏幕提示您拔下连接线。",
+		"replugWhenAsked": "收到提示后，拔下连接线，然后在不按住按钮的情况下重新连接。"
 	}
 }

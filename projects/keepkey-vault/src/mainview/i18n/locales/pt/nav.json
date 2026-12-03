@@ -78,5 +78,17 @@
 	"deviceErrorCantOpen": "Não foi possível abrir sua KeepKey",
 	"deviceErrorCantOpenHint": "Outro app ou seu computador pode estar usando ela. Feche outros apps de carteira ou abas do navegador conectados a ela, depois desconecte e reconecte sua KeepKey.",
 	"deviceErrorEmulatorStopped": "O emulador parou de esperar pelo PIN",
-	"deviceErrorEmulatorStoppedHint": "Pare e inicie o emulador, ou troque de carteira, para desbloqueá-lo novamente."
+	"deviceErrorEmulatorStoppedHint": "Pare e inicie o emulador, ou troque de carteira, para desbloqueá-lo novamente.",
+	"status": {
+		"elapsed": "Em espera há {{seconds}} s",
+		"waitForPin": "A aguardar que o KeepKey solicite o PIN",
+		"erased": "Este KeepKey foi apagado após a introdução do PIN.",
+		"help": "Obter ajuda",
+		"lastSeen": "Última ligação como {{name}}",
+		"multiple": "Há mais de um KeepKey ligado.",
+		"retries": "Tentativas de ligação: {{count}}",
+		"lastVersion": "Última versão observada: {{version}}",
+		"waitToReplug": "Mantenha o KeepKey ligado até que o ecrã lhe peça para o desligar.",
+		"replugWhenAsked": "Quando solicitado, desligue o cabo e volte a ligá-lo sem manter o botão premido."
+	}
 }

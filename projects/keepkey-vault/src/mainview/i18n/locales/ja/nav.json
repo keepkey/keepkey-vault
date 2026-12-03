@@ -53,5 +53,17 @@
 		"installWipe": "公式ファームウェアを上書きインストールすると、このKeepKeyのウォレットが消去される場合があります。消去の前に確認があります。",
 		"keep": "このファームウェアを使い続けるには：{{replug}}",
 		"keepSecondary": "またはこのファームウェアを使い続ける：{{replug}}"
+	},
+	"status": {
+		"elapsed": "待機時間 {{seconds}} 秒",
+		"waitForPin": "KeepKey が PIN を要求するのを待っています",
+		"erased": "PIN の入力後、この KeepKey のデータが消去されました。",
+		"help": "ヘルプを表示",
+		"lastSeen": "前回の接続名：{{name}}",
+		"multiple": "複数の KeepKey が接続されています。",
+		"retries": "接続試行回数：{{count}}",
+		"lastVersion": "前回確認したバージョン: {{version}}",
+		"waitToReplug": "KeepKey の画面に取り外すよう表示されるまで、接続したままにしてください。",
+		"replugWhenAsked": "指示が表示されたらケーブルを抜き、ボタンを押さずに接続し直してください。"
 	}
 }

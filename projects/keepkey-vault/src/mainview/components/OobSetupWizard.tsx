@@ -138,6 +138,7 @@ const stepToVisibleId: Record<WizardStep, string | null> = {
 // ── Props ───────────────────────────────────────────────────────────────────
 
 interface OobSetupWizardProps {
+  statusCard?: React.ReactNode
   onComplete: () => void
   /** A new seed was just generated on the device: its balances are known to be zero. */
   onWalletCreated?: () => void
@@ -160,7 +161,7 @@ const confettiPieces = Array.from({ length: 50 }, (_, i) => ({
 
 // ── Main Wizard ─────────────────────────────────────────────────────────────
 
-export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, onSkipFirmware, onSetupInProgress, onWordCountChange }: OobSetupWizardProps) {
+export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalletCreated, onSkipFirmware, onSetupInProgress, onWordCountChange }: OobSetupWizardProps) {
   const uiText = useUiTranslation()
 
   const [step, setStep] = useState<WizardStep>('authenticity')
@@ -285,28 +286,11 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   const [customFwProgress, setCustomFwProgress] = useState<FirmwareProgress | null>(null)
   const [customFwAcknowledged, setCustomFwAcknowledged] = useState(false)
 
-  // Reboot phase: after BL/FW flash, wait for device to reconnect with fresh features.
-  // Bootloader flash: OLD bootloader doesn't auto-reboot → user must unplug.
-  // Firmware flash: NEW bootloader calls board_reset() → device auto-reboots.
+  // After either upload, the on-device prompt tells the user when to replug.
   const [rebootPhase, setRebootPhase] = useState<'idle' | 'bootloader-rebooting' | 'firmware-rebooting'>('idle')
   const isRebooting = rebootPhase !== 'idle'
   // Post-flash: firmware was just flashed, waiting for user to confirm on device
   const [firmwareJustFlashed, setFirmwareJustFlashed] = useState(false)
-  // Tracks elapsed time during reboot for progressive user messaging
-  const [rebootElapsedMs, setRebootElapsedMs] = useState(0)
-
-  // Tick reboot elapsed timer while waiting for device reconnection
-  useEffect(() => {
-    if (rebootPhase === 'idle') {
-      setRebootElapsedMs(0)
-      return
-    }
-    const timer = setInterval(() => {
-      setRebootElapsedMs(prev => prev + 1000)
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [rebootPhase])
-
   // "I have my recovery phrase" gate before any flash. An interrupted upload
   // wipes the seed, so an initialized device must not be flashed without it.
   const [backupConfirmed, setBackupConfirmed] = useState(false)
@@ -720,7 +704,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     if (step !== 'bootloader') return
     if (rebootPhase !== 'bootloader-rebooting') return
     // Wait until engine has re-paired and fetched real features
-    if (!deviceStatus.firmwareVersion) return
+    if (deviceStatus.updatePhase !== 'idle' || !deviceStatus.firmwareVersion) return
     // Ignore transitional states
     const s = deviceStatus.state
     if (s === 'disconnected' || s === 'connected_unpaired' || s === 'error') return
@@ -740,7 +724,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     } else {
       onComplete()
     }
-  }, [step, rebootPhase, deviceStatus.firmwareVersion, deviceStatus.state, needsBootloader, needsFirmware, needsInit, inBootloader, onComplete])
+  }, [step, rebootPhase, deviceStatus.updatePhase, deviceStatus.firmwareVersion, deviceStatus.state, needsBootloader, needsFirmware, needsInit, inBootloader, onComplete])
 
   // Backstop: the device entered updater mode while the wizard was already on a
   // wallet-setup step (post-flash reboot, manual BL entry, replug). Nothing else
@@ -851,7 +835,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   useEffect(() => {
     if (step !== 'firmware') return
     if (rebootPhase !== 'firmware-rebooting') return
-    if (!deviceStatus.firmwareVersion) return
+    if (deviceStatus.updatePhase !== 'idle' || !deviceStatus.firmwareVersion) return
     const s = deviceStatus.state
     if (s === 'disconnected' || s === 'connected_unpaired' || s === 'error') return
 
@@ -863,7 +847,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     // even when nothing happened to the seed. Always stop on the neutral
     // update-done card; the user clicks through from there.
     setStep('update-done')
-  }, [step, rebootPhase, deviceStatus.firmwareVersion, deviceStatus.state])
+  }, [step, rebootPhase, deviceStatus.updatePhase, deviceStatus.firmwareVersion, deviceStatus.state])
 
   // Post-flash auto-advance: after firmware was just flashed and device confirms
   // (user presses button on "unofficial firmware" screen), detect ready/needs_init
@@ -1222,6 +1206,13 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   const footerHasContent = showPrevious || showNext || !!stepDocsUrl[step]
     || (step === 'init-choose' && offerBitcoinOnly) || footerHasLabel
 
+  const postFlashInstructions = (
+    <Box role="status" w="100%" p={3} bg="kk.cardBg" borderRadius="md" borderWidth="1px" borderColor="kk.cardBgHover">
+      <Text fontWeight="600" fontSize="sm">{t('status.waitToReplug', { ns: 'nav', defaultValue: 'Keep your KeepKey connected until its screen asks you to unplug it.' })}</Text>
+      <Text mt="2" fontSize="sm">{t('status.replugWhenAsked', { ns: 'nav', defaultValue: 'When prompted, unplug it and plug it back in without holding the button.' })}</Text>
+    </Box>
+  )
+
   // ── Render ─────────────────────────────────────────────────────────────
 
   return (
@@ -1260,6 +1251,8 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
           </Text>
           <LanguagePicker />
         </Flex>
+
+        {statusCard}
 
         {/* ── Progress as text over a hairline; done steps carry a gold ✓ ── */}
         <Box px={{ base: 4, md: 6 }} pb={3}>
@@ -1605,52 +1598,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                   </>
                 )}
 
-                {/* Bootloader reboot: OLD bootloader doesn't auto-reboot — user must unplug */}
-                {rebootPhase === 'bootloader-rebooting' && (
-                  <VStack gap={2} w="100%">
-                    <Box w="100%" p={3} bg="yellow.900" borderRadius="md" borderWidth="2px" borderColor="yellow.500">
-                      <VStack gap={2} align="start">
-                        <HStack gap={2}>
-                          <FaExclamationTriangle color="var(--gold)" size={16} />
-                          <Text fontSize="sm" color="yellow.200" fontWeight="bold">
-                            {t('bootloader.followDeviceTitle', { defaultValue: 'Follow the instructions on your KeepKey' })}
-                          </Text>
-                        </HStack>
-                        {/* The upload ending is not the install ending: the KeepKey keeps
-                            installing on its own, then its screen asks for the unplug and
-                            replug. Desktop can't see that finish, so the device screen is the
-                            one instruction to follow; the warning is only about unplugging early. */}
-                        <Text fontSize="xs" color="yellow.300">
-                          {t('bootloader.followDeviceBody', { defaultValue: 'Your KeepKey finishes the update on its own, then its screen asks you to unplug it and plug it back in. Do that when it asks, not before: unplugging while it is still updating can leave it unusable.' })}
-                        </Text>
-                        <Text fontSize="xs" color="yellow.300">
-                          {t('bootloader.reconnectNoButton', { defaultValue: "When you plug it back in, don't hold the button: that puts it back into bootloader mode." })}
-                        </Text>
-                      </VStack>
-                    </Box>
-
-                    {rebootElapsedMs >= 90000 && (
-                      <Box w="100%" p={3} bg="rgba(233,196,106,0.12)" borderRadius="md" borderWidth="2px" borderColor="kk.gold">
-                        <VStack gap={1.5} align="start">
-                          <HStack gap={2}>
-                            <FaExclamationTriangle color="var(--teal-2)" size={14} />
-                            <Text fontSize="sm" fontWeight="bold" color="kk.gold">
-                              {t('firmware.manualReconnectTitle', { defaultValue: 'Device not reconnecting?' })}
-                            </Text>
-                          </HStack>
-                          <VStack align="start" gap={0.5} pl={5}>
-                            <Text fontSize="xs" color="kk.gold">{t('bootloader.manualReconnectIfAsked', { defaultValue: '1. If your KeepKey is asking to be reconnected, unplug it' })}</Text>
-                            <Text fontSize="xs" color="kk.gold">{t('firmware.manualReconnectStep2', { defaultValue: '2. Wait 5 seconds' })}</Text>
-                            <Text fontSize="xs" color="kk.gold">{t('firmware.manualReconnectStep3', { defaultValue: '3. Plug it back in' })}</Text>
-                          </VStack>
-                          <Text fontSize="2xs" color="kk.gold" pl={5}>
-                            {t('firmware.manualReconnectNote', { defaultValue: 'Setup will continue automatically when the device is detected.' })}
-                          </Text>
-                        </VStack>
-                      </Box>
-                    )}
-                  </VStack>
-                )}
+                {rebootPhase === 'bootloader-rebooting' && postFlashInstructions}
 
                 {updateState === 'updating' && (
                   <VStack gap={2} w="100%">
@@ -2260,40 +2208,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                   </VStack>
                 )}
 
-                {/* Firmware reboot: NEW bootloader calls board_reset() — device auto-reboots */}
-                {rebootPhase === 'firmware-rebooting' && (
-                  <VStack gap={2} w="100%">
-                    <Box w="100%" p={3} bg="rgba(233,196,106,0.12)" borderRadius="md" borderWidth="2px" borderColor="kk.gold">
-                      <VStack gap={2} align="center">
-                        <Spinner size="md" color="kk.gold" />
-                        <Text fontSize="sm" color="kk.gold" fontWeight="bold">
-                          {t('firmware.autoRebooting', { defaultValue: 'Your device is restarting...' })}
-                        </Text>
-                        <Text fontSize="xs" color="kk.gold">
-                          {t('firmware.autoRebootingDetail', { defaultValue: 'Your KeepKey will restart automatically with the new firmware. This usually takes a few seconds.' })}
-                        </Text>
-                      </VStack>
-                    </Box>
-
-                    {rebootElapsedMs >= 30000 && (
-                      <Box w="100%" p={3} bg="yellow.900" borderRadius="md" borderWidth="2px" borderColor="yellow.500">
-                        <VStack gap={1.5} align="start">
-                          <HStack gap={2}>
-                            <FaExclamationTriangle color="var(--gold)" size={14} />
-                            <Text fontSize="sm" fontWeight="bold" color="yellow.300">
-                              {t('firmware.manualReconnectTitle', { defaultValue: 'Taking longer than expected?' })}
-                            </Text>
-                          </HStack>
-                          <VStack align="start" gap={0.5} pl={5}>
-                            <Text fontSize="xs" color="yellow.200">{t('firmware.manualReconnectStep1', { defaultValue: '1. Unplug your KeepKey' })}</Text>
-                            <Text fontSize="xs" color="yellow.200">{t('firmware.manualReconnectStep2', { defaultValue: '2. Wait 5 seconds' })}</Text>
-                            <Text fontSize="xs" color="yellow.200">{t('firmware.manualReconnectStep3', { defaultValue: '3. Plug it back in' })}</Text>
-                          </VStack>
-                        </VStack>
-                      </Box>
-                    )}
-                  </VStack>
-                )}
+                {rebootPhase === 'firmware-rebooting' && postFlashInstructions}
 
                 {updateState === 'error' && (
                   <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">

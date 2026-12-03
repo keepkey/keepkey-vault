@@ -34,5 +34,21 @@
 	"reload": "重新加载",
 	"signingCancelled": "已在 KeepKey 上取消交易。",
 	"signingDeviceLost": "KeepKey 已停止响应。请拔下后重新插入，然后重启应用再试——固件更新后经常需要这样做。",
-	"signingReconnectHint": "仍然失败？请拔下 KeepKey 后重新连接，然后重启应用再试。"
+	"signingReconnectHint": "仍然失败？请拔下 KeepKey 后重新连接，然后重启应用再试。",
+	"supportReport": {
+		"title": "获取帮助",
+		"happening": "发生了什么？",
+		"state": "设备状态",
+		"words": "分享前请删除恢复词。",
+		"tag": "包含可关联我的支持请求的标识符",
+		"label": "包含我的 KeepKey 名称",
+		"privacy": "诊断信息不包含恢复词、PIN、密码短语、密钥、地址、余额、交易、已配对的应用或原始日志。请在分享前检查备注。",
+		"preview": "报告预览",
+		"copy": "复制报告",
+		"save": "保存到下载文件夹",
+		"open": "携带报告打开支持页面",
+		"usb": "运行 USB 检查",
+		"saved": "已保存到下载文件夹",
+		"error": "操作失败。请重试。"
+	}
 }

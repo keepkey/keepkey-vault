@@ -384,7 +384,7 @@ describe('wiring', () => {
   })
 
   test('nothing else talks to the device during a wipe: PIN prompt, syncState, USB attach', () => {
-    const promptPin = engine.slice(engine.indexOf('  async promptPin() {'), engine.indexOf('const promise = requestUnlock('))
+    const promptPin = engine.slice(engine.indexOf('  async promptPin('), engine.indexOf('const promise = requestUnlock('))
     expect(promptPin).toContain('this.wipeInProgress')
     const sync = engine.slice(engine.indexOf('  async syncState() {'), engine.indexOf('this.syncing = true'))
     expect(sync).toContain('this.wipeInProgress')
@@ -425,7 +425,8 @@ describe('wiring', () => {
   test("the PIN pad is live only while the device asks for the PIN, not during its countdown (hardware test 2026-10-24)", () => {
     const listener = engine.slice(engine.indexOf('transport.on(String(Messages.MessageType.MESSAGETYPE_PINMATRIXREQUEST)'), engine.indexOf("this.emit('pin-request'") + 40)
     expect(listener).toContain('this.setPinPromptOpen(true)')
-    const failures = engine.slice(engine.indexOf('transport.on(core.Events.FAILURE'), engine.indexOf('transport.on(core.Events.FAILURE') + 500)
+    const failureStart = engine.indexOf('transport.on(core.Events.FAILURE')
+    const failures = engine.slice(failureStart, engine.indexOf('transport.on(', failureStart + 1))
     expect(failures).toContain('this.setPinPromptOpen(false)')
     const sendPin = engine.slice(engine.indexOf('  async sendPin(pin: string) {'), engine.indexOf('  async sendPin(pin: string) {') + 600)
     expect(sendPin).toContain('this.setPinPromptOpen(false)')

@@ -16,9 +16,16 @@
 		"wiping": "Wissen...",
 		"incorrectPin": "Onjuiste PIN",
 		"tryAgainDescription": "Controleer het scherm van uw KeepKey en probeer het opnieuw",
-		"stopWhileWaiting": "Je KeepKey telt nog af. Als je nu stopt, moet je bij de volgende poging misschien weer de hele tijd wachten.",
+		"stopWhileWaiting": "Als je KeepKey een wachttijd toont, laat hem dan aangesloten. Met Ontgrendelen kun je doorgaan.",
 		"keepWaiting": "Blijven wachten",
-		"stopAnyway": "Toch stoppen"
+		"stopAnyway": "Toch stoppen",
+		"waitingForDevice": "Laat je KeepKey aangesloten tot het PIN-raster verschijnt.",
+		"waitKnownFailures": "Desktop heeft op deze KeepKey {{number}} onjuiste PIN-invoeren waargenomen.",
+		"waitDoubled": "De volgende wachttijd voor de PIN is twee keer zo lang.",
+		"waitRequester": "Een gekoppelde app heeft gevraagd om te ontgrendelen.",
+		"waitElapsed": "Al {{seconds}} s gewacht",
+		"waitTotal": "Wachttijd op je KeepKey (seconden)",
+		"waitRemaining": "Nog ongeveer {{seconds}} s"
 	},
 	"passphrase": {
 		"title": "Voer wachtwoordzin in",

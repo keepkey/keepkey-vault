@@ -264,6 +264,8 @@ import { EngineController, withTimeout } from "./engine-controller"
 import { gateDeviceRpc } from "./device-rpc"
 import { backgroundDeviceRead, deviceOperationContext } from './device-operation'
 import { restRequest } from "./device-gate"
+import { buildSupportReport, formatSupportReport, SupportUsbChecks } from './support-report'
+import { supportReportSchema } from '../shared/support-report-schema'
 import { runUsbDiagnostic as runUsbDiagnosticProbe } from "./windows-usb-probe"
 import { startRestApi, clearFeaturesCache, setUiActive, uiHeartbeat, type RestApiCallbacks } from "./rest-api"
 import { desktopRestStartDeps, startRestApiOrReport } from "./rest-api-startup"
@@ -1082,6 +1084,7 @@ const perf = (label: string) => console.log(`[PERF] +${Date.now() - BOOT_START}m
 
 // ── Engine Controller (constructors are lightweight — no I/O) ────────
 const engine = new EngineController()
+const supportUsbChecks = new SupportUsbChecks()
 setClearSignAuditGate(() => engine.isEmulator && !offlineMode && !engine.isPassphraseWallet)
 // The emulator library trusts only the alpha root: no certified descriptions,
 // unless it was started with a ClearSign TEST root (QA against the stock 7.16
@@ -11802,6 +11805,24 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 
 			// ── Utility ──────────────────────────────────────────────
+			getSupportReport: async ({deviceView, appPhase, ...options}) => {
+				const [version, channel] = await Promise.all([Updater.localInfo.version(), Updater.localInfo.channel()])
+				return buildSupportReport({
+					app: {version,channel,platform:process.platform,release:os.release(),arch:os.arch(),offline:offlineMode,
+						apiBridge:restApiEnabled,customServer:getPioneerApiBase() !== DEFAULT_API_BASE},
+					state:engine.getDeviceState(),diagnostics:engine.getSupportDiagnostics(),usbCheck:supportUsbChecks.get(engine.supportConnectionEpoch),deviceView,appPhase,
+				}, options)
+			},
+			saveSupportReport: async ({json}) => {
+				const report = supportReportSchema.parse(json)
+				const dir = path.join(os.homedir(), 'Downloads')
+				await fs.promises.mkdir(dir, {recursive:true})
+				const file = path.join(dir, 'keepkey-support-'+randomUUID()+'.txt')
+				await fs.promises.writeFile(file, formatSupportReport(report), {flag:'wx',mode:0o600})
+				if (process.platform === 'darwin') Bun.spawn(['open','-R',file])
+				else if (process.platform === 'win32') Bun.spawn(['explorer','/select,'+file])
+				else Bun.spawn(['xdg-open',dir])
+			},
 			openUrl: async (params) => {
 				try {
 					const parsed = new URL(params.url)
@@ -11890,7 +11911,7 @@ udevadm trigger --subsystem-match=usb --attr-match=idVendor=2b24 || udevadm trig
 			// text) for the device-not-detected wizard. Never throws.
 			runUsbDiagnostic: async () => {
 				const version = await Updater.localInfo.version().catch(() => 'unknown')
-				return runUsbDiagnosticProbe(version)
+				return supportUsbChecks.run(() => runUsbDiagnosticProbe(version), () => engine.supportConnectionEpoch)
 			},
 
 			// ── App Updates ──────────────────────────────────────────

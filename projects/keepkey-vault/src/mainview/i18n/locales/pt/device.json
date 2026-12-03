@@ -16,14 +16,20 @@
 		"wiping": "Limpando...",
 		"incorrectPin": "PIN incorreto",
 		"tryAgainDescription": "Verifique a tela da sua KeepKey e tente novamente",
-		"waitingForDevice": "Aguardando sua KeepKey. Depois de PINs incorretos, ela faz você esperar antes de pedir novamente; o teclado é ativado quando isso acontecer.",
+		"waitingForDevice": "Mantenha seu KeepKey conectado até a grade do PIN aparecer.",
 		"setupStep": "Etapa {{step}} de 2",
 		"howPinWorks": "Como funciona a digitação do PIN",
 		"wipeConfirmOnDevice": "Pressione e segure o botão da sua KeepKey para confirmar a limpeza.",
 		"wipeFailed": "Falha na limpeza: {{error}}. Desconecte e reconecte sua KeepKey e tente novamente.",
-		"stopWhileWaiting": "Sua KeepKey ainda está em contagem regressiva. Se você parar agora, a próxima tentativa pode fazer você esperar todo o tempo de novo.",
+		"stopWhileWaiting": "Se o KeepKey mostrar um tempo de espera, deixe-o conectado. Você pode continuar com Desbloquear.",
 		"keepWaiting": "Continuar esperando",
-		"stopAnyway": "Parar mesmo assim"
+		"stopAnyway": "Parar mesmo assim",
+		"waitKnownFailures": "O Desktop detectou {{number}} entradas de PIN incorretas neste KeepKey.",
+		"waitDoubled": "A próxima espera pelo PIN dura o dobro.",
+		"waitRequester": "Um aplicativo pareado solicitou o desbloqueio.",
+		"waitElapsed": "Tempo de espera decorrido: {{seconds}} s",
+		"waitTotal": "Tempo de espera exibido no KeepKey (segundos)",
+		"waitRemaining": "Restam cerca de {{seconds}} s"
 	},
 	"passphrase": {
 		"title": "Inserir frase-senha",

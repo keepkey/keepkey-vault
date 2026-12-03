@@ -13,7 +13,7 @@ const KEEP = new Set(['onClick', 'onChange', 'checked', 'disabled', 'type', 'chi
 const element = (tag: string) => ({ as, ...props }: any) =>
   React.createElement(typeof as === 'string' ? as : tag, Object.fromEntries(Object.entries(props).filter(([k]) => KEEP.has(k))))
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), VStack: element('div'), Text: element('span'), Button: element('button') }))
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: any) => o?.error ? `${key}: ${o.error}` : key }) }))
+mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: any) => o?.error ? `${key}: ${o.error}` : o?.seconds !== undefined ? `${key} ${o.seconds}` : key }) }))
 mock.module('../src/mainview/i18n/ui', () => ({ useUiTranslation: () => (text: string) => text }))
 mock.module('../src/mainview/lib/rpc', () => ({ rpcRequest: async () => ({}), onRpcMessage: () => () => {} }))
 mock.module('../src/mainview/components/DocsLink', () => ({ DocsLink: () => null }))
@@ -54,4 +54,32 @@ describe('PIN window: a wipe scheduled for the replug', () => {
     expect(view.text()).not.toContain('replugToWipe')
     await view.unmount()
   })
+})
+
+test('the wait explains only observed failures and estimates from the total printed on the device', async () => {
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  const started = Date.now() - 8_000
+  const render = async (n?: number, retryAfterWrongPin = false) => act(async () => root.render(
+    <PinEntry deviceAsking={false} onSubmit={() => {}} onCancel={() => {}}
+      waitInfo={{ desktopPinFailures: n, retryAfterWrongPin, unlockRequestedAt: started, unlockRequester: 'paired-app' }} />))
+  try {
+    await render()
+    expect(container.textContent).not.toContain('pin.enterPin')
+    expect(container.textContent).toContain('status.waitForPin')
+    expect(container.textContent).toContain('pin.waitingForDevice')
+    expect(container.textContent).toContain('pin.waitRequester')
+    expect(container.textContent).not.toContain('pin.waitKnownFailures')
+    await render(2); expect(container.textContent).not.toContain('pin.waitKnownFailures')
+    await render(3); expect(container.textContent).toContain('pin.waitKnownFailures')
+    await render(4, true); expect(container.textContent).toContain('pin.waitDoubled')
+    const input = container.querySelector('input[type="number"]') as HTMLInputElement
+    expect(input).toBeTruthy()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, '32')
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    expect(container.textContent).toMatch(/pin.waitRemaining 2[34]/)
+  } finally { await act(async () => root.unmount()); container.remove() }
 })

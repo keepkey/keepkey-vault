@@ -5,12 +5,12 @@ import type { BootloaderView } from "../../shared/app-phase"
 import type { DeviceStateInfo } from "../../shared/types"
 
 type Device = Pick<DeviceStateInfo, "updatePhase" | "installedFirmwareVersion" | "installedBitcoinOnly" | "firmwareHash"
-	| "firmwareRelease" | "needsFirmwareUpdate" | "bootloaderVersion" | "bootloaderVerified">
+	| "firmwareVerified" | "firmwareRelease" | "needsFirmwareUpdate" | "bootloaderVersion" | "bootloaderVerified">
 
 /** A KeepKey in bootloader mode: what is on it and what to do. Calm: a custom or
  * developer build is the owner's choice, and replugging always keeps it. Installing
  * official firmware goes through setup, which asks to acknowledge any wipe. */
-export function BootloaderModeView({ view, device, onInstall }: { view: BootloaderView; device: Device; onInstall: () => void }) {
+export function BootloaderModeView({ view, device, onInstall, embedded = false }: { embedded?: boolean; view: BootloaderView; device: Device; onInstall: () => void }) {
 	const { t } = useTranslation()
 	// Facts describe the firmware as last read; a flash in progress replaces it.
 	const live = device.updatePhase === "idle"
@@ -25,7 +25,7 @@ export function BootloaderModeView({ view, device, onInstall }: { view: Bootload
 	const keepFirst = !device.needsFirmwareUpdate
 	// The release table starts at 6.0.0: factory and older official firmware
 	// is not in it either, so an older unrecognised build is only "can't confirm".
-	const unconfirmed = view === "unrecognised" && !keepFirst
+	const unconfirmed = view === "unrecognised" && (!keepFirst || (embedded && device.firmwareVerified === undefined))
 
 	const title = view === "official" || view === "in-house"
 		? t("bootloaderMode.title", { ns: "nav", defaultValue: "Your KeepKey is in update mode" })
@@ -64,12 +64,12 @@ export function BootloaderModeView({ view, device, onInstall }: { view: Bootload
 	)
 
 	return (
-		<Box role="dialog" aria-label={title} mx="auto" mb="6" maxW="460px" w="90%" px="6" py="5"
-			bg="linear-gradient(180deg, var(--ink-2), var(--ink-1))" border="1px solid var(--line-2)" borderRadius="var(--r-lg)" boxShadow="var(--shadow-2)">
+		<Box role={embedded ? undefined : "dialog"} aria-label={title} mx="auto" mb={embedded ? 0 : "6"} maxW={embedded ? undefined : "460px"} w={embedded ? "100%" : "90%"} px={embedded ? 0 : "6"} py={embedded ? 0 : "5"}
+			bg={embedded ? undefined : "linear-gradient(180deg, var(--ink-2), var(--ink-1))"} border={embedded ? undefined : "1px solid var(--line-2)"} borderRadius="var(--r-lg)" boxShadow={embedded ? undefined : "var(--shadow-2)"}>
 			<Text fontSize="16px" fontWeight="600" color="var(--text-0)">{title}</Text>
 			{body && <Text mt="2" fontSize="14px" lineHeight="1.55" color="var(--text-1)">{body}</Text>}
 
-			{live && (
+			{live && !embedded && (
 				<Box mt="3" fontSize="12px" fontFamily="mono" color="var(--text-2)">
 					{view !== "no-firmware" && (
 						<Flex gap="2" align="center" wrap="wrap">

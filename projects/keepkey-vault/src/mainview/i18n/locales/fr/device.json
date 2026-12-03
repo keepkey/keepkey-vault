@@ -16,9 +16,16 @@
 		"wiping": "Effacement...",
 		"incorrectPin": "PIN incorrect",
 		"tryAgainDescription": "Vérifiez l'écran de votre KeepKey et réessayez",
-		"stopWhileWaiting": "Votre KeepKey compte encore à rebours. Si vous arrêtez maintenant, le prochain essai pourra vous faire attendre tout le délai à nouveau.",
+		"stopWhileWaiting": "Si votre KeepKey affiche un délai, laissez-le branché. Vous pouvez reprendre avec Déverrouiller.",
 		"keepWaiting": "Continuer d'attendre",
-		"stopAnyway": "Arrêter quand même"
+		"stopAnyway": "Arrêter quand même",
+		"waitingForDevice": "Laissez votre KeepKey branché en attendant que la grille du code PIN apparaisse.",
+		"waitKnownFailures": "Desktop a constaté {{number}} saisies de code PIN incorrectes sur ce KeepKey.",
+		"waitDoubled": "Le prochain délai avant la saisie du code PIN est deux fois plus long.",
+		"waitRequester": "Une application associée a demandé le déverrouillage.",
+		"waitElapsed": "Attente écoulée : {{seconds}} s",
+		"waitTotal": "Délai affiché sur votre KeepKey (secondes)",
+		"waitRemaining": "Il reste environ {{seconds}} s"
 	},
 	"passphrase": {
 		"title": "Entrer la phrase secrète",

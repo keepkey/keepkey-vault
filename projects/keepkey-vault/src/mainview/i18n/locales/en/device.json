@@ -1,6 +1,6 @@
 {
 	"pin": {
-		"waitingForDevice": "Waiting for your KeepKey. After wrong PINs it makes you wait before it asks again; the keypad turns on when it does.",
+		"waitingForDevice": "Keep your KeepKey plugged in while you wait for its PIN grid.",
 		"enterPin": "Enter PIN",
 		"createPin": "Create a NEW PIN",
 		"confirmPin": "Enter the SAME PIN again",
@@ -21,9 +21,15 @@
 		"wipeFailed": "Wipe failed: {{error}}. Unplug and reconnect your KeepKey, then try again.",
 		"incorrectPin": "Incorrect PIN",
 		"tryAgainDescription": "Check your KeepKey screen and try again",
-		"stopWhileWaiting": "Your KeepKey is still counting down. If you stop now, the next try may make you wait the whole time again.",
+		"stopWhileWaiting": "If your KeepKey shows a wait, leave it plugged in. You can resume this request with Unlock.",
 		"keepWaiting": "Keep waiting",
-		"stopAnyway": "Stop anyway"
+		"stopAnyway": "Stop anyway",
+		"waitKnownFailures": "Desktop observed {{number}} incorrect PIN entries on this KeepKey.",
+		"waitDoubled": "The next PIN wait is twice as long.",
+		"waitRequester": "A paired app requested this unlock.",
+		"waitElapsed": "Waiting {{seconds}} s",
+		"waitTotal": "Wait time shown on your KeepKey (seconds)",
+		"waitRemaining": "Approximately {{seconds}} s remaining"
 	},
 	"passphrase": {
 		"title": "Enter Passphrase",

@@ -53,5 +53,17 @@
 		"installWipe": "Cài firmware chính thức đè lên có thể xóa ví trên KeepKey này. Bạn sẽ xác nhận trước khi bất cứ thứ gì bị xóa.",
 		"keep": "Để giữ firmware này: {{replug}}",
 		"keepSecondary": "Hoặc giữ firmware này: {{replug}}"
+	},
+	"status": {
+		"elapsed": "Đã chờ {{seconds}} giây",
+		"waitForPin": "Đang chờ KeepKey yêu cầu mã PIN",
+		"erased": "Dữ liệu trên KeepKey này đã bị xóa sau khi nhập mã PIN.",
+		"help": "Nhận trợ giúp",
+		"lastSeen": "Tên khi kết nối lần cuối: {{name}}",
+		"multiple": "Có nhiều KeepKey đang kết nối.",
+		"retries": "Số lần thử kết nối: {{count}}",
+		"lastVersion": "Phiên bản đã thấy gần nhất: {{version}}",
+		"waitToReplug": "Giữ KeepKey kết nối cho đến khi màn hình thiết bị yêu cầu rút cáp.",
+		"replugWhenAsked": "Khi được nhắc, hãy rút cáp rồi cắm lại mà không giữ nút."
 	}
 }

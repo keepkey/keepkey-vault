@@ -53,5 +53,17 @@
 		"installWipe": "Offizielle Firmware darüber zu installieren kann die Wallet auf diesem KeepKey löschen. Sie bestätigen, bevor etwas gelöscht wird.",
 		"keep": "Um diese Firmware zu behalten: {{replug}}",
 		"keepSecondary": "Oder diese Firmware behalten: {{replug}}"
+	},
+	"status": {
+		"elapsed": "Wartezeit: {{seconds}} s",
+		"waitForPin": "Warten, bis dein KeepKey die PIN anfordert",
+		"erased": "Dieser KeepKey wurde nach der PIN-Eingabe gelöscht.",
+		"help": "Hilfe erhalten",
+		"lastSeen": "Zuletzt verbunden als {{name}}",
+		"multiple": "Mehrere KeepKeys sind angeschlossen.",
+		"retries": "Verbindungsversuche: {{count}}",
+		"lastVersion": "Zuletzt gesehen: {{version}}",
+		"waitToReplug": "Lass deinen KeepKey angeschlossen, bis du auf dem Display zum Trennen aufgefordert wirst.",
+		"replugWhenAsked": "Ziehe dann das Kabel ab und stecke es wieder ein, ohne die Taste gedrückt zu halten."
 	}
 }

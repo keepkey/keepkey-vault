@@ -16,9 +16,16 @@
 		"wiping": "Borrando...",
 		"incorrectPin": "PIN incorrecto",
 		"tryAgainDescription": "Revisa la pantalla de tu KeepKey e inténtalo de nuevo",
-		"stopWhileWaiting": "Tu KeepKey sigue en la cuenta atrás. Si te detienes ahora, el próximo intento puede hacerte esperar todo el tiempo otra vez.",
+		"stopWhileWaiting": "Si tu KeepKey indica que debes esperar, déjalo conectado. Puedes continuar con Desbloquear.",
 		"keepWaiting": "Seguir esperando",
-		"stopAnyway": "Detener de todos modos"
+		"stopAnyway": "Detener de todos modos",
+		"waitingForDevice": "Mantén conectado tu KeepKey hasta que aparezca la cuadrícula del PIN.",
+		"waitKnownFailures": "Desktop ha observado {{number}} intentos de PIN incorrectos en este KeepKey.",
+		"waitDoubled": "La siguiente espera del PIN dura el doble.",
+		"waitRequester": "Una aplicación vinculada ha solicitado el desbloqueo.",
+		"waitElapsed": "Tiempo de espera transcurrido: {{seconds}} s",
+		"waitTotal": "Tiempo de espera indicado en tu KeepKey (segundos)",
+		"waitRemaining": "Quedan unos {{seconds}} s"
 	},
 	"passphrase": {
 		"title": "Ingresar contraseña",
