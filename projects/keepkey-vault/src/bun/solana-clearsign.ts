@@ -23,11 +23,12 @@
  */
 
 import bs58 from 'bs58'
-import { parseSolanaTx, solanaMessageSlice, parseSolanaMessage, type ParsedSolanaMessage } from './solana-tx'
+import { parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice, parseSolanaMessage, type ParsedSolanaMessage } from './solana-tx'
 import type { AltAccountFetcher } from './solana-alt'
 import { resolveAlts } from './solana-alt'
 import { buildExpandedAccounts, decodeInstruction } from './solana-instruction-decoder'
 import { JUPITER_V6 } from './solana-jupiter'
+import { solanaNetworkFeeLamports } from './txbuilder/solana'
 import type { SolanaTxDecodedInfo, SolanaTxDecodedInstruction } from '../shared/types'
 
 // ponytail: Stake/Vote programs omitted — add if a dApp flow ever touches them.
@@ -82,9 +83,6 @@ async function resolveTokenAccounts(
 }
 
 const COMPUTE_BUDGET_PROGRAM = 'ComputeBudget111111111111111111111111111111'
-/** Lamports per signature. A network parameter, so the fee is "up to", not
- *  "exactly" — but it has been this value for the whole life of the chain. */
-const LAMPORTS_PER_SIGNATURE = 5_000n
 /** Compute units a transaction is scheduled for when it sets no limit. */
 const DEFAULT_COMPUTE_UNIT_LIMIT = 1_400_000n
 
@@ -95,6 +93,8 @@ const DEFAULT_COMPUTE_UNIT_LIMIT = 1_400_000n
  * Read from the bytes being signed — never from a caller-supplied estimate.
  */
 function maxNetworkFeeLamports(message: ParsedSolanaMessage, expanded: string[]): bigint {
+  const signatures = message.header.numRequiredSignatures
+  if (message.config) return solanaNetworkFeeLamports(signatures, message.config.priorityFeeLamports)
   let price = 0n
   let limit: bigint | undefined
   for (const ix of message.instructions) {
@@ -104,7 +104,7 @@ function maxNetworkFeeLamports(message: ParsedSolanaMessage, expanded: string[])
     else if (data.length === 5 && data[0] === 2) limit = BigInt(data.readUInt32LE(1))
   }
   const priority = (price * (limit ?? DEFAULT_COMPUTE_UNIT_LIMIT) + 999_999n) / 1_000_000n
-  return BigInt(message.header.numRequiredSignatures) * LAMPORTS_PER_SIGNATURE + priority
+  return solanaNetworkFeeLamports(signatures, priority)
 }
 
 export async function buildSolanaDecodedInfo(
@@ -138,6 +138,7 @@ export async function buildSolanaDecodedInfo(
 
   const instructions: SolanaTxDecodedInstruction[] = parsedMsg.instructions.map((ix) => {
     const d = decodeInstruction({
+      version: parsedMsg.version,
       programIdIndex: ix.programIdIndex,
       accountIndices: ix.accountIndices,
       data: ix.data,
@@ -171,6 +172,8 @@ export async function buildSolanaDecodedInfo(
 
   return {
     version: parsedMsg.version,
+    deviceMessageSizeError: solanaDeviceMessageSizeError(messageBytes.length),
+    ...(parsedMsg.config ? { config: { ...parsedMsg.config, priorityFeeLamports: parsedMsg.config.priorityFeeLamports.toString() } } : {}),
     staticAccountCount: parsedMsg.staticAccounts.length,
     instructions,
     altPubkeys,

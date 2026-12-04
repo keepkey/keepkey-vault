@@ -1,0 +1,324 @@
+import { describe, expect, test } from 'bun:test'
+import { generateKeyPairSync, sign, verify } from 'node:crypto'
+import bs58 from 'bs58'
+import vectors from './fixtures/solana/v1-mainnet.json'
+import blackjack from './fixtures/solana/soltoshidice-blackjack-join.json'
+import { response as envelope } from './fixtures/solana/soltoshidice-join-certified-envelope.json'
+import { parseSolanaTx, parseSolanaMessage, solanaMessageSlice } from '../src/bun/solana-tx'
+import { signSolanaWireTransaction, validateSolanaV1SigningRequest } from '../src/bun/solana-signing'
+import { resolveCanonicalLutAccounts } from '../src/bun/solana-lut-resolver'
+import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from '../src/bun/solana-alt'
+import { buildSolanaDecodedInfo } from '../src/bun/solana-clearsign'
+import { signTx } from '../src/bun/txbuilder'
+import { solanaTransferFeeLamports } from '../src/bun/txbuilder/solana'
+import { CHAINS } from '../src/shared/chains'
+import { buildSolanaMessageDecodedInfo } from '../src/bun/solana-message-preview'
+import { applySolanaSigningGates, requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode, solanaSigningVerdict } from '../src/bun/solana-consent'
+import { certifiedSolanaProofApplies, prepareExternalSolanaProof } from '../src/bun/solana-certified-registry'
+import { normalizeSolanaSimulation } from '../src/bun/solana-effects'
+import { SOLANA_MAINNET_CAIP2 } from '../src/bun/solana-x402'
+import { SolanaSignRequest } from '../src/bun/schemas'
+import { assessSigningRisk } from '../src/shared/clearsign-risk'
+import type { SigningRequestInfo } from '../src/shared/types'
+
+// Unmodified messages from solana-replay-20261203/sample.txt. The capture
+// removed the signature tail. Each fixture retains its source and shortsig.
+const sample = (name: keyof typeof vectors) => Buffer.from(vectors[name].messageHex, 'hex')
+const solanaPath = [0x8000002c, 0x800001f5, 0x80000000, 0x80000000]
+const wire = (message: Buffer) => Buffer.concat([message, Buffer.alloc(message[1] * 64)])
+const decode = (message: Buffer) => buildSolanaDecodedInfo(
+  wire(message).toString('base64'), createRpcAltFetcher(DEFAULT_SOLANA_RPC_ENDPOINT),
+)
+
+describe('SIMD-0385 mainnet messages', () => {
+  for (const name of Object.keys(vectors) as Array<keyof typeof vectors>) {
+    test(name, () => {
+      const bytes = sample(name), full = wire(bytes)
+      const tx = parseSolanaTx(full)
+      expect(tx).toMatchObject({ sigStart: bytes.length, messageStart: 0, sigCount: bytes[1], isVersioned: true })
+      expect(solanaMessageSlice(full, tx)).toEqual(bytes)
+      const message = parseSolanaMessage(bytes)
+      expect(message.version).toBe('v1')
+      expect(message.recentBlockhash).toEqual(bytes.subarray(8, 40))
+      expect(message.staticAccounts[0]).toEqual(bytes.subarray(42, 74))
+      expect(message.altEntries).toEqual([])
+      expect(message.instructions.length).toBe(bytes[40])
+    })
+  }
+
+  test('System transfer, fee and limits come from the signed bytes', async () => {
+    const bytes = sample('transfer')
+    expect(parseSolanaMessage(bytes).config).toMatchObject({
+      mask: 12, priorityFeeLamports: 0n, computeUnitLimit: 150, loadedAccountsDataSizeLimit: 32768, heapSize: 32768,
+    })
+    const decoded = await decode(bytes)
+    expect(decoded.config).toMatchObject({ priorityFeeLamports: '0', computeUnitLimit: 150 })
+    expect(decoded.maxNetworkFeeLamports).toBe('5000')
+    expect(decoded.instructions[0]).toMatchObject({ instructionName: 'transfer', args: [{ value: '1000' }] })
+    const withPriorityFee = sample('unknown')
+    expect((await decode(withPriorityFee)).maxNetworkFeeLamports).toBe('5101')
+    expect(solanaTransferFeeLamports(wire(withPriorityFee).toString('base64'))).toBe(5101n)
+    expect(solanaTransferFeeLamports(wire(sample('twoSigner')).toString('base64'))).toBe(
+      10000n + parseSolanaMessage(sample('twoSigner')).config!.priorityFeeLamports,
+    )
+  })
+
+  test('preview distinguishes the message from the transaction that contains it', () => {
+    const bytes = sample('twoSigner')
+    const preview = (data: Buffer) => buildSolanaMessageDecodedInfo(data.toString('hex'), { encoding: 'hex' })
+    expect(preview(bytes).classification).toBe('solana-transaction-message')
+    expect(preview(wire(bytes)).classification).toBe('solana-transaction')
+  })
+
+  test('reads a full u64, explicit heap size, and words for higher mask bits in order', () => {
+    const bytes = sample('empty')
+    bytes.writeUInt32LE(0x8000001f, 4)
+    bytes.writeBigUInt64LE(0xffffffffffffffffn, 74)
+    const words = Buffer.alloc(8)
+    words.writeUInt32LE(65536)
+    words.writeUInt32LE(1001, 4)
+    expect(parseSolanaMessage(Buffer.concat([bytes, words])).config).toMatchObject({
+      priorityFeeLamports: 0xffffffffffffffffn, heapSize: 65536, additionalValues: { 31: 1001 },
+    })
+  })
+})
+
+describe('invalid v1 transactions', () => {
+  for (const [name, offset, value, error] of [
+    ['zero signatures', 1, 0, /signature count/],
+    ['13 signatures', 1, 13, /signature count/],
+    ['readonly payer', 2, 1, /readonly signer/],
+    ['too many readonly unsigned', 3, 3, /address count/],
+    ['low fee bit only', 4, 1, /both fee bits/],
+    ['high fee bit only', 4, 2, /both fee bits/],
+    ['65 instructions', 40, 65, /instruction count/],
+    ['65 addresses', 41, 65, /address count/],
+    ['program index', 146, 3, /index out of range/],
+    ['account index', 150, 3, /index out of range/],
+  ] as const) {
+    test(name, () => {
+      const tx = wire(sample('transfer'))
+      tx[offset] = value
+      expect(() => parseSolanaTx(tx)).toThrow(error)
+    })
+  }
+
+  test('explicit heap sizes must fit the protocol range and alignment', () => {
+    for (const heapSize of [31744, 32769, 263168]) {
+      const bytes = sample('empty')
+      bytes.writeUInt32LE(31, 4)
+      const heap = Buffer.alloc(4)
+      heap.writeUInt32LE(heapSize)
+      expect(() => parseSolanaTx(wire(Buffer.concat([bytes, heap])))).toThrow(/heap size/)
+    }
+  })
+
+  test('duplicate addresses', () => {
+    const tx = wire(sample('transfer'))
+    tx.copy(tx, 74, 42, 74)
+    expect(() => parseSolanaTx(tx)).toThrow(/Duplicate/)
+  })
+
+  test('every truncated prefix of a transfer is rejected', () => {
+    const tx = wire(sample('transfer'))
+    for (let n = 1; n < tx.length; n++) expect(() => parseSolanaTx(tx.subarray(0, n))).toThrow(/Truncated/)
+  })
+
+  test('trailing bytes and oversized network packets', () => {
+    const tx = wire(sample('transfer'))
+    expect(() => parseSolanaTx(Buffer.concat([tx, Buffer.alloc(1)]))).toThrow(/Trailing/)
+    expect(() => parseSolanaTx(Buffer.concat([tx, Buffer.alloc(4097 - tx.length)]))).toThrow(/4096/)
+  })
+
+  test('a signature-count prefix cannot wrap a v1 message', () => {
+    const bytes = sample('transfer')
+    expect(() => parseSolanaTx(Buffer.concat([Buffer.from([1]), Buffer.alloc(64), bytes]))).toThrow(/must follow/)
+  })
+})
+
+function signer() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const address = Buffer.from(publicKey.export({ format: 'jwk' }).x!, 'base64url')
+  return {
+    publicKey, address,
+    signMessage: (bytes: Buffer) => sign(null, bytes, privateKey),
+    signRequest: async ({ rawTx }: { rawTx: string }) => ({ signature: sign(null, Buffer.from(rawTx, 'base64'), privateKey) }),
+    addressForTestKey: async () => bs58.encode(address),
+  }
+}
+
+test('a second signer signs the exact v1 message and preserves the existing first signature', async () => {
+  const bytes = sample('twoSigner'), payer = signer(), cosigner = signer()
+  payer.address.copy(bytes, 42)
+  cosigner.address.copy(bytes, 74)
+  const full = wire(bytes), firstSignature = payer.signMessage(bytes)
+  firstSignature.copy(full, bytes.length)
+  const result = await signSolanaWireTransaction(
+    { rawTx: full, addressNList: solanaPath },
+    cosigner.signRequest, cosigner.addressForTestKey,
+  )
+  const signed = Buffer.from(result.serializedTx, 'base64')
+  expect(signed.subarray(0, bytes.length + 64)).toEqual(full.subarray(0, bytes.length + 64))
+  expect(signed.length).toBe(full.length)
+  expect(signed.subarray(bytes.length + 64)).toEqual(result.signature)
+  expect(verify(null, bytes, payer.publicKey, signed.subarray(bytes.length, bytes.length + 64))).toBe(true)
+  expect(verify(null, bytes, cosigner.publicKey, signed.subarray(bytes.length + 64))).toBe(true)
+})
+
+test('2048-byte device limit applies to the message independently of the tail', async () => {
+  const key = signer()
+  function sizedRequest(length: number) {
+    const bytes = sample('unknown')
+    key.address.copy(bytes, 42)
+    // This capture has one 32-byte instruction payload. Extend its data.
+    const header = 42 + 3 * 32 + 16
+    bytes.writeUInt16LE(32 + length - bytes.length, header + 2)
+    const full = wire(Buffer.concat([bytes, Buffer.alloc(length - bytes.length)]))
+    return { rawTx: full, addressNList: solanaPath }
+  }
+  const atLimit = await signSolanaWireTransaction(sizedRequest(2048), key.signRequest, key.addressForTestKey)
+  expect(atLimit.signature).toHaveLength(64)
+  const tooLarge = /too large for the KeepKey.*2049.*2048/
+  const oversized = sizedRequest(2049)
+  await expect(signSolanaWireTransaction(oversized, key.signRequest, key.addressForTestKey)).rejects.toThrow(tooLarge)
+  // The dispatcher can report the exact size even with no wallet connected.
+  await expect(signTx(undefined, CHAINS.find(chain => chain.id === 'solana')!, oversized)).rejects.toThrow(tooLarge)
+})
+
+test('decode and approval predict review at 2048 bytes and refuse at 2049 bytes', async () => {
+  const transfer = sample('transfer')
+  const memoProgramIndex = transfer[41]
+  const memoProgram = bs58.decode('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
+  const configStart = 42 + memoProgramIndex * 32
+  const instructionStart = 146 // After the fixture's 16-byte v1 config.
+  const memoHeaderStart = instructionStart + memoProgram.length + 4
+  transfer[3]++ // Readonly unsigned accounts.
+  transfer[40]++ // Instructions.
+  transfer[41]++ // Static accounts.
+  const prefix = Buffer.concat([
+    transfer.subarray(0, configStart), memoProgram,
+    transfer.subarray(configStart, instructionStart + 4),
+    Buffer.from([memoProgramIndex, 0, 0, 0]), transfer.subarray(instructionStart + 4),
+  ])
+  const owner = bs58.encode(transfer.subarray(42, 74))
+  const firmwareVersion = '7.17.0'
+  const fallback = { source: 'none', authenticated: false } as const
+  for (const messageLength of [2048, 2049]) {
+    const memoLength = messageLength - prefix.length
+    const bytes = Buffer.concat([prefix, Buffer.alloc(memoLength, 'm')])
+    bytes.writeUInt16LE(memoLength, memoHeaderStart + 2)
+    const raw = wire(bytes).toString('base64')
+    const solanaDecoded = await decode(bytes)
+    const decodedRequest: SigningRequestInfo = { id: 'size', method: '/solana/sign-transaction', appName: 'Vault', chain: 'solana', solanaDecoded }
+    const info = { ...decodedRequest }
+    applySolanaSigningGates(info, raw, firmwareVersion)
+    const risk = assessSigningRisk(info)!
+    const simulation = normalizeSolanaSimulation(raw, owner, DEFAULT_SOLANA_RPC_ENDPOINT, undefined, { err: 'BlockhashNotFound' })
+    const oversized = messageLength === 2049
+    expect(info.firmwareCannotSign).toBe(oversized ? true : undefined)
+    expect(requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion)).toBe(oversized)
+    expect(info.requiresAdvancedMode).toBe(false)
+    expect(risk.tier).toBe(oversized ? 'yellow' : 'green')
+    expect(solanaSigningVerdict(info, simulation, false, fallback).requestedLevel).toBe(oversized ? 'P1' : 'P4')
+    if (oversized) {
+      const reason = /too large for the KeepKey.*2049.*2048/
+      expect(solanaDecoded.deviceMessageSizeError).toMatch(reason)
+      expect(risk.headline).toMatch(/cannot sign/)
+      expect(risk.reasons.some(item => reason.test(item.text))).toBe(true)
+      expect(solanaSigningVerdict(info, simulation, true, fallback).descriptor).toEqual(fallback)
+      expect(solanaFirmwareRequiresAdvancedMode(raw, firmwareVersion, { schema: { signerKeyId: 1 } })).toBe(false)
+      applySolanaSigningGates(decodedRequest, raw, undefined)
+      expect(decodedRequest.firmwareCannotSign).toBe(true)
+    }
+  }
+})
+
+test('pre-approval validation refuses a REST v1 transaction with x402 metadata', () => {
+  const bytes = sample('transfer')
+  const tx = wire(bytes)
+  const body = SolanaSignRequest.parse({
+    raw_tx: tx.toString('base64'),
+    x402: {
+      scheme: 'exact', network: SOLANA_MAINNET_CAIP2, amount: '2000',
+      asset: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      payTo: bs58.encode(bytes.subarray(74, 106)), maxTimeoutSeconds: 60,
+      extra: { feePayer: bs58.encode(bytes.subarray(42, 74)) },
+    },
+  })
+  expect(() => validateSolanaV1SigningRequest(Buffer.from(body.raw_tx, 'base64'), '7.17.0', body))
+    .toThrow(/x402.*require a v0 transaction without lookup tables/)
+})
+
+test('blind consent and AdvancedMode follow the connected firmware', async () => {
+  for (const name of ['transfer', 'unknown', 'empty'] as const) {
+    const bytes = sample(name)
+    const solanaDecoded = await decode(bytes)
+    for (const version of ['7.16.0', '7.17.0']) {
+      const info: SigningRequestInfo = { id: name, method: '/solana/sign-transaction', appName: 'Vault', chain: 'solana', solanaDecoded }
+      applySolanaSigningGates(info, wire(bytes).toString('base64'), version)
+      const opaque = name !== 'transfer' || version === '7.16.0'
+      expect(info.requiresBlindSigningConsent).toBe(opaque)
+      expect(info.requiresAdvancedMode).toBe(opaque)
+      expect(info.firmwareCannotSign).toBeUndefined()
+    }
+  }
+})
+
+test('ComputeBudget is a no-op even for a recognized price instruction', async () => {
+  const captured = parseSolanaMessage(sample('budget'))
+  const bytes = sample('transfer')
+  const budget = captured.instructions[2]
+  Buffer.from(captured.staticAccounts[budget.programIdIndex]).copy(bytes, 42 + 2 * 32)
+  const header = 146
+  bytes[header + 1] = 0
+  bytes.writeUInt16LE(budget.data.length, header + 2)
+  const message = Buffer.concat([bytes.subarray(0, header + 4), budget.data])
+  const decoded = await decode(message)
+  expect(decoded.instructions[0]).toMatchObject({ status: 'known', instructionName: 'No-op' })
+  expect(decoded.instructions[0].note).toBeUndefined()
+  expect(requiresSolanaBlindSigningConsent(decoded, false, '7.17.0')).toBe(true)
+  expect(decoded.maxNetworkFeeLamports).toBe('5000')
+  expect(solanaFirmwareRequiresAdvancedMode(wire(message).toString('base64'), '7.17.0')).toBe(true)
+})
+
+test('v1 refuses lookup proofs and has no keys to resolve via RPC', async () => {
+  const bytes = sample('transfer')
+  expect(() => validateSolanaV1SigningRequest(wire(bytes), '7.17.0', { lutProof: {} })).toThrow(/cannot carry a lookup proof/)
+  await expect(resolveCanonicalLutAccounts(parseSolanaMessage(bytes), createRpcAltFetcher(DEFAULT_SOLANA_RPC_ENDPOINT)))
+    .rejects.toThrow(/no address table lookups/)
+})
+
+test('a reusable certified schema matches the same instructions in v1, with no lookup proof', async () => {
+  const original = Buffer.from(blackjack.rawTxBase64, 'base64')
+  const m = parseSolanaMessage(solanaMessageSlice(original, parseSolanaTx(original)))
+  expect(m.altEntries).toEqual([])
+  const headers = m.instructions.map(ix => {
+    const header = Buffer.from([ix.programIdIndex, ix.accountIndices.length, 0, 0])
+    header.writeUInt16LE(ix.data.length, 2)
+    return header
+  })
+  const bytes = Buffer.concat([
+    Buffer.from([0x81, m.header.numRequiredSignatures, m.header.numReadonlySignedAccounts, m.header.numReadonlyUnsignedAccounts]),
+    Buffer.alloc(4), m.recentBlockhash, Buffer.from([m.instructions.length, m.staticAccounts.length]), ...m.staticAccounts,
+    ...headers, ...m.instructions.flatMap(ix => [Buffer.from(ix.accountIndices), ix.data]),
+  ])
+  const key = signer()
+  key.address.copy(bytes, 42)
+  const raw = wire(bytes).toString('base64')
+  const proof = { ...envelope, schema: { ...envelope.schema, payload: envelope.schema.payload.slice(2) } }
+  expect(certifiedSolanaProofApplies(raw, envelope.catalogKey, proof)).toBe(true)
+  expect(await prepareExternalSolanaProof({ raw_tx: raw }, '7.16.0')).toBeUndefined()
+  expect(solanaFirmwareRequiresAdvancedMode(raw, '7.16.0', proof)).toBe(true)
+  expect(solanaFirmwareRequiresAdvancedMode(raw, '7.17.0', proof)).toBe(false)
+  const request = { rawTx: raw, addressNList: solanaPath, schema: proof.schema, certificate: proof.certificate }
+  await expect(signSolanaWireTransaction(request, key.signRequest, key.addressForTestKey, 'test', () => '7.16.0'))
+    .rejects.toThrow(/schema requires KeepKey firmware 7.17.0/)
+  const signed = await signSolanaWireTransaction(request, async (params) => {
+    expect(params.schema).toEqual(proof.schema)
+    expect(params.certificate).toBe(proof.certificate)
+    expect(params.lutProof).toBeUndefined()
+    expect(params.lutAccounts).toBeUndefined()
+    return key.signRequest(params)
+  }, key.addressForTestKey, 'test', () => '7.17.0')
+  expect(verify(null, bytes, key.publicKey, signed.signature)).toBe(true)
+})

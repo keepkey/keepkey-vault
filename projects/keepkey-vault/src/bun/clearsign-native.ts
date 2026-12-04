@@ -33,7 +33,7 @@ export async function solanaShownNatively(
   try {
     if (solanaFirmwareRequiresAdvancedMode(rawTxBase64, firmwareVersion, schema ? { schema } : {})) return false
     const decoded = await buildSolanaDecodedInfo(rawTxBase64, async (keys) => keys.map(() => null))
-    return !requiresSolanaBlindSigningConsent(decoded, false)
+    return !requiresSolanaBlindSigningConsent(decoded, false, firmwareVersion)
   } catch {
     return false
   }

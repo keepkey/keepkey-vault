@@ -1916,7 +1916,8 @@ function getOrCreateWcManager(): WalletConnectManager {
 			try { rpc.send['signing-request'](info) } catch { /* webview not ready */ }
 			acquireWindowFocus()
 			try {
-				return (await requestSigningApprovalDecision(info.id)).approved
+				const decision = await requestSigningApprovalDecision(info.id)
+				return decision.approved && (!info.requiresBlindSigningConsent || decision.allowBlindSigning === true)
 			} finally {
 				releaseWindowFocus()
 			}
@@ -6322,7 +6323,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					throw new Error('[solanaSignTx] rawTx is required')
 				}
 				const promotedResolution = (params as any)?.schema
-					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx))
+					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), engine.getDeviceState().firmwareVersion)
 				const promoted = promotedResolution?.status === 'selected' ? promotedResolution.artifact : undefined
 				const schema = (params as any)?.schema || promoted?.schema
 				let artifact: ClearSignSolanaSchemaArtifact | undefined
@@ -10195,7 +10196,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						} catch {
 							decodedFindings.limitations.push({ code: 'SOLANA_HOST_DECODE_UNAVAILABLE', message: 'The bounded Solana instruction decoder could not analyze this transaction.', severity: 'warning' })
 						}
-						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx)
+						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx, engine.getDeviceState().firmwareVersion)
 						const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
 						const report = buildClearSignReport({
 							requestedLevel: simulation.status === 'success' ? 'P3' : 'P1',

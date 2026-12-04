@@ -1623,7 +1623,7 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
     if (unknown.length > 0) {
       const apps = [...new Set(unknown.map((i) => i.programName))].join(', ')
       const canMoveFunds = assets.length > 0 || !!d.altResolutionIncomplete
-      if (req.deviceClearSigns) {
+      if (req.deviceClearSigns && !req.firmwareCannotSign) {
         // Vault found a certified description of these exact bytes, which the
         // device verifies and shows. The app code still runs, so the level
         // stays what it would be, and the certified name says what the call
@@ -1650,7 +1650,7 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
     // Only a firmware check that ran says the device shows it: a caller that
     // never asked (no firmware version) leaves requiresAdvancedMode unset.
     const firmwareShows = d.instructions.every(solanaFirmwareShows) && req.requiresAdvancedMode === false && !req.firmwareCannotSign
-    recognition = req.deviceClearSigns || (decoded && firmwareShows) ? 'shows'
+    recognition = !req.firmwareCannotSign && (req.deviceClearSigns || (decoded && firmwareShows)) ? 'shows'
       : decoded ? 'known' : 'unknown'
     // Decoded here but not on the device: say so even when the steps above
     // read calm, so a named send is not taken for a device-shown one.
@@ -1721,7 +1721,9 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
   }
   // The device refuses it whatever AdvancedMode is set to: promise an update
   // only where the newest firmware clear-signs it.
-  if (req.firmwareCannotSign) {
+  if (req.firmwareCannotSignReason) {
+    add('medium', req.firmwareCannotSignReason)
+  } else if (req.firmwareCannotSign) {
     add('medium', `${firmwareName(req)} cannot sign this: your KeepKey will refuse it. ${req.firmwareUpdateClearSigns
       ? 'Updating your KeepKey firmware fixes this.'
       : 'Newer firmware does not show it on the device either.'}`)

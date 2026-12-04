@@ -62,7 +62,7 @@ import { detectSpamToken, categorizeTokens } from '../shared/spamFilter'
 import { rebuildActivityHistory, type ActivityHistoryRebuildOptions } from './activity-history'
 import type { SwapTrackingStatus } from '../shared/types'
 import { parseSolanaTx, SolanaTxParseError } from './solana-tx'
-import { signSolanaWireTransaction } from './solana-signing'
+import { signSolanaWireTransaction, validateSolanaV1SigningRequest } from './solana-signing'
 import { buildSolanaDecodedInfo } from './solana-clearsign'
 import { buildSolanaMessageDecodedInfo, solanaSignerChangedError } from './solana-message-preview'
 import { ethMessagePreview } from './eth-message-preview'
@@ -1920,6 +1920,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
         }
 
+        // Reject unsendable v1 requests before the approval gate can unlock the device.
+        if (method === 'POST' && path === '/solana/sign-transaction' && typeof reqBody?.raw_tx === 'string') {
+          auth.requireAuth(req)
+          try {
+            validateSolanaV1SigningRequest(Buffer.from(reqBody.raw_tx, 'base64'), engine.getDeviceState().firmwareVersion, reqBody)
+          } catch (error: any) {
+            return json({ error: error.message }, 400)
+          }
+        }
+
         // A caller-supplied Hive header that can never be signed (partial, out
         // of range, expired, too far ahead) is refused before the approval
         // window opens, so the user is not asked to approve a doomed request.
@@ -2112,7 +2122,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               signingInfo.needsBlindSigning = !plainText
               signingInfo.requiresAdvancedMode = !plainText
             } else if (path === '/solana/sign-transaction') {
-              // Solana clear-signing: parse v0/legacy message, resolve ALTs,
+              // Solana clear-signing: parse the transaction message, resolve ALTs,
               // decode each instruction via the pioneer-discovery program
               // registry. Best-effort — a parse/ALT-RPC failure surfaces an
               // explicit warning in the UI rather than silently falling
@@ -2156,10 +2166,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // needs neither one-shot consent nor AdvancedMode. No match or an
               // unavailable service keeps the opaque path unchanged: the device
               // refuses an opaque transaction unless the AdvancedMode policy is
-              // on (fsm_msgSolanaSignTx, "Enable AdvancedMode to blind-sign"),
-              // and hdwallet never forwards allowBlindSigning to it, so the
-              // policy is asked for up front exactly where the connected
-              // firmware requires it.
+              // on (fsm_msgSolanaSignTx, "Enable AdvancedMode to blind-sign").
               const certifiedProof = await applyRestSolanaSigningGates(
                 signingInfo,
                 preview,
@@ -3063,7 +3070,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             return json(validateResponse(report, S.ClearSignReportResponse, path))
           }
           const endpoint = getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
-          const artifactResolution = resolvePromotedSolanaArtifact(body.raw_tx)
+          const artifactResolution = resolvePromotedSolanaArtifact(body.raw_tx, engine.getDeviceState().firmwareVersion)
           const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
           const simulation = await simulateSolanaEffects(body.raw_tx, body.owner, endpoint)
           let decodedFindings = { findings: [], limitations: [] } as ReturnType<typeof solanaDecodedReportFindings>
@@ -3737,7 +3744,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             throw err
           }
 
-          // Both legacy and v0 messages use SolanaSignTx. The helper removes
+          // All transaction versions use SolanaSignTx. The helper removes
           // the signature wrapper, forwards the transaction-bound KKSOLSW1
           // proof unchanged, or adds a one-shot opaque fallback only when
           // the Vault UI returned explicit consent, then splices
@@ -3830,7 +3837,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const endpoint = getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
           try {
             const solanaDecoded = await buildSolanaDecodedInfo(body.raw_tx, createRpcAltFetcher(endpoint))
-            const requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(solanaDecoded, false)
+            const firmwareVersion = engine.getDeviceState().firmwareVersion
+            const firmwareCannotSignReason = solanaDecoded.deviceMessageSizeError
+            const firmwareCannotSign = firmwareCannotSignReason ? true : undefined
+            const requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion)
             // Only now, with the consent verdict already fixed above, ask an RPC
             // what the fee payer would be left holding. It is an estimate made
             // on this computer and it answers the one question a decode of an
@@ -3851,15 +3861,15 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // Whether the device shows these bytes natively depends on the
             // connected firmware. With no firmware version known, nothing is
             // claimed (requiresAdvancedMode stays unset, so never green).
-            const firmwareVersion = engine.getDeviceState().firmwareVersion
             const requiresAdvancedMode = firmwareVersion
               ? solanaFirmwareRequiresAdvancedMode(body.raw_tx, firmwareVersion)
               : undefined
             const risk = assessSigningRisk({
               id: 'decode', method: 'solana_decodeTransaction', appName: 'decode', chain: 'solana',
-              solanaDecoded, requiresBlindSigningConsent, requiresAdvancedMode, firmwareVersion, simulatedOutflow,
-            } as any)
-            return json({ solanaDecoded, requiresBlindSigningConsent, risk, simulatedOutflow })
+              solanaDecoded, requiresBlindSigningConsent, requiresAdvancedMode, firmwareVersion,
+              firmwareCannotSign, firmwareCannotSignReason, simulatedOutflow,
+            })
+            return json({ solanaDecoded, requiresBlindSigningConsent, firmwareCannotSign, risk, simulatedOutflow })
           } catch (e: any) {
             // Mirrors the signing gate: an explicit error, never a partial
             // decode dressed up as a summary. The caller must render this as a

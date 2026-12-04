@@ -3,8 +3,9 @@ import bs58 from 'bs58'
 import type { VerifiedClearSignArtifact } from './clearsign-artifact-import'
 import { clearSignIdentityHash } from './clearsign-promotion'
 import { inspectSolanaSchema } from './clearsign-studio'
-import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
+import { parseSolanaMessage, parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice } from './solana-tx'
 import { expandClearSignAuditDrafts, observeSolanaTransaction } from './clearsign-observation'
+import { supportsSolanaV1 } from './solana-certified-policy'
 import { inspectAlphaCertificate } from './clearsign-alpha-ceremony'
 
 type ActiveArtifact = VerifiedClearSignArtifact & { revokedAt?: number }
@@ -102,18 +103,18 @@ export function resolvePromotedEvmArtifact(chainId: number | undefined, to: stri
   return { status: 'no-artifact' }
 }
 
-export function findPromotedSolanaArtifact(rawTxBase64: string | undefined): {
+export function findPromotedSolanaArtifact(rawTxBase64: string | undefined, firmwareVersion?: string): {
   bundleHash: string
   label: string
   expiresAt: number
   schema: { payload: string; signature: string; signerKeyId: 128 }
   certificate: string
 } | undefined {
-  const resolution = resolvePromotedSolanaArtifact(rawTxBase64)
+  const resolution = resolvePromotedSolanaArtifact(rawTxBase64, firmwareVersion)
   return resolution.status === 'selected' ? resolution.artifact : undefined
 }
 
-export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined): ClearSignArtifactResolution<{
+export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined, firmwareVersion?: string): ClearSignArtifactResolution<{
   bundleHash: string
   label: string
   expiresAt: number
@@ -124,13 +125,16 @@ export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined): 
   let currentShapeKeys: Set<string>
   let message: ReturnType<typeof parseSolanaMessage>
   try {
+    const full = Buffer.from(rawTxBase64, 'base64')
+    const messageBytes = solanaMessageSlice(full, parseSolanaTx(full))
+    if (solanaDeviceMessageSizeError(messageBytes.length)) return { status: 'invalid-request' }
+    message = parseSolanaMessage(messageBytes)
     const observed = observeSolanaTransaction({ rawTxBase64 })
     currentShapeKeys = new Set([observed.shapeKey, ...expandClearSignAuditDrafts(observed).map(value => value.shapeKey)])
-    const full = Buffer.from(rawTxBase64, 'base64')
-    message = parseSolanaMessage(solanaMessageSlice(full, parseSolanaTx(full)))
   } catch { return { status: 'invalid-request' } }
   // A reusable schema does not bind accounts loaded from an ALT. Firmware's
   // certified path requires an additional transaction-specific LUT proof.
+  if (message.version === 'v1' && !supportsSolanaV1(firmwareVersion)) return { status: 'no-artifact' }
   if (message.altEntries.length > 0) return { status: 'unsupported-alt' }
   let sawSolanaArtifact = false
   for (const { artifact, job } of snapshotProvider()) {

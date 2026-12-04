@@ -152,6 +152,8 @@ function withinCertifiedAccountBounds(message: ParsedSolanaMessage, trustedLutCo
  * with limit 1,400,000 when unset, that fits a u64.
  */
 function priorityFeeValid(message: ParsedSolanaMessage): boolean {
+  // v1 encodes the total priority fee directly as a u64.
+  if (message.version === 'v1') return true
   let price: bigint | undefined
   let limit: bigint | undefined
   for (const instruction of message.instructions) {

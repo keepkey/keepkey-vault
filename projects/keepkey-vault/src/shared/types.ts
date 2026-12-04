@@ -1427,6 +1427,8 @@ export interface SigningRequestInfo {
    *  AdvancedMode is on or off. The card says so, never offers AdvancedMode
    *  and keeps Approve disabled. */
   firmwareCannotSign?: boolean
+  /** Device refusal independent of the connected firmware version. */
+  firmwareCannotSignReason?: string
   /** With firmwareCannotSign: true when the newest firmware Desktop mirrors
    *  clear-signs it, so the card may say a firmware update fixes it. */
   firmwareUpdateClearSigns?: boolean
@@ -1515,12 +1517,26 @@ export interface SolanaTxDecodedInstruction {
   accounts: SolanaTxDecodedInstructionAccount[]
   note?: string
 }
+export interface SolanaV1Config<Fee extends bigint | string = string> {
+  mask: number
+  priorityFeeLamports: Fee
+  computeUnitLimit: number
+  loadedAccountsDataSizeLimit: number
+  heapSize: number
+  /** Unassigned mask bits and their corresponding words. */
+  additionalValues: Record<number, number>
+}
+
 export interface SolanaTxDecodedInfo {
-  version: 'legacy' | 'v0'
+  version: 'legacy' | 'v0' | 'v1'
+  /** Present when the serialized message exceeds the device limit. */
+  deviceMessageSizeError?: string
+  /** v1 configuration from the signed message. Lamports are decimal for JSON. */
+  config?: SolanaV1Config
   /** Static accounts embedded in the message (firmware currently reviews at most 32). */
   staticAccountCount: number
   instructions: SolanaTxDecodedInstruction[]
-  /** base58 ALT pubkeys referenced by the tx. Empty for legacy. */
+  /** base58 ALT pubkeys referenced by the tx. Empty for legacy and v1. */
   altPubkeys: string[]
   /** True when at least one ALT couldn't be resolved — UI should warn. */
   altResolutionIncomplete?: boolean
@@ -1537,7 +1553,7 @@ export interface SolanaTxDecodedInfo {
   fundedKeysGivenToUnknownProgram?: string[]
   /** Most the network can charge for this transaction, in lamports (decimal
    *  string): the per-signature base fee plus the priority fee its own
-   *  ComputeBudget instructions ask for. Read from the signed bytes. */
+   *  message requests. Read from the signed bytes. */
   maxNetworkFeeLamports?: string
   /** Token accounts this transaction names, by address: the mint they hold
    *  and the wallet that owns them. Read from an ATA create in the same
@@ -2189,7 +2205,7 @@ export interface RelayTxParams {
    *  `data` is intentionally empty — the swap destination was registered off-chain
    *  when the quote/channel was created. Skips the empty-calldata cross-chain guard. */
   isDepositChannel?: boolean
-  /** Base64-encoded Solana v0 VersionedTransaction (Relay SOL→EVM bridge).
+  /** Base64-encoded Solana wire transaction (Relay SOL→EVM bridge).
    *  When present, swap.ts uses rawTx path instead of EVM calldata path. */
   serializedTx?: string
   /** Optional transaction-bound Solana ClearSign attestation supplied by the

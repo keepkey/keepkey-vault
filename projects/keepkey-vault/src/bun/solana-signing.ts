@@ -2,13 +2,16 @@ import bs58 from 'bs58'
 import {
   parseSolanaMessage,
   type ParsedSolanaMessage,
+  type ParsedSolanaTx,
+  SOLANA_V1_PREFIX,
   parseSolanaTx,
+  solanaDeviceMessageSizeError,
   solanaMessageSlice,
   SolanaTxParseError,
 } from './solana-tx'
 import { prepareSolanaX402DeviceMetadata } from './solana-x402'
 import { findPromotedSolanaArtifact } from './clearsign-artifact-resolver'
-import { supportsCertifiedClearSign } from './solana-certified-policy'
+import { SOLANA_V1_MIN_FW, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import type { AltAccountFetcher } from './solana-alt'
 import {
   resolveCanonicalLutAccounts,
@@ -19,10 +22,27 @@ import {
 export type SolanaDeviceSigner = (params: any) => Promise<any>
 export type SolanaAddressDeriver = (addressNList: number[]) => Promise<string>
 
+/** Validate v1 device constraints before requesting approval or a signer address. */
+export function validateSolanaV1SigningRequest(
+  fullTx: Buffer, firmwareVersion?: string,
+  metadata: { lutProof?: unknown; schema?: unknown; certificate?: unknown; x402?: unknown } = {},
+  parsed?: ParsedSolanaTx,
+): void {
+  if (fullTx[0] !== SOLANA_V1_PREFIX) return
+  const bytes = new Uint8Array(fullTx.buffer, fullTx.byteOffset, fullTx.length)
+  const sizeError = solanaDeviceMessageSizeError((parsed ?? parseSolanaTx(bytes)).messageEnd)
+  if (sizeError) throw new Error(sizeError)
+  if (metadata.x402 !== undefined) throw new Error('x402 SVM exact payments require a v0 transaction without lookup tables')
+  if (metadata.lutProof !== undefined) throw new Error('Solana v1 has no lookup tables and cannot carry a lookup proof')
+  if ((metadata.schema || metadata.certificate) && !supportsSolanaV1(firmwareVersion)) {
+    throw new Error(`Reviewing a Solana v1 instruction schema requires KeepKey firmware ${SOLANA_V1_MIN_FW} or newer`)
+  }
+}
+
 /**
  * Route a serialized Solana transaction through the transaction-specific
  * firmware message and splice the returned signature into the original wire
- * transaction. The device receives the exact legacy/v0 message bytes, while
+ * transaction. The device receives the exact serialized message, while
  * metadata and one-shot opaque-signing consent are forwarded unchanged.
  *
  * With `altFetcher` and firmware 7.17.0+, a v0 message's lookup-table
@@ -54,11 +74,17 @@ export async function signSolanaWireTransaction(
   }
 
   const messageBytes = solanaMessageSlice(fullTx, parsed)
+  if (fullTx[0] !== SOLANA_V1_PREFIX) {
+    const sizeError = solanaDeviceMessageSizeError(messageBytes.length)
+    if (sizeError) throw new Error(sizeError)
+  }
+  const firmwareVersion = getFirmwareVersion?.()
+  validateSolanaV1SigningRequest(fullTx, firmwareVersion, unsignedTx, parsed)
   const message = parseSolanaMessage(messageBytes)
   // A promoted certified artifact is 7.16 authority material: older firmware
   // skips the fields, and the record would still say "certified".
-  const promoted = unsignedTx.schema || !supportsCertifiedClearSign(getFirmwareVersion?.()) ? undefined : findPromotedSolanaArtifact(
-    typeof unsignedTx.rawTx === 'string' ? unsignedTx.rawTx : Buffer.from(unsignedTx.rawTx).toString('base64'),
+  const promoted = unsignedTx.schema || !supportsCertifiedClearSign(firmwareVersion) ? undefined : findPromotedSolanaArtifact(
+    fullTx.toString('base64'), firmwareVersion,
   )
   const effectiveUnsignedTx = promoted ? {
     ...unsignedTx, schema: promoted.schema, certificate: promoted.certificate,
@@ -109,10 +135,10 @@ export async function signSolanaWireTransaction(
   }
   // Only Desktop's own resolution reaches the device, never a caller's list.
   delete deviceParams.lutAccounts
-  const lutAccounts = await hostLutAccounts(message, deviceParams, altFetcher, getFirmwareVersion?.(), logPrefix)
+  const lutAccounts = await hostLutAccounts(message, deviceParams, altFetcher, firmwareVersion, logPrefix)
   if (lutAccounts) deviceParams.lutAccounts = lutAccounts
   console.debug(
-    `[${logPrefix}] routing ${parsed.isVersioned ? 'v0' : 'legacy'} transaction ` +
+    `[${logPrefix}] routing ${message.version} transaction ` +
     `through SolanaSignTx (${messageBytes.length}B message)`,
   )
 
