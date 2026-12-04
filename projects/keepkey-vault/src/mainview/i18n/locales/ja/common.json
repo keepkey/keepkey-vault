@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · 残高を更新中",
 		"refreshing": "残高を更新中",
 		"title": "入金",
-		"activityOnChain": "{{chain}} · 残高を更新しました"
+		"activityOnChain": "{{chain}} · 残高を更新しました",
+		"failedTitle": "トランザクションが失敗しました",
+		"failedOnChain": "{{chain}} · 詳細はアクティビティで確認",
+		"failedSeeActivity": "詳細はアクティビティで確認"
 	},
 	"language": "言語",
 	"currency": "通貨",

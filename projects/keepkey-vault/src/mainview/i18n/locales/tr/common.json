@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · bakiye yenileniyor",
 		"refreshing": "Bakiye yenileniyor",
 		"title": "Gelen ödeme",
-		"activityOnChain": "{{chain}} · bakiye yenilendi"
+		"activityOnChain": "{{chain}} · bakiye yenilendi",
+		"failedTitle": "İşlem başarısız",
+		"failedOnChain": "{{chain}} · ayrıntılar için Etkinlik'e bakın",
+		"failedSeeActivity": "Ayrıntılar için Etkinlik'e bakın"
 	},
 	"language": "Dil",
 	"currency": "Para birimi",

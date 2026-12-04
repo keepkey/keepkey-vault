@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · actualisation du solde",
 		"refreshing": "Actualisation du solde",
 		"title": "Paiement entrant",
-		"activityOnChain": "{{chain}} · solde actualisé"
+		"activityOnChain": "{{chain}} · solde actualisé",
+		"failedTitle": "Échec de la transaction",
+		"failedOnChain": "{{chain}} · voir Activité pour les détails",
+		"failedSeeActivity": "Voir Activité pour les détails"
 	},
 	"language": "Langue",
 	"currency": "Devise",

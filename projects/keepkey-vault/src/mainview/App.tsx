@@ -711,6 +711,14 @@ function App() {
 			else if (payload.type === "activity") setIncomingTx({ chainName: def?.coin, activityOnly: true })
 		})
 	}, [customChainDefs])
+	// KEEPKEY-233: a tx the chain rejected after broadcast shows a notice right
+	// away; Activity already marks it Failed.
+	useEffect(() => {
+		return onRpcMessage("tx-failed", (payload: { chainId: string; txid: string }) => {
+			const def = [...CHAINS, ...customChainDefs].find(chain => chain.id === payload.chainId)
+			setIncomingTx({ chainName: def?.coin, failed: true })
+		})
+	}, [customChainDefs])
 	// Auto-dismiss after 6s. Armed here (not in the toast) so it fires even while
 	// the toast is unmounted — e.g. device disconnects mid-display and the
 	// ready-phase view unmounts — preventing a stale toast on reconnect.
