@@ -822,7 +822,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     // Skip the EVM-only buildRelaySwapTx and feed it straight to the Solana signer.
     if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
       swapLog(`${TAG} Relay Solana prebuilt tx — bypassing EVM relay builder`)
-      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.())
+      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), fromAddress)
     } else if (fromChain.chainFamily === 'tron') {
       // Tron has no nonces — buildRelaySwapTx is EVM-only. Route through TronGrid txbuilder.
       swapLog(`${TAG} Relay Tron prebuilt tx — bypassing EVM relay builder`)
@@ -1374,6 +1374,7 @@ export async function buildRelaySolanaUnsignedTx(
   params: ExecuteSwapParams,
   addressNList: number[],
   firmwareVersion: string | undefined,
+  signerAddress?: string,
 ): Promise<any> {
   const rawTx = String(params.relayTx?.serializedTx || '')
   // A KeepKey-certified schema lets the device decode this instruction —
@@ -1408,7 +1409,7 @@ export async function buildRelaySolanaUnsignedTx(
     // The service matches a catalogKey request without the firmware's
     // companion rule. An envelope the device would not apply is a hard
     // failure there, so it is dropped and the consent path below runs.
-    if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof, { firmwareVersion })) {
+    if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof, { firmwareVersion, signerAddress })) {
       console.info(`${TAG} certified Solana ClearSign proof dropped: the device would not apply ${catalogKey} to this transaction; using the existing consent flow`)
       certifiedProof = undefined
     }
