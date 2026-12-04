@@ -758,6 +758,9 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
        *  Frontend resyncs the affected chain (matched by networkId) regardless of
        *  direction, and shows a toast only for inbound payments (type === 'incoming').
        *  `chain` is CAIP-19, `networkId` is CAIP-2 — networkId is the reliable key. */
+      /** KEEPKEY-233: a watched tx the chain rejected after broadcast (Cosmos code != 0,
+       *  XRP tec*, Tron revert, Solana err, EVM receipt status 0). Sent once per tx. */
+      'tx-failed': { chainId: string; txid: string }
       'tx-push-received': { chain?: string; networkId?: string; address?: string; txid?: string; type?: 'incoming' | 'outgoing' | 'confirmed' | 'activity'; balanceRefreshHandled?: boolean }
       'pioneer-server-changed': AppSettings
       /** The backend changed a setting on its own (Zcash/Hive follow the connected firmware). The UI re-reads its settings. */

@@ -300,6 +300,7 @@ import { getRequiredConfs } from "../shared/confirmations"
 import { addSessionActivity, getSessionActivity, clearSessionActivity } from "./session-activity"
 import { buildTx, broadcastTx, canonicalizeTronTokenCaip, tronWalletFetch } from "./txbuilder"
 import { readFailedAccountTxs } from "./txbuilder/confirm-account-tx"
+import { createFailedTxNotifier } from "./failed-tx-notice"
 import { signUtxoTx, configureZcashNu7WalletAuthorizer } from './txbuilder/zcash-transparent'
 import { isQualifiedNu7AlphaEmulator } from './zcash-nu7-emulator'
 import { isAdmittedNu7PhysicalAlpha } from './zcash-nu7-physical'
@@ -3693,6 +3694,8 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 // Follows each broadcast / pushed tx until it confirms: rescans its chain past
 // Pioneer's history cache (upserting the activity rows) and resyncs the balance
 // when the tx lands in a block.
+// KEEPKEY-233: a tx the chain rejected shows a notice right away, not only in Activity.
+const failedTxNotices = createFailedTxNotifier(notice => rpc.send['tx-failed'](notice))
 const txWatch = createTxWatch({
 	// forceRefresh is false while the chain backs off after a failure (KEEPKEY-207).
 	scanChain: async (chainId,txids=[],{forceRefresh=true}={forceRefresh:true}) => {
@@ -3713,6 +3716,7 @@ const txWatch = createTxWatch({
                 }else if(scope)markApiLogTxFailed(txid,chain.symbol,scope.deviceId,scope.walletId)
             }
             notifyActivityChanged()
+            failedTxNotices.report(chainId,failed.keys())
             return rows.map(row=>row.txid&&failed.has(row.txid)?{...row,status:'failed' as const}:row)
         }
         const source=getEvmRpcSource(chain)
@@ -3728,6 +3732,7 @@ const txWatch = createTxWatch({
             if (db) for(const row of rows)db.run(`UPDATE api_log SET response_body=json_set(CASE WHEN json_valid(response_body) THEN response_body ELSE '{}' END,'$.status',?,'$.confirmations',?,'$.blockHeight',?) WHERE txid=? AND device_id=? AND wallet_id=? AND chain=?`,[row.status,row.confirmations??0,row.blockHeight??0,row.txid!,scope.deviceId,scope.walletId,chain.symbol])
         }
         if(rows.length)notifyActivityChanged()
+        failedTxNotices.report(chainId,rows.filter(row=>row.status==='failed'&&row.txid).map(row=>row.txid!))
         return rows
     },
 	onConfirmed: (chainId, txid) => postTxBalances.request(chainId, txid),

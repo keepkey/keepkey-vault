@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · odświeżanie salda",
 		"refreshing": "Odświeżanie salda",
 		"title": "Płatność przychodząca",
-		"activityOnChain": "{{chain}} · saldo odświeżone"
+		"activityOnChain": "{{chain}} · saldo odświeżone",
+		"failedTitle": "Transakcja nie powiodła się",
+		"failedOnChain": "{{chain}} · szczegóły w Aktywności",
+		"failedSeeActivity": "Szczegóły w Aktywności"
 	},
 	"language": "Język",
 	"currency": "Waluta",

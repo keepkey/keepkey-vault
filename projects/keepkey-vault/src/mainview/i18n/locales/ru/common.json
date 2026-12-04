@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · обновление баланса",
 		"refreshing": "Обновление баланса",
 		"title": "Входящий платёж",
-		"activityOnChain": "{{chain}} · баланс обновлён"
+		"activityOnChain": "{{chain}} · баланс обновлён",
+		"failedTitle": "Транзакция не прошла",
+		"failedOnChain": "{{chain}} · подробности в разделе «Активность»",
+		"failedSeeActivity": "Подробности в разделе «Активность»"
 	},
 	"language": "Язык",
 	"currency": "Валюта",

@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · aggiornamento del saldo",
 		"refreshing": "Aggiornamento del saldo",
 		"title": "Pagamento in entrata",
-		"activityOnChain": "{{chain}} · saldo aggiornato"
+		"activityOnChain": "{{chain}} · saldo aggiornato",
+		"failedTitle": "Transazione non riuscita",
+		"failedOnChain": "{{chain}} · vedi Attività per i dettagli",
+		"failedSeeActivity": "Vedi Attività per i dettagli"
 	},
 	"language": "Lingua",
 	"currency": "Valuta",

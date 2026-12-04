@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · đang làm mới số dư",
 		"refreshing": "Đang làm mới số dư",
 		"title": "Thanh toán đến",
-		"activityOnChain": "{{chain}} · đã cập nhật số dư"
+		"activityOnChain": "{{chain}} · đã cập nhật số dư",
+		"failedTitle": "Giao dịch thất bại",
+		"failedOnChain": "{{chain}} · xem chi tiết trong Hoạt động",
+		"failedSeeActivity": "Xem chi tiết trong Hoạt động"
 	},
 	"language": "Ngôn ngữ",
 	"currency": "Tiền tệ",

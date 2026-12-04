@@ -25,6 +25,9 @@
 		"refreshing": "Atualizando saldo",
 		"title": "Pagamento recebido",
 		"activityOnChain": "{{chain}} · saldo atualizado",
+		"failedTitle": "Transação falhou",
+		"failedOnChain": "{{chain}} · veja os detalhes em Atividade",
+		"failedSeeActivity": "Veja os detalhes em Atividade",
 		"activityRefreshed": "Saldo atualizado",
 		"activityTitle": "Atividade da carteira"
 	},

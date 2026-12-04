@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · Guthaben wird aktualisiert",
 		"refreshing": "Guthaben wird aktualisiert",
 		"title": "Eingehende Zahlung",
-		"activityOnChain": "{{chain}} · Guthaben aktualisiert"
+		"activityOnChain": "{{chain}} · Guthaben aktualisiert",
+		"failedTitle": "Transaktion fehlgeschlagen",
+		"failedOnChain": "{{chain}} · Details unter Aktivität",
+		"failedSeeActivity": "Details unter Aktivität"
 	},
 	"language": "Sprache",
 	"currency": "Währung",
