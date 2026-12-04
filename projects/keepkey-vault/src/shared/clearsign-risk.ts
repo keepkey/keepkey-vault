@@ -232,6 +232,13 @@ function describeKnown(ix: SolanaTxDecodedInstruction, tokenAccounts: TokenAccou
     const stake = acct(ix, 'stakeAccount')
     return { level: 'low', text: `Deactivates ${stake ? `stake account ${shortAddr(stake)}` : 'a stake account'}.` }
   }
+  if (ix.programName === 'Stake Program' && name === 'authorize') {
+    const stake = acct(ix, 'stakeAccount')
+    const authority = arg(ix, 'newAuthority'), role = arg(ix, 'role')
+    if (!stake || !authority || (role !== 'Staker' && role !== 'Withdrawer')) return null
+    const withdrawal = role === 'Withdrawer' ? ' and lets that key withdraw the stake' : ''
+    return { level: 'high', text: `Gives ${authority} the ${role} role for stake account ${stake}${withdrawal}.` }
+  }
   if (name === 'transfer' || name === 'transferChecked') {
     const dec = arg(ix, 'decimals'), raw = arg(ix, 'amount')
     const dest = acct(ix, 'destination')

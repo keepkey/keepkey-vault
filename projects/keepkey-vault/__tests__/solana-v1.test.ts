@@ -370,6 +370,34 @@ test('RC15 refuses a native USDC TransferChecked carrying two decimals', () => {
   }
 })
 
+test('RC15 keeps the proof and local schema if a required signer can own the ATA', () => {
+  const catalogKey = 'soltoshidiceBlackjackJoin'
+  const proof = { ...envelope, schema: { ...envelope.schema, payload: envelope.schema.payload.slice(2) } }
+  const rc15 = { firmwareVersion: '7.17.0' }
+  const index = blackjack.expected.instructionIndex
+  for (const [signerCount, ownerIndex, applies] of [[1, 0, true], [1, 1, false], [2, 3, false], [2, 1, true]] as const) {
+    const raw = editSolanaTx(blackjack.rawTxBase64, (message) => {
+      message.header[0] = signerCount
+      message.staticAccounts[12] = Buffer.from(bs58.decode(TOKEN_PROGRAM))
+      const ataProgramIndex = message.staticAccounts.push(Buffer.from(bs58.decode(ATA_PROGRAM))) - 1
+      message.header[2]++
+      message.instructions.splice(index, 0, {
+        programIdIndex: ataProgramIndex, accountIndices: [0, 6, ownerIndex, 8, 7, 12], data: Buffer.of(1),
+      })
+    })
+    const message = parseSolanaWireMessage(raw)
+    if (signerCount === 2 && applies) {
+      const [sponsor, owner] = message.staticAccounts.map(key => bs58.encode(key))
+      expect(certifiedSolanaProofApplies(raw, catalogKey, proof, { ...rc15, signerAddress: owner })).toBe(true)
+      expect(certifiedSolanaProofApplies(raw, catalogKey, proof, { ...rc15, signerAddress: sponsor })).toBe(false)
+    }
+    expect({
+      proofApplies: certifiedSolanaProofApplies(raw, catalogKey, proof, rc15),
+      localMatch: findLocalCertifiedSolanaMatch(message, rc15)?.catalogKey,
+    }).toEqual({ proofApplies: applies, localMatch: applies ? catalogKey : undefined })
+  }
+})
+
 test('RC15 certification can resolve the token program in an ATA companion', () => {
   const raw = editSolanaTx(blackjack.rawTxBase64, (message) => {
     message.version = 'v0'
@@ -463,8 +491,8 @@ test('RC15 native coverage follows the firmware verdict for the submitted bytes 
   expect(await solanaShownNatively('AA==', '7.17.0')).toBe(false)
 })
 
-test('RC15 Stake Authorize shows each role and the new authority', async () => {
-  for (const [role, name] of ['Staker', 'Withdrawer'].entries()) {
+for (const [role, name] of ['Staker', 'Withdrawer'].entries()) {
+  test(`RC15 Stake Authorize explains the ${name} handover in the approval summary`, async () => {
     const newAuthority = bs58.decode(TOKEN_PROGRAM)
     const raw = editSolanaTx(relayDeposit.rawTxBase64, (message) => {
       const [payer, stake, , , system] = message.staticAccounts
@@ -484,9 +512,17 @@ test('RC15 Stake Authorize shows each role and the new authority', async () => {
       instructionName: 'authorize',
       args: [{ name: 'newAuthority', type: 'pubkey', value: TOKEN_PROGRAM }, { name: 'role', value: name }],
     })
-    expect((await buildSolanaDecodedInfo(raw, undefined, '7.16.0')).instructions[0].args).toEqual([])
-  }
-})
+    const stakeAccount = bs58.encode(parseSolanaWireMessage(raw).staticAccounts[1])
+    const withdrawal = role === 1 ? ' and lets that key withdraw the stake' : ''
+    const reason = { level: 'high', text: `Gives ${TOKEN_PROGRAM} the ${name} role for stake account ${stakeAccount}${withdrawal}.` }
+    expect(assessSigningRisk(info)?.reasons).toContainEqual(reason)
+
+    info.solanaDecoded = await buildSolanaDecodedInfo(raw, undefined, '7.16.0')
+    applySolanaSigningGates(info, raw, '7.16.0')
+    expect(info.solanaDecoded.instructions[0].args).toEqual([])
+    expect(assessSigningRisk(info)?.reasons).not.toContainEqual(reason)
+  })
+}
 
 test('REST coverage keeps an RC15 service-certified preview pending device acceptance', async () => {
   const raw = blackjack.rawTxBase64

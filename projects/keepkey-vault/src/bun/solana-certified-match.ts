@@ -180,7 +180,7 @@ export interface CertifiedSolanaReviewContext {
 }
 
 function rc15CertifiedCompanion(
-  message: ParsedSolanaMessage, ix: SolanaInstruction, keys: string[], signerAddress: string | undefined,
+  message: ParsedSolanaMessage, ix: SolanaInstruction, keys: string[], signerAddress: string,
   lookupKeysPending: boolean,
 ): boolean {
   const program = message.staticAccounts[ix.programIdIndex]
@@ -196,11 +196,11 @@ function rc15CertifiedCompanion(
     return (data.length === 0 || (data.length === 1 && (data[0] === 0 || data[0] === 1))) &&
       (keys[system] === SYSTEM_PROGRAM_ID || lookupPending(system)) &&
       (tokenKey === TOKEN_PROGRAM_ID || tokenKey === TOKEN_2022_PROGRAM_ID || lookupPending(token)) &&
-      isSignerSlot(message, ix, 0) && signerAddress !== undefined && keys[owner] === signerAddress
+      isSignerSlot(message, ix, 0) && keys[owner] === signerAddress
   }
   if (sameBytes(program, TOKEN_2022_PROGRAM)) return false
   if (sameBytes(program, TOKEN_PROGRAM) && ix.data[0] === TOKEN_CLOSE_ACCOUNT) {
-    return ix.data.length === 1 && ix.accountIndices.length >= 3 && signerAddress !== undefined &&
+    return ix.data.length === 1 && ix.accountIndices.length >= 3 &&
       keys[ix.accountIndices[1]] === signerAddress && keys[ix.accountIndices[2]] === signerAddress
   }
   return isCertifiedCompanion(message, ix)
@@ -232,7 +232,7 @@ function matchCertifiedSolanaInstruction(
   const staticKeys = rc15 ? message.staticAccounts.map(key => bs58.encode(key)) : []
   const keys = [...staticKeys, ...(context.lutKeys ?? [])]
   const signers = staticKeys.slice(0, message.header.numRequiredSignatures)
-  const signerAddress = context.signerAddress ?? (signers.length === 1 ? signers[0] : undefined)
+  const { signerAddress } = context
   if (rc15 ? (
     !solanaRc15StructureValid(message) || !solanaRc15ExposesInstructions(message) ||
     (!lookupKeysPending && (context.lutKeys?.length ?? 0) !== trustedLutCount) ||
@@ -250,9 +250,13 @@ function matchCertifiedSolanaInstruction(
   })
   if (matches.length !== 1) return undefined
   const [match] = matches
-  return message.instructions.every((instruction, index) => index === match || (rc15
-    ? rc15CertifiedCompanion(message, instruction, keys, signerAddress, lookupKeysPending)
-    : isCertifiedCompanion(message, instruction))) ? match : undefined
+  const companions = message.instructions.filter((_, index) => index !== match)
+  if (!rc15) return companions.every(instruction => isCertifiedCompanion(message, instruction)) ? match : undefined
+
+  // One signer must satisfy every companion. The device checks its actual key.
+  const candidates = signerAddress === undefined ? signers : [signerAddress]
+  return candidates.some(signer => companions.every(instruction =>
+    rc15CertifiedCompanion(message, instruction, keys, signer, lookupKeysPending))) ? match : undefined
 }
 
 export function certifiedSolanaSchemaApplies(
