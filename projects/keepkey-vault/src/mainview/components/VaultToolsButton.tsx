@@ -47,6 +47,10 @@ export function VaultToolsButton({ seedVaultAvailable, passwordsAvailable = true
   if (!seedVaultAvailable && !passwords && !passkeys && !volumesAvailable) return null
   const label = volumesAvailable ? uiText('Vault tools') : passwords || passkeys ? uiText('Passwords and seed vault') : uiText('BIP-85 Seed Vault')
   return <>
+    {/* Room at the end of the dashboard so its last rows scroll clear of this
+        button and the Activity pill under it, which overlap the centred column
+        on narrower windows. */}
+    <Box aria-hidden="true" flexShrink={0} h="112px" display={{ base: "block", xl: "none" }} />
     <Button ref={trigger} position="fixed" bottom="76px" right="28px" w="52px" h="52px" minW="52px" p="0"
       borderRadius="full" bg="rgba(233,196,106,0.22)" border="1.5px solid rgba(233,196,106,0.7)"
       boxShadow="0 0 16px rgba(233,196,106,0.25)" zIndex={10}

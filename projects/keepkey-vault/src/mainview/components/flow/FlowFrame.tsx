@@ -1,0 +1,218 @@
+/**
+ * The device flow dialog, on the preflight console: the KeepKey and where you
+ * are on the left, what to do now on the right, the decision row pinned.
+ *
+ * One frame for connecting, unlocking (PIN, passphrase) and the moments in
+ * between, so every step looks like the same dialog. It never covers the top
+ * bar (the window stays draggable) and it fits any window down to the app's
+ * 600×400 minimum: one column below 760px wide, compact below 820px tall,
+ * minimal below 540px tall — the body scrolls, the decision row stays.
+ */
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useUiTranslation } from "../../i18n/ui"
+import { NAV_HEIGHT } from "../../layout"
+import { Z } from "../../lib/z-index"
+import { IS_MAC } from "../../lib/platform"
+import { PreflightStyles, usePreflightShort } from "../preflight/PreflightConsole"
+import { SpinningDevice } from "../v3"
+import { CONNECT_STEPS, stepStates, type ConnectStep } from "../../../shared/connect-flow"
+
+const CSS = `
+.kk-flow-overlay { position: fixed; left: 0; right: 0; bottom: 0; top: calc(${NAV_HEIGHT} + var(--kk-update-banner-h, 0px)); display: flex; align-items: center; justify-content: center;
+  padding: 12px 16px 16px; background: rgba(0,0,0,.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); animation: kk-flow-in .2s ease-out; }
+@keyframes kk-flow-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .kk-flow-overlay { animation: none; } }
+.kk-flow { width: min(940px, 100%); max-height: 100%; }
+.kk-flow-close { position: absolute; top: 10px; right: 10px; z-index: 3; width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
+  background: transparent; color: var(--text-2); display: grid; place-items: center; }
+.kk-flow-close:hover { color: var(--text-0); background: rgba(255,255,255,.06); }
+.kk-flow-close:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.kk-flow-stage { display: grid; justify-items: center; gap: 12px; }
+.kk-flow-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.04);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); font-size: 12px; color: var(--text-1); }
+.kk-flow-chip i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--c, var(--text-3)); }
+.kk-flow-chip[data-pulse] i { animation: kk-flow-pulse 1.5s ease-in-out infinite; }
+@keyframes kk-flow-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .kk-flow-chip[data-pulse] i { animation: none; } }
+.kk-flow-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.kk-flow-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: center; font-size: 13px; color: var(--text-2); }
+.kk-flow-steps li > span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-mono); font-size: 11px;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+.kk-flow-steps li[data-state="current"] { color: var(--text-0); font-weight: 600; }
+.kk-flow-steps li[data-state="current"] > span { color: #17140a; background: linear-gradient(180deg, var(--gold-2), #c9aa5c); box-shadow: 0 0 18px -4px var(--gold); }
+.kk-flow-steps li[data-state="done"] { color: var(--text-1); }
+.kk-flow-steps li[data-state="done"] > span { color: var(--teal); box-shadow: inset 0 0 0 1px rgba(139,227,196,.5); }
+.kk-flow-steps li[data-state="problem"] { color: var(--rose); font-weight: 600; }
+.kk-flow-steps li[data-state="problem"] > span { color: var(--rose); box-shadow: inset 0 0 0 1px var(--rose); }
+.kk-flow-line { display: none; font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; color: var(--text-1); }
+.kk-flow-line b { color: var(--gold); font-weight: 600; }
+.kk-flow-line[data-problem] b { color: var(--rose); }
+.kk-flow-body { display: flex; flex-direction: column; gap: 16px; }
+.kk-flow-error { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: var(--text-0);
+  background: rgba(224,140,123,.08); box-shadow: inset 0 0 0 1px rgba(224,140,123,.35); }
+.kk-flow-error b { display: block; color: var(--rose); font-size: 13px; margin-bottom: 2px; }
+.kk-flow-code { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; margin: 0; }
+.kk-flow-links { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+/* Right column titles in the flow are the step's instruction: a notch smaller than a page title. */
+.kk-flow .kk-pf-title { font-size: clamp(21px, 2.4vw, 28px); }
+/* No room for the track: one line says where you are. */
+@media (max-height: 540px), (max-width: 760px) {
+  .kk-flow-steps { display: none; }
+  .kk-flow-line { display: block; }
+  .kk-flow-stage { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; }
+}
+@media (max-height: 540px) {
+  .kk-flow-overlay { padding: 6px 8px 8px; }
+  .kk-flow .kk-pf-left:not(.kk-pf-split) { padding: 14px 18px 12px; gap: 10px; }
+  .kk-flow .kk-pf-split > .kk-pf-body { padding: 14px 18px 8px; gap: 10px; }
+  .kk-flow .kk-pf-split > .kk-pf-foot { padding: 8px 18px 12px; }
+  .kk-flow .kk-pf-title { font-size: 19px; }
+  .kk-flow .kk-pf-lede { font-size: 13px; }
+  .kk-flow-body { gap: 10px; }
+}
+@media (max-width: 760px) { .kk-flow-overlay { padding: 8px; } }
+/* Narrow and short (down to the 600×400 floor): the task beats the picture. The status line stays; help links are one tap away on the docs. */
+@media (max-height: 540px) and (max-width: 760px) {
+  .kk-flow .kk-pf-kicker:not([data-keep]), .kk-flow-device, .kk-flow-links { display: none; }
+  .kk-flow-stage { display: block; }
+  .kk-flow-stage > div:not(.kk-flow-device) { display: flex !important; flex-wrap: wrap; align-items: center; gap: 6px 12px !important; }
+  .kk-flow .kk-pf-left:not(.kk-pf-split) { padding: 10px 18px 8px; }
+}
+`
+
+/** True while the media query matches (re-evaluated on resize). */
+export function useMedia(query: string) {
+	const get = () => typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query) : null
+	const [on, setOn] = useState(() => !!get()?.matches)
+	useEffect(() => {
+		const mq = get()
+		if (!mq) return
+		const update = () => setOn(mq.matches)
+		update()
+		mq.addEventListener?.("change", update)
+		return () => mq.removeEventListener?.("change", update)
+	}, [query])
+	return on
+}
+
+export interface FlowTrack {
+	step: ConnectStep
+	problem?: boolean
+}
+
+export interface FlowFrameProps {
+	/** Small caps over the device, e.g. "Connect your KeepKey". */
+	kicker: ReactNode
+	/** Keep the kicker on the smallest windows (e.g. "Step 1 of 2" while setting a PIN). */
+	keepKicker?: boolean
+	title: ReactNode
+	lede?: ReactNode
+	/** OLED content for the KeepKey (SpinningDevice `screen` slot). */
+	screen: ReactNode
+	/** What the KeepKey shows, for screen readers. */
+	screenLabel: string
+	/** No KeepKey plugged in: the device turns slowly and dims. */
+	unplugged?: boolean
+	/** Status chip under the device. */
+	status?: { text: ReactNode; color?: string; pulse?: boolean }
+	/** Where the user is on Plug in → Detected → Unlock → Ready. Omitted outside the connect flow. */
+	track?: FlowTrack
+	children?: ReactNode
+	/** Decision row (and a hint line), pinned under the body. */
+	foot?: ReactNode
+	/** Shows the × that closes the dialog (Escape does the same). */
+	onClose?: () => void
+	closeLabel?: string
+	zIndex?: number
+	/** Data attribute for tests and automation. */
+	testId?: string
+}
+
+export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel, unplugged, status, track, children, foot, onClose, closeLabel, zIndex = Z.dialog, testId }: FlowFrameProps) {
+	const uiText = useUiTranslation()
+	const short = usePreflightShort()
+	const tiny = useMedia("(max-height: 540px), (max-width: 760px)")
+	const stepLabel: Record<ConnectStep, string> = {
+		plug: uiText("Plug in"), detected: uiText("Detected"), unlock: uiText("Unlock"), ready: uiText("Ready"),
+	}
+	const states = track ? stepStates(track.step, track.problem) : null
+	const at = track ? CONNECT_STEPS.indexOf(track.step) : -1
+
+	const dialogRef = useRef<HTMLDivElement>(null)
+	// Take focus on open (it was on the dock button that just unmounted), unless something inside already has it.
+	useEffect(() => { if (!dialogRef.current?.contains(document.activeElement)) dialogRef.current?.focus() }, [])
+
+	useEffect(() => {
+		if (!onClose) return
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key !== "Escape" || e.defaultPrevented) return
+			// Escape meant for a dialog opened above this one (pairing, PSBT, …) is not ours.
+			const at = document.activeElement
+			if (at?.closest('[role="dialog"]') && !dialogRef.current?.contains(at)) return
+			onClose()
+		}
+		window.addEventListener("keydown", onKey)
+		return () => window.removeEventListener("keydown", onKey)
+	}, [onClose])
+
+	return (
+		<>
+		{/* Covers the top bar so the app behind stays out of reach, but the window can still be dragged by it. */}
+		<div className={IS_MAC ? "electrobun-webkit-app-region-drag" : undefined} aria-hidden="true"
+			style={{ position: "fixed", top: 0, left: 0, right: 0, height: NAV_HEIGHT, zIndex }} />
+		<div className="kk-flow-overlay" style={{ zIndex }} data-flow={testId}>
+			<PreflightStyles />
+			<style>{CSS}</style>
+			<div ref={dialogRef} tabIndex={-1} style={{ outline: "none" }} className="kk-pf kk-pf-fit kk-flow" role="dialog" aria-modal="true" aria-labelledby="kk-flow-title">
+				<div className="kk-pf-left kk-pf-scroll">
+					<div className="kk-pf-kicker" data-keep={keepKicker ? "" : undefined}>{kicker}</div>
+					<div className="kk-flow-stage">
+						<div className="kk-flow-device" style={{ opacity: unplugged ? 0.55 : 1, transition: "opacity .4s" }}>
+							<SpinningDevice motion={unplugged ? "sway" : "still"} durationSeconds={9} scale={tiny ? 0.4 : short ? 0.62 : 0.8}
+								label={screenLabel} screen={screen} />
+						</div>
+						<div style={{ display: "grid", gap: 8, justifyItems: tiny ? "start" : "center", minWidth: 0 }}>
+							{status && (
+								<span className="kk-flow-chip" role="status" data-pulse={status.pulse ? "" : undefined}
+									style={{ ["--c" as string]: status.color }}><i />{status.text}</span>
+							)}
+							{track && states && (
+								<span className="kk-flow-line" data-problem={track.problem ? "" : undefined}>
+									{uiText("Step {{n}} of {{total}}", { n: at + 1, total: CONNECT_STEPS.length })} · <b>{stepLabel[track.step]}</b>
+								</span>
+							)}
+						</div>
+					</div>
+					{track && states && (
+						<ol className="kk-flow-steps" aria-label={uiText("Progress")}>
+							{CONNECT_STEPS.map((s, i) => (
+								<li key={s} data-state={states[s]} aria-current={states[s] === "current" || states[s] === "problem" ? "step" : undefined}>
+									<span aria-hidden="true">{states[s] === "done" ? "✓" : states[s] === "problem" ? "!" : i + 1}</span>
+									{stepLabel[s]}
+								</li>
+							))}
+						</ol>
+					)}
+				</div>
+				<div className="kk-pf-right kk-pf-split">
+					<div className="kk-pf-body kk-pf-scroll">
+						<div className="kk-flow-body">
+							<div style={{ paddingRight: onClose ? 36 : 0 }}>
+								<h2 className="kk-pf-title" id="kk-flow-title">{title}</h2>
+								{lede && <p className="kk-pf-lede" style={{ marginTop: 8 }}>{lede}</p>}
+							</div>
+							{children}
+						</div>
+					</div>
+					{foot && <div className="kk-pf-foot">{foot}</div>}
+				</div>
+				{onClose && (
+					<button type="button" className="kk-flow-close" onClick={onClose} aria-label={closeLabel ?? uiText("Close")}>
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+					</button>
+				)}
+			</div>
+		</div>
+		</>
+	)
+}

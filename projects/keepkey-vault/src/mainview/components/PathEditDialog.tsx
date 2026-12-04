@@ -58,6 +58,8 @@ export function PathEditDialog({ path, onApply, onClose }: PathEditDialogProps) 
 				p="5"
 				w="380px"
 				maxW="90vw"
+				maxH="calc(100vh - 32px)"
+				overflowY="auto"
 				onClick={(e) => e.stopPropagation()}
 			>
 				<Text id="path-dialog-title" fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="1">{uiText("Derivation Path")}</Text>

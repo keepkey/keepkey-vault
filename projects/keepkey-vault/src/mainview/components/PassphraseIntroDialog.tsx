@@ -46,8 +46,10 @@ export function PassphraseIntroDialog({ onClose }: PassphraseIntroDialogProps) {
 				p="8"
 				maxW="440px"
 				w="90%"
+				maxH="calc(100vh - 32px)"
 				position="relative"
-				overflow="hidden"
+				overflowX="hidden"
+				overflowY="auto"
 				boxShadow={`0 4px 24px ${ACCENT}33, 0 8px 32px rgba(0,0,0,0.6)`}
 			>
 				{/* Accent glow */}

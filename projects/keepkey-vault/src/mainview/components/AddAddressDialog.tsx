@@ -102,7 +102,7 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
          onClick={onClose} role="dialog" aria-modal="true">
       <Box position="absolute" inset="0" bg="blackAlpha.700" />
       <Box position="relative" bg="var(--ink-1)" border="1px solid var(--line)" borderRadius="16px" p="4"
-           w="440px" maxW="92vw" maxH="80vh" display="flex" flexDirection="column" gap="3"
+           w="440px" maxW="92vw" maxH="80vh" overflowY="auto" display="flex" flexDirection="column" gap="3"
            onClick={(e) => e.stopPropagation()}>
         <Text fontSize="sm" fontWeight="700" color="var(--text-0)">{t("addAddress", { defaultValue: "Add address" })}</Text>
 

@@ -185,7 +185,7 @@ export function SweepDialog({ onClose, currentMaxAccountHint, refreshAccounts }:
       <Box position="absolute" inset="0" bg="blackAlpha.700" onClick={handleClose} />
 
       <Box
-        position="relative" w="440px" maxH="80vh" overflow="auto"
+        position="relative" w="440px" maxW="calc(100vw - 32px)" maxH="80vh" overflow="auto"
         bg="kk.cardBg" border="1px solid" borderColor="kk.border"
         borderRadius="2xl" p="6" boxShadow="0 8px 40px rgba(0,0,0,0.5)"
       >

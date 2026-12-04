@@ -39,7 +39,7 @@ function Creating() {
 
 	return createPortal(
 		<Flex position="fixed" inset={0} bg="blackAlpha.800" zIndex={Z.dialog} align="center" justify="center" p="4" role="dialog" aria-modal="true" aria-label={uiText("Creating Safe")}>
-			<VStack bg="var(--bg-1, #111)" border="1px solid" borderColor="var(--line)" borderRadius="xl" p="6" maxW="440px" gap="3" align="stretch">
+			<VStack bg="var(--bg-1, #111)" border="1px solid" borderColor="var(--line)" borderRadius="xl" p="6" maxW="440px" maxH="100%" overflowY="auto" gap="3" align="stretch">
 				<Flex justify="center"><Spinner color="kk.gold" /></Flex>
 				<Text fontSize="15px" fontWeight="600" color="var(--text-0)" textAlign="center">{uiText("Creating your Safe")}</Text>
 				<Text fontSize="13px" color="var(--text-2)">{uiText("Your KeepKey will ask you to:")}</Text>
