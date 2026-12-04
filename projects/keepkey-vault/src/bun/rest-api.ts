@@ -3838,6 +3838,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           try {
             const solanaDecoded = await buildSolanaDecodedInfo(body.raw_tx, createRpcAltFetcher(endpoint))
             const firmwareVersion = engine.getDeviceState().firmwareVersion
+            const firmwareCannotSignReason = solanaDecoded.deviceMessageSizeError
+            const firmwareCannotSign = firmwareCannotSignReason ? true : undefined
             const requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion)
             // Only now, with the consent verdict already fixed above, ask an RPC
             // what the fee payer would be left holding. It is an estimate made
@@ -3864,9 +3866,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               : undefined
             const risk = assessSigningRisk({
               id: 'decode', method: 'solana_decodeTransaction', appName: 'decode', chain: 'solana',
-              solanaDecoded, requiresBlindSigningConsent, requiresAdvancedMode, firmwareVersion, simulatedOutflow,
-            } as any)
-            return json({ solanaDecoded, requiresBlindSigningConsent, risk, simulatedOutflow })
+              solanaDecoded, requiresBlindSigningConsent, requiresAdvancedMode, firmwareVersion,
+              firmwareCannotSign, firmwareCannotSignReason, simulatedOutflow,
+            })
+            return json({ solanaDecoded, requiresBlindSigningConsent, firmwareCannotSign, risk, simulatedOutflow })
           } catch (e: any) {
             // Mirrors the signing gate: an explicit error, never a partial
             // decode dressed up as a summary. The caller must render this as a

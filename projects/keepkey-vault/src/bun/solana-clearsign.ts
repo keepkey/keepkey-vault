@@ -23,7 +23,7 @@
  */
 
 import bs58 from 'bs58'
-import { parseSolanaTx, solanaMessageSlice, parseSolanaMessage, type ParsedSolanaMessage } from './solana-tx'
+import { parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice, parseSolanaMessage, type ParsedSolanaMessage } from './solana-tx'
 import type { AltAccountFetcher } from './solana-alt'
 import { resolveAlts } from './solana-alt'
 import { buildExpandedAccounts, decodeInstruction } from './solana-instruction-decoder'
@@ -172,6 +172,7 @@ export async function buildSolanaDecodedInfo(
 
   return {
     version: parsedMsg.version,
+    deviceMessageSizeError: solanaDeviceMessageSizeError(messageBytes.length),
     ...(parsedMsg.config ? { config: { ...parsedMsg.config, priorityFeeLamports: parsedMsg.config.priorityFeeLamports.toString() } } : {}),
     staticAccountCount: parsedMsg.staticAccounts.length,
     instructions,

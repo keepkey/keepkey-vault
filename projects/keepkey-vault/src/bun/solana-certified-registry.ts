@@ -14,7 +14,7 @@ import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from './solana-certif
 import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch } from './solana-certified-match'
 import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import { applySolanaSigningGates, requiresSolanaBlindSigningConsent } from './solana-consent'
-import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice, type ParsedSolanaMessage } from './solana-tx'
+import { parseSolanaMessage, parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice, type ParsedSolanaMessage } from './solana-tx'
 import type { SigningRequestInfo, SolanaTxDecodedInfo } from '../shared/types'
 
 /**
@@ -206,7 +206,9 @@ export function certifiedSolanaProofApplies(rawTxBase64: string, catalogKey: str
   let message: ParsedSolanaMessage
   try {
     const fullTx = Uint8Array.from(Buffer.from(rawTxBase64, 'base64'))
-    message = parseSolanaMessage(solanaMessageSlice(fullTx, parseSolanaTx(fullTx)))
+    const messageBytes = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
+    if (solanaDeviceMessageSizeError(messageBytes.length)) return false
+    message = parseSolanaMessage(messageBytes)
   } catch {
     return false
   }
@@ -248,7 +250,9 @@ export async function prepareExternalSolanaProof(
   let message: ParsedSolanaMessage
   try {
     const fullTx = Uint8Array.from(Buffer.from(body.raw_tx, 'base64'))
-    message = parseSolanaMessage(solanaMessageSlice(fullTx, parseSolanaTx(fullTx)))
+    const messageBytes = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
+    if (solanaDeviceMessageSizeError(messageBytes.length)) return undefined
+    message = parseSolanaMessage(messageBytes)
   } catch {
     return undefined
   }

@@ -23,6 +23,13 @@ export const MAX_SIGNATURES = 32
 export const SOLANA_V1_PREFIX = 0x81
 const V1_MAX_WIRE_BYTES = 4096
 const V1_MAX_SIGNATURES = 12
+const MAX_DEVICE_MESSAGE_BYTES = 2048
+
+export function solanaDeviceMessageSizeError(messageLength: number): string | undefined {
+  if (messageLength > MAX_DEVICE_MESSAGE_BYTES) {
+    return `This transaction is too large for the KeepKey. The message is ${messageLength} bytes and the device limit is ${MAX_DEVICE_MESSAGE_BYTES} bytes.`
+  }
+}
 
 export class SolanaTxParseError extends Error {
   constructor(message: string) {

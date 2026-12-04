@@ -3,7 +3,7 @@ import bs58 from 'bs58'
 import type { VerifiedClearSignArtifact } from './clearsign-artifact-import'
 import { clearSignIdentityHash } from './clearsign-promotion'
 import { inspectSolanaSchema } from './clearsign-studio'
-import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
+import { parseSolanaMessage, parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice } from './solana-tx'
 import { expandClearSignAuditDrafts, observeSolanaTransaction } from './clearsign-observation'
 import { supportsSolanaV1 } from './solana-certified-policy'
 import { inspectAlphaCertificate } from './clearsign-alpha-ceremony'
@@ -125,10 +125,12 @@ export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined, f
   let currentShapeKeys: Set<string>
   let message: ReturnType<typeof parseSolanaMessage>
   try {
+    const full = Buffer.from(rawTxBase64, 'base64')
+    const messageBytes = solanaMessageSlice(full, parseSolanaTx(full))
+    if (solanaDeviceMessageSizeError(messageBytes.length)) return { status: 'invalid-request' }
+    message = parseSolanaMessage(messageBytes)
     const observed = observeSolanaTransaction({ rawTxBase64 })
     currentShapeKeys = new Set([observed.shapeKey, ...expandClearSignAuditDrafts(observed).map(value => value.shapeKey)])
-    const full = Buffer.from(rawTxBase64, 'base64')
-    message = parseSolanaMessage(solanaMessageSlice(full, parseSolanaTx(full)))
   } catch { return { status: 'invalid-request' } }
   // A reusable schema does not bind accounts loaded from an ALT. Firmware's
   // certified path requires an additional transaction-specific LUT proof.

@@ -1427,6 +1427,8 @@ export interface SigningRequestInfo {
    *  AdvancedMode is on or off. The card says so, never offers AdvancedMode
    *  and keeps Approve disabled. */
   firmwareCannotSign?: boolean
+  /** Device refusal independent of the connected firmware version. */
+  firmwareCannotSignReason?: string
   /** With firmwareCannotSign: true when the newest firmware Desktop mirrors
    *  clear-signs it, so the card may say a firmware update fixes it. */
   firmwareUpdateClearSigns?: boolean
@@ -1527,6 +1529,8 @@ export interface SolanaV1Config<Fee extends bigint | string = string> {
 
 export interface SolanaTxDecodedInfo {
   version: 'legacy' | 'v0' | 'v1'
+  /** Present when the serialized message exceeds the device limit. */
+  deviceMessageSizeError?: string
   /** v1 configuration from the signed message. Lamports are decimal for JSON. */
   config?: SolanaV1Config
   /** Static accounts embedded in the message (firmware currently reviews at most 32). */

@@ -13,8 +13,12 @@ import { signTx } from '../src/bun/txbuilder'
 import { solanaTransferFeeLamports } from '../src/bun/txbuilder/solana'
 import { CHAINS } from '../src/shared/chains'
 import { buildSolanaMessageDecodedInfo } from '../src/bun/solana-message-preview'
-import { applySolanaSigningGates, requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode } from '../src/bun/solana-consent'
+import { applySolanaSigningGates, requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode, solanaSigningVerdict } from '../src/bun/solana-consent'
 import { certifiedSolanaProofApplies, prepareExternalSolanaProof } from '../src/bun/solana-certified-registry'
+import { normalizeSolanaSimulation } from '../src/bun/solana-effects'
+import { SOLANA_MAINNET_CAIP2 } from '../src/bun/solana-x402'
+import { SolanaSignRequest } from '../src/bun/schemas'
+import { assessSigningRisk } from '../src/shared/clearsign-risk'
 import type { SigningRequestInfo } from '../src/shared/types'
 
 // Unmodified messages from solana-replay-20261203/sample.txt. The capture
@@ -179,6 +183,70 @@ test('2048-byte device limit applies to the message independently of the tail', 
   await expect(signSolanaWireTransaction(oversized, key.signRequest, key.addressForTestKey)).rejects.toThrow(tooLarge)
   // The dispatcher can report the exact size even with no wallet connected.
   await expect(signTx(undefined, CHAINS.find(chain => chain.id === 'solana')!, oversized)).rejects.toThrow(tooLarge)
+})
+
+test('decode and approval predict review at 2048 bytes and refuse at 2049 bytes', async () => {
+  const transfer = sample('transfer')
+  const memoProgramIndex = transfer[41]
+  const memoProgram = bs58.decode('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
+  const configStart = 42 + memoProgramIndex * 32
+  const instructionStart = 146 // After the fixture's 16-byte v1 config.
+  const memoHeaderStart = instructionStart + memoProgram.length + 4
+  transfer[3]++ // Readonly unsigned accounts.
+  transfer[40]++ // Instructions.
+  transfer[41]++ // Static accounts.
+  const prefix = Buffer.concat([
+    transfer.subarray(0, configStart), memoProgram,
+    transfer.subarray(configStart, instructionStart + 4),
+    Buffer.from([memoProgramIndex, 0, 0, 0]), transfer.subarray(instructionStart + 4),
+  ])
+  const owner = bs58.encode(transfer.subarray(42, 74))
+  const firmwareVersion = '7.17.0'
+  const fallback = { source: 'none', authenticated: false } as const
+  for (const messageLength of [2048, 2049]) {
+    const memoLength = messageLength - prefix.length
+    const bytes = Buffer.concat([prefix, Buffer.alloc(memoLength, 'm')])
+    bytes.writeUInt16LE(memoLength, memoHeaderStart + 2)
+    const raw = wire(bytes).toString('base64')
+    const solanaDecoded = await decode(bytes)
+    const decodedRequest: SigningRequestInfo = { id: 'size', method: '/solana/sign-transaction', appName: 'Vault', chain: 'solana', solanaDecoded }
+    const info = { ...decodedRequest }
+    applySolanaSigningGates(info, raw, firmwareVersion)
+    const risk = assessSigningRisk(info)!
+    const simulation = normalizeSolanaSimulation(raw, owner, DEFAULT_SOLANA_RPC_ENDPOINT, undefined, { err: 'BlockhashNotFound' })
+    const oversized = messageLength === 2049
+    expect(info.firmwareCannotSign).toBe(oversized ? true : undefined)
+    expect(requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion)).toBe(oversized)
+    expect(info.requiresAdvancedMode).toBe(false)
+    expect(risk.tier).toBe(oversized ? 'yellow' : 'green')
+    expect(solanaSigningVerdict(info, simulation, false, fallback).requestedLevel).toBe(oversized ? 'P1' : 'P4')
+    if (oversized) {
+      const reason = /too large for the KeepKey.*2049.*2048/
+      expect(solanaDecoded.deviceMessageSizeError).toMatch(reason)
+      expect(risk.headline).toMatch(/cannot sign/)
+      expect(risk.reasons.some(item => reason.test(item.text))).toBe(true)
+      expect(solanaSigningVerdict(info, simulation, true, fallback).descriptor).toEqual(fallback)
+      expect(solanaFirmwareRequiresAdvancedMode(raw, firmwareVersion, { schema: { signerKeyId: 1 } })).toBe(false)
+      applySolanaSigningGates(decodedRequest, raw, undefined)
+      expect(decodedRequest.firmwareCannotSign).toBe(true)
+    }
+  }
+})
+
+test('pre-approval validation refuses a REST v1 transaction with x402 metadata', () => {
+  const bytes = sample('transfer')
+  const tx = wire(bytes)
+  const body = SolanaSignRequest.parse({
+    raw_tx: tx.toString('base64'),
+    x402: {
+      scheme: 'exact', network: SOLANA_MAINNET_CAIP2, amount: '2000',
+      asset: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      payTo: bs58.encode(bytes.subarray(74, 106)), maxTimeoutSeconds: 60,
+      extra: { feePayer: bs58.encode(bytes.subarray(42, 74)) },
+    },
+  })
+  expect(() => validateSolanaV1SigningRequest(Buffer.from(body.raw_tx, 'base64'), '7.17.0', body))
+    .toThrow(/x402.*require a v0 transaction without lookup tables/)
 })
 
 test('blind consent and AdvancedMode follow the connected firmware', async () => {

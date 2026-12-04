@@ -7,6 +7,7 @@ import { SOLANA_V1_MIN_FW, supportsCertifiedClearSign, supportsSolanaV1 } from '
 import {
   parseSolanaMessage,
   parseSolanaTx,
+  solanaDeviceMessageSizeError,
   solanaMessageSlice,
   type ParsedSolanaMessage,
   type SolanaInstruction,
@@ -79,6 +80,7 @@ export function requiresSolanaBlindSigningConsent(
   hasTransactionBoundMetadata: boolean,
   firmwareVersion?: string,
 ): boolean {
+  if (decoded?.deviceMessageSizeError) return true
   if (decoded?.version === 'v1' && !supportsSolanaV1(firmwareVersion)) return true
   if (hasTransactionBoundMetadata) return false
   if (
@@ -129,7 +131,9 @@ export function solanaFirmwareRequiresAdvancedMode(
   let review: 'opaque' | 'malformed' | undefined
   try {
     const full = new Uint8Array(Buffer.from(rawTxBase64, 'base64'))
-    const message = parseSolanaMessage(solanaMessageSlice(full, parseSolanaTx(full)))
+    const messageBytes = solanaMessageSlice(full, parseSolanaTx(full))
+    if (solanaDeviceMessageSizeError(messageBytes.length)) return false
+    const message = parseSolanaMessage(messageBytes)
     // A supported certified schema is either verified or refused regardless of AdvancedMode.
     if (certified && supportsCertifiedClearSign(firmwareVersion) &&
       (message.version !== 'v1' || at(SOLANA_V1_MIN_FW))) return false
@@ -260,6 +264,19 @@ export function applySolanaSigningGates(
   metadata: SolanaDeviceMetadata = {},
 ): void {
   info.firmwareVersion = firmwareVersion
+  const refusal = solanaFirmwareCannotSign(rawTxBase64, firmwareVersion)
+  if (refusal) {
+    info.firmwareCannotSign = true
+    info.firmwareUpdateClearSigns = refusal.updateClearSigns
+  }
+  if (refusal?.reason) {
+    info.firmwareCannotSignReason = refusal.reason
+    info.requiresBlindSigningConsent = false
+    info.requiresAdvancedMode = false
+    info.needsBlindSigning = false
+    info.deviceClearSigns = false
+    return
+  }
   info.requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(
     info.solanaDecoded,
     metadata.lutProof !== undefined || metadata.schema !== undefined,
@@ -268,34 +285,31 @@ export function applySolanaSigningGates(
   info.requiresAdvancedMode = info.solanaDecoded?.version === 'v1' && !firmwareVersion
     ? undefined : solanaFirmwareRequiresAdvancedMode(rawTxBase64, firmwareVersion, metadata)
   if (info.requiresBlindSigningConsent || info.requiresAdvancedMode) info.needsBlindSigning = true
-  const newest = solanaFirmwareCannotSign(rawTxBase64, firmwareVersion)
-  if (newest) {
-    info.firmwareCannotSign = true
-    info.firmwareUpdateClearSigns = newest === 'clear-signs'
-  }
 }
 
 /** The newest release predictFirmwareReview mirrors. */
 const NEWEST_MIRRORED_FW = '7.16.0'
 
 /**
- * When every build of the connected firmware refuses this transaction as
- * malformed (AdvancedMode does not help) while the newest release can sign it,
- * what that release does: 'clear-signs' it, or reviews it as 'opaque' (raw
- * data behind AdvancedMode), so an update alone does not get it shown.
- * 7.14 cannot parse a v0 message that reaches a lookup table or has more than
- * eight instructions. A transaction every release refuses is not a firmware
- * gap, so it is not reported here.
+ * Report messages beyond the device limit and transactions only newer
+ * firmware can sign. An update is helpful for review when the newer firmware
+ * clear-signs the transaction.
  */
-export function solanaFirmwareCannotSign(rawTxBase64: string | undefined, firmwareVersion: string | undefined): 'clear-signs' | 'opaque' | undefined {
-  if (!rawTxBase64 || !firmwareVersion) return undefined
+export function solanaFirmwareCannotSign(
+  rawTxBase64: string | undefined, firmwareVersion: string | undefined,
+): { updateClearSigns: boolean; reason?: string } | undefined {
+  if (!rawTxBase64) return undefined
   try {
     const full = new Uint8Array(Buffer.from(rawTxBase64, 'base64'))
-    const message = parseSolanaMessage(solanaMessageSlice(full, parseSolanaTx(full)))
+    const messageBytes = solanaMessageSlice(full, parseSolanaTx(full))
+    const reason = solanaDeviceMessageSizeError(messageBytes.length)
+    if (reason) return { updateClearSigns: false, reason }
+    if (!firmwareVersion) return undefined
+    const message = parseSolanaMessage(messageBytes)
     const review = (fw: string) => predictFirmwareReview(message, (version) => versionCompare(fw, version) >= 0)
     if (review(firmwareVersion) !== 'malformed') return undefined
     const newest = review(NEWEST_MIRRORED_FW)
-    return newest === 'malformed' ? undefined : newest ?? 'clear-signs'
+    return newest === 'malformed' ? undefined : { updateClearSigns: newest === undefined }
   } catch {
     return undefined
   }
@@ -311,11 +325,11 @@ export function solanaSigningVerdict(
   info: SigningRequestInfo, simulation: EffectReport, certified: boolean, fallback: ClearSignDescriptorEvidence,
 ): { requestedLevel: ClearSignProtectionLevel; descriptor: ClearSignDescriptorEvidence } {
   const c = info.solanaCertified
-  if (certified) return {
+  if (!info.firmwareCannotSign && certified) return {
     requestedLevel: 'P4',
     descriptor: { source: 'certified', authenticated: true, format: 'KKSOLSC1', label: c ? `${c.programName} — ${c.instructionName}` : undefined },
   }
-  if (!info.requiresAdvancedMode && !requiresSolanaBlindSigningConsent(info.solanaDecoded, false, info.firmwareVersion)) return {
+  if (!info.firmwareCannotSign && !info.requiresAdvancedMode && !requiresSolanaBlindSigningConsent(info.solanaDecoded, false, info.firmwareVersion)) return {
     requestedLevel: 'P4',
     descriptor: { source: 'native', authenticated: true, format: 'FIRMWARE_NATIVE' },
   }

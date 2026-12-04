@@ -5,6 +5,7 @@ import {
   type ParsedSolanaTx,
   SOLANA_V1_PREFIX,
   parseSolanaTx,
+  solanaDeviceMessageSizeError,
   solanaMessageSlice,
   SolanaTxParseError,
 } from './solana-tx'
@@ -18,23 +19,20 @@ import {
   supportsHostLutAccounts,
 } from './solana-lut-resolver'
 
-const MAX_DEVICE_MESSAGE_BYTES = 2048
-
 export type SolanaDeviceSigner = (params: any) => Promise<any>
 export type SolanaAddressDeriver = (addressNList: number[]) => Promise<string>
 
 /** Validate v1 device constraints before requesting approval or a signer address. */
 export function validateSolanaV1SigningRequest(
   fullTx: Buffer, firmwareVersion?: string,
-  metadata: { lutProof?: unknown; schema?: unknown; certificate?: unknown } = {},
+  metadata: { lutProof?: unknown; schema?: unknown; certificate?: unknown; x402?: unknown } = {},
   parsed?: ParsedSolanaTx,
 ): void {
   if (fullTx[0] !== SOLANA_V1_PREFIX) return
   const bytes = new Uint8Array(fullTx.buffer, fullTx.byteOffset, fullTx.length)
-  const messageLength = (parsed ?? parseSolanaTx(bytes)).messageEnd
-  if (messageLength > MAX_DEVICE_MESSAGE_BYTES) {
-    throw new Error(`This transaction is too large for the KeepKey. The message is ${messageLength} bytes and the device limit is ${MAX_DEVICE_MESSAGE_BYTES} bytes.`)
-  }
+  const sizeError = solanaDeviceMessageSizeError((parsed ?? parseSolanaTx(bytes)).messageEnd)
+  if (sizeError) throw new Error(sizeError)
+  if (metadata.x402 !== undefined) throw new Error('x402 SVM exact payments require a v0 transaction without lookup tables')
   if (metadata.lutProof !== undefined) throw new Error('Solana v1 has no lookup tables and cannot carry a lookup proof')
   if ((metadata.schema || metadata.certificate) && !supportsSolanaV1(firmwareVersion)) {
     throw new Error(`Reviewing a Solana v1 instruction schema requires KeepKey firmware ${SOLANA_V1_MIN_FW} or newer`)
@@ -76,6 +74,10 @@ export async function signSolanaWireTransaction(
   }
 
   const messageBytes = solanaMessageSlice(fullTx, parsed)
+  if (fullTx[0] !== SOLANA_V1_PREFIX) {
+    const sizeError = solanaDeviceMessageSizeError(messageBytes.length)
+    if (sizeError) throw new Error(sizeError)
+  }
   const firmwareVersion = getFirmwareVersion?.()
   validateSolanaV1SigningRequest(fullTx, firmwareVersion, unsignedTx, parsed)
   const message = parseSolanaMessage(messageBytes)
