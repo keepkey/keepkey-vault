@@ -53,7 +53,7 @@ export function SaveRecipientDialog({ address, networkId, assetCaip, symbol, onC
          onClick={onClose} role="dialog" aria-modal="true">
       <Box position="absolute" inset="0" bg="blackAlpha.700" />
       <Box position="relative" bg="var(--ink-1)" border="1px solid var(--line)" borderRadius="16px" p="4"
-           w="440px" maxW="92vw" display="flex" flexDirection="column" gap="3"
+           w="440px" maxW="92vw" maxH="calc(100vh - 32px)" overflowY="auto" display="flex" flexDirection="column" gap="3"
            onClick={(e) => e.stopPropagation()}>
         <Text fontSize="sm" fontWeight="700" color="var(--text-0)">
           {t("saveAddressTitle", { defaultValue: "New external address" })}

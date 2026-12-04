@@ -25,7 +25,7 @@ try {
   await load('screen=pin&chain=ethereum')
   const unlock = page.getByRole('button', { name: 'Unlock', exact: true }), backspace = page.getByRole('button', { name: 'Backspace', exact: true })
   await expect(unlock).toBeDisabled(); await expect(backspace).toBeDisabled()
-  const pad = page.getByRole('button', { name: '•', exact: true }); await expect(pad).toHaveCount(9)
+  const pad = page.getByRole('button', { name: /^Position [1-9]$/ }); await expect(pad).toHaveCount(9)
   await pad.nth(0).click(); await pad.nth(4).click(); await pad.nth(8).click()
   await expect(unlock).toBeEnabled(); await backspace.click(); await backspace.click(); await backspace.click()
   await expect(unlock).toBeDisabled(); await expect(backspace).toBeDisabled()

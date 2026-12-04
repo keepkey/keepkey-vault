@@ -32,6 +32,7 @@ import { NumberNode, PreflightStyles, TimelineItem } from './preflight/Preflight
 import { OledCipher, OledText, SpinningDevice } from './v3'
 import { CoinChoice } from './CoinChoice'
 import { LanguagePicker } from '../i18n/LanguageSelector'
+import { NAV_HEIGHT } from '../layout'
 import { BITCOIN_ONLY_ONBOARDING } from '../../shared/flags'
 import { stepAfterAuthenticity, wizardCoinMode, type CoinVariant as CoinMode } from '../../shared/firmware-install'
 
@@ -1225,17 +1226,19 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   // ── Render ─────────────────────────────────────────────────────────────
 
   return (
+    // Below the top bar, never over it: it is the window's drag area and title.
     <Flex
       position="fixed"
-      top={0}
+      top={NAV_HEIGHT}
       left={0}
       w="100vw"
-      h="100vh"
+      h={`calc(100vh - ${NAV_HEIGHT})`}
       bg="transparent"
       align="center"
       justify="center"
       zIndex={1000}
       pointerEvents="none"
+      p={{ base: 0, md: 3 }}
     >
       <style>{ANIMATIONS_CSS}</style>
 
@@ -1243,7 +1246,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
           cards. Structure comes from type, alignment and hairlines. */}
       <Box
         w={{ base: '100vw', md: 'min(1080px, 94vw)' }}
-        maxH={{ base: '100vh', md: '92vh' }}
+        maxH="100%"
         bg="var(--ink-0)"
         backgroundImage="radial-gradient(120% 80% at 0% 0%, rgba(233,196,106,.08), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.06), transparent 60%)"
         borderRadius={{ base: 'none', md: '18px' }}
@@ -3244,7 +3247,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
           zIndex={2000} pointerEvents="auto"
         >
           <Box
-            w="100%" maxW="480px" mx={4}
+            w="100%" maxW="480px" mx={4} maxH="calc(100vh - 32px)" overflowY="auto"
             bg="var(--ink-0)" borderRadius="xl" borderWidth="1px" borderColor="var(--gold)"
             boxShadow="0 8px 32px rgba(0,0,0,0.6)"
           >
@@ -3330,6 +3333,8 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
             w="100%"
             maxW="420px"
             mx={4}
+            maxH="calc(100vh - 32px)"
+            overflowY="auto"
             bg="var(--ink-0)"
             borderRadius="xl"
             borderWidth="1px"
@@ -3447,6 +3452,8 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
             w="100%"
             maxW="480px"
             mx={4}
+            maxH="calc(100vh - 32px)"
+            overflowY="auto"
             bg="var(--ink-1)"
             borderRadius="xl"
             borderWidth="1px"

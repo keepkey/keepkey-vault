@@ -1146,7 +1146,8 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	/> : null
 	if (vaultSelection) return <VaultAssetAccount key={`${vaultSelection.vault.id}:${vaultSelection.assetCaip}`} vault={vaultSelection.vault} assetCaip={vaultSelection.assetCaip} networkId={chain.networkId} action={view==='send'?'send':'receive'} watchOnly={watchOnly} selector={vaultAccountSelector} onAction={setView} onAsset={assetCaip=>setVaultSelection(old=>old?{...old,assetCaip}:old)} onBack={hideBack?()=>chooseVaultAccount():onBack} onBusy={setVaultBusy}/>
 	return (
-		<Flex flex="1" direction="column" align="center" px={{ base: "3", md: "6" }} py={{ base: "5", md: "8" }} className="v3-page-enter">
+		// pb: the last row scrolls clear of the floating Sweep button and Activity pill.
+		<Flex flex="1" direction="column" align="center" px={{ base: "3", md: "6" }} pt={{ base: "5", md: "8" }} pb="16" className="v3-page-enter">
 			<Box w="100%" maxW={{ base: "100%", sm: "640px", md: "880px" }}>
 				{/* Header — back button + chain identity hero + sync status + refresh.
 				    Wrapped in its own glass card to read as a unified pill, matching

@@ -65,7 +65,7 @@ export function NodeConnectedDialog({ onClose }: { onClose: () => void }) {
     <Flex position="fixed" top={0} left={0} w="100vw" h="100vh" bg="rgba(0,0,0,0.5)"
           align="center" justify="center" zIndex={Z.dialog} backdropFilter="blur(3px)">
       <Box bg="kk.cardBg" borderRadius="2xl" border="1px solid" borderColor={`${ACCENT}55`}
-           p="7" maxW="460px" w="92%" position="relative" overflow="hidden"
+           p="7" maxW="460px" w="92%" maxH="calc(100vh - 32px)" position="relative" overflowX="hidden" overflowY="auto"
            boxShadow={`0 4px 24px ${ACCENT}33, 0 8px 32px rgba(0,0,0,0.6)`}>
         <Box position="absolute" top="-50px" right="-50px" w="160px" h="160px" borderRadius="full" bg={`${ACCENT}18`} filter="blur(40px)" pointerEvents="none" />
 
