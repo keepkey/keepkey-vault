@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import bs58 from 'bs58'
+import { SOLANA_USDC_MINT as USDC_MINT } from '../shared/solana-token-identities'
 import type { ParsedSolanaMessage } from './solana-tx'
 
 export const SOLANA_MAINNET_CAIP2 = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'
@@ -8,7 +9,6 @@ const TOKEN_PROGRAM = bs58.decode('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
 const MEMO_PROGRAM = bs58.decode('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
 const ATA_PROGRAM = bs58.decode('ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
 const PDA_MARKER = Buffer.from('ProgramDerivedAddress', 'ascii')
-const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const U64_MAX = (1n << 64n) - 1n
 
 const ED25519_P = (1n << 255n) - 19n

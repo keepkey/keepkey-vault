@@ -48,7 +48,11 @@ for (const row of rows) {
       expect(lookupBytes.length % 32).toBe(0)
       expect(host).not.toBe('-1')
       const keys = Array.from({ length: lookupBytes.length / 32 }, (_, i) => lookupBytes.subarray(i * 32, (i + 1) * 32))
-      expect(reviewSolanaRc15(parseSolanaMessage(bytes), keys)).toBe(verdicts[host])
+      const message = parseSolanaMessage(bytes)
+      expect(reviewSolanaRc15(message, keys)).toBe(verdicts[host])
+      // The RC15 harness rejects each of these host lists if it repeats the
+      // static fee payer in the first lookup slot.
+      expect(reviewSolanaRc15(message, [message.staticAccounts[0], ...keys.slice(1)])).toBe('malformed')
     } else {
       expect(host).toBe('-1')
     }

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { generateKeyPairSync, sign, verify } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import bs58 from 'bs58'
 import vectors from './fixtures/solana/v1-mainnet.json'
 import blackjack from './fixtures/solana/soltoshidice-blackjack-join.json'
@@ -15,7 +16,15 @@ import { CHAINS } from '../src/shared/chains'
 import { buildSolanaMessageDecodedInfo } from '../src/bun/solana-message-preview'
 import { applySolanaSigningGates, requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode, solanaSigningVerdict } from '../src/bun/solana-consent'
 import { certifiedSolanaProofApplies, prepareExternalSolanaProof } from '../src/bun/solana-certified-registry'
+import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch } from '../src/bun/solana-certified-match'
+import { CERTIFIED_SOLANA_CATALOG } from '../src/bun/solana-certified-schema'
+import { ATA_PROGRAM, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from '../src/bun/solana-firmware-review'
+import { editSolanaTx, parseSolanaWireMessage } from '../scripts/fixtures/solana-message'
 import { normalizeSolanaSimulation } from '../src/bun/solana-effects'
+import { summarizeClearSignObservations } from '../src/bun/clearsign-observation'
+import { insertClearSignObservation } from '../src/bun/db'
+import { WalletConnectManager, type WcCallbacks } from '../src/bun/walletconnect'
+import { buildClearSignReport } from '../src/shared/clearsign-report'
 import { SOLANA_MAINNET_CAIP2 } from '../src/bun/solana-x402'
 import { SolanaSignRequest } from '../src/bun/schemas'
 import { assessSigningRisk } from '../src/shared/clearsign-risk'
@@ -343,4 +352,88 @@ test('an unknown v1 config word makes a native transfer opaque', () => {
   expect(info.solanaFirmwareNative).toBe(false)
   expect(info.requiresBlindSigningConsent).toBe(true)
   expect(info.requiresAdvancedMode).toBe(true)
+})
+
+test('RC15 refuses a native USDC TransferChecked carrying two decimals', () => {
+  for (const decimals of [2, 6]) {
+    const raw = editSolanaTx(blackjack.rawTxBase64, (message) => {
+      message.staticAccounts[8] = Buffer.from(bs58.decode('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'))
+      message.staticAccounts[12] = Buffer.from(bs58.decode(TOKEN_PROGRAM))
+      const data = Buffer.alloc(10)
+      data[0] = 12
+      data.writeBigUInt64LE(20n, 1)
+      data[9] = decimals
+      message.instructions = [{ programIdIndex: 12, accountIndices: [5, 8, 6, 0], data }]
+    })
+    const info: SigningRequestInfo = { id: 'usdc', method: '/solana/sign-transaction', appName: 'Vault', chain: 'solana' }
+    applySolanaSigningGates(info, raw, '7.17.0')
+    expect(info.firmwareCannotSign).toBe(decimals === 2 ? true : undefined)
+    expect(Boolean(info.solanaFirmwareNative)).toBe(decimals === 6)
+  }
+})
+
+test('RC15 certification can resolve the token program in an ATA companion', () => {
+  const raw = editSolanaTx(blackjack.rawTxBase64, (message) => {
+    message.version = 'v0'
+    message.staticAccounts[12] = Buffer.from(bs58.decode(ATA_PROGRAM))
+    message.altEntries = [{ accountKey: Buffer.alloc(32, 0x42), writableIndices: [], readonlyIndices: [0] }]
+    message.instructions.splice(blackjack.expected.instructionIndex, 0, {
+      programIdIndex: 12, accountIndices: [0, 6, 0, 8, 7, message.staticAccounts.length], data: Buffer.of(1),
+    })
+  })
+  const message = parseSolanaWireMessage(raw)
+  const rc15 = { firmwareVersion: '7.17.0', signerAddress: bs58.encode(message.staticAccounts[0]) }
+  const catalogKey = 'soltoshidiceBlackjackJoin'
+  const spec = CERTIFIED_SOLANA_CATALOG[catalogKey]
+  const index = blackjack.expected.instructionIndex + 1
+  expect(findLocalCertifiedSolanaMatch(message, rc15)).toMatchObject({ catalogKey, instructionIndex: index })
+  const wrongStaticTokenProgram = editSolanaTx(raw, (value) => {
+    value.instructions[blackjack.expected.instructionIndex].accountIndices[5] = 12
+  })
+  expect(findLocalCertifiedSolanaMatch(parseSolanaWireMessage(wrongStaticTokenProgram), rc15)).toBeUndefined()
+  expect(certifiedSolanaSchemaApplies(message, spec, 0, rc15)).toBeUndefined()
+  expect(certifiedSolanaSchemaApplies(message, spec, 1, rc15)).toBeUndefined()
+  for (const tokenProgram of [TOKEN_PROGRAM, TOKEN_2022_PROGRAM]) {
+    expect(certifiedSolanaSchemaApplies(message, spec, 1, { ...rc15, lutKeys: [tokenProgram] })).toBe(index)
+  }
+  const wrongLookupKey = bs58.encode(new Uint8Array(32).fill(0x99))
+  expect(certifiedSolanaSchemaApplies(message, spec, 1, { ...rc15, lutKeys: [wrongLookupKey] })).toBeUndefined()
+  expect(solanaFirmwareRequiresAdvancedMode(raw, rc15.firmwareVersion)).toBe(true)
+  expect(requiresSolanaBlindSigningConsent(undefined, false, rc15.firmwareVersion, raw)).toBe(true)
+})
+
+test('Vault RPC authenticates an RC15 signature only with the schema sent to the device', () => {
+  const src = readFileSync(new URL('../src/bun/index.ts', import.meta.url), 'utf8')
+  const handler = src.slice(src.indexOf('solanaSignTx: async (params)'), src.indexOf('solanaSignMessage: async (params)'))
+  expect(handler.includes('sentSchema = deviceParams.schema')).toBe(true)
+  expect(handler.includes('const promotionBundleHash = rc15 ? result?.clearSignPromotionBundleHash')).toBe(true)
+  expect(handler.includes('observationId && (!rc15 || result?.signature) && (sentSchema || promotionBundleHash)')).toBe(true)
+})
+
+test('WalletConnect coverage excludes a certified preview before device acceptance', async () => {
+  const raw = blackjack.rawTxBase64
+  const owner = bs58.encode(parseSolanaWireMessage(raw).staticAccounts[0])
+  const simulation = normalizeSolanaSimulation(raw, owner, DEFAULT_SOLANA_RPC_ENDPOINT, undefined, { err: 'BlockhashNotFound' })
+  const info: SigningRequestInfo = {
+    id: 'wc-preview', method: '/solana/sign-transaction', appName: 'dapp', chain: 'solana',
+    solanaDecoded: await buildSolanaDecodedInfo(raw),
+  }
+  info.clearSignReport = buildClearSignReport({
+    ...solanaSigningVerdict(info, simulation, true, { source: 'none', authenticated: false }),
+    simulation,
+  })
+  expect(info.clearSignReport.protectionLevel).toBe('P4')
+  const observations: ReturnType<typeof insertClearSignObservation>[] = []
+  const manager = new WalletConnectManager({
+    recordClearSignObservation(draft) {
+      const observation = insertClearSignObservation(draft, { source: 'walletconnect' })
+      observations.push(observation)
+      return observation.id
+    },
+  } as WcCallbacks)
+  manager['recordSolanaObservation'](info, raw)
+  expect(observations).toMatchObject([{ definitionSource: 'certified', protectionLevel: 'P2', authenticatedComponentCount: 0 }])
+  for (const outcome of ['pending', 'rejected', 'failed'] as const) {
+    expect(summarizeClearSignObservations([{ ...observations[0], outcome }]).authenticatedRequests).toBe(0)
+  }
 })

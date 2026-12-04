@@ -181,6 +181,7 @@ export interface CertifiedSolanaReviewContext {
 
 function rc15CertifiedCompanion(
   message: ParsedSolanaMessage, ix: SolanaInstruction, keys: string[], signerAddress: string | undefined,
+  lookupKeysPending: boolean,
 ): boolean {
   const program = message.staticAccounts[ix.programIdIndex]
   if (sameBytes(program, COMPUTE_BUDGET_PROGRAM) && message.version === 'v1') return false
@@ -189,9 +190,12 @@ function rc15CertifiedCompanion(
     const [, , owner, , system, token] = ix.accountIndices
     const tokenKey = keys[token]
     const data = ix.data
+    // A lookup can supply an ATA program operand. Only preflight may defer
+    // checking its value, which must match when the proof is returned.
+    const lookupPending = (index: number) => lookupKeysPending && index >= message.staticAccounts.length
     return (data.length === 0 || (data.length === 1 && (data[0] === 0 || data[0] === 1))) &&
-      keys[system] === SYSTEM_PROGRAM_ID &&
-      (tokenKey === TOKEN_PROGRAM_ID || tokenKey === TOKEN_2022_PROGRAM_ID) &&
+      (keys[system] === SYSTEM_PROGRAM_ID || lookupPending(system)) &&
+      (tokenKey === TOKEN_PROGRAM_ID || tokenKey === TOKEN_2022_PROGRAM_ID || lookupPending(token)) &&
       isSignerSlot(message, ix, 0) && signerAddress !== undefined && keys[owner] === signerAddress
   }
   if (sameBytes(program, TOKEN_2022_PROGRAM)) return false
@@ -211,6 +215,16 @@ export function certifiedSolanaInstructionApplies(
   trustedLutCount = solanaLookupCount(message),
   context: CertifiedSolanaReviewContext = {},
 ): number | undefined {
+  return matchCertifiedSolanaInstruction(message, matchesInstruction, trustedLutCount, context, false)
+}
+
+function matchCertifiedSolanaInstruction(
+  message: ParsedSolanaMessage,
+  matchesInstruction: (instruction: SolanaInstruction) => boolean,
+  trustedLutCount: number,
+  context: CertifiedSolanaReviewContext,
+  lookupKeysPending: boolean,
+): number | undefined {
   const rc15 = supportsSolanaV1(context.firmwareVersion)
   if (!withinCertifiedAccountBounds(message, trustedLutCount, rc15 ? SOLANA_RC15_MAX_ACCOUNTS : SOL_MAX_ACCOUNTS)) {
     return undefined
@@ -221,6 +235,7 @@ export function certifiedSolanaInstructionApplies(
   const signerAddress = context.signerAddress ?? (signers.length === 1 ? signers[0] : undefined)
   if (rc15 ? (
     !solanaRc15StructureValid(message) || !solanaRc15ExposesInstructions(message) ||
+    (!lookupKeysPending && (context.lutKeys?.length ?? 0) !== trustedLutCount) ||
     (signerAddress !== undefined && !signers.includes(signerAddress)) ||
     (trustedLutCount > 0 && solanaLookupSlotsRepeat(message)) || !solanaRc15FeeValid(message, keys, true)
   ) : (message.instructions.length > SOL_MAX_INSTRUCTIONS || !priorityFeeValid(message))) {
@@ -236,7 +251,7 @@ export function certifiedSolanaInstructionApplies(
   if (matches.length !== 1) return undefined
   const [match] = matches
   return message.instructions.every((instruction, index) => index === match || (rc15
-    ? rc15CertifiedCompanion(message, instruction, keys, signerAddress)
+    ? rc15CertifiedCompanion(message, instruction, keys, signerAddress, lookupKeysPending)
     : isCertifiedCompanion(message, instruction))) ? match : undefined
 }
 
@@ -251,15 +266,18 @@ export function certifiedSolanaSchemaApplies(
 }
 
 /**
- * The one reviewed catalog entry this message certifies under, or undefined.
+ * The one reviewed catalog entry this message could certify under, or undefined.
  * Pure and local: Vault uses it to decide whether a transaction may be sent
  * to the ClearSign service at all.
  */
 export function findLocalCertifiedSolanaMatch(
-  message: ParsedSolanaMessage, context?: CertifiedSolanaReviewContext,
+  message: ParsedSolanaMessage, context: CertifiedSolanaReviewContext = {},
 ): { catalogKey: string; spec: SolanaSchemaSpec; instructionIndex: number } | undefined {
+  const lookupKeysPending = message.version === 'v0' && context.lutKeys === undefined
   const found = Object.entries(CERTIFIED_SOLANA_CATALOG).flatMap(([catalogKey, spec]) => {
-    const instructionIndex = certifiedSolanaSchemaApplies(message, spec, undefined, context)
+    const instructionIndex = matchCertifiedSolanaInstruction(message,
+      instruction => solanaInstructionMatchesSchema(message, instruction, spec),
+      solanaLookupCount(message), context, lookupKeysPending)
     return instructionIndex === undefined ? [] : [{ catalogKey, spec, instructionIndex }]
   })
   return found.length === 1 ? found[0] : undefined

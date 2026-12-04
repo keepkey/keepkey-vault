@@ -1013,7 +1013,9 @@ export class WalletConnectManager {
     } catch {
       draft = observeMalformedSolanaTransaction(transaction)
     }
-    if (report) draft.protectionLevel = report.protectionLevel
+    // The certified preview predicts device review. The signature path
+    // upgrades coverage once the device accepts the promoted schema.
+    if (report && report.descriptor.source !== 'certified') draft.protectionLevel = report.protectionLevel
     return this.callbacks.recordClearSignObservation(draft)
   }
 

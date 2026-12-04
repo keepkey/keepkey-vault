@@ -383,7 +383,7 @@ import { signTypedDataWithFeatures } from "./typed-data-sign"
 import { requestClearSignReview } from "./clearsign-review"
 import { trustRuntimeSigner, type RuntimeEvmSigner } from "./evm-runtime-metadata"
 import { addClearSignProvider, listClearSignProviders, removeClearSignProvider, resolveProviderTxMetadata, seedClearSignProviderFromEnv } from "./clearsign-providers"
-import { supportsCertifiedClearSign } from "./solana-certified-policy"
+import { supportsCertifiedClearSign, supportsSolanaV1 } from "./solana-certified-policy"
 import { configureProductionRootTrust } from "../shared/certified-evm-envelope"
 import { emulatorClearSignTestRoot } from "./emulator-library"
 import { emulatorReadsClearSignTestRoot, getLoadedEmulatorLibPath, getLoadedEmulatorLibrarySha256, getEmulatorInstance } from "./emulator"
@@ -6322,8 +6322,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!params.rawTx) {
 					throw new Error('[solanaSignTx] rawTx is required')
 				}
+				const firmwareVersion = engine.getDeviceState().firmwareVersion
+				const rc15 = supportsSolanaV1(firmwareVersion)
 				const promotedResolution = (params as any)?.schema
-					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), engine.getDeviceState().firmwareVersion)
+					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), firmwareVersion)
 				const promoted = promotedResolution?.status === 'selected' ? promotedResolution.artifact : undefined
 				const schema = (params as any)?.schema || promoted?.schema
 				let artifact: ClearSignSolanaSchemaArtifact | undefined
@@ -6336,6 +6338,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					txHash: createHash('sha256').update(Buffer.from(String((params as any).rawTx || ''), 'base64')).digest('hex'),
 				} : undefined
 				let sentToDevice = false
+				let sentSchema = rc15 ? undefined : schema
+				let sentCertificate = (params as any)?.certificate
 				const observationId = await recordVaultRpcSolanaTransaction(vaultRpcObservation, {
 					rawTx: String((params as any).rawTx), schema,
 					source: schema ? (promoted || (params as any)?.certificate ? 'certified' : 'runtime') : 'none',
@@ -6346,7 +6350,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const result = await signSolanaWireTransaction(
 						params,
 						(deviceParams) => {
-							sentToDevice = true
+							if (rc15) {
+								sentSchema = deviceParams.schema
+								sentCertificate = deviceParams.certificate
+							}
+							sentToDevice = !rc15 || Boolean(sentSchema)
 							return engine.isEmulator
 								? emuSigningOp(
 									() => engine.wallet!.solanaSignTx(deviceParams),
@@ -6367,13 +6375,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						() => engine.getDeviceState().firmwareVersion,
 						createRpcAltFetcher(getSetting('solana_rpc_endpoint') || 'https://api.mainnet-beta.solana.com'),
 					)
-					if (observationId && (schema || result?.clearSignPromotionBundleHash)) authenticateClearSignObservation(
-						observationId, promoted || result?.clearSignPromotionBundleHash || (params as any)?.certificate ? 'certified' : 'runtime',
-						1, Boolean(promoted || result?.clearSignPromotionBundleHash),
-						promoted?.bundleHash || result?.clearSignPromotionBundleHash,
+					const promotionBundleHash = rc15 ? result?.clearSignPromotionBundleHash
+						: promoted?.bundleHash || result?.clearSignPromotionBundleHash
+					if (observationId && (!rc15 || result?.signature) && (sentSchema || promotionBundleHash)) authenticateClearSignObservation(
+						observationId, sentCertificate || promotionBundleHash ? 'certified' : 'runtime',
+						1, Boolean(promotionBundleHash), promotionBundleHash,
 					)
 					if (observationId) finalizeClearSignObservation(observationId, 'signed')
-					if (payload) recordClearSignEvent({
+					if (payload && (!rc15 || (sentToDevice && result?.signature))) recordClearSignEvent({
 						kind: 'transaction', outcome: 'signed', source: 'vault-rpc', chain: 'Solana',
 						format: artifact?.format || 'KKSOLSC1',
 						label: artifact ? `${artifact.draft.programName} · ${artifact.draft.instructionName}` : 'Solana ClearSign transaction',

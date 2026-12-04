@@ -232,9 +232,8 @@ export function certifiedSolanaProofApplies(
  * schemas, and only when the caller supplied none of its own (caller material
  * is forwarded to the device unchanged instead).
  *
- * Privacy: the match runs locally first, under the firmware's certified rule
- * (solana-certified-match.ts). A transaction that matches no entry never
- * leaves this machine; one that does is sent with that entry's catalogKey.
+ * Privacy: check locally for a catalog match before requesting a proof.
+ * On RC15 the request can supply the ATA companion's lookup program keys.
  *
  * The envelope is accepted only when the device will apply it: its schema is
  * the reviewed payload the local rule was checked against, and the rule still
