@@ -701,6 +701,9 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
 
   // 1. Get sender address (use override if provided, otherwise derive from path)
   let fromAddress = params.fromAddressOverride
+  // Set only when the device derived it from the signing path. A quote's
+  // override is not proof of which key signs.
+  let derivedFromAddress: string | undefined
   if (!fromAddress) {
     const fromPath = fromChain.chainFamily === 'evm' && params.fromEvmAddressIndex != null
       ? evmAddressPath(params.fromEvmAddressIndex)
@@ -714,6 +717,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     const addrMethod = fromChain.id === 'ripple' ? 'rippleGetAddress' : fromChain.rpcMethod
     const addrResult = await wallet[addrMethod](addrParams)
     fromAddress = typeof addrResult === 'string' ? addrResult : addrResult?.address
+    derivedFromAddress = fromAddress
   }
   if (!fromAddress) throw new Error('Could not derive sender address')
   const protectSign = (tx: any, kind: 'approval' | 'swap', sign: () => Promise<any>) =>
@@ -822,7 +826,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     // Skip the EVM-only buildRelaySwapTx and feed it straight to the Solana signer.
     if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
       swapLog(`${TAG} Relay Solana prebuilt tx — bypassing EVM relay builder`)
-      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), fromAddress)
+      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), derivedFromAddress)
     } else if (fromChain.chainFamily === 'tron') {
       // Tron has no nonces — buildRelaySwapTx is EVM-only. Route through TronGrid txbuilder.
       swapLog(`${TAG} Relay Tron prebuilt tx — bypassing EVM relay builder`)
