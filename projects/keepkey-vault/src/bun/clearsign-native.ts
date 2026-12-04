@@ -32,10 +32,10 @@ export async function solanaShownNatively(
   rawTxBase64: string, firmwareVersion: string | undefined, schema?: unknown,
 ): Promise<boolean> {
   try {
-    if (solanaFirmwareRequiresAdvancedMode(rawTxBase64, firmwareVersion, schema ? { schema } : {})) return false
     if (supportsSolanaV1(firmwareVersion)) {
-      return !requiresSolanaBlindSigningConsent(undefined, false, firmwareVersion, rawTxBase64)
+      return !schema && !requiresSolanaBlindSigningConsent(undefined, false, firmwareVersion, rawTxBase64)
     }
+    if (solanaFirmwareRequiresAdvancedMode(rawTxBase64, firmwareVersion, schema ? { schema } : {})) return false
     const decoded = await buildSolanaDecodedInfo(rawTxBase64)
     return !requiresSolanaBlindSigningConsent(decoded, false, firmwareVersion)
   } catch {

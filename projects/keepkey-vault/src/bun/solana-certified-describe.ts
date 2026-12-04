@@ -20,6 +20,7 @@ import { formatCertifiedArg, shortAddr } from '../shared/clearsign-risk'
 
 
 import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch, type CertifiedSolanaReviewContext } from './solana-certified-match'
+import { supportsSolanaV1 } from './solana-certified-policy'
 import {
   ARG_DURATION,
   ARG_LAMPORTS,
@@ -146,9 +147,9 @@ export function describeCertifiedSolanaTransaction(
     return undefined
   }
   if (message.version === 'v1' && proof.lutProof !== undefined) return undefined
-  const reviewContext = {
+  const reviewContext = supportsSolanaV1(context.firmwareVersion) ? {
     ...context, lutKeys: proof.lutProof?.accounts.map(account => bs58.encode(Uint8Array.from(Buffer.from(account, 'base64')))),
-  }
+  } : undefined
   const match = findLocalCertifiedSolanaMatch(message, reviewContext)
   if (!match) return undefined
   const { spec } = match

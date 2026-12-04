@@ -200,11 +200,6 @@ function jupiterOutput(ix: SolanaTxDecodedInstruction): string | undefined {
  *  `swapOutputs` the accounts a Jupiter swap in this transaction pays out to. */
 function describeKnown(ix: SolanaTxDecodedInstruction, tokenAccounts: TokenAccounts, from?: string, swapOutputs = new Set<string>(), signer?: string): RiskReason | null {
   const name = ix.instructionName
-  if (ix.programName === 'System Program' && name === 'assign') {
-    const account = acct(ix, 'account')
-    const owner = arg(ix, 'owner')
-    if (account && owner) return { level: 'high', text: `Assigns account ${account} to owner program ${owner}.` }
-  }
   if (ix.programName === 'System Program' && name === 'transfer') {
     const to = acct(ix, 'destination')
     const lamports = arg(ix, 'lamports')
@@ -1574,6 +1569,7 @@ function cosmosAmino(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => 
 export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | null {
   const reasons: RiskReason[] = []
   const add = (level: RiskLevel, text: string) => reasons.push({ level, text })
+  const rc15 = !!req.firmwareVersion && versionCompare(req.firmwareVersion, '7.17.0') >= 0
   let recognition: Recognition = 'unknown'
 
   if (req.solanaMessageDecoded) {
@@ -1596,7 +1592,6 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
     }
   } else if (req.solanaDecoded) {
     const d = req.solanaDecoded
-    const rc15 = !!req.firmwareVersion && versionCompare(req.firmwareVersion, '7.17.0') >= 0
     const firmwareDecodes = req.solanaFirmwareNative === true && !req.firmwareCannotSign
     const assets = d.assetPrograms ?? []
     const unknown = d.instructions.filter((i) => i.status === 'unknown-program')
@@ -1734,7 +1729,14 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
   } else if (/^\/cosmos\/sign-amino/.test(req.method)) {
     recognition = cosmosAmino(req, add)
   } else if (req.solanaDecodeError || /^\/solana\/sign-(transaction|and-send)/.test(req.method)) {
-    add('high', 'KeepKey cannot read this transaction at all. You would be signing blind.')
+    if (rc15 && req.firmwareCannotSign) {
+      add('high', 'Your KeepKey will refuse this transaction.')
+    } else if (req.solanaFirmwareNative) {
+      recognition = 'shows'
+      add('medium', 'Your KeepKey shows this transaction. This computer could not decode it.')
+    } else {
+      add('high', 'KeepKey cannot read this transaction at all. You would be signing blind.')
+    }
   } else if (req.method === '/ton/sign-message' && tonTransferSizedMessage(req)) {
     add('high', 'This signature can authorize a TON transfer. A TON transaction is signed as 32 bytes like these, with the same key, so an app could use it to send TON from your wallet.')
   } else {

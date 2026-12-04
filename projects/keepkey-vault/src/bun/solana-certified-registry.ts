@@ -10,7 +10,6 @@
  * LUT account attestation. They come from one /v1/solana/certify call.
  */
 import bs58 from 'bs58'
-import { findPromotedSolanaArtifact } from './clearsign-artifact-resolver'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from './solana-certified-schema'
 import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch, type CertifiedSolanaReviewContext } from './solana-certified-match'
 import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
@@ -26,8 +25,6 @@ import type { SigningRequestInfo, SolanaTxDecodedInfo } from '../shared/types'
 export const DEFAULT_CLEARSIGN_SERVICE_URL = 'https://keepkey-clearsign.bithighlander.workers.dev'
 
 export interface CertifiedSolanaProof {
-  /** A local promotion that the wire signer must recheck at signing time. */
-  bundleHash?: string
   /** Present only when the message actually references address lookup tables. */
   lutProof?: {
     accounts: string[] // base64, 32 bytes each
@@ -218,9 +215,13 @@ export function certifiedSolanaProofApplies(
     return false
   }
   if (message.version === 'v1' && proof.lutProof !== undefined) return false
+  const lutCount = proof.lutProof?.accounts.length ?? 0
+  if (!supportsSolanaV1(context.firmwareVersion)) {
+    return certifiedSolanaSchemaApplies(message, spec, lutCount) !== undefined
+  }
   const lutKeys = proof.lutProof?.accounts.map(account => Uint8Array.from(Buffer.from(account, 'base64')))
-  if (supportsSolanaV1(context.firmwareVersion) && lutKeys?.some(key => key.length !== 32)) return false
-  return certifiedSolanaSchemaApplies(message, spec, lutKeys?.length ?? 0, {
+  if (lutKeys?.some(key => key.length !== 32)) return false
+  return certifiedSolanaSchemaApplies(message, spec, lutCount, {
     ...context, lutKeys: lutKeys?.map(key => bs58.encode(key)),
   }) !== undefined
 }
@@ -307,10 +308,7 @@ export async function routeExternalSolanaTransaction(
     !requiresSolanaBlindSigningConsent(decoded, callerMetadata, firmwareVersion, rawTx)) {
     return { requiresBlindSigningConsent: false }
   }
-  const promoted = supportsSolanaV1(firmwareVersion) && supportsCertifiedClearSign(firmwareVersion) &&
-    body.schema === undefined && body.lutProof === undefined && body.certificate === undefined
-    ? findPromotedSolanaArtifact(rawTx, firmwareVersion, signerAddress) : undefined
-  const certifiedProof = promoted ?? await prepareExternalSolanaProof(body, firmwareVersion, signerAddress)
+  const certifiedProof = await prepareExternalSolanaProof(body, firmwareVersion, signerAddress)
   return certifiedProof
     ? { requiresBlindSigningConsent: false, certifiedProof }
     : { requiresBlindSigningConsent: true }
@@ -379,12 +377,11 @@ export function buildRestSolanaSignRequest(
     addressNList,
     rawTx: body.raw_tx,
     lutProof: callerMaterial ? body.lutProof : certified?.lutProof,
-    ...(certified?.bundleHash ? { expectedPromotionBundleHash: certified.bundleHash } : {}),
-    certificate: certified?.bundleHash ? undefined : certificate,
+    certificate,
     // Reusable KKSOLSC1 instruction schema: signed once per program and
     // instruction, so the device decodes this call without a per-transaction
     // attestation.
-    schema: certified?.bundleHash ? undefined : schema,
+    schema,
     // Attested mint identities for the schema's token amounts. x402
     // metadata, when present, replaces this in the signing helper.
     ...(certified?.tokenInfo ? { tokenInfo: certified.tokenInfo } : {}),

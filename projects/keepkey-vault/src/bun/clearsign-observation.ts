@@ -24,6 +24,7 @@ import type {
   SigningRequestInfo,
 } from '../shared/types'
 import type { EffectReport } from '../shared/transaction-effects'
+import { supportsSolanaV1 } from './solana-certified-policy'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
 import { tronShownNatively } from './tron-preview'
 
@@ -394,7 +395,7 @@ export function observeMalformedSolanaTransaction(rawTxBase64: string): ClearSig
 }
 
 export function observeRestSolanaSigningPreview(
-  rawTxBase64: string, info: SigningRequestInfo, localPromotion: boolean,
+  rawTxBase64: string, info: SigningRequestInfo,
 ): ClearSignObservationDraft {
   const report = info.clearSignReport
   let draft: ClearSignObservationDraft
@@ -411,8 +412,10 @@ export function observeRestSolanaSigningPreview(
   } catch {
     draft = observeMalformedSolanaTransaction(rawTxBase64)
   }
-  // The approval report predicts certified review. Coverage advances after signing.
-  if (report && !localPromotion) draft.protectionLevel = report.protectionLevel
+  // The RC15 service-certified verdict predicts review. Count it once the device accepts the proof.
+  if (report && !(supportsSolanaV1(info.firmwareVersion) && report.descriptor.source === 'certified')) {
+    draft.protectionLevel = report.protectionLevel
+  }
   return draft
 }
 

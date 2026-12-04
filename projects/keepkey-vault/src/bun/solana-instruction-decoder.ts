@@ -31,7 +31,7 @@ import type { ParsedSolanaMessage } from './solana-tx'
 import { solanaPrograms as solanaProgramsData } from '@pioneer-platform/pioneer-discovery'
 import localPrograms from './solana-programs-local.json'
 import { JUPITER_V6, decodeJupiterSwap } from './solana-jupiter'
-import { SYSTEM_PROGRAM } from './solana-firmware-review'
+import { STAKE_PROGRAM } from './solana-firmware-review'
 
 // ── Registry shape ────────────────────────────────────────────────────
 
@@ -303,10 +303,10 @@ export interface DecodeInstructionInput {
   registry?: SolanaProgramRegistry
 }
 
-const SYSTEM_ASSIGN: SolanaInstructionSchema = {
-  name: 'assign',
-  accounts: ['account'],
-  args: [{ name: 'owner', type: 'pubkey' }],
+const STAKE_AUTHORIZE: SolanaInstructionSchema = {
+  name: 'authorize',
+  accounts: ['stakeAccount', 'clockSysvar', 'currentAuthority', 'custodian'],
+  args: [{ name: 'newAuthority', type: 'pubkey' }, { name: 'role', type: 'u32' }],
 }
 
 export function decodeInstruction(input: DecodeInstructionInput): DecodedInstruction {
@@ -359,9 +359,9 @@ export function decodeInstruction(input: DecodeInstructionInput): DecodedInstruc
   // Empty data has no discriminator; a program may name the instruction it
   // means under the "" key (the legacy ATA Create).
   const key = discHex ?? (input.data.length === 0 ? '' : undefined)
-  const schema = input.rc15 && programId === SYSTEM_PROGRAM && key === '01000000' &&
-    input.data.length === 36 && accounts.length >= 1
-    ? SYSTEM_ASSIGN : key !== undefined ? program.instructions?.[key] : undefined
+  const isStakeAuthorize = input.rc15 && programId === STAKE_PROGRAM && key === '01000000' &&
+    input.data.length === 40 && accounts.length >= 3 && readLe(input.data, 36, 4) <= 1n
+  const schema = isStakeAuthorize ? STAKE_AUTHORIZE : key !== undefined ? program.instructions?.[key] : undefined
 
   if (!schema) {
     return {
@@ -385,6 +385,11 @@ export function decodeInstruction(input: DecodeInstructionInput): DecodedInstruc
 
   const argStart = discHex ? discriminatorLength(encoding) : 0
   const { args, note } = decodeArgs(input.data, argStart, schema.args ?? [])
+  const role = isStakeAuthorize ? args[1] : undefined
+  if (role) {
+    role.type = 'string'
+    role.value = role.value === '0' ? 'Staker' : 'Withdrawer'
+  }
 
   return {
     status: 'known',

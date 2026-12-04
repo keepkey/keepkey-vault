@@ -104,22 +104,18 @@ export function resolvePromotedEvmArtifact(chainId: number | undefined, to: stri
   return { status: 'no-artifact' }
 }
 
-export function findPromotedSolanaArtifact(
-  rawTxBase64: string | undefined, firmwareVersion?: string, signerAddress?: string,
-): {
+export function findPromotedSolanaArtifact(rawTxBase64: string | undefined, firmwareVersion?: string): {
   bundleHash: string
   label: string
   expiresAt: number
   schema: { payload: string; signature: string; signerKeyId: 128 }
   certificate: string
 } | undefined {
-  const resolution = resolvePromotedSolanaArtifact(rawTxBase64, firmwareVersion, signerAddress)
+  const resolution = resolvePromotedSolanaArtifact(rawTxBase64, firmwareVersion)
   return resolution.status === 'selected' ? resolution.artifact : undefined
 }
 
-export function resolvePromotedSolanaArtifact(
-  rawTxBase64: string | undefined, firmwareVersion?: string, signerAddress?: string,
-): ClearSignArtifactResolution<{
+export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined, firmwareVersion?: string): ClearSignArtifactResolution<{
   bundleHash: string
   label: string
   expiresAt: number
@@ -163,7 +159,7 @@ export function resolvePromotedSolanaArtifact(
           && inspected.draft.accounts.every(account => account.index < ix.accountIndices.length)
       }
       if (supportsSolanaV1(firmwareVersion)
-        ? certifiedSolanaInstructionApplies(message, matches, 0, { firmwareVersion, signerAddress }) === undefined
+        ? certifiedSolanaInstructionApplies(message, matches, 0, { firmwareVersion }) === undefined
         : message.instructions.filter(matches).length !== 1) continue
       return { status: 'selected', artifact: {
         bundleHash: artifact.bundleHash,

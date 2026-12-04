@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import bs58 from 'bs58'
-import { SOLANA_USDC_MINT } from '../shared/solana-token-identities'
 import type { ParsedSolanaMessage, SolanaInstruction } from './solana-tx'
 
 export const SYSTEM_PROGRAM = '11111111111111111111111111111111'
@@ -29,6 +28,7 @@ export const SOLANA_RC15_MAX_INSTRUCTIONS = 24
 export const SOLANA_RC15_MAX_ACCOUNTS = 64
 
 const RENT_SYSVAR = 'SysvarRent111111111111111111111111111111111'
+const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const MAX_COMPUTE_UNITS = 1_400_000n
 const MAX_U64 = 0xffff_ffff_ffff_ffffn
 
@@ -183,7 +183,7 @@ export function reviewSolanaRc15(
     const decoded = decodeSolanaRc15Instruction(message, keys, ix)
     const mintIndex = ix.accountIndices[1]
     if (decoded === 'verified' && keys[ix.programIdIndex] === TOKEN_PROGRAM &&
-      ix.data[0] === 12 && mintIndex < staticKeys.length && keys[mintIndex] === SOLANA_USDC_MINT && ix.data[9] !== 6) {
+      ix.data[0] === 12 && mintIndex < staticKeys.length && keys[mintIndex] === USDC_MINT && ix.data[9] !== 6) {
       return 'malformed'
     }
     if (decoded !== 'verified') opaque = true

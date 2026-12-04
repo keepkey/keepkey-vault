@@ -375,7 +375,7 @@ import { btcPairingEntries, utxoPairingEntries, evmPairingEntries, type UtxoXpub
 import { extractTransactionsFromReport, toCoinTrackerCsv, toZenLedgerCsv } from "./tax-export"
 import { assetData as discoveryAssetData } from "@pioneer-platform/pioneer-discovery"
 import { prioritizeExtraContracts, type PortfolioExtraContract } from "./portfolio-extra-contracts"
-import { buildSolanaSchema, inspectSolanaSchema, solanaClearSignEventDetails } from "./clearsign-studio"
+import { buildSolanaSchema, inspectSolanaSchema } from "./clearsign-studio"
 import { resolvePromotedEvmArtifact, resolvePromotedSolanaArtifact } from "./clearsign-artifact-resolver"
 import { resolveEvmSchema } from "./evm-schema-registry"
 import { resolveErc7730ForCall, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
@@ -383,7 +383,7 @@ import { signTypedDataWithFeatures } from "./typed-data-sign"
 import { requestClearSignReview } from "./clearsign-review"
 import { trustRuntimeSigner, type RuntimeEvmSigner } from "./evm-runtime-metadata"
 import { addClearSignProvider, listClearSignProviders, removeClearSignProvider, resolveProviderTxMetadata, seedClearSignProviderFromEnv } from "./clearsign-providers"
-import { supportsCertifiedClearSign, supportsSolanaV1 } from "./solana-certified-policy"
+import { supportsCertifiedClearSign } from "./solana-certified-policy"
 import { configureProductionRootTrust } from "../shared/certified-evm-envelope"
 import { emulatorClearSignTestRoot } from "./emulator-library"
 import { emulatorReadsClearSignTestRoot, getLoadedEmulatorLibPath, getLoadedEmulatorLibrarySha256, getEmulatorInstance } from "./emulator"
@@ -1867,11 +1867,11 @@ function getOrCreateWcManager(): WalletConnectManager {
 			authenticateClearSignObservation(id, source, authenticatedComponentCount, codeIdentityBound, promotionBundleHash)
 		},
 		refuseClearSignObservationDefinition: (id) => refuseClearSignObservationDefinition(id),
-		solanaSignTransactionRaw: async ({ addressNList, signerAddress, transactionBase64, expectedPromotionBundleHash }) => {
+		solanaSignTransactionRaw: async ({ addressNList, signerAddress, transactionBase64 }) => {
 			if (isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)) throw new Error('WalletConnect is not available on bitcoin-only firmware')
 			if (!engine.wallet) throw new Error('Device disconnected')
 			const result = await signSolanaWireTransaction(
-				{ addressNList, rawTx: transactionBase64, expectedPromotionBundleHash },
+				{ addressNList, rawTx: transactionBase64 },
 				(deviceParams) => engine.wallet!.solanaSignTx(deviceParams),
 				async (signerPath) => {
 					const derived = await engine.wallet!.solanaGetAddress({
@@ -6322,19 +6322,22 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!params.rawTx) {
 					throw new Error('[solanaSignTx] rawTx is required')
 				}
-				const firmwareVersion = engine.getDeviceState().firmwareVersion
-				const rc15 = supportsSolanaV1(firmwareVersion)
-				const rawTx = String(params.rawTx)
 				const promotedResolution = (params as any)?.schema
-					? undefined : resolvePromotedSolanaArtifact(rawTx, firmwareVersion)
+					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), engine.getDeviceState().firmwareVersion)
 				const promoted = promotedResolution?.status === 'selected' ? promotedResolution.artifact : undefined
 				const schema = (params as any)?.schema || promoted?.schema
-				const previewEvent = solanaClearSignEventDetails(rawTx, schema)
+				let artifact: ClearSignSolanaSchemaArtifact | undefined
+				if (schema?.payload) {
+					try { artifact = inspectSolanaSchema(Buffer.from(String(schema.payload), 'base64').toString('hex')) } catch { /* device will enforce it */ }
+				}
+				const payload = artifact?.payload || (schema?.payload ? String(schema.payload) : undefined)
+				const request = schema ? {
+					signerKeyId: schema.signerKeyId,
+					txHash: createHash('sha256').update(Buffer.from(String((params as any).rawTx || ''), 'base64')).digest('hex'),
+				} : undefined
 				let sentToDevice = false
-				let sentSchema = rc15 ? undefined : schema
-				let sentCertificate = (params as any)?.certificate
 				const observationId = await recordVaultRpcSolanaTransaction(vaultRpcObservation, {
-					rawTx, schema,
+					rawTx: String((params as any).rawTx), schema,
 					source: schema ? (promoted || (params as any)?.certificate ? 'certified' : 'runtime') : 'none',
 					definitionResolution: schema ? 'selected' : promotedResolution?.status || 'not-checked',
 					solanaEndpoint: getSetting('solana_rpc_endpoint') || 'https://api.mainnet-beta.solana.com',
@@ -6343,11 +6346,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const result = await signSolanaWireTransaction(
 						params,
 						(deviceParams) => {
-							if (rc15) {
-								sentSchema = deviceParams.schema
-								sentCertificate = deviceParams.certificate
-							}
-							sentToDevice = !rc15 || Boolean(sentSchema)
+							sentToDevice = true
 							return engine.isEmulator
 								? emuSigningOp(
 									() => engine.wallet!.solanaSignTx(deviceParams),
@@ -6368,21 +6367,18 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						() => engine.getDeviceState().firmwareVersion,
 						createRpcAltFetcher(getSetting('solana_rpc_endpoint') || 'https://api.mainnet-beta.solana.com'),
 					)
-					const promotionBundleHash = rc15 ? result?.clearSignPromotionBundleHash
-						: promoted?.bundleHash || result?.clearSignPromotionBundleHash
-					if (observationId && (!rc15 || result?.signature) && (sentSchema || promotionBundleHash)) authenticateClearSignObservation(
-						observationId, sentCertificate || promotionBundleHash ? 'certified' : 'runtime',
-						1, Boolean(promotionBundleHash), promotionBundleHash,
+					if (observationId && (schema || result?.clearSignPromotionBundleHash)) authenticateClearSignObservation(
+						observationId, promoted || result?.clearSignPromotionBundleHash || (params as any)?.certificate ? 'certified' : 'runtime',
+						1, Boolean(promoted || result?.clearSignPromotionBundleHash),
+						promoted?.bundleHash || result?.clearSignPromotionBundleHash,
 					)
 					if (observationId) finalizeClearSignObservation(observationId, 'signed')
-					const signedEvent = rc15
-						? result?.signature && solanaClearSignEventDetails(rawTx, sentSchema, true)
-						: previewEvent
-					if (signedEvent) recordClearSignEvent({
-						...signedEvent,
+					if (payload) recordClearSignEvent({
 						kind: 'transaction', outcome: 'signed', source: 'vault-rpc', chain: 'Solana',
-						label: signedEvent.label || 'Solana ClearSign transaction',
-						sentToDevice,
+						format: artifact?.format || 'KKSOLSC1',
+						label: artifact ? `${artifact.draft.programName} · ${artifact.draft.instructionName}` : 'Solana ClearSign transaction',
+						payload, keyId: Number.isInteger(schema?.signerKeyId) ? schema.signerKeyId : undefined,
+						sentToDevice, request,
 					})
 					return result
 				} catch (cause: any) {
@@ -6390,11 +6386,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						const rejected = /reject|cancel|denied/i.test(deviceErrorMessage(cause))
 						finalizeClearSignObservation(observationId, rejected ? 'rejected' : 'failed', rejected ? 'user-rejected' : 'device-or-transport')
 					}
-					if (previewEvent) recordClearSignEvent({
-						...previewEvent,
+					if (payload) recordClearSignEvent({
 						kind: 'transaction', outcome: 'blocked', source: 'vault-rpc', chain: 'Solana',
-						label: previewEvent.label || 'Blocked Solana ClearSign transaction',
-						sentToDevice, error: cause?.message || String(cause),
+						format: artifact?.format || 'KKSOLSC1',
+						label: artifact ? `${artifact.draft.programName} · ${artifact.draft.instructionName}` : 'Blocked Solana ClearSign transaction',
+						payload, keyId: Number.isInteger(schema?.signerKeyId) ? schema.signerKeyId : undefined,
+						sentToDevice, request, error: cause?.message || String(cause),
 					})
 					throw cause
 				}
@@ -10199,7 +10196,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						} catch {
 							decodedFindings.limitations.push({ code: 'SOLANA_HOST_DECODE_UNAVAILABLE', message: 'The bounded Solana instruction decoder could not analyze this transaction.', severity: 'warning' })
 						}
-						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx, engine.getDeviceState().firmwareVersion, from)
+						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx, engine.getDeviceState().firmwareVersion)
 						const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
 						const report = buildClearSignReport({
 							requestedLevel: simulation.status === 'success' ? 'P3' : 'P1',
