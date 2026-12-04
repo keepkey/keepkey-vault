@@ -466,7 +466,7 @@ test-i18n:
 
 .PHONY: test-solana-v1
 test-solana-v1:
-	cd $(PROJECT_DIR) && bun test __tests__/solana-v1.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-v1.test.ts __tests__/solana-rc15-replay.test.ts
 
 test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/solana-signing.test.ts
