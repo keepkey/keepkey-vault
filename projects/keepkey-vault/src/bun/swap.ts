@@ -24,8 +24,10 @@ import { resolveSwapEvmSchema } from './swap-evm-review'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
 import { assertNearIntentsPlainDeposit } from './near-intents-deposit'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
+import { SOLANA_V1_PREFIX } from './solana-tx'
+import { validateSolanaV1SigningRequest } from './solana-signing'
 import { certifiedSolanaProofApplies, findCertifiedSolanaProof } from './solana-certified-registry'
-import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign } from './solana-certified-policy'
+import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import { getPioneer } from './pioneer'
 import { pioneerSupportsRelaySolverDeposit } from '../shared/swap-server-capabilities'
 import { isNearIntentsPlainDepositSource, isPlainSwapDeposit } from '../shared/swap-deposit-routing'
@@ -689,6 +691,9 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   const allChains = getAllChains()
   const fromChain = allChains.find(c => c.id === params.fromChainId)
   if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
+    validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
+  }
 
   // CAIP-driven: '/erc20:' / '/bep20:' namespaces are tokens; '/slip44:' is native.
   const isErc20Source = isTokenCaip(params.fromCaip) && fromChain.chainFamily === 'evm'
@@ -1381,7 +1386,8 @@ export async function buildRelaySolanaUnsignedTx(
     // device refused the certified proof. Sending the proof again would be
     // refused again and ask for consent again, in a loop.
     console.info(`${TAG} Solana blind signing consented; no certified proof attached`)
-  } else if (supportsCertifiedClearSign(firmwareVersion)) {
+  } else if (supportsCertifiedClearSign(firmwareVersion) &&
+    (Buffer.from(rawTx, 'base64')[0] !== SOLANA_V1_PREFIX || supportsSolanaV1(firmwareVersion))) {
     const catalogKey = isTokenCaip(params.fromCaip) ? 'relayDepositToken' : 'relayDepositNative'
     try {
       certifiedProof = await findCertifiedSolanaProof(rawTx, catalogKey)
@@ -1435,6 +1441,9 @@ export async function previewSwapBuild(
   const allChains = getAllChains()
   const fromChain = allChains.find(c => c.id === params.fromChainId)
   if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
+    validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
+  }
   const toChain = allChains.find(c => c.id === params.toChainId)
   if (!toChain) throw new Error(`Unknown destination chain: ${params.toChainId}`)
 

@@ -1,39 +1,28 @@
-/**
- * Solana wire-transaction parsing for the Vault signing path.
- *
- * Wire layout per Solana's `VersionedTransaction::serialize()`:
- *
- *     [compact-u16 sigCount][sigCount * 64 bytes sigs][message]
- *
- * where `message` is either:
- *   - a legacy message (`header || static_keys || recent_blockhash || instructions`) — no prefix, OR
- *   - a versioned message (`0x80 || header || ... || address_lookup_tables`) — starts with 0x80.
- *
- * Firmware parses the message portion only; we strip sigs and hand it over.
- *
- * Misconceptions this module defends against:
- *   1. Treating the v0 `0x80` prefix as a wrapper byte *before* sigCount. Per
- *      spec it lives inside the message, after sigs. A transaction whose
- *      first byte is `>= 0x80` is either this malformed layout or a legacy
- *      tx with an implausible sigCount ≥ 128 — both refuse explicitly.
- *   2. Hand-parsed compact-u16 silently no-op'ing on impossible offsets. The
- *      original parser would fall through and ship the full buffer to
- *      firmware, producing a generic "malformed" error far from the cause.
- */
+import type { SolanaV1Config } from '../shared/types'
 
+/**
+ * Legacy/v0 wire transactions prefix the message with a signature count and
+ * signatures. SIMD-0385 starts with the v1 message and appends signatures.
+ * In both cases the device signs exactly the serialized message.
+ */
 export interface ParsedSolanaTx {
-  /** Offset of the first signature byte (end of compact-u16 sigCount). */
+  /** Offset of the first signature byte in the wire transaction. */
   sigStart: number
-  /** Number of signatures declared by the compact-u16 header. */
+  /** Number of signatures. */
   sigCount: number
-  /** Offset where the message portion starts (after `sigCount * 64` sig bytes). */
+  /** Offset where the message portion starts. */
   messageStart: number
-  /** True when the message begins with the v0 prefix (0x80). */
+  /** Exclusive end of the bytes signed by every signer. */
+  messageEnd: number
+  /** True when the message begins with a version prefix. */
   isVersioned: boolean
 }
 
 /** Real-world Solana transactions have ≤20 signers; keep modest headroom. */
 export const MAX_SIGNATURES = 32
+export const SOLANA_V1_PREFIX = 0x81
+const V1_MAX_WIRE_BYTES = 4096
+const V1_MAX_SIGNATURES = 12
 
 export class SolanaTxParseError extends Error {
   constructor(message: string) {
@@ -48,10 +37,11 @@ export function parseSolanaTx(fullTx: Uint8Array): ParsedSolanaTx {
     throw new SolanaTxParseError('Empty Solana transaction')
   }
 
-  // Reject the `[0x80][sigCount][sigs][msg]` layout some clients incorrectly
-  // produce. Real wire format puts the version prefix *inside* the message.
-  // A legitimate legacy tx cannot have `fullTx[0] >= 0x80` either — that
-  // would imply sigCount ≥ 128, which Solana has no physical path to.
+  if (fullTx[0] === SOLANA_V1_PREFIX) {
+    const { message, messageEnd } = parseV1(fullTx, true)
+    return { sigStart: messageEnd, sigCount: message.header.numRequiredSignatures, messageStart: 0, messageEnd, isVersioned: true }
+  }
+
   if ((fullTx[0] & 0x80) !== 0) {
     throw new SolanaTxParseError(
       'Malformed Solana transaction: first byte has high bit set. ' +
@@ -60,51 +50,33 @@ export function parseSolanaTx(fullTx: Uint8Array): ParsedSolanaTx {
     )
   }
 
-  // Parse LEB128-style compact-u16. In practice always 1 byte (sigCount < 128).
-  let pos = 0
-  let sigCount = 0
-  if (fullTx[0] < 0x80) {
-    sigCount = fullTx[0]
-    pos = 1
-  } else if (fullTx.length >= 2 && fullTx[1] < 0x80) {
-    sigCount = (fullTx[0] & 0x7f) | (fullTx[1] << 7)
-    pos = 2
-  } else if (fullTx.length >= 3) {
-    sigCount = (fullTx[0] & 0x7f) | ((fullTx[1] & 0x7f) << 7) | (fullTx[2] << 14)
-    pos = 3
-  } else {
-    throw new SolanaTxParseError('Malformed Solana transaction: truncated signature count')
-  }
-
+  // Every supported legacy/v0 signature count fits in one compact-u16 byte.
+  const sigCount = fullTx[0]
   if (sigCount < 1 || sigCount > MAX_SIGNATURES) {
     throw new SolanaTxParseError(
       `Malformed Solana transaction: unreasonable signature count (${sigCount})`,
     )
   }
 
-  const messageStart = pos + sigCount * 64
+  const messageStart = 1 + sigCount * 64
   if (messageStart >= fullTx.length) {
     throw new SolanaTxParseError(
       'Malformed Solana transaction: signature section exceeds buffer length',
     )
   }
 
+  if (fullTx[messageStart] === SOLANA_V1_PREFIX) {
+    throw new SolanaTxParseError('Solana v1 signatures must follow the message')
+  }
   const isVersioned = (fullTx[messageStart] & 0x80) !== 0
 
-  return { sigStart: pos, sigCount, messageStart, isVersioned }
+  return { sigStart: 1, sigCount, messageStart, messageEnd: fullTx.length, isVersioned }
 }
 
-/**
- * Return the serialized message portion (bytes starting at `messageStart`).
- * For legacy messages this is `[header | accounts | blockhash | instructions]`;
- * for v0 messages the slice begins with the `0x80` prefix per Solana spec.
- *
- * These are the exact bytes a signer must sign — Ed25519 is computed over the
- * message payload, not the full tx wrapper. The returned slice references the
- * input buffer; copy if the caller needs an independent lifetime.
- */
+/** Exact Ed25519 signing preimage, including the version prefix if present.
+ * The returned view shares the transaction buffer. */
 export function solanaMessageSlice(fullTx: Uint8Array, parsed: ParsedSolanaTx): Uint8Array {
-  return fullTx.subarray(parsed.messageStart)
+  return fullTx.subarray(parsed.messageStart, parsed.messageEnd)
 }
 
 // ── Structured message parsing ───────────────────────────────────────
@@ -161,15 +133,15 @@ export interface SolanaAltEntry {
 }
 
 export interface ParsedSolanaMessage {
-  /** Wire version — `legacy` (no prefix) or `v0` (0x80 prefix). */
-  version: 'legacy' | 'v0'
+  version: 'legacy' | 'v0' | 'v1'
+  config?: SolanaV1Config<bigint>
   header: SolanaMessageHeader
   /** Raw 32-byte pubkeys of the *static* accounts listed inline in the message. */
   staticAccounts: Uint8Array[]
   /** 32-byte recent blockhash. */
   recentBlockhash: Uint8Array
   instructions: SolanaInstruction[]
-  /** ALT entries (empty for legacy). */
+  /** ALT entries (v0 only). */
   altEntries: SolanaAltEntry[]
 }
 
@@ -190,12 +162,94 @@ function readCompactU16(bytes: Uint8Array, offset: number): [number, number] {
   return [(b0 & 0x7f) | ((b1 & 0x7f) << 7) | (b2 << 14), offset + 3]
 }
 
+/** Walk the v1 sections in wire order so that the same cursor identifies
+ * the signed bytes and validates the exact length of the signature tail. */
+function parseV1(bytes: Uint8Array, withSignatures: boolean) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let offset = 0
+  function take(size: number, section: string): Uint8Array {
+    if (size > bytes.length - offset) throw new SolanaTxParseError(`Truncated Solana v1 ${section}`)
+    const part = bytes.subarray(offset, offset + size)
+    offset += size
+    return part
+  }
+
+  const prefix = take(42, 'header')
+  const [, numRequiredSignatures, numReadonlySignedAccounts, numReadonlyUnsignedAccounts] = prefix
+  const mask = view.getUint32(4, true)
+  const recentBlockhash = prefix.subarray(8, 40)
+  const instructionCount = prefix[40]
+  const addressCount = prefix[41]
+  if (numRequiredSignatures < 1 || numRequiredSignatures > V1_MAX_SIGNATURES) {
+    throw new SolanaTxParseError(`Invalid Solana v1 signature count: ${numRequiredSignatures} (expected 1–12)`)
+  }
+  const signatureBytes = numRequiredSignatures * 64
+  if (bytes.length + (withSignatures ? 0 : signatureBytes) > V1_MAX_WIRE_BYTES) {
+    throw new SolanaTxParseError('Solana v1 transaction exceeds 4096 bytes')
+  }
+  if (addressCount > 64 || addressCount < numRequiredSignatures + numReadonlyUnsignedAccounts) {
+    throw new SolanaTxParseError(`Invalid Solana v1 address count: ${addressCount}`)
+  }
+  if (numReadonlySignedAccounts >= numRequiredSignatures) throw new SolanaTxParseError('Invalid Solana v1 readonly signer count')
+  if (instructionCount > 64) throw new SolanaTxParseError('Solana v1 instruction count exceeds 64')
+  if ((mask & 3) === 1 || (mask & 3) === 2) throw new SolanaTxParseError('Solana v1 priority fee requires both fee bits')
+
+  const staticAccounts = Array.from({ length: addressCount }, () => take(32, 'addresses'))
+  if (new Set(staticAccounts.map(key => key.join(','))).size !== addressCount) {
+    throw new SolanaTxParseError('Duplicate Solana v1 address')
+  }
+
+  const configWord = () => {
+    take(4, 'config value')
+    return view.getUint32(offset - 4, true)
+  }
+  let priorityFeeLamports = 0n
+  if (mask & 3) {
+    take(8, 'priority fee')
+    priorityFeeLamports = view.getBigUint64(offset - 8, true)
+  }
+  const config: SolanaV1Config<bigint> = {
+    mask, priorityFeeLamports,
+    computeUnitLimit: mask & 4 ? configWord() : 0,
+    loadedAccountsDataSizeLimit: mask & 8 ? configWord() : 0,
+    heapSize: mask & 16 ? configWord() : 32768,
+    additionalValues: {},
+  }
+  if (config.heapSize < 32768 || config.heapSize > 262144 || config.heapSize % 1024 !== 0) {
+    throw new SolanaTxParseError('Invalid Solana v1 heap size')
+  }
+  for (let bit = 5; bit < 32; bit++) {
+    if (mask & (1 << bit)) config.additionalValues[bit] = configWord()
+  }
+
+  const headers = take(instructionCount * 4, 'instruction headers')
+  const instructions: SolanaInstruction[] = []
+  for (let i = 0; i < headers.length; i += 4) {
+    const programIdIndex = headers[i]
+    const accountIndices = Array.from(take(headers[i + 1], 'instruction account indices'))
+    if (programIdIndex >= addressCount || accountIndices.some(index => index >= addressCount)) {
+      throw new SolanaTxParseError(`Solana v1 instruction ${i / 4}: program or account index out of range`)
+    }
+    const data = take(headers[i + 2] | (headers[i + 3] << 8), 'instruction data')
+    instructions.push({ programIdIndex, accountIndices, data })
+  }
+  const messageEnd = offset
+  if (withSignatures) take(signatureBytes, 'signatures')
+  if (offset !== bytes.length) throw new SolanaTxParseError(`Trailing ${bytes.length - offset} byte(s) after Solana v1 ${withSignatures ? 'transaction' : 'message'}`)
+  const message: ParsedSolanaMessage = {
+    version: 'v1', header: { numRequiredSignatures, numReadonlySignedAccounts, numReadonlyUnsignedAccounts },
+    staticAccounts, recentBlockhash, config, instructions, altEntries: [],
+  }
+  return { message, messageEnd }
+}
+
 /**
  * Parse a Solana message (the output of {@link solanaMessageSlice}, or any
  * standalone message payload) into its structural pieces. Throws
  * {@link SolanaTxParseError} on any layout inconsistency.
  */
 export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
+  if (bytes[0] === SOLANA_V1_PREFIX) return parseV1(bytes, false).message
   if (bytes.length < 3) {
     throw new SolanaTxParseError('Solana message too short for a header')
   }

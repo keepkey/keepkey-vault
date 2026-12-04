@@ -144,6 +144,7 @@ export function describeCertifiedSolanaTransaction(
   } catch {
     return undefined
   }
+  if (message.version === 'v1' && proof.lutProof !== undefined) return undefined
   const match = findLocalCertifiedSolanaMatch(message)
   if (!match) return undefined
   const { spec } = match

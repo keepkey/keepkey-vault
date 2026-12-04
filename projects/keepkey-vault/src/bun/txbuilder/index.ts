@@ -3,7 +3,7 @@
  */
 import { isTokenCaip, type ChainDef } from '../../shared/chains'
 import type { BuildTxParams } from '../../shared/types'
-import { decimalToBaseUnitsStrict, tokenMaxSpendableAmount, tokenMaxSpendableBaseUnits } from '../../shared/max-send'
+import { baseUnitsToDecimalString, decimalToBaseUnitsStrict, tokenMaxSpendableAmount, tokenMaxSpendableBaseUnits } from '../../shared/max-send'
 import { buildUtxoTx, type BuildUtxoParams, type XpubInfo } from './utxo'
 import { signUtxoTx } from './zcash-transparent'
 import { buildEvmTx, type BuildEvmParams } from './evm'
@@ -13,8 +13,8 @@ import { buildXrpTx, type BuildXrpParams } from './xrp'
 import { sendShielded, type ShieldedSendParams } from './zcash-shielded'
 import { buildTonTransfer, tonSendAmountNano, assembleTonSignedBoc, getTonSeqno, getTonWalletState, broadcastTonBoc, type TonBuildResult } from './ton'
 import { buildHiveTransfer, broadcastHiveTx } from './hive'
-import { SOLANA_LAMPORTS_PER_SIGNATURE, solanaTransferLamportsForAmount } from './solana'
-import { signSolanaWireTransaction } from '../solana-signing'
+import { SOLANA_LAMPORTS_PER_SIGNATURE, solanaTransferFeeLamports, solanaTransferLamportsForAmount } from './solana'
+import { signSolanaWireTransaction, validateSolanaV1SigningRequest } from '../solana-signing'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from '../solana-alt'
 import { getSetting } from '../db'
 import { getBtcBackend } from '../btc-backend'
@@ -287,7 +287,7 @@ export async function buildTx(
     }
 
     case 'solana': {
-      // Solana — Pioneer builds the raw tx (with dummy signature header), device signs
+      // Pioneer builds the wire transaction with slots for the required signatures.
       if (!params.fromAddress) throw new Error('fromAddress required for Solana')
 
       // Detect SPL token send from CAIP: "solana:.../token:MintAddress" or "solana:.../spl:MintAddress"
@@ -385,8 +385,7 @@ export async function buildTx(
         rawTx,
       }
       console.debug(`[buildTx:solana] unsignedTx ready, rawTx length=${rawTx.length}`)
-      // Solana fees are per-signature (5000 lamports = 0.000005 SOL)
-      return { unsignedTx, fee: '0.000005' }
+      return { unsignedTx, fee: baseUnitsToDecimalString(solanaTransferFeeLamports(rawTx), 9) }
     }
 
     case 'tron': {
@@ -741,13 +740,9 @@ export async function signTx(
     case 'xrp':
       return wallet.rippleSignTx(unsignedTx)
     case 'solana': {
-      // Transaction bytes always use firmware message type 752 (SolanaSignTx).
-      // Current firmware parses legacy and v0 messages, classifies them as
-      // verified/opaque/malformed, verifies the derived signer even for
-      // parseable opaque payloads, and rejects malformed transactions. Routing
-      // v0 through SolanaSignMessage loses those transaction-specific checks.
-      // hdwallet's getFirmwareVersion is async and returns "v7.15.0";
-      // versionCompare needs a plain "7.15.0" string.
+      // A firmware-version cache miss can contact the device. Check the message
+      // size first, then use SolanaSignTx for every transaction version.
+      validateSolanaV1SigningRequest(Buffer.from(unsignedTx.rawTx, 'base64'))
       const firmwareVersion = (await wallet.getFirmwareVersion?.())?.replace(/^v/, '')
       return signSolanaWireTransaction(
         unsignedTx,

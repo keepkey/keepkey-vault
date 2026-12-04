@@ -31,6 +31,7 @@ export function parseSolanaWireMessage(rawTxBase64: string): ParsedSolanaMessage
 /** Unsigned (zero signature slots) wire transaction of the edited message. */
 export function editSolanaTx(rawTxBase64: string, edit: (message: EditableSolanaMessage) => void = () => {}): string {
   const parsed = parseSolanaWireMessage(rawTxBase64)
+  if (parsed.version === 'v1') throw new Error('This fixture editor only serializes legacy and v0 signature prefixes')
   const m: EditableSolanaMessage = {
     version: parsed.version,
     header: [parsed.header.numRequiredSignatures, parsed.header.numReadonlySignedAccounts, parsed.header.numReadonlyUnsignedAccounts],

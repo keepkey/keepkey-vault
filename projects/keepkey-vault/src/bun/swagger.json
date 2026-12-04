@@ -3775,7 +3775,7 @@
       "post": {
         "operationId": "solana_signTransaction",
         "summary": "Sign a Solana transaction",
-        "description": "Sign a raw Solana transaction on the KeepKey device. raw_tx is a base64-encoded serialized transaction. Self-contained legacy/v0 transactions may use a root-certified instruction schema; v0 transactions with address lookups additionally require a transaction-bound LUT proof. An x402 caller may include the exact PaymentRequirements object so Vault can bind sponsor, mint, amount, signer and recipient ATA to the signed bytes before the device displays the verified merchant owner. Unsupported routes remain behind explicit one-request blind-signing consent.",
+        "description": "Sign a raw Solana transaction on the KeepKey device. raw_tx is a base64-encoded serialized transaction. Legacy and v0 transactions place signatures before the message. Version 1 places signatures at the end and supports KeepKey messages up to 2048 bytes. Firmware 7.17.0 and later can review v1 and use a root-certified instruction schema. Only v0 transactions with address lookups require a transaction-bound LUT proof. For a v0 transaction without lookup tables, an x402 caller may include the exact PaymentRequirements object so Vault can bind sponsor, mint, amount, signer and recipient ATA to the signed bytes before the device displays the verified merchant owner. Unsupported routes remain behind explicit one-request blind-signing consent.",
         "parameters": [],
         "requestBody": {
           "content": {

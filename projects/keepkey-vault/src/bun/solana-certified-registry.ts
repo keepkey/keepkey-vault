@@ -12,7 +12,7 @@
 import bs58 from 'bs58'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from './solana-certified-schema'
 import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch } from './solana-certified-match'
-import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign } from './solana-certified-policy'
+import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import { applySolanaSigningGates, requiresSolanaBlindSigningConsent } from './solana-consent'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice, type ParsedSolanaMessage } from './solana-tx'
 import type { SigningRequestInfo, SolanaTxDecodedInfo } from '../shared/types'
@@ -103,7 +103,7 @@ function requireAccount(value: unknown): string {
  * against a reviewed catalog entry. Returns undefined (never throws for a
  * routine miss) when the service is unreachable, unconfigured, or the
  * instruction doesn't match any catalog entry — callers fall back to the
- * existing runtime-schema/consent path. Self-contained legacy/v0 messages
+ * existing runtime-schema/consent path. Self-contained messages
  * intentionally return a certified schema + certificate without `lutProof`;
  * manufacturing an empty lookup proof would conflate two different security
  * claims and is rejected by firmware.
@@ -210,6 +210,7 @@ export function certifiedSolanaProofApplies(rawTxBase64: string, catalogKey: str
   } catch {
     return false
   }
+  if (message.version === 'v1' && proof.lutProof !== undefined) return false
   return certifiedSolanaSchemaApplies(message, spec, proof.lutProof?.accounts.length ?? 0) !== undefined
 }
 
@@ -251,6 +252,7 @@ export async function prepareExternalSolanaProof(
   } catch {
     return undefined
   }
+  if (message.version === 'v1' && !supportsSolanaV1(firmwareVersion)) return undefined
   const match = findLocalCertifiedSolanaMatch(message)
   if (!match) {
     console.log(`[REST] certified Solana: no local catalog match (${message.instructions.length} instructions) — opaque path`)
@@ -285,7 +287,7 @@ export async function routeExternalSolanaTransaction(
   firmwareVersion: string | undefined,
 ): Promise<{ requiresBlindSigningConsent: boolean; certifiedProof?: CertifiedSolanaProof }> {
   const callerMetadata = body.lutProof !== undefined || body.schema !== undefined
-  if (!requiresSolanaBlindSigningConsent(decoded, callerMetadata)) {
+  if (!requiresSolanaBlindSigningConsent(decoded, callerMetadata, firmwareVersion)) {
     return { requiresBlindSigningConsent: false }
   }
   const certifiedProof = await prepareExternalSolanaProof(body, firmwareVersion)

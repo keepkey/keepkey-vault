@@ -5,6 +5,7 @@ import { clearSignIdentityHash } from './clearsign-promotion'
 import { inspectSolanaSchema } from './clearsign-studio'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
 import { expandClearSignAuditDrafts, observeSolanaTransaction } from './clearsign-observation'
+import { supportsSolanaV1 } from './solana-certified-policy'
 import { inspectAlphaCertificate } from './clearsign-alpha-ceremony'
 
 type ActiveArtifact = VerifiedClearSignArtifact & { revokedAt?: number }
@@ -102,18 +103,18 @@ export function resolvePromotedEvmArtifact(chainId: number | undefined, to: stri
   return { status: 'no-artifact' }
 }
 
-export function findPromotedSolanaArtifact(rawTxBase64: string | undefined): {
+export function findPromotedSolanaArtifact(rawTxBase64: string | undefined, firmwareVersion?: string): {
   bundleHash: string
   label: string
   expiresAt: number
   schema: { payload: string; signature: string; signerKeyId: 128 }
   certificate: string
 } | undefined {
-  const resolution = resolvePromotedSolanaArtifact(rawTxBase64)
+  const resolution = resolvePromotedSolanaArtifact(rawTxBase64, firmwareVersion)
   return resolution.status === 'selected' ? resolution.artifact : undefined
 }
 
-export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined): ClearSignArtifactResolution<{
+export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined, firmwareVersion?: string): ClearSignArtifactResolution<{
   bundleHash: string
   label: string
   expiresAt: number
@@ -131,6 +132,7 @@ export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined): 
   } catch { return { status: 'invalid-request' } }
   // A reusable schema does not bind accounts loaded from an ALT. Firmware's
   // certified path requires an additional transaction-specific LUT proof.
+  if (message.version === 'v1' && !supportsSolanaV1(firmwareVersion)) return { status: 'no-artifact' }
   if (message.altEntries.length > 0) return { status: 'unsupported-alt' }
   let sawSolanaArtifact = false
   for (const { artifact, job } of snapshotProvider()) {

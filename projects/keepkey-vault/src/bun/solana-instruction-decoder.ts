@@ -27,6 +27,7 @@
  */
 
 import bs58 from 'bs58'
+import type { ParsedSolanaMessage } from './solana-tx'
 import { solanaPrograms as solanaProgramsData } from '@pioneer-platform/pioneer-discovery'
 import localPrograms from './solana-programs-local.json'
 import { JUPITER_V6, decodeJupiterSwap } from './solana-jupiter'
@@ -290,6 +291,7 @@ function decodeArgs(data: Uint8Array, start: number, schema: SolanaArgSchema[]):
 // ── Main entry point ──────────────────────────────────────────────────
 
 export interface DecodeInstructionInput {
+  version?: ParsedSolanaMessage['version']
   programIdIndex: number
   accountIndices: number[]
   data: Uint8Array
@@ -309,6 +311,13 @@ export function decodeInstruction(input: DecodeInstructionInput): DecodedInstruc
     pubkey: input.expandedAccounts[idx] ?? '<oob>',
     index: idx,
   }))
+
+  if (input.version === 'v1' && programId === 'ComputeBudget111111111111111111111111111111') {
+    return {
+      status: 'known', programId, programName: 'Compute Budget', instructionName: 'No-op',
+      args: [], accounts,
+    }
+  }
 
   if (!program) {
     return {
