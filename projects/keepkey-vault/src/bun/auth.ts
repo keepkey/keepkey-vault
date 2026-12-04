@@ -47,10 +47,11 @@ export interface PairResult {
 /** A key the user approved is valid until the user (or the app) removes it:
  *  no idle expiry, no eviction, no count limit (owner 12-01: every pairing is
  *  already an explicit approval, so the user bounds the list). */
-/** Pending-pair auto-reject window. Matches the SDK's POST /auth/pair timeout
- *  (SIGNING_TIMEOUT_MS = 600s) so a slow-to-approve user isn't dropped while
- *  the client is still waiting. */
-const PAIR_TIMEOUT_MS = 600_000
+/** Pending-pair auto-reject window (KEEPKEY-237). A prompt nobody answers
+ *  expires after 2 minutes, so an abandoned request does not block other apps
+ *  (429) or linger on screen. The waiting client gets 'Pairing request timed
+ *  out' and can ask again. */
+export const PAIR_TIMEOUT_MS = 120_000
 /** Throttle recency write-backs so the auth hot path doesn't hit SQLite on
  *  every request. In-memory recency is always current; the DB lags by ≤1h. */
 const RECENCY_PERSIST_MS = 60 * 60 * 1000
