@@ -1,4 +1,5 @@
 import bs58 from 'bs58'
+import { createHash } from 'node:crypto'
 
 import type {
   ClearSignSolanaArgType,
@@ -218,6 +219,29 @@ export function inspectSolanaSchema(payloadHex: string): ClearSignSolanaSchemaAr
       instructionName,
       args,
       accounts,
+    },
+  }
+}
+
+export function solanaClearSignEventDetails(
+  rawTx: string, schema?: { payload: string | Uint8Array; signerKeyId?: number }, deviceEncoding = false,
+) {
+  if (!schema?.payload) return undefined
+  const payload = String(schema.payload)
+  // Match the wallet's Solana byte decoding for schemas taken from the sign request.
+  const bytes = deviceEncoding && schema.payload instanceof Uint8Array
+    ? Buffer.from(schema.payload)
+    : Buffer.from(payload, deviceEncoding && /^(?:[0-9a-f]{2})+$/i.test(payload) ? 'hex' : 'base64')
+  let artifact: ClearSignSolanaSchemaArtifact | undefined
+  try { artifact = inspectSolanaSchema(bytes.toString('hex')) } catch { /* device enforces schema validity */ }
+  return {
+    format: artifact?.format || 'KKSOLSC1',
+    label: artifact ? `${artifact.draft.programName} · ${artifact.draft.instructionName}` : undefined,
+    payload: artifact?.payload || payload,
+    keyId: Number.isInteger(schema.signerKeyId) ? schema.signerKeyId : undefined,
+    request: {
+      signerKeyId: schema.signerKeyId,
+      txHash: createHash('sha256').update(Uint8Array.from(Buffer.from(rawTx, 'base64'))).digest('hex'),
     },
   }
 }

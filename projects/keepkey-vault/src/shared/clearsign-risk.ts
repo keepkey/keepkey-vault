@@ -200,6 +200,11 @@ function jupiterOutput(ix: SolanaTxDecodedInstruction): string | undefined {
  *  `swapOutputs` the accounts a Jupiter swap in this transaction pays out to. */
 function describeKnown(ix: SolanaTxDecodedInstruction, tokenAccounts: TokenAccounts, from?: string, swapOutputs = new Set<string>(), signer?: string): RiskReason | null {
   const name = ix.instructionName
+  if (ix.programName === 'System Program' && name === 'assign') {
+    const account = acct(ix, 'account')
+    const owner = arg(ix, 'owner')
+    if (account && owner) return { level: 'high', text: `Assigns account ${account} to owner program ${owner}.` }
+  }
   if (ix.programName === 'System Program' && name === 'transfer') {
     const to = acct(ix, 'destination')
     const lamports = arg(ix, 'lamports')
@@ -1591,6 +1596,8 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
     }
   } else if (req.solanaDecoded) {
     const d = req.solanaDecoded
+    const rc15 = !!req.firmwareVersion && versionCompare(req.firmwareVersion, '7.17.0') >= 0
+    const firmwareDecodes = req.solanaFirmwareNative === true && !req.firmwareCannotSign
     const assets = d.assetPrograms ?? []
     const unknown = d.instructions.filter((i) => i.status === 'unknown-program')
     const swaps = d.instructions.filter((i) => i.status === 'known' && i.programId === JUPITER_V6)
@@ -1612,9 +1619,16 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
         }
         if (ix.note) add('medium', `This ${ix.programName} step has bytes this computer cannot account for, so it is not decoded in full.`)
       } else if (ix.status === 'known-program-unknown-ix' && assets.includes(ix.programName)) {
-        add('high', `Uses a ${ix.programName} action KeepKey does not recognize. It could move your funds or hand over control of them.`)
+        const action = firmwareDecodes
+          ? `Your KeepKey shows this ${ix.programName} action. This computer cannot decode it.`
+          : rc15 ? `This computer cannot decode this ${ix.programName} action.`
+          : `Uses a ${ix.programName} action KeepKey does not recognize.`
+        add('high', `${action} It could move your funds or hand over control of them.`)
       } else if (ix.status === 'known-program-unknown-ix' && !SOLANA_MEMO_PROGRAMS.has(ix.programId)) {
-        add('medium', `Uses ${ix.programName}, a program KeepKey knows by name, but this computer cannot decode this action.`)
+        add('medium', firmwareDecodes
+          ? `Your KeepKey shows this ${ix.programName} action. This computer cannot decode it.`
+          : rc15 ? `This computer knows ${ix.programName} by name and cannot decode this action.`
+          : `Uses ${ix.programName}, a program KeepKey knows by name, but this computer cannot decode this action.`)
       }
     }
     for (const key of d.fundedKeysGivenToUnknownProgram ?? []) {
@@ -1634,6 +1648,12 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
         add('medium', canMoveFunds
           ? `Runs app code (${apps}) that is able to move your SOL or tokens. Your KeepKey shows ${what} from a KeepKey-certified description, so check the amounts on its screen.`
           : `Runs app code (${apps}) that cannot move your SOL or tokens. Your KeepKey shows ${what} from a KeepKey-certified description. You only pay the network fee.`)
+      } else if (firmwareDecodes) {
+        add(canMoveFunds ? 'high' : 'medium', `Your KeepKey shows these instructions (${apps}). This computer cannot decode them.`)
+      } else if (rc15) {
+        add(canMoveFunds ? 'high' : 'medium', canMoveFunds
+          ? `Runs app code this computer cannot decode (${apps}). The code is able to move your SOL or tokens.`
+          : `Runs app code this computer cannot decode (${apps}). You only pay the network fee.`)
       } else if (canMoveFunds) {
         add('high', `Runs app code KeepKey cannot read (${apps}). That code is able to move your SOL or tokens, and nobody can show you how much before you sign.`)
       } else {

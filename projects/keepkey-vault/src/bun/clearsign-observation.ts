@@ -393,6 +393,29 @@ export function observeMalformedSolanaTransaction(rawTxBase64: string): ClearSig
   }
 }
 
+export function observeRestSolanaSigningPreview(
+  rawTxBase64: string, info: SigningRequestInfo, localPromotion: boolean,
+): ClearSignObservationDraft {
+  const report = info.clearSignReport
+  let draft: ClearSignObservationDraft
+  try {
+    draft = observeSolanaTransaction({
+      rawTxBase64,
+      source: report?.descriptor.source,
+      hostDecoded: Boolean(info.solanaDecoded),
+      simulated: report?.simulation.status === 'success',
+      simulationStatus: report?.simulation.status,
+      exposureClass: classifyEffectExposure(report?.simulation),
+      definitionResolution: report?.descriptor.resolution,
+    })
+  } catch {
+    draft = observeMalformedSolanaTransaction(rawTxBase64)
+  }
+  // The approval report predicts certified review. Coverage advances after signing.
+  if (report && !localPromotion) draft.protectionLevel = report.protectionLevel
+  return draft
+}
+
 export interface SigningRequestObservationInput {
   chain: ClearSignObservationChain
   requestKind: 'message' | 'transaction'

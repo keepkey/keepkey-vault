@@ -31,6 +31,7 @@ import type { ParsedSolanaMessage } from './solana-tx'
 import { solanaPrograms as solanaProgramsData } from '@pioneer-platform/pioneer-discovery'
 import localPrograms from './solana-programs-local.json'
 import { JUPITER_V6, decodeJupiterSwap } from './solana-jupiter'
+import { SYSTEM_PROGRAM } from './solana-firmware-review'
 
 // ── Registry shape ────────────────────────────────────────────────────
 
@@ -292,6 +293,7 @@ function decodeArgs(data: Uint8Array, start: number, schema: SolanaArgSchema[]):
 
 export interface DecodeInstructionInput {
   version?: ParsedSolanaMessage['version']
+  rc15?: boolean
   programIdIndex: number
   accountIndices: number[]
   data: Uint8Array
@@ -299,6 +301,12 @@ export interface DecodeInstructionInput {
   expandedAccounts: string[]
   /** Optional registry override for tests. Defaults to {@link PROGRAM_REGISTRY}. */
   registry?: SolanaProgramRegistry
+}
+
+const SYSTEM_ASSIGN: SolanaInstructionSchema = {
+  name: 'assign',
+  accounts: ['account'],
+  args: [{ name: 'owner', type: 'pubkey' }],
 }
 
 export function decodeInstruction(input: DecodeInstructionInput): DecodedInstruction {
@@ -351,7 +359,9 @@ export function decodeInstruction(input: DecodeInstructionInput): DecodedInstruc
   // Empty data has no discriminator; a program may name the instruction it
   // means under the "" key (the legacy ATA Create).
   const key = discHex ?? (input.data.length === 0 ? '' : undefined)
-  const schema = key !== undefined ? program.instructions?.[key] : undefined
+  const schema = input.rc15 && programId === SYSTEM_PROGRAM && key === '01000000' &&
+    input.data.length === 36 && accounts.length >= 1
+    ? SYSTEM_ASSIGN : key !== undefined ? program.instructions?.[key] : undefined
 
   if (!schema) {
     return {

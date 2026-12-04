@@ -375,7 +375,7 @@ import { btcPairingEntries, utxoPairingEntries, evmPairingEntries, type UtxoXpub
 import { extractTransactionsFromReport, toCoinTrackerCsv, toZenLedgerCsv } from "./tax-export"
 import { assetData as discoveryAssetData } from "@pioneer-platform/pioneer-discovery"
 import { prioritizeExtraContracts, type PortfolioExtraContract } from "./portfolio-extra-contracts"
-import { buildSolanaSchema, inspectSolanaSchema } from "./clearsign-studio"
+import { buildSolanaSchema, inspectSolanaSchema, solanaClearSignEventDetails } from "./clearsign-studio"
 import { resolvePromotedEvmArtifact, resolvePromotedSolanaArtifact } from "./clearsign-artifact-resolver"
 import { resolveEvmSchema } from "./evm-schema-registry"
 import { resolveErc7730ForCall, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
@@ -6324,24 +6324,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				}
 				const firmwareVersion = engine.getDeviceState().firmwareVersion
 				const rc15 = supportsSolanaV1(firmwareVersion)
+				const rawTx = String(params.rawTx)
 				const promotedResolution = (params as any)?.schema
-					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), firmwareVersion)
+					? undefined : resolvePromotedSolanaArtifact(rawTx, firmwareVersion)
 				const promoted = promotedResolution?.status === 'selected' ? promotedResolution.artifact : undefined
 				const schema = (params as any)?.schema || promoted?.schema
-				let artifact: ClearSignSolanaSchemaArtifact | undefined
-				if (schema?.payload) {
-					try { artifact = inspectSolanaSchema(Buffer.from(String(schema.payload), 'base64').toString('hex')) } catch { /* device will enforce it */ }
-				}
-				const payload = artifact?.payload || (schema?.payload ? String(schema.payload) : undefined)
-				const request = schema ? {
-					signerKeyId: schema.signerKeyId,
-					txHash: createHash('sha256').update(Buffer.from(String((params as any).rawTx || ''), 'base64')).digest('hex'),
-				} : undefined
+				const previewEvent = solanaClearSignEventDetails(rawTx, schema)
 				let sentToDevice = false
 				let sentSchema = rc15 ? undefined : schema
 				let sentCertificate = (params as any)?.certificate
 				const observationId = await recordVaultRpcSolanaTransaction(vaultRpcObservation, {
-					rawTx: String((params as any).rawTx), schema,
+					rawTx, schema,
 					source: schema ? (promoted || (params as any)?.certificate ? 'certified' : 'runtime') : 'none',
 					definitionResolution: schema ? 'selected' : promotedResolution?.status || 'not-checked',
 					solanaEndpoint: getSetting('solana_rpc_endpoint') || 'https://api.mainnet-beta.solana.com',
@@ -6382,12 +6375,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						1, Boolean(promotionBundleHash), promotionBundleHash,
 					)
 					if (observationId) finalizeClearSignObservation(observationId, 'signed')
-					if (payload && (!rc15 || (sentToDevice && result?.signature))) recordClearSignEvent({
+					const signedEvent = rc15
+						? result?.signature && solanaClearSignEventDetails(rawTx, sentSchema, true)
+						: previewEvent
+					if (signedEvent) recordClearSignEvent({
+						...signedEvent,
 						kind: 'transaction', outcome: 'signed', source: 'vault-rpc', chain: 'Solana',
-						format: artifact?.format || 'KKSOLSC1',
-						label: artifact ? `${artifact.draft.programName} · ${artifact.draft.instructionName}` : 'Solana ClearSign transaction',
-						payload, keyId: Number.isInteger(schema?.signerKeyId) ? schema.signerKeyId : undefined,
-						sentToDevice, request,
+						label: signedEvent.label || 'Solana ClearSign transaction',
+						sentToDevice,
 					})
 					return result
 				} catch (cause: any) {
@@ -6395,12 +6390,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						const rejected = /reject|cancel|denied/i.test(deviceErrorMessage(cause))
 						finalizeClearSignObservation(observationId, rejected ? 'rejected' : 'failed', rejected ? 'user-rejected' : 'device-or-transport')
 					}
-					if (payload) recordClearSignEvent({
+					if (previewEvent) recordClearSignEvent({
+						...previewEvent,
 						kind: 'transaction', outcome: 'blocked', source: 'vault-rpc', chain: 'Solana',
-						format: artifact?.format || 'KKSOLSC1',
-						label: artifact ? `${artifact.draft.programName} · ${artifact.draft.instructionName}` : 'Blocked Solana ClearSign transaction',
-						payload, keyId: Number.isInteger(schema?.signerKeyId) ? schema.signerKeyId : undefined,
-						sentToDevice, request, error: cause?.message || String(cause),
+						label: previewEvent.label || 'Blocked Solana ClearSign transaction',
+						sentToDevice, error: cause?.message || String(cause),
 					})
 					throw cause
 				}

@@ -1,9 +1,12 @@
-import { describe, expect, test } from 'bun:test'
-import { generateKeyPairSync, sign, verify } from 'node:crypto'
+import { afterEach, describe, expect, test } from 'bun:test'
+import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import bs58 from 'bs58'
 import vectors from './fixtures/solana/v1-mainnet.json'
 import blackjack from './fixtures/solana/soltoshidice-blackjack-join.json'
+import relayDeposit from './fixtures/solana/relay-deposit-native-no-alt.json'
+import pyusdTransfer from './fixtures/clearsign-chains/pyusd-token2022-transfer.json'
+import productionCatalog from './fixtures/clearsign-production-catalog-batch1.json'
 import { response as envelope } from './fixtures/solana/soltoshidice-join-certified-envelope.json'
 import { parseSolanaTx, parseSolanaMessage, solanaMessageSlice } from '../src/bun/solana-tx'
 import { signSolanaWireTransaction, validateSolanaV1SigningRequest } from '../src/bun/solana-signing'
@@ -15,20 +18,23 @@ import { solanaTransferFeeLamports } from '../src/bun/txbuilder/solana'
 import { CHAINS } from '../src/shared/chains'
 import { buildSolanaMessageDecodedInfo } from '../src/bun/solana-message-preview'
 import { applySolanaSigningGates, requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode, solanaSigningVerdict } from '../src/bun/solana-consent'
-import { certifiedSolanaProofApplies, prepareExternalSolanaProof } from '../src/bun/solana-certified-registry'
+import { applyRestSolanaSigningGates, buildRestSolanaSignRequest, certifiedSolanaProofApplies, prepareExternalSolanaProof } from '../src/bun/solana-certified-registry'
 import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch } from '../src/bun/solana-certified-match'
-import { CERTIFIED_SOLANA_CATALOG } from '../src/bun/solana-certified-schema'
-import { ATA_PROGRAM, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from '../src/bun/solana-firmware-review'
+import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from '../src/bun/solana-certified-schema'
+import { ATA_PROGRAM, SYSTEM_PROGRAM, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from '../src/bun/solana-firmware-review'
 import { editSolanaTx, parseSolanaWireMessage } from '../scripts/fixtures/solana-message'
 import { normalizeSolanaSimulation } from '../src/bun/solana-effects'
-import { summarizeClearSignObservations } from '../src/bun/clearsign-observation'
+import { expandClearSignAuditDrafts, observeRestSolanaSigningPreview, observeSolanaTransaction, summarizeClearSignObservations } from '../src/bun/clearsign-observation'
+import { configureClearSignArtifactSnapshots, resolvePromotedSolanaArtifact } from '../src/bun/clearsign-artifact-resolver'
+import { clearSignIdentityHash } from '../src/bun/clearsign-promotion'
+import { solanaClearSignEventDetails } from '../src/bun/clearsign-studio'
 import { insertClearSignObservation } from '../src/bun/db'
 import { WalletConnectManager, type WcCallbacks } from '../src/bun/walletconnect'
 import { buildClearSignReport } from '../src/shared/clearsign-report'
 import { SOLANA_MAINNET_CAIP2 } from '../src/bun/solana-x402'
 import { SolanaSignRequest } from '../src/bun/schemas'
 import { assessSigningRisk } from '../src/shared/clearsign-risk'
-import type { SigningRequestInfo } from '../src/shared/types'
+import type { ClearSignAuditEvidence, SigningRequestInfo } from '../src/shared/types'
 
 // Unmodified messages from solana-replay-20261203/sample.txt. The capture
 // removed the signature tail. Each fixture retains its source and shortsig.
@@ -400,6 +406,144 @@ test('RC15 certification can resolve the token program in an ATA companion', () 
   expect(certifiedSolanaSchemaApplies(message, spec, 1, { ...rc15, lutKeys: [wrongLookupKey] })).toBeUndefined()
   expect(solanaFirmwareRequiresAdvancedMode(raw, rc15.firmwareVersion)).toBe(true)
   expect(requiresSolanaBlindSigningConsent(undefined, false, rc15.firmwareVersion, raw)).toBe(true)
+})
+
+for (const action of ['FreezeAccount', 'Assign'] as const) {
+  test(`RC15 native ${action} agrees with the approval risk copy`, async () => {
+    const raw = editSolanaTx(relayDeposit.rawTxBase64, (message) => {
+      const [payer, account, mint] = message.staticAccounts
+      if (action === 'Assign') {
+        message.header = [1, 0, 1]
+        message.staticAccounts = [payer, Buffer.from(bs58.decode(SYSTEM_PROGRAM))]
+        const data = Buffer.concat([Buffer.of(1, 0, 0, 0), Buffer.from(bs58.decode(TOKEN_PROGRAM))])
+        message.instructions = [{ programIdIndex: 1, accountIndices: [0], data }]
+      } else {
+        message.header = [1, 0, 2]
+        message.staticAccounts = [payer, account, mint, Buffer.from(bs58.decode(TOKEN_PROGRAM))]
+        message.instructions = [{ programIdIndex: 3, accountIndices: [1, 2, 0], data: Buffer.of(10) }]
+      }
+    })
+    const preview = async (firmwareVersion: string, rawTx = raw) => {
+      const info: SigningRequestInfo = {
+        id: action, method: '/solana/sign-transaction', appName: 'Vault', chain: 'solana',
+        solanaDecoded: await buildSolanaDecodedInfo(rawTx, undefined, firmwareVersion),
+      }
+      applySolanaSigningGates(info, rawTx, firmwareVersion)
+      return info
+    }
+    const info = await preview('7.17.0')
+    expect(info.solanaFirmwareNative).toBe(true)
+    const risk = assessSigningRisk(info)!
+    expect(risk.reasons.some(({ text }) => /KeepKey does not recognize/.test(text))).toBe(false)
+    expect(risk.reasons.some(({ level }) => level === 'high')).toBe(true)
+    if (action === 'Assign') {
+      expect(info.solanaDecoded?.instructions[0]).toMatchObject({
+        status: 'known', instructionName: 'assign', args: [{ name: 'owner', type: 'pubkey', value: TOKEN_PROGRAM }],
+      })
+      expect(risk.reasons.some(({ text }) => text.includes(TOKEN_PROGRAM))).toBe(true)
+    } else {
+      expect(risk.reasons.some(({ text }) => text.includes('Your KeepKey shows this SPL Token action'))).toBe(true)
+      const mixed = await preview('7.17.0', editSolanaTx(raw, message => {
+        message.instructions.push({ ...message.instructions[0], data: Buffer.of(255) })
+      }))
+      expect(mixed.solanaFirmwareNative).toBe(false)
+      expect(assessSigningRisk(mixed)?.reasons.some(({ text }) => /KeepKey does not recognize/.test(text))).toBe(false)
+    }
+    const legacy = await preview('7.16.0')
+    expect(legacy.solanaDecoded?.instructions[0].status).toBe('known-program-unknown-ix')
+    expect(assessSigningRisk(legacy)?.reasons.some(({ text }) => /KeepKey does not recognize/.test(text))).toBe(true)
+  })
+}
+
+describe('RC15 local promotion with an ATA owned by the second signer', () => {
+  function promotedTransaction() {
+    const ataMessage = parseSolanaWireMessage(pyusdTransfer.rawTx)
+    const ata = ataMessage.instructions.find(ix => bs58.encode(ataMessage.staticAccounts[ix.programIdIndex]) === ATA_PROGRAM)!
+    const [, account, ownerKey, mint, , token] = ata.accountIndices.map(index => Buffer.from(ataMessage.staticAccounts[index]))
+    const owner = bs58.encode(ownerKey)
+    const raw = editSolanaTx(relayDeposit.rawTxBase64, (message) => {
+      const [deposit] = message.instructions
+      const [payer, vault, program, order, system] = message.staticAccounts
+      message.header = [2, 0, 6]
+      message.staticAccounts = [payer, ownerKey, vault, account, program, order, system, mint,
+        Buffer.from(ataMessage.staticAccounts[ata.programIdIndex]), token]
+      message.instructions = [
+        { programIdIndex: 8, accountIndices: [0, 3, 1, 7, 6, 9], data: Buffer.from(ata.data) },
+        { ...deposit, programIdIndex: 4, accountIndices: [5, 1, 1, 2, 6] },
+      ]
+    })
+    const spec = CERTIFIED_SOLANA_CATALOG.relayDepositNative
+    const payloadHex = serializeSolanaSchema(spec).toString('hex')
+    const signed = productionCatalog.entries.find(entry => entry.entry_hex === payloadHex)!
+    const certificateHex = productionCatalog.certificates['501']
+    const shapeKey = expandClearSignAuditDrafts(observeSolanaTransaction({ rawTxBase64: raw }))
+      .find(draft => (draft.shape.components as { program: string }[])[0].program === spec.programId)!.shapeKey
+    const now = Date.now()
+    const evidence: ClearSignAuditEvidence = { version: 1, auditedAt: now, chain: 'Solana', endpoint: DEFAULT_SOLANA_RPC_ENDPOINT, identities: [], limitations: [] }
+    const bundleHash = signed.digest_hex
+    const artifact = {
+      version: 1 as const, chain: 'Solana' as const, bundleHash, shapeKey, identityHash: clearSignIdentityHash(evidence),
+      expiresAt: now + 60_000, payloadHash: signed.digest_hex, payloadHex, signatureHex: signed.signature_hex, certificateHex,
+      delegatePublicKey: productionCatalog.delegate_pubkeys['501'], delegateAlias: 'KeepKey ClearSign',
+      reviewerFingerprints: [], importedAt: now,
+      solana: { schemaPayloadHex: payloadHex, schemaSignatureHex: signed.signature_hex, signerKeyId: 128 as const, certificateHex },
+    }
+    configureClearSignArtifactSnapshots(() => [{
+      artifact,
+      job: { shapeKey, chain: 'Solana', shape: {}, firstSeenAt: now, lastSeenAt: now, requestCount: 1,
+        status: 'covered', lastProtectionLevel: 'P5', maxExposureClass: 'not-evaluated', attempts: 1, evidence },
+    }])
+    return { raw, owner, bundleHash, payloadHex }
+  }
+
+  afterEach(() => configureClearSignArtifactSnapshots(() => []))
+
+  test('REST coverage excludes an overlay rejection after a local promotion was selected', async () => {
+    const { raw, owner, bundleHash } = promotedTransaction()
+    expect(resolvePromotedSolanaArtifact(raw, '7.17.0', owner)).toMatchObject({ status: 'selected', artifact: { bundleHash } })
+    const info: SigningRequestInfo = {
+      id: 'rest-preview', method: '/solana/sign-transaction', appName: 'dapp', chain: 'solana', from: owner,
+      solanaDecoded: await buildSolanaDecodedInfo(raw),
+    }
+    const proof = await applyRestSolanaSigningGates(info, { raw_tx: raw }, '7.17.0')
+    expect(proof?.bundleHash).toBe(bundleHash)
+    const simulation = normalizeSolanaSimulation(raw, owner, DEFAULT_SOLANA_RPC_ENDPOINT, undefined, { err: 'BlockhashNotFound' })
+    info.clearSignReport = buildClearSignReport({
+      ...solanaSigningVerdict(info, simulation, Boolean(proof), { source: 'none', authenticated: false }), simulation,
+    })
+    expect(info.clearSignReport.protectionLevel).toBe('P4')
+    const observation = insertClearSignObservation(observeRestSolanaSigningPreview(raw, info, Boolean(proof?.bundleHash)), { source: 'rest-api' })
+    expect(observation).toMatchObject({ definitionSource: 'certified', protectionLevel: 'P2', authenticatedComponentCount: 0 })
+    expect(summarizeClearSignObservations([{ ...observation, outcome: 'rejected' }]).authenticatedRequests).toBe(0)
+    const request = buildRestSolanaSignRequest({ raw_tx: raw }, solanaPath, {
+      certified: { rawTx: raw, proof: proof! }, routedCertified: true, allowBlindSigning: false,
+    })
+    expect(request.expectedPromotionBundleHash).toBe(bundleHash)
+    expect(request.schema).toBeUndefined()
+  })
+
+  test('REST upgrades RC15 coverage only after returning a signature for the schema sent to the wallet', () => {
+    const src = readFileSync(new URL('../src/bun/rest-api.ts', import.meta.url), 'utf8')
+    const handler = src.slice(src.indexOf('// ── SOLANA SIGNING'), src.indexOf('// ── SOLANA DECODE'))
+    expect(src).toContain('observeRestSolanaSigningPreview(probeCheckBody.raw_tx, signingInfo, Boolean(activeSolanaCertified?.proof.bundleHash))')
+    expect(handler).toMatch(/sentSchema = request\.schema\s+sentCertificate = request\.certificate\s+return wallet\.solanaSignTx\(request\)/)
+    expect(handler).toMatch(/if \(activeClearSignObservationId && \(rc15\s+\? result\?\.signature && sentSchema[\s\S]*?authenticateClearSignObservation\(/)
+  })
+
+  test('Vault RPC builds the signed event from the promotion selected with the device signer', () => {
+    const { raw, owner, payloadHex } = promotedTransaction()
+    expect(resolvePromotedSolanaArtifact(raw, '7.17.0').status).toBe('shape-mismatch')
+    const resolved = resolvePromotedSolanaArtifact(raw, '7.17.0', owner)
+    expect(resolved.status).toBe('selected')
+    if (resolved.status !== 'selected') throw new Error('expected the signer-bound promotion')
+    expect(solanaClearSignEventDetails(raw, resolved.artifact.schema, true)).toMatchObject({
+      format: 'KKSOLSC1', label: 'Relay Bridge · depositNative', payload: payloadHex, keyId: 128,
+      request: { signerKeyId: 128, txHash: createHash('sha256').update(Buffer.from(raw, 'base64')).digest('hex') },
+    })
+    const src = readFileSync(new URL('../src/bun/index.ts', import.meta.url), 'utf8')
+    const handler = src.slice(src.indexOf('solanaSignTx: async (params)'), src.indexOf('solanaSignMessage: async (params)'))
+    expect(handler).toMatch(/result\?\.signature && solanaClearSignEventDetails\(rawTx, sentSchema, true\)[\s\S]*?if \(signedEvent\) recordClearSignEvent\(\{\s+\.\.\.signedEvent,/)
+  })
 })
 
 test('Vault RPC authenticates an RC15 signature only with the schema sent to the device', () => {

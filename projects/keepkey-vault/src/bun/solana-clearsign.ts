@@ -28,6 +28,7 @@ import type { AltAccountFetcher } from './solana-alt'
 import { resolveAlts } from './solana-alt'
 import { buildExpandedAccounts, decodeInstruction } from './solana-instruction-decoder'
 import { JUPITER_V6 } from './solana-jupiter'
+import { supportsSolanaV1 } from './solana-certified-policy'
 import { solanaNetworkFeeLamports } from './txbuilder/solana'
 import type { SolanaTxDecodedInfo, SolanaTxDecodedInstruction } from '../shared/types'
 
@@ -110,6 +111,7 @@ function maxNetworkFeeLamports(message: ParsedSolanaMessage, expanded: string[])
 export async function buildSolanaDecodedInfo(
   rawTxBase64: string,
   altFetcher?: AltAccountFetcher,
+  firmwareVersion?: string,
 ): Promise<SolanaTxDecodedInfo> {
   const fullTx = Buffer.from(rawTxBase64, 'base64')
   const parsedTx = parseSolanaTx(fullTx)
@@ -136,9 +138,11 @@ export async function buildSolanaDecodedInfo(
   }))
   const { expanded } = buildExpandedAccounts(staticAccountsBase58, altEntriesForExpand, altContents)
 
+  const rc15 = supportsSolanaV1(firmwareVersion)
   const instructions: SolanaTxDecodedInstruction[] = parsedMsg.instructions.map((ix) => {
     const d = decodeInstruction({
       version: parsedMsg.version,
+      rc15,
       programIdIndex: ix.programIdIndex,
       accountIndices: ix.accountIndices,
       data: ix.data,

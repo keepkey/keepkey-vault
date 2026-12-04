@@ -90,6 +90,7 @@ async function attachSolanaTransactionPreview(
     signingInfo.solanaDecoded = await buildSolanaDecodedInfo(
       transactionBase64,
       createRpcAltFetcher(endpoint || DEFAULT_SOLANA_RPC_ENDPOINT),
+      firmwareVersion,
     )
   } catch (e: any) {
     signingInfo.solanaDecodeError = `${e?.name || 'Error'}: ${e?.message || String(e)}`
