@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Button, Flex, Input, Text } from '@chakra-ui/react'
 import { useUiTranslation } from '../i18n/ui'
 import { rpcRequest } from '../lib/rpc'
+import { moneroNodeError } from '../lib/monero-toggle-error'
 import type { AppSettings } from '../../shared/types'
 import { MONERO_LOCAL_URL, MONERO_REMOTE_NODES, type MoneroNodeStatus } from '../../shared/monero-node'
 
@@ -65,7 +66,7 @@ export function MoneroNodePanel({ client = nodeClient, compact = false }: { clie
   async function action(fn: () => Promise<void>) {
     setBusy(true); setError(null)
     try { await fn(); window.dispatchEvent(new Event('keepkey-settings-changed')); await refresh() }
-    catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : 'Unable to update the Monero node') }
+    catch (e) { if (mounted.current) setError(moneroNodeError(e, uiText)) }
     finally { if (mounted.current) setBusy(false) }
   }
   const activeMode = settings?.moneroNodeMode ?? (settings?.moneroDaemonUrl && settings.moneroDaemonUrl !== MONERO_LOCAL_URL ? 'remote' : 'local')
