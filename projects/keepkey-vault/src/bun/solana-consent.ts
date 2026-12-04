@@ -3,24 +3,22 @@ import { versionCompare } from '../shared/firmware-versions'
 import type { ClearSignProtectionLevel, SigningRequestInfo, SolanaTxDecodedInfo, SolanaTxDecodedInstruction } from '../shared/types'
 import type { ClearSignDescriptorEvidence } from '../shared/clearsign-report'
 import type { EffectReport } from '../shared/transaction-effects'
-import { SOLANA_V1_MIN_FW, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
+import { hasCompleteCertifiedSolanaEnvelope, SOLANA_V1_MIN_FW, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import {
   parseSolanaMessage,
   parseSolanaTx,
+  SOLANA_V1_PREFIX,
   solanaDeviceMessageSizeError,
   solanaMessageSlice,
   type ParsedSolanaMessage,
   type SolanaInstruction,
 } from './solana-tx'
 
-const SYSTEM_PROGRAM = '11111111111111111111111111111111'
-const TOKEN_PROGRAM = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'
-const TOKEN_2022_PROGRAM = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'
-const ATA_PROGRAM = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL'
-const COMPUTE_BUDGET_PROGRAM = 'ComputeBudget111111111111111111111111111111'
-const MEMO_V2_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'
-const STAKE_PROGRAM = 'Stake11111111111111111111111111111111111111'
-const VOTE_PROGRAM = 'Vote111111111111111111111111111111111111111'
+import {
+  SYSTEM_PROGRAM, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, ATA_PROGRAM, COMPUTE_BUDGET_PROGRAM,
+  MEMO_V2_PROGRAM, STAKE_PROGRAM, VOTE_PROGRAM, FIRMWARE_LAYOUTS, reviewSolanaRc15, solanaRc15ExposesInstructions,
+  type SolanaRc15Review,
+} from './solana-firmware-review'
 
 /**
  * This is deliberately an allowlist, not "anything the host registry knows".
@@ -79,9 +77,15 @@ export function requiresSolanaBlindSigningConsent(
   decoded: SolanaTxDecodedInfo | undefined,
   hasTransactionBoundMetadata: boolean,
   firmwareVersion?: string,
+  rawTxBase64?: string,
 ): boolean {
   if (decoded?.deviceMessageSizeError) return true
   if (decoded?.version === 'v1' && !supportsSolanaV1(firmwareVersion)) return true
+  if (supportsSolanaV1(firmwareVersion)) {
+    if (!rawTxBase64) return true
+    const { review } = solanaRc15WireReview(rawTxBase64)
+    return review !== 'verified' && !(review === 'opaque' && hasTransactionBoundMetadata)
+  }
   if (hasTransactionBoundMetadata) return false
   if (
     !decoded
@@ -128,6 +132,11 @@ export function solanaFirmwareRequiresAdvancedMode(
   const at = (version: string) => versionCompare(firmwareVersion, version) >= 0
   const certified = metadata.certificate !== undefined
     && (metadata.lutProof?.signerKeyId === 0x80 || metadata.schema?.signerKeyId === 0x80)
+  if (supportsSolanaV1(firmwareVersion)) {
+    const { review } = solanaRc15WireReview(rawTxBase64, metadata)
+    if (review === 'malformed' || isRc15CertifiedRequest(metadata)) return false
+    return review === 'opaque' || metadata.schema !== undefined
+  }
   let review: 'opaque' | 'malformed' | undefined
   try {
     const full = new Uint8Array(Buffer.from(rawTxBase64, 'base64'))
@@ -152,27 +161,47 @@ export function solanaFirmwareRequiresAdvancedMode(
   return review === 'opaque'
 }
 
-/**
- * The opcodes each program's firmware classifier decodes (lib/firmware/solana.c
- * parse_instruction_section; the opcode set is the same in every build since
- * 7.14.1), each with the exact data length and the fewest accounts it decodes
- * on 7.14.2 and 7.16.0. Any other opcode, length or account count, or any
- * program not listed, is UNKNOWN and makes the whole review OPAQUE: padding a
- * recognised instruction loses clear-signing. System, Stake and Vote opcodes are a u32 LE;
- * the others one byte. SetAuthority (6) is listed by its None form; it is
- * opaque whatever its length.
- */
-const TOKEN_LAYOUTS: Record<number, [dataLength: number, minAccounts: number]> = {
-  3: [9, 3], 4: [9, 3], 5: [1, 2], 6: [3, 2], 7: [9, 3], 8: [9, 3], 9: [1, 3],
-  10: [1, 3], 11: [1, 3], 12: [10, 4], 14: [10, 3], 15: [10, 3], 17: [1, 1],
+function isRc15CertifiedRequest(metadata: SolanaDeviceMetadata): boolean {
+  return metadata.certificate !== undefined ||
+    metadata.schema?.signerKeyId === 0x80 || metadata.lutProof?.signerKeyId === 0x80
 }
-const FIRMWARE_LAYOUTS: Record<string, Record<number, [dataLength: number, minAccounts: number]>> = {
-  [SYSTEM_PROGRAM]: { 0: [52, 2], 1: [36, 1], 2: [12, 2], 4: [4, 3], 5: [12, 5], 6: [36, 3], 7: [36, 2], 8: [12, 1] },
-  [TOKEN_PROGRAM]: TOKEN_LAYOUTS,
-  [TOKEN_2022_PROGRAM]: TOKEN_LAYOUTS,
-  [STAKE_PROGRAM]: { 1: [40, 3], 2: [4, 6], 3: [12, 3], 4: [12, 5], 5: [4, 3], 7: [4, 5] },
-  [VOTE_PROGRAM]: { 1: [40, 3], 3: [12, 3], 4: [4, 3], 5: [5, 2] },
-  [COMPUTE_BUDGET_PROGRAM]: { 1: [5, 0], 2: [5, 0], 3: [9, 0], 4: [5, 0] },
+
+/** Review the exact message sent by the wire signer, before certified proof
+ * selection or account lookups. Future versions keep Desktop's unsupported path. */
+function solanaRc15WireReview(
+  rawTxBase64: string, metadata: SolanaDeviceMetadata = {}, signerAddress?: string,
+): { review: SolanaRc15Review; reason?: string } {
+  try {
+    const full = Uint8Array.from(Buffer.from(rawTxBase64, 'base64'))
+    const parsed = parseSolanaTx(full)
+    const bytes = solanaMessageSlice(full, parsed)
+    const sizeError = solanaDeviceMessageSizeError(bytes.length)
+    if (sizeError) return { review: 'malformed', reason: sizeError }
+    if (bytes[0] === SOLANA_V1_PREFIX && metadata.lutProof !== undefined) {
+      return { review: 'malformed', reason: 'Solana v1 has no lookup tables and cannot carry a lookup proof' }
+    }
+    const message = parseSolanaMessage(bytes, true)
+    if (parsed.sigCount !== message.header.numRequiredSignatures) {
+      return { review: 'malformed', reason: 'Solana transaction signature count does not match the message header' }
+    }
+    if (signerAddress && !message.staticAccounts.slice(0, message.header.numRequiredSignatures)
+      .some(key => bs58.encode(key) === signerAddress)) {
+      return { review: 'malformed', reason: 'The selected KeepKey account is not a required signer for this Solana transaction' }
+    }
+    const review = reviewSolanaRc15(message)
+    const certified = isRc15CertifiedRequest(metadata)
+    const hasLookups = message.altEntries.length > 0
+    if (certified && (!hasCompleteCertifiedSolanaEnvelope(metadata) || hasLookups !== Boolean(metadata.lutProof))) {
+      return { review: 'malformed', reason: 'Incomplete certified Solana ClearSign proof' }
+    }
+    if (metadata.schema && (review === 'verified' || !solanaRc15ExposesInstructions(message) ||
+      message.instructions.length === 0 || (hasLookups && !certified))) {
+      return { review: 'malformed', reason: 'Solana instruction schema does not match this transaction' }
+    }
+    return review === 'malformed' ? { review, reason: 'KeepKey firmware refuses this Solana transaction' } : { review }
+  } catch (error) {
+    return { review: 'malformed', reason: error instanceof Error ? error.message : 'Malformed Solana transaction' }
+  }
 }
 
 /** The non-certified review every firmware build at a version agrees on, if any. */
@@ -264,7 +293,11 @@ export function applySolanaSigningGates(
   metadata: SolanaDeviceMetadata = {},
 ): void {
   info.firmwareVersion = firmwareVersion
-  const refusal = solanaFirmwareCannotSign(rawTxBase64, firmwareVersion)
+  const rc15 = rawTxBase64 && supportsSolanaV1(firmwareVersion)
+    ? solanaRc15WireReview(rawTxBase64, metadata, info.from) : undefined
+  const refusal = rc15
+    ? (rc15.reason ? { updateClearSigns: false, reason: rc15.reason } : undefined)
+    : solanaFirmwareCannotSign(rawTxBase64, firmwareVersion)
   if (refusal) {
     info.firmwareCannotSign = true
     info.firmwareUpdateClearSigns = refusal.updateClearSigns
@@ -277,13 +310,20 @@ export function applySolanaSigningGates(
     info.deviceClearSigns = false
     return
   }
-  info.requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(
-    info.solanaDecoded,
-    metadata.lutProof !== undefined || metadata.schema !== undefined,
-    firmwareVersion,
-  )
-  info.requiresAdvancedMode = info.solanaDecoded?.version === 'v1' && !firmwareVersion
-    ? undefined : solanaFirmwareRequiresAdvancedMode(rawTxBase64, firmwareVersion, metadata)
+  if (rc15) {
+    const certified = isRc15CertifiedRequest(metadata)
+    info.solanaFirmwareNative = rc15.review === 'verified' && !certified && metadata.schema === undefined
+    info.requiresBlindSigningConsent = rc15.review === 'opaque' && !certified
+    info.requiresAdvancedMode = !certified && (rc15.review === 'opaque' || metadata.schema !== undefined)
+  } else {
+    info.requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(
+      info.solanaDecoded,
+      metadata.lutProof !== undefined || metadata.schema !== undefined,
+      firmwareVersion,
+    )
+    info.requiresAdvancedMode = info.solanaDecoded?.version === 'v1' && !firmwareVersion
+      ? undefined : solanaFirmwareRequiresAdvancedMode(rawTxBase64, firmwareVersion, metadata)
+  }
   if (info.requiresBlindSigningConsent || info.requiresAdvancedMode) info.needsBlindSigning = true
 }
 
@@ -299,6 +339,10 @@ export function solanaFirmwareCannotSign(
   rawTxBase64: string | undefined, firmwareVersion: string | undefined,
 ): { updateClearSigns: boolean; reason?: string } | undefined {
   if (!rawTxBase64) return undefined
+  if (supportsSolanaV1(firmwareVersion)) {
+    const { reason } = solanaRc15WireReview(rawTxBase64)
+    return reason ? { updateClearSigns: false, reason } : undefined
+  }
   try {
     const full = new Uint8Array(Buffer.from(rawTxBase64, 'base64'))
     const messageBytes = solanaMessageSlice(full, parseSolanaTx(full))
@@ -329,7 +373,9 @@ export function solanaSigningVerdict(
     requestedLevel: 'P4',
     descriptor: { source: 'certified', authenticated: true, format: 'KKSOLSC1', label: c ? `${c.programName} — ${c.instructionName}` : undefined },
   }
-  if (!info.firmwareCannotSign && !info.requiresAdvancedMode && !requiresSolanaBlindSigningConsent(info.solanaDecoded, false, info.firmwareVersion)) return {
+  const native = info.solanaFirmwareNative ??
+    !requiresSolanaBlindSigningConsent(info.solanaDecoded, false, info.firmwareVersion)
+  if (!info.firmwareCannotSign && !info.requiresAdvancedMode && native) return {
     requestedLevel: 'P4',
     descriptor: { source: 'native', authenticated: true, format: 'FIRMWARE_NATIVE' },
   }

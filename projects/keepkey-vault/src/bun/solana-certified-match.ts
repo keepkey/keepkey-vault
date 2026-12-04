@@ -26,6 +26,12 @@ import {
   type SolanaSchemaSpec,
 } from './solana-certified-schema'
 import type { ParsedSolanaMessage, SolanaInstruction } from './solana-tx'
+import { supportsSolanaV1 } from './solana-certified-policy'
+import {
+  decodeSolanaRc15Instruction, solanaLookupCount, solanaLookupSlotsRepeat, solanaRc15ExposesInstructions,
+  solanaRc15FeeValid, solanaRc15StructureValid, SOLANA_RC15_MAX_ACCOUNTS,
+  SYSTEM_PROGRAM as SYSTEM_PROGRAM_ID, TOKEN_PROGRAM as TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM as TOKEN_2022_PROGRAM_ID,
+} from './solana-firmware-review'
 
 /** SOL_MAX_INSTRUCTIONS: a longer message parses with no instructions at all. */
 const SOL_MAX_INSTRUCTIONS = 12
@@ -123,22 +129,18 @@ function isCertifiedCompanion(message: ParsedSolanaMessage, instruction: SolanaI
   return isSignerAccountCompanion(message, instruction)
 }
 
-/** Writable plus readonly lookup-table indices the message serializes. */
-function serializedLutCount(message: ParsedSolanaMessage): number {
-  return message.altEntries.reduce(
-    (count, entry) => count + entry.writableIndices.length + entry.readonlyIndices.length, 0)
-}
-
 /**
  * The device indexes the static accounts, then the trusted LUT proof's keys,
  * and refuses a certified request unless the proof has exactly one key per
  * serialized LUT index (none without lookup tables).
  */
-function withinCertifiedAccountBounds(message: ParsedSolanaMessage, trustedLutCount: number): boolean {
-  const lutAccounts = serializedLutCount(message)
+function withinCertifiedAccountBounds(
+  message: ParsedSolanaMessage, trustedLutCount: number, maxAccounts: number,
+): boolean {
+  const lutAccounts = solanaLookupCount(message)
   if (trustedLutCount !== lutAccounts) return false
   const total = message.staticAccounts.length + lutAccounts
-  if (total > SOL_MAX_ACCOUNTS || lutAccounts > SOL_MAX_LUT_ACCOUNTS) return false
+  if (total > maxAccounts || lutAccounts > SOL_MAX_LUT_ACCOUNTS) return false
   // Lookup tables require a nonempty certified LUT proof.
   if (message.altEntries.length > 0 && lutAccounts === 0) return false
   return message.instructions.every((instruction) =>
@@ -170,36 +172,82 @@ function priorityFeeValid(message: ParsedSolanaMessage): boolean {
   return price === undefined || (price * (limit ?? 1_400_000n) + 999_999n) / 1_000_000n <= 0xffff_ffff_ffff_ffffn
 }
 
-/**
- * Firmware's certified rule for one schema: the index of the single
- * instruction `spec` describes when the device will apply it to this message,
- * else undefined. At most 8 instructions, exactly one match, every other
- * instruction a certified companion, and a valid priority fee.
- *
- * `trustedLutCount` is the number of keys in the LUT proof sent with the
- * schema. It defaults to the exact count the ClearSign service resolves (one
- * per serialized LUT index); pass the real proof's count to check an envelope.
- */
+export interface CertifiedSolanaReviewContext {
+  firmwareVersion?: string
+  signerAddress?: string
+  /** Base58 keys from the proof, in runtime order, when a proof is available. */
+  lutKeys?: string[]
+}
+
+function rc15CertifiedCompanion(
+  message: ParsedSolanaMessage, ix: SolanaInstruction, keys: string[], signerAddress: string | undefined,
+): boolean {
+  const program = message.staticAccounts[ix.programIdIndex]
+  if (sameBytes(program, COMPUTE_BUDGET_PROGRAM) && message.version === 'v1') return false
+  if (sameBytes(program, ATA_PROGRAM)) {
+    // RC15 trusts the ATA's displayed owner only when it is the device key.
+    const [, , owner, , system, token] = ix.accountIndices
+    const tokenKey = keys[token]
+    const data = ix.data
+    return (data.length === 0 || (data.length === 1 && (data[0] === 0 || data[0] === 1))) &&
+      keys[system] === SYSTEM_PROGRAM_ID &&
+      (tokenKey === TOKEN_PROGRAM_ID || tokenKey === TOKEN_2022_PROGRAM_ID) &&
+      isSignerSlot(message, ix, 0) && signerAddress !== undefined && keys[owner] === signerAddress
+  }
+  if (sameBytes(program, TOKEN_2022_PROGRAM)) return false
+  if (sameBytes(program, TOKEN_PROGRAM) && ix.data[0] === TOKEN_CLOSE_ACCOUNT) {
+    return ix.data.length === 1 && ix.accountIndices.length >= 3 && signerAddress !== undefined &&
+      keys[ix.accountIndices[1]] === signerAddress && keys[ix.accountIndices[2]] === signerAddress
+  }
+  return isCertifiedCompanion(message, ix)
+}
+
+/** The single unknown instruction described by the schema, with only the
+ * companions firmware can review around it. RC15 checks the actual device
+ * signer where a companion can create or close one of its accounts. */
+export function certifiedSolanaInstructionApplies(
+  message: ParsedSolanaMessage,
+  matchesInstruction: (instruction: SolanaInstruction) => boolean,
+  trustedLutCount = solanaLookupCount(message),
+  context: CertifiedSolanaReviewContext = {},
+): number | undefined {
+  const rc15 = supportsSolanaV1(context.firmwareVersion)
+  if (!withinCertifiedAccountBounds(message, trustedLutCount, rc15 ? SOLANA_RC15_MAX_ACCOUNTS : SOL_MAX_ACCOUNTS)) {
+    return undefined
+  }
+  const staticKeys = rc15 ? message.staticAccounts.map(key => bs58.encode(key)) : []
+  const keys = [...staticKeys, ...(context.lutKeys ?? [])]
+  const signers = staticKeys.slice(0, message.header.numRequiredSignatures)
+  const signerAddress = context.signerAddress ?? (signers.length === 1 ? signers[0] : undefined)
+  if (rc15 ? (
+    !solanaRc15StructureValid(message) || !solanaRc15ExposesInstructions(message) ||
+    (signerAddress !== undefined && !signers.includes(signerAddress)) ||
+    (trustedLutCount > 0 && solanaLookupSlotsRepeat(message)) || !solanaRc15FeeValid(message, keys, true)
+  ) : (message.instructions.length > SOL_MAX_INSTRUCTIONS || !priorityFeeValid(message))) {
+    return undefined
+  }
+
+  const matches = message.instructions.flatMap((instruction, index) => {
+    if (!matchesInstruction(instruction)) return []
+    if (rc15 && ((message.version === 'v1' && sameBytes(message.staticAccounts[instruction.programIdIndex], COMPUTE_BUDGET_PROGRAM)) ||
+      decodeSolanaRc15Instruction(message, keys, instruction) !== 'unknown')) return []
+    return [index]
+  })
+  if (matches.length !== 1) return undefined
+  const [match] = matches
+  return message.instructions.every((instruction, index) => index === match || (rc15
+    ? rc15CertifiedCompanion(message, instruction, keys, signerAddress)
+    : isCertifiedCompanion(message, instruction))) ? match : undefined
+}
+
 export function certifiedSolanaSchemaApplies(
   message: ParsedSolanaMessage,
   spec: SolanaSchemaSpec,
-  trustedLutCount = serializedLutCount(message),
+  trustedLutCount = solanaLookupCount(message),
+  context: CertifiedSolanaReviewContext = {},
 ): number | undefined {
-  if (
-    message.instructions.length > SOL_MAX_INSTRUCTIONS ||
-    !withinCertifiedAccountBounds(message, trustedLutCount) ||
-    !priorityFeeValid(message)
-  ) {
-    return undefined
-  }
-  const matches = message.instructions.flatMap((instruction, index) =>
-    solanaInstructionMatchesSchema(message, instruction, spec) ? [index] : [])
-  if (matches.length !== 1) return undefined
-  const [match] = matches
-  return message.instructions.every((instruction, index) =>
-    index === match || isCertifiedCompanion(message, instruction))
-    ? match
-    : undefined
+  return certifiedSolanaInstructionApplies(message,
+    instruction => solanaInstructionMatchesSchema(message, instruction, spec), trustedLutCount, context)
 }
 
 /**
@@ -208,10 +256,10 @@ export function certifiedSolanaSchemaApplies(
  * to the ClearSign service at all.
  */
 export function findLocalCertifiedSolanaMatch(
-  message: ParsedSolanaMessage,
+  message: ParsedSolanaMessage, context?: CertifiedSolanaReviewContext,
 ): { catalogKey: string; spec: SolanaSchemaSpec; instructionIndex: number } | undefined {
   const found = Object.entries(CERTIFIED_SOLANA_CATALOG).flatMap(([catalogKey, spec]) => {
-    const instructionIndex = certifiedSolanaSchemaApplies(message, spec)
+    const instructionIndex = certifiedSolanaSchemaApplies(message, spec, undefined, context)
     return instructionIndex === undefined ? [] : [{ catalogKey, spec, instructionIndex }]
   })
   return found.length === 1 ? found[0] : undefined

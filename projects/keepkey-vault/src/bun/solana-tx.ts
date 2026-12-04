@@ -157,7 +157,7 @@ export interface ParsedSolanaMessage {
  * nextOffset]`. Real messages almost always use 1 byte per count, but the
  * spec allows up to 3 bytes — we handle all three.
  */
-function readCompactU16(bytes: Uint8Array, offset: number): [number, number] {
+function readCompactU16(bytes: Uint8Array, offset: number, strict = false): [number, number] {
   const b0 = bytes[offset]
   if (b0 === undefined) throw new SolanaTxParseError('Truncated compact-u16: expected byte 0')
   if (b0 < 0x80) return [b0, offset + 1]
@@ -166,6 +166,7 @@ function readCompactU16(bytes: Uint8Array, offset: number): [number, number] {
   if (b1 < 0x80) return [(b0 & 0x7f) | (b1 << 7), offset + 2]
   const b2 = bytes[offset + 2]
   if (b2 === undefined) throw new SolanaTxParseError('Truncated compact-u16: expected byte 2')
+  if (strict && b2 > 3) throw new SolanaTxParseError('Invalid compact-u16: value exceeds 65535')
   return [(b0 & 0x7f) | ((b1 & 0x7f) << 7) | (b2 << 14), offset + 3]
 }
 
@@ -255,7 +256,7 @@ function parseV1(bytes: Uint8Array, withSignatures: boolean) {
  * standalone message payload) into its structural pieces. Throws
  * {@link SolanaTxParseError} on any layout inconsistency.
  */
-export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
+export function parseSolanaMessage(bytes: Uint8Array, strictCompactU16 = false): ParsedSolanaMessage {
   if (bytes[0] === SOLANA_V1_PREFIX) return parseV1(bytes, false).message
   if (bytes.length < 3) {
     throw new SolanaTxParseError('Solana message too short for a header')
@@ -284,7 +285,7 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
 
   // Static accounts
   let staticCount: number
-  ;[staticCount, offset] = readCompactU16(bytes, offset)
+  ;[staticCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
   if (staticCount < 1 || staticCount > 256) {
     // Solana's account_keys cap is 256 (accounts indexed by u8).
     throw new SolanaTxParseError(`Unreasonable static account count: ${staticCount}`)
@@ -307,7 +308,7 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
 
   // Instructions
   let ixCount: number
-  ;[ixCount, offset] = readCompactU16(bytes, offset)
+  ;[ixCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
   // A single instruction is at minimum 3 bytes (program_id_index(1) +
   // accountIndices compact-u16 for 0 (1) + data-length compact-u16 for 0 (1)).
   // Anything declaring more instructions than can possibly fit in the
@@ -325,12 +326,12 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
     const programIdIndex = bytes[offset]
     offset += 1
     let acctCount: number
-    ;[acctCount, offset] = readCompactU16(bytes, offset)
+    ;[acctCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
     if (offset + acctCount > bytes.length) throw new SolanaTxParseError(`Instruction ${i}: truncated account indices`)
     const accountIndices = Array.from(bytes.subarray(offset, offset + acctCount))
     offset += acctCount
     let dataLen: number
-    ;[dataLen, offset] = readCompactU16(bytes, offset)
+    ;[dataLen, offset] = readCompactU16(bytes, offset, strictCompactU16)
     if (offset + dataLen > bytes.length) throw new SolanaTxParseError(`Instruction ${i}: truncated data`)
     const data = bytes.subarray(offset, offset + dataLen)
     offset += dataLen
@@ -341,7 +342,7 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
   const altEntries: SolanaAltEntry[] = []
   if (version === 'v0') {
     let altCount: number
-    ;[altCount, offset] = readCompactU16(bytes, offset)
+    ;[altCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
     // Each ALT entry is minimum 34 bytes: account_key(32) + writable
     // compact-u16 for 0 (1) + readonly compact-u16 for 0 (1). Same rationale
     // as the instruction-count check above: up-front rejection of counts
@@ -356,12 +357,12 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
       const accountKey = bytes.subarray(offset, offset + 32)
       offset += 32
       let wCount: number
-      ;[wCount, offset] = readCompactU16(bytes, offset)
+      ;[wCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
       if (offset + wCount > bytes.length) throw new SolanaTxParseError(`ALT ${i}: truncated writable indices`)
       const writableIndices = Array.from(bytes.subarray(offset, offset + wCount))
       offset += wCount
       let rCount: number
-      ;[rCount, offset] = readCompactU16(bytes, offset)
+      ;[rCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
       if (offset + rCount > bytes.length) throw new SolanaTxParseError(`ALT ${i}: truncated readonly indices`)
       const readonlyIndices = Array.from(bytes.subarray(offset, offset + rCount))
       offset += rCount

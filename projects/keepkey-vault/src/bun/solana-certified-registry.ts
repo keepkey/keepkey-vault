@@ -10,10 +10,11 @@
  * LUT account attestation. They come from one /v1/solana/certify call.
  */
 import bs58 from 'bs58'
+import { findPromotedSolanaArtifact } from './clearsign-artifact-resolver'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from './solana-certified-schema'
-import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch } from './solana-certified-match'
+import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch, type CertifiedSolanaReviewContext } from './solana-certified-match'
 import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
-import { applySolanaSigningGates, requiresSolanaBlindSigningConsent } from './solana-consent'
+import { applySolanaSigningGates, requiresSolanaBlindSigningConsent, solanaFirmwareCannotSign } from './solana-consent'
 import { parseSolanaMessage, parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice, type ParsedSolanaMessage } from './solana-tx'
 import type { SigningRequestInfo, SolanaTxDecodedInfo } from '../shared/types'
 
@@ -25,6 +26,8 @@ import type { SigningRequestInfo, SolanaTxDecodedInfo } from '../shared/types'
 export const DEFAULT_CLEARSIGN_SERVICE_URL = 'https://keepkey-clearsign.bithighlander.workers.dev'
 
 export interface CertifiedSolanaProof {
+  /** A local promotion that the wire signer must recheck at signing time. */
+  bundleHash?: string
   /** Present only when the message actually references address lookup tables. */
   lutProof?: {
     accounts: string[] // base64, 32 bytes each
@@ -200,7 +203,9 @@ export async function findCertifiedSolanaProof(
  * refuses the whole request ("Certified Solana schema does not match
  * transaction") with no fallback, while the opaque path could still sign.
  */
-export function certifiedSolanaProofApplies(rawTxBase64: string, catalogKey: string, proof: CertifiedSolanaProof): boolean {
+export function certifiedSolanaProofApplies(
+  rawTxBase64: string, catalogKey: string, proof: CertifiedSolanaProof, context: CertifiedSolanaReviewContext = {},
+): boolean {
   const spec = CERTIFIED_SOLANA_CATALOG[catalogKey]
   if (!spec || proof.schema.payload.toLowerCase() !== serializeSolanaSchema(spec).toString('hex')) return false
   let message: ParsedSolanaMessage
@@ -208,12 +213,16 @@ export function certifiedSolanaProofApplies(rawTxBase64: string, catalogKey: str
     const fullTx = Uint8Array.from(Buffer.from(rawTxBase64, 'base64'))
     const messageBytes = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
     if (solanaDeviceMessageSizeError(messageBytes.length)) return false
-    message = parseSolanaMessage(messageBytes)
+    message = parseSolanaMessage(messageBytes, supportsSolanaV1(context.firmwareVersion))
   } catch {
     return false
   }
   if (message.version === 'v1' && proof.lutProof !== undefined) return false
-  return certifiedSolanaSchemaApplies(message, spec, proof.lutProof?.accounts.length ?? 0) !== undefined
+  const lutKeys = proof.lutProof?.accounts.map(account => Uint8Array.from(Buffer.from(account, 'base64')))
+  if (supportsSolanaV1(context.firmwareVersion) && lutKeys?.some(key => key.length !== 32)) return false
+  return certifiedSolanaSchemaApplies(message, spec, lutKeys?.length ?? 0, {
+    ...context, lutKeys: lutKeys?.map(key => bs58.encode(key)),
+  }) !== undefined
 }
 
 /**
@@ -240,6 +249,7 @@ export function certifiedSolanaProofApplies(rawTxBase64: string, catalogKey: str
 export async function prepareExternalSolanaProof(
   body: { raw_tx?: unknown; schema?: unknown; lutProof?: unknown; certificate?: unknown },
   firmwareVersion: string | undefined,
+  signerAddress?: string,
 ): Promise<CertifiedSolanaProof | undefined> {
   if (
     !supportsCertifiedClearSign(firmwareVersion) || typeof body.raw_tx !== 'string' ||
@@ -252,12 +262,13 @@ export async function prepareExternalSolanaProof(
     const fullTx = Uint8Array.from(Buffer.from(body.raw_tx, 'base64'))
     const messageBytes = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
     if (solanaDeviceMessageSizeError(messageBytes.length)) return undefined
-    message = parseSolanaMessage(messageBytes)
+    message = parseSolanaMessage(messageBytes, supportsSolanaV1(firmwareVersion))
   } catch {
     return undefined
   }
   if (message.version === 'v1' && !supportsSolanaV1(firmwareVersion)) return undefined
-  const match = findLocalCertifiedSolanaMatch(message)
+  const context = { firmwareVersion, signerAddress }
+  const match = findLocalCertifiedSolanaMatch(message, context)
   if (!match) {
     console.log(`[REST] certified Solana: no local catalog match (${message.instructions.length} instructions) — opaque path`)
     return undefined
@@ -270,7 +281,7 @@ export async function prepareExternalSolanaProof(
     console.warn(`[REST] certified Solana ClearSign lookup unavailable: ${error?.message || error}`)
     return undefined
   }
-  if (!proof || !hasCompleteCertifiedSolanaEnvelope(proof) || !certifiedSolanaProofApplies(body.raw_tx, match.catalogKey, proof)) {
+  if (!proof || !hasCompleteCertifiedSolanaEnvelope(proof) || !certifiedSolanaProofApplies(body.raw_tx, match.catalogKey, proof, context)) {
     console.log(`[REST] certified Solana: ${match.catalogKey} matched locally but ${!proof ? 'the service returned no proof' : 'the envelope is incomplete or would not apply'} — opaque path`)
     return undefined
   }
@@ -289,12 +300,18 @@ export async function routeExternalSolanaTransaction(
   decoded: SolanaTxDecodedInfo | undefined,
   body: { raw_tx?: unknown; schema?: unknown; lutProof?: unknown; certificate?: unknown },
   firmwareVersion: string | undefined,
+  signerAddress?: string,
 ): Promise<{ requiresBlindSigningConsent: boolean; certifiedProof?: CertifiedSolanaProof }> {
   const callerMetadata = body.lutProof !== undefined || body.schema !== undefined
-  if (!requiresSolanaBlindSigningConsent(decoded, callerMetadata, firmwareVersion)) {
+  const rawTx = typeof body.raw_tx === 'string' ? body.raw_tx : undefined
+  if ((supportsSolanaV1(firmwareVersion) && solanaFirmwareCannotSign(rawTx, firmwareVersion)) ||
+    !requiresSolanaBlindSigningConsent(decoded, callerMetadata, firmwareVersion, rawTx)) {
     return { requiresBlindSigningConsent: false }
   }
-  const certifiedProof = await prepareExternalSolanaProof(body, firmwareVersion)
+  const promoted = supportsSolanaV1(firmwareVersion) && supportsCertifiedClearSign(firmwareVersion) &&
+    body.schema === undefined && body.lutProof === undefined && body.certificate === undefined
+    ? findPromotedSolanaArtifact(rawTx, firmwareVersion, signerAddress) : undefined
+  const certifiedProof = promoted ?? await prepareExternalSolanaProof(body, firmwareVersion, signerAddress)
   return certifiedProof
     ? { requiresBlindSigningConsent: false, certifiedProof }
     : { requiresBlindSigningConsent: true }
@@ -313,7 +330,7 @@ export async function applyRestSolanaSigningGates(
   body: { raw_tx?: unknown; schema?: any; lutProof?: any; certificate?: any },
   firmwareVersion: string | undefined,
 ): Promise<CertifiedSolanaProof | undefined> {
-  const route = await routeExternalSolanaTransaction(info.solanaDecoded, body, firmwareVersion)
+  const route = await routeExternalSolanaTransaction(info.solanaDecoded, body, firmwareVersion, info.from)
   applySolanaSigningGates(
     info,
     typeof body.raw_tx === 'string' ? body.raw_tx : undefined,
@@ -363,11 +380,12 @@ export function buildRestSolanaSignRequest(
     addressNList,
     rawTx: body.raw_tx,
     lutProof: callerMaterial ? body.lutProof : certified?.lutProof,
-    certificate,
+    ...(certified?.bundleHash ? { expectedPromotionBundleHash: certified.bundleHash } : {}),
+    certificate: certified?.bundleHash ? undefined : certificate,
     // Reusable KKSOLSC1 instruction schema: signed once per program and
     // instruction, so the device decodes this call without a per-transaction
     // attestation.
-    schema,
+    schema: certified?.bundleHash ? undefined : schema,
     // Attested mint identities for the schema's token amounts. x402
     // metadata, when present, replaces this in the signing helper.
     ...(certified?.tokenInfo ? { tokenInfo: certified.tokenInfo } : {}),

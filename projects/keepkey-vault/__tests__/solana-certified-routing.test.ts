@@ -305,7 +305,7 @@ describe('swap.ts: a Relay certified proof is attached only when the device will
   test('swap.ts drops a fetched proof the device would not apply before attaching it', () => {
     const swap = readFileSync(new URL('../src/bun/swap.ts', import.meta.url), 'utf8')
     const fetched = swap.indexOf('certifiedProof = await findCertifiedSolanaProof(rawTx, catalogKey)')
-    const guard = swap.indexOf('if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof)) {')
+    const guard = swap.indexOf('if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof,')
     const attached = swap.indexOf('schema: certifiedProof.schema, certificate: certifiedProof.certificate')
     expect(fetched).toBeGreaterThan(-1)
     expect(guard).toBeGreaterThan(fetched)

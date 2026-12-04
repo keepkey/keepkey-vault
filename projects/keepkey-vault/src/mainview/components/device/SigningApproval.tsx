@@ -1129,6 +1129,8 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	// A request this firmware refuses outright: AdvancedMode would not help,
 	// so it is never offered, and Approve stays off (the risk bar says why).
 	const firmwareCannotSign = !!request.firmwareCannotSign
+	const solanaRefused = firmwareCannotSign && !!request.firmwareVersion &&
+		versionCompare(request.firmwareVersion, '7.17.0') >= 0
 	const advancedModeRequired = !firmwareCannotSign && (
 		(isSolanaSignMessage && !solanaPlainText)
 		|| !!request.requiresAdvancedMode
@@ -1396,7 +1398,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 						)}
 
 						{/* ── Solana clear-sign failure / blind-sign warning ── */}
-						{isSolanaSignTx && !request.solanaDecoded && (
+						{isSolanaSignTx && !request.solanaDecoded && !solanaRefused && (
 							(request.method === '/solana/sign-transaction-blind' || request.method === '/solana/sign-and-send-blind')
 								? <SolanaBlindSignBanner t={t} />
 								: <SolanaDecodeFailureBanner error={request.solanaDecodeError} t={t} />

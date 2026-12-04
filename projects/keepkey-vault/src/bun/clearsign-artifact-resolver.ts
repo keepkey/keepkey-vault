@@ -5,6 +5,7 @@ import { clearSignIdentityHash } from './clearsign-promotion'
 import { inspectSolanaSchema } from './clearsign-studio'
 import { parseSolanaMessage, parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice } from './solana-tx'
 import { expandClearSignAuditDrafts, observeSolanaTransaction } from './clearsign-observation'
+import { certifiedSolanaInstructionApplies } from './solana-certified-match'
 import { supportsSolanaV1 } from './solana-certified-policy'
 import { inspectAlphaCertificate } from './clearsign-alpha-ceremony'
 
@@ -103,18 +104,22 @@ export function resolvePromotedEvmArtifact(chainId: number | undefined, to: stri
   return { status: 'no-artifact' }
 }
 
-export function findPromotedSolanaArtifact(rawTxBase64: string | undefined, firmwareVersion?: string): {
+export function findPromotedSolanaArtifact(
+  rawTxBase64: string | undefined, firmwareVersion?: string, signerAddress?: string,
+): {
   bundleHash: string
   label: string
   expiresAt: number
   schema: { payload: string; signature: string; signerKeyId: 128 }
   certificate: string
 } | undefined {
-  const resolution = resolvePromotedSolanaArtifact(rawTxBase64, firmwareVersion)
+  const resolution = resolvePromotedSolanaArtifact(rawTxBase64, firmwareVersion, signerAddress)
   return resolution.status === 'selected' ? resolution.artifact : undefined
 }
 
-export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined, firmwareVersion?: string): ClearSignArtifactResolution<{
+export function resolvePromotedSolanaArtifact(
+  rawTxBase64: string | undefined, firmwareVersion?: string, signerAddress?: string,
+): ClearSignArtifactResolution<{
   bundleHash: string
   label: string
   expiresAt: number
@@ -128,7 +133,7 @@ export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined, f
     const full = Buffer.from(rawTxBase64, 'base64')
     const messageBytes = solanaMessageSlice(full, parseSolanaTx(full))
     if (solanaDeviceMessageSizeError(messageBytes.length)) return { status: 'invalid-request' }
-    message = parseSolanaMessage(messageBytes)
+    message = parseSolanaMessage(messageBytes, supportsSolanaV1(firmwareVersion))
     const observed = observeSolanaTransaction({ rawTxBase64 })
     currentShapeKeys = new Set([observed.shapeKey, ...expandClearSignAuditDrafts(observed).map(value => value.shapeKey)])
   } catch { return { status: 'invalid-request' } }
@@ -150,14 +155,16 @@ export function resolvePromotedSolanaArtifact(rawTxBase64: string | undefined, f
       const inspected = inspectSolanaSchema(artifact.payloadHex)
       const program = Buffer.from(bs58.decode(inspected.draft.programId))
       const discriminator = Buffer.from(inspected.draft.discriminator, 'hex')
-      const matches = message.instructions.filter(ix => {
+      const matches = (ix: (typeof message.instructions)[number]) => {
         const programKey = message.staticAccounts[ix.programIdIndex]
         return Boolean(programKey) && Buffer.from(programKey).equals(program)
           && ix.data.length === inspected.coverageBytes
           && Buffer.from(ix.data.subarray(0, discriminator.length)).equals(discriminator)
           && inspected.draft.accounts.every(account => account.index < ix.accountIndices.length)
-      })
-      if (matches.length !== 1) continue
+      }
+      if (supportsSolanaV1(firmwareVersion)
+        ? certifiedSolanaInstructionApplies(message, matches, 0, { firmwareVersion, signerAddress }) === undefined
+        : message.instructions.filter(matches).length !== 1) continue
       return { status: 'selected', artifact: {
         bundleHash: artifact.bundleHash,
         label: `${inspected.draft.programName} · ${inspected.draft.instructionName}`,

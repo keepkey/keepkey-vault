@@ -1867,11 +1867,11 @@ function getOrCreateWcManager(): WalletConnectManager {
 			authenticateClearSignObservation(id, source, authenticatedComponentCount, codeIdentityBound, promotionBundleHash)
 		},
 		refuseClearSignObservationDefinition: (id) => refuseClearSignObservationDefinition(id),
-		solanaSignTransactionRaw: async ({ addressNList, signerAddress, transactionBase64 }) => {
+		solanaSignTransactionRaw: async ({ addressNList, signerAddress, transactionBase64, expectedPromotionBundleHash }) => {
 			if (isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)) throw new Error('WalletConnect is not available on bitcoin-only firmware')
 			if (!engine.wallet) throw new Error('Device disconnected')
 			const result = await signSolanaWireTransaction(
-				{ addressNList, rawTx: transactionBase64 },
+				{ addressNList, rawTx: transactionBase64, expectedPromotionBundleHash },
 				(deviceParams) => engine.wallet!.solanaSignTx(deviceParams),
 				async (signerPath) => {
 					const derived = await engine.wallet!.solanaGetAddress({
@@ -10196,7 +10196,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						} catch {
 							decodedFindings.limitations.push({ code: 'SOLANA_HOST_DECODE_UNAVAILABLE', message: 'The bounded Solana instruction decoder could not analyze this transaction.', severity: 'warning' })
 						}
-						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx, engine.getDeviceState().firmwareVersion)
+						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx, engine.getDeviceState().firmwareVersion, from)
 						const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
 						const report = buildClearSignReport({
 							requestedLevel: simulation.status === 'success' ? 'P3' : 'P1',

@@ -69,7 +69,7 @@ import { ethMessagePreview } from './eth-message-preview'
 import bs58 from 'bs58'
 import { assessSigningRisk } from '../shared/clearsign-risk'
 import { applyRestSolanaSigningGates, buildRestSolanaSignRequest, type CertifiedSolanaProof } from './solana-certified-registry'
-import { requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode } from './solana-consent'
+import { requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode, solanaFirmwareCannotSign } from './solana-consent'
 import { certifiedTokenIdentities, describeCertifiedSolanaTransaction } from './solana-certified-describe'
 import { simulateSolanaHoldings } from './solana-outflow'
 import { solanaSigningVerdict } from './solana-consent'
@@ -101,7 +101,7 @@ import { importPromotedClearSignArtifact } from './clearsign-artifact-import'
 import { findPromotedEvmArtifact, findPromotedSolanaArtifact, resolvePromotedSolanaArtifact } from './clearsign-artifact-resolver'
 import { deviceFingerprint, trustRuntimeSigner, type RuntimeEvmSigner } from './evm-runtime-metadata'
 import { nameProviderOnCard, resolveProviderTxMetadata } from './clearsign-providers'
-import { supportsCertifiedClearSign } from './solana-certified-policy'
+import { supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import { measureLiveDeployment, resolveEvmSchema } from './evm-schema-registry'
 import { findContractRating } from './clearsign-review'
 import { formatFeatures } from './features-format'
@@ -2181,7 +2181,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 // id, the instruction name and the argument layout — read back
                 // from the reviewed entry the envelope was checked against, so
                 // the overlay shows the same values the device will.
-                signingInfo.solanaCertified = describeCertifiedSolanaTransaction(preview.raw_tx, certifiedProof)
+                signingInfo.solanaCertified = describeCertifiedSolanaTransaction(preview.raw_tx, certifiedProof, {
+                  firmwareVersion: signingInfo.firmwareVersion, signerAddress: signingInfo.from,
+                })
               }
               // The report card takes its level from what the device will show,
               // so it is built once the gates and the certified lookup are in.
@@ -3070,7 +3072,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             return json(validateResponse(report, S.ClearSignReportResponse, path))
           }
           const endpoint = getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
-          const artifactResolution = resolvePromotedSolanaArtifact(body.raw_tx, engine.getDeviceState().firmwareVersion)
+          const artifactResolution = resolvePromotedSolanaArtifact(body.raw_tx, engine.getDeviceState().firmwareVersion, body.owner)
           const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
           const simulation = await simulateSolanaEffects(body.raw_tx, body.owner, endpoint)
           let decodedFindings = { findings: [], limitations: [] } as ReturnType<typeof solanaDecodedReportFindings>
@@ -3838,9 +3840,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           try {
             const solanaDecoded = await buildSolanaDecodedInfo(body.raw_tx, createRpcAltFetcher(endpoint))
             const firmwareVersion = engine.getDeviceState().firmwareVersion
-            const firmwareCannotSignReason = solanaDecoded.deviceMessageSizeError
+            const firmwareCannotSignReason = solanaFirmwareCannotSign(body.raw_tx, firmwareVersion)?.reason
+              ?? solanaDecoded.deviceMessageSizeError
             const firmwareCannotSign = firmwareCannotSignReason ? true : undefined
-            const requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion)
+            const requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion, body.raw_tx)
             // Only now, with the consent verdict already fixed above, ask an RPC
             // what the fee payer would be left holding. It is an estimate made
             // on this computer and it answers the one question a decode of an
@@ -3868,6 +3871,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               id: 'decode', method: 'solana_decodeTransaction', appName: 'decode', chain: 'solana',
               solanaDecoded, requiresBlindSigningConsent, requiresAdvancedMode, firmwareVersion,
               firmwareCannotSign, firmwareCannotSignReason, simulatedOutflow,
+              ...(supportsSolanaV1(firmwareVersion)
+                ? { solanaFirmwareNative: !requiresBlindSigningConsent && !requiresAdvancedMode && !firmwareCannotSign }
+                : {}),
             })
             return json({ solanaDecoded, requiresBlindSigningConsent, firmwareCannotSign, risk, simulatedOutflow })
           } catch (e: any) {

@@ -19,7 +19,7 @@ import bs58 from 'bs58'
 import { formatCertifiedArg, shortAddr } from '../shared/clearsign-risk'
 
 
-import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch } from './solana-certified-match'
+import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch, type CertifiedSolanaReviewContext } from './solana-certified-match'
 import {
   ARG_DURATION,
   ARG_LAMPORTS,
@@ -136,6 +136,7 @@ export function certifiedTokenIdentities(
 export function describeCertifiedSolanaTransaction(
   rawTxBase64: string,
   proof: CertifiedSolanaProof,
+  context: CertifiedSolanaReviewContext = {},
 ): SolanaCertifiedDescription | undefined {
   let message: ParsedSolanaMessage
   try {
@@ -145,14 +146,17 @@ export function describeCertifiedSolanaTransaction(
     return undefined
   }
   if (message.version === 'v1' && proof.lutProof !== undefined) return undefined
-  const match = findLocalCertifiedSolanaMatch(message)
+  const reviewContext = {
+    ...context, lutKeys: proof.lutProof?.accounts.map(account => bs58.encode(Uint8Array.from(Buffer.from(account, 'base64')))),
+  }
+  const match = findLocalCertifiedSolanaMatch(message, reviewContext)
   if (!match) return undefined
   const { spec } = match
   if (proof.schema.payload.toLowerCase() !== serializeSolanaSchema(spec).toString('hex')) return undefined
 
   // The instruction the DEVICE will describe, under the same rule and the same
   // LUT proof it will be handed — not the one a proofless local match picked.
-  const index = certifiedSolanaSchemaApplies(message, spec, proof.lutProof?.accounts.length ?? 0)
+  const index = certifiedSolanaSchemaApplies(message, spec, proof.lutProof?.accounts.length ?? 0, reviewContext)
   if (index === undefined) return undefined
   const instruction = message.instructions[index]
   const data = Buffer.from(instruction.data)

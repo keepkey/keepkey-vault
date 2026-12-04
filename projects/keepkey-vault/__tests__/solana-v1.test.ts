@@ -216,7 +216,7 @@ test('decode and approval predict review at 2048 bytes and refuse at 2049 bytes'
     const simulation = normalizeSolanaSimulation(raw, owner, DEFAULT_SOLANA_RPC_ENDPOINT, undefined, { err: 'BlockhashNotFound' })
     const oversized = messageLength === 2049
     expect(info.firmwareCannotSign).toBe(oversized ? true : undefined)
-    expect(requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion)).toBe(oversized)
+    expect(requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion, raw)).toBe(oversized)
     expect(info.requiresAdvancedMode).toBe(false)
     expect(risk.tier).toBe(oversized ? 'yellow' : 'green')
     expect(solanaSigningVerdict(info, simulation, false, fallback).requestedLevel).toBe(oversized ? 'P1' : 'P4')
@@ -276,7 +276,7 @@ test('ComputeBudget is a no-op even for a recognized price instruction', async (
   const decoded = await decode(message)
   expect(decoded.instructions[0]).toMatchObject({ status: 'known', instructionName: 'No-op' })
   expect(decoded.instructions[0].note).toBeUndefined()
-  expect(requiresSolanaBlindSigningConsent(decoded, false, '7.17.0')).toBe(true)
+  expect(requiresSolanaBlindSigningConsent(decoded, false, '7.17.0', wire(message).toString('base64'))).toBe(true)
   expect(decoded.maxNetworkFeeLamports).toBe('5000')
   expect(solanaFirmwareRequiresAdvancedMode(wire(message).toString('base64'), '7.17.0')).toBe(true)
 })
@@ -284,6 +284,8 @@ test('ComputeBudget is a no-op even for a recognized price instruction', async (
 test('v1 refuses lookup proofs and has no keys to resolve via RPC', async () => {
   const bytes = sample('transfer')
   expect(() => validateSolanaV1SigningRequest(wire(bytes), '7.17.0', { lutProof: {} })).toThrow(/cannot carry a lookup proof/)
+  expect(() => validateSolanaV1SigningRequest(wire(bytes), '7.17.0', { lutAccounts: [bytes.subarray(42, 74)] }))
+    .toThrow(/cannot carry lookup accounts/)
   await expect(resolveCanonicalLutAccounts(parseSolanaMessage(bytes), createRpcAltFetcher(DEFAULT_SOLANA_RPC_ENDPOINT)))
     .rejects.toThrow(/no address table lookups/)
 })
@@ -292,21 +294,27 @@ test('a reusable certified schema matches the same instructions in v1, with no l
   const original = Buffer.from(blackjack.rawTxBase64, 'base64')
   const m = parseSolanaMessage(solanaMessageSlice(original, parseSolanaTx(original)))
   expect(m.altEntries).toEqual([])
-  const headers = m.instructions.map(ix => {
-    const header = Buffer.from([ix.programIdIndex, ix.accountIndices.length, 0, 0])
-    header.writeUInt16LE(ix.data.length, 2)
-    return header
-  })
-  const bytes = Buffer.concat([
-    Buffer.from([0x81, m.header.numRequiredSignatures, m.header.numReadonlySignedAccounts, m.header.numReadonlyUnsignedAccounts]),
-    Buffer.alloc(4), m.recentBlockhash, Buffer.from([m.instructions.length, m.staticAccounts.length]), ...m.staticAccounts,
-    ...headers, ...m.instructions.flatMap(ix => [Buffer.from(ix.accountIndices), ix.data]),
-  ])
+  const toV1 = (instructions: typeof m.instructions) => {
+    const headers = instructions.map(ix => {
+      const header = Buffer.from([ix.programIdIndex, ix.accountIndices.length, 0, 0])
+      header.writeUInt16LE(ix.data.length, 2)
+      return header
+    })
+    return Buffer.concat([
+      Buffer.from([0x81, m.header.numRequiredSignatures, m.header.numReadonlySignedAccounts, m.header.numReadonlyUnsignedAccounts]),
+      Buffer.alloc(4), m.recentBlockhash, Buffer.from([instructions.length, m.staticAccounts.length]), ...m.staticAccounts,
+      ...headers, ...instructions.flatMap(ix => [Buffer.from(ix.accountIndices), ix.data]),
+    ])
+  }
+  const bytes = toV1(m.instructions.filter(ix =>
+    bs58.encode(m.staticAccounts[ix.programIdIndex]) !== 'ComputeBudget111111111111111111111111111111'))
   const key = signer()
   key.address.copy(bytes, 42)
   const raw = wire(bytes).toString('base64')
   const proof = { ...envelope, schema: { ...envelope.schema, payload: envelope.schema.payload.slice(2) } }
-  expect(certifiedSolanaProofApplies(raw, envelope.catalogKey, proof)).toBe(true)
+  const rc15 = { firmwareVersion: '7.17.0' }
+  expect(certifiedSolanaProofApplies(raw, envelope.catalogKey, proof, rc15)).toBe(true)
+  expect(certifiedSolanaProofApplies(wire(toV1(m.instructions)).toString('base64'), envelope.catalogKey, proof, rc15)).toBe(false)
   expect(await prepareExternalSolanaProof({ raw_tx: raw }, '7.16.0')).toBeUndefined()
   expect(solanaFirmwareRequiresAdvancedMode(raw, '7.16.0', proof)).toBe(true)
   expect(solanaFirmwareRequiresAdvancedMode(raw, '7.17.0', proof)).toBe(false)
@@ -321,4 +329,18 @@ test('a reusable certified schema matches the same instructions in v1, with no l
     return key.signRequest(params)
   }, key.addressForTestKey, 'test', () => '7.17.0')
   expect(verify(null, bytes, key.publicKey, signed.signature)).toBe(true)
+})
+
+test('an unknown v1 config word makes a native transfer opaque', () => {
+  const bytes = sample('transfer')
+  bytes[4] |= 0x20
+  const directory = 146
+  const message = Buffer.concat([bytes.subarray(0, directory), Buffer.alloc(4), bytes.subarray(directory)])
+  const raw = wire(message).toString('base64')
+  const info: SigningRequestInfo = { id: 'config', method: '/solana/sign-transaction', appName: 'Vault', chain: 'solana' }
+  applySolanaSigningGates(info, raw, '7.17.0')
+  expect(info.firmwareCannotSign).toBeUndefined()
+  expect(info.solanaFirmwareNative).toBe(false)
+  expect(info.requiresBlindSigningConsent).toBe(true)
+  expect(info.requiresAdvancedMode).toBe(true)
 })

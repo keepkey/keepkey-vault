@@ -109,7 +109,7 @@ function maxNetworkFeeLamports(message: ParsedSolanaMessage, expanded: string[])
 
 export async function buildSolanaDecodedInfo(
   rawTxBase64: string,
-  altFetcher: AltAccountFetcher,
+  altFetcher?: AltAccountFetcher,
 ): Promise<SolanaTxDecodedInfo> {
   const fullTx = Buffer.from(rawTxBase64, 'base64')
   const parsedTx = parseSolanaTx(fullTx)
@@ -121,7 +121,7 @@ export async function buildSolanaDecodedInfo(
   let altResolutionIncomplete = false
   if (altPubkeys.length > 0) {
     try {
-      altContents = await resolveAlts(altPubkeys, altFetcher)
+      if (altFetcher) altContents = await resolveAlts(altPubkeys, altFetcher)
       if (altContents.size !== altPubkeys.length) altResolutionIncomplete = true
     } catch {
       altResolutionIncomplete = true
@@ -168,7 +168,7 @@ export async function buildSolanaDecodedInfo(
     .filter(([id]) => expanded.includes(id))
     .map(([, name]) => name)
 
-  const tokenAccounts = await resolveTokenAccounts(instructions, altFetcher)
+  const tokenAccounts = altFetcher ? await resolveTokenAccounts(instructions, altFetcher) : {}
 
   return {
     version: parsedMsg.version,

@@ -26,6 +26,8 @@ import { validateSolanaV1SigningRequest } from './solana-signing'
 import { buildSolanaDecodedInfo } from './solana-clearsign'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { applySolanaSigningGates, solanaSigningVerdict } from './solana-consent'
+import { findPromotedSolanaArtifact } from './clearsign-artifact-resolver'
+import { supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import { simulateEvmEffects } from './evm-effects'
 import { simulateSolanaEffects } from './solana-effects'
 import { buildClearSignReport, solanaDecodedReportFindings } from '../shared/clearsign-report'
@@ -35,7 +37,6 @@ import { measureLiveDeployment, resolveEvmSchema, type SignedEvmSchema } from '.
 import { findContractRating } from './clearsign-review'
 import { nameRuntimeProvider, resolveProviderTxMetadata } from './clearsign-providers'
 import { trustRuntimeSigner, type RuntimeEvmSigner } from './evm-runtime-metadata'
-import { supportsCertifiedClearSign } from './solana-certified-policy'
 import { decodeEIP712 } from './eip712-decoder'
 import { deviceErrorMessage } from '../shared/device-error'
 import { DeviceOperationError, deviceOperationContext } from './device-operation'
@@ -82,7 +83,7 @@ async function attachSolanaTransactionPreview(
   firmwareVersion: string | undefined,
   owner?: string,
   endpoint?: string,
-): Promise<void> {
+): Promise<string | undefined> {
   try {
     // Same read-only account lookups as REST: lookup tables and token
     // accounts, so one transaction gets one verdict on both paths.
@@ -94,17 +95,21 @@ async function attachSolanaTransactionPreview(
     signingInfo.solanaDecodeError = `${e?.name || 'Error'}: ${e?.message || String(e)}`
   }
 
-  applySolanaSigningGates(signingInfo, transactionBase64, firmwareVersion)
+  const promoted = supportsSolanaV1(firmwareVersion) && supportsCertifiedClearSign(firmwareVersion)
+    ? findPromotedSolanaArtifact(transactionBase64, firmwareVersion, owner) : undefined
+  applySolanaSigningGates(signingInfo, transactionBase64, firmwareVersion, promoted)
+  if (promoted && !signingInfo.firmwareCannotSign) signingInfo.deviceClearSigns = true
   if (owner && endpoint) {
     const simulation = await simulateSolanaEffects(transactionBase64, owner, endpoint)
     const decodedFindings = solanaDecodedReportFindings(signingInfo.solanaDecoded)
     signingInfo.clearSignReport = buildClearSignReport({
-      ...solanaSigningVerdict(signingInfo, simulation, false, { source: 'none', authenticated: false }),
+      ...solanaSigningVerdict(signingInfo, simulation, Boolean(promoted), { source: 'none', authenticated: false }),
       simulation,
       hostFindings: decodedFindings.findings,
       hostLimitations: decodedFindings.limitations,
     })
   }
+  return promoted?.bundleHash
 }
 
 const WC_PROJECT_ID = process.env.WALLETCONNECT_PROJECT_ID || '14d36ca1bc76a70273d44d384e8475ae'
@@ -215,7 +220,7 @@ export interface WcCallbacks {
   /** Connected device's Features.capabilities (7.15+). Undefined if unknown. */
   getDeviceCapabilities?: () => number[] | undefined
   /** Sign a Solana transaction (full base64 tx including empty sig slots). Returns assembled signed tx + signature. */
-  solanaSignTransactionRaw: (params: { addressNList: number[]; signerAddress: string; transactionBase64: string }) => Promise<{ transactionBase64: string; signatureBase64: string; clearSignPromotionBundleHash?: string }>
+  solanaSignTransactionRaw: (params: { addressNList: number[]; signerAddress: string; transactionBase64: string; expectedPromotionBundleHash?: string }) => Promise<{ transactionBase64: string; signatureBase64: string; clearSignPromotionBundleHash?: string }>
   /** Broadcast a fully-signed serialized transaction via Pioneer. Returns the on-chain txid. */
   broadcastViaPioneer: (params: { networkId: string; serialized: string }) => Promise<string>
   /** Configured Solana endpoint used for pre-sign simulation. */
@@ -859,7 +864,9 @@ export class WalletConnectManager {
           chainId: 0,
           data: transaction,
         }
-        await attachSolanaTransactionPreview(signingInfo, transaction, this.callbacks.getFirmwareVersion(), account.address, this.callbacks.getSolanaRpcEndpoint())
+        const expectedPromotionBundleHash = await attachSolanaTransactionPreview(
+          signingInfo, transaction, this.callbacks.getFirmwareVersion(), account.address, this.callbacks.getSolanaRpcEndpoint(),
+        )
         const observationId = this.recordSolanaObservation(signingInfo, transaction)
         const approvalStartedAt = Date.now()
         let approved: boolean
@@ -879,6 +886,7 @@ export class WalletConnectManager {
             addressNList: account.addressNList,
             signerAddress: account.address,
             transactionBase64: transaction,
+            ...(expectedPromotionBundleHash ? { expectedPromotionBundleHash } : {}),
           })
           const result = {
             signature: base64ToBase58(signatureBase64),
@@ -908,7 +916,9 @@ export class WalletConnectManager {
           chainId: 0,
           data: transaction,
         }
-        await attachSolanaTransactionPreview(signingInfo, transaction, this.callbacks.getFirmwareVersion(), account.address, this.callbacks.getSolanaRpcEndpoint())
+        const expectedPromotionBundleHash = await attachSolanaTransactionPreview(
+          signingInfo, transaction, this.callbacks.getFirmwareVersion(), account.address, this.callbacks.getSolanaRpcEndpoint(),
+        )
         const observationId = this.recordSolanaObservation(signingInfo, transaction)
         const approvalStartedAt = Date.now()
         let approved: boolean
@@ -928,6 +938,7 @@ export class WalletConnectManager {
             addressNList: account.addressNList,
             signerAddress: account.address,
             transactionBase64: transaction,
+            ...(expectedPromotionBundleHash ? { expectedPromotionBundleHash } : {}),
           })
           // Pioneer broadcasts the assembled signed tx. networkId == the CAIP-2 chain.
           const txid = await this.callbacks.broadcastViaPioneer({

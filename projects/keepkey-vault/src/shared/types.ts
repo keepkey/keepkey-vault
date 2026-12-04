@@ -1333,6 +1333,8 @@ export interface SigningRequestInfo {
   solanaMessageDecoded?: SolanaMessageDecodedInfo
   /** Clear-signing: decoded Solana tx — per-instruction rows + resolved ALT accounts */
   solanaDecoded?: SolanaTxDecodedInfo
+  /** The connected firmware can verify the signed message with its own decoders. */
+  solanaFirmwareNative?: boolean
   /** The certified ClearSign description the device will decode this Solana
    *  transaction from. Present only alongside deviceClearSigns. */
   solanaCertified?: SolanaCertifiedDescription
@@ -1533,7 +1535,7 @@ export interface SolanaTxDecodedInfo {
   deviceMessageSizeError?: string
   /** v1 configuration from the signed message. Lamports are decimal for JSON. */
   config?: SolanaV1Config
-  /** Static accounts embedded in the message (firmware currently reviews at most 32). */
+  /** Static accounts embedded in the message. */
   staticAccountCount: number
   instructions: SolanaTxDecodedInstruction[]
   /** base58 ALT pubkeys referenced by the tx. Empty for legacy and v1. */

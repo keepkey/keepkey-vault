@@ -1650,7 +1650,8 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
     // Only a firmware check that ran says the device shows it: a caller that
     // never asked (no firmware version) leaves requiresAdvancedMode unset.
     const firmwareShows = d.instructions.every(solanaFirmwareShows) && req.requiresAdvancedMode === false && !req.firmwareCannotSign
-    recognition = !req.firmwareCannotSign && (req.deviceClearSigns || (decoded && firmwareShows)) ? 'shows'
+    const native = req.solanaFirmwareNative ?? (decoded && firmwareShows)
+    recognition = !req.firmwareCannotSign && (req.deviceClearSigns || native) ? 'shows'
       : decoded ? 'known' : 'unknown'
     // Decoded here but not on the device: say so even when the steps above
     // read calm, so a named send is not taken for a device-shown one.

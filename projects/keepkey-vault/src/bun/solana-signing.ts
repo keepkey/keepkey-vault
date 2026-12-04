@@ -9,6 +9,7 @@ import {
   solanaMessageSlice,
   SolanaTxParseError,
 } from './solana-tx'
+import { reviewSolanaRc15 } from './solana-firmware-review'
 import { prepareSolanaX402DeviceMetadata } from './solana-x402'
 import { findPromotedSolanaArtifact } from './clearsign-artifact-resolver'
 import { SOLANA_V1_MIN_FW, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
@@ -25,7 +26,7 @@ export type SolanaAddressDeriver = (addressNList: number[]) => Promise<string>
 /** Validate v1 device constraints before requesting approval or a signer address. */
 export function validateSolanaV1SigningRequest(
   fullTx: Buffer, firmwareVersion?: string,
-  metadata: { lutProof?: unknown; schema?: unknown; certificate?: unknown; x402?: unknown } = {},
+  metadata: { lutProof?: unknown; lutAccounts?: unknown; schema?: unknown; certificate?: unknown; x402?: unknown } = {},
   parsed?: ParsedSolanaTx,
 ): void {
   if (fullTx[0] !== SOLANA_V1_PREFIX) return
@@ -34,6 +35,9 @@ export function validateSolanaV1SigningRequest(
   if (sizeError) throw new Error(sizeError)
   if (metadata.x402 !== undefined) throw new Error('x402 SVM exact payments require a v0 transaction without lookup tables')
   if (metadata.lutProof !== undefined) throw new Error('Solana v1 has no lookup tables and cannot carry a lookup proof')
+  if (supportsSolanaV1(firmwareVersion) && metadata.lutAccounts !== undefined) {
+    throw new Error('Solana v1 has no lookup tables and cannot carry lookup accounts')
+  }
   if ((metadata.schema || metadata.certificate) && !supportsSolanaV1(firmwareVersion)) {
     throw new Error(`Reviewing a Solana v1 instruction schema requires KeepKey firmware ${SOLANA_V1_MIN_FW} or newer`)
   }
@@ -80,15 +84,9 @@ export async function signSolanaWireTransaction(
   }
   const firmwareVersion = getFirmwareVersion?.()
   validateSolanaV1SigningRequest(fullTx, firmwareVersion, unsignedTx, parsed)
-  const message = parseSolanaMessage(messageBytes)
-  // A promoted certified artifact is 7.16 authority material: older firmware
-  // skips the fields, and the record would still say "certified".
-  const promoted = unsignedTx.schema || !supportsCertifiedClearSign(firmwareVersion) ? undefined : findPromotedSolanaArtifact(
-    fullTx.toString('base64'), firmwareVersion,
-  )
-  const effectiveUnsignedTx = promoted ? {
-    ...unsignedTx, schema: promoted.schema, certificate: promoted.certificate,
-  } : unsignedTx
+  const rc15 = supportsSolanaV1(firmwareVersion)
+  const message = parseSolanaMessage(messageBytes, rc15)
+  if (rc15 && reviewSolanaRc15(message) === 'malformed') throw new Error('KeepKey firmware refuses this Solana transaction')
   if (message.header.numRequiredSignatures !== parsed.sigCount) {
     throw new Error(
       `[${logPrefix}] Signature count mismatch: wrapper declares ${parsed.sigCount}, ` +
@@ -96,7 +94,7 @@ export async function signSolanaWireTransaction(
     )
   }
 
-  const addressNList = effectiveUnsignedTx.addressNList || effectiveUnsignedTx.address_n
+  const addressNList = unsignedTx.addressNList || unsignedTx.address_n
   if (!Array.isArray(addressNList)) {
     throw new Error(`[${logPrefix}] addressNList is required to select the signer slot`)
   }
@@ -125,6 +123,19 @@ export async function signSolanaWireTransaction(
     )
   }
 
+  // A promoted certified artifact is 7.16 authority material: older firmware
+  // skips the fields, and the record would still say "certified".
+  const promoted = unsignedTx.schema || !supportsCertifiedClearSign(firmwareVersion) ||
+    (rc15 && (unsignedTx.lutProof || unsignedTx.certificate || unsignedTx.allowBlindSigning === true)) ? undefined : findPromotedSolanaArtifact(
+    fullTx.toString('base64'), firmwareVersion, signerAddress,
+  )
+  const { expectedPromotionBundleHash, ...request } = unsignedTx
+  if (expectedPromotionBundleHash && promoted?.bundleHash !== expectedPromotionBundleHash) {
+    throw new Error('The approved certified Solana ClearSign artifact is no longer available')
+  }
+  const effectiveUnsignedTx = promoted ? {
+    ...request, schema: promoted.schema, certificate: promoted.certificate,
+  } : request
   const x402Metadata = effectiveUnsignedTx.x402
     ? prepareSolanaX402DeviceMetadata(message, effectiveUnsignedTx.x402, signerPublicKey)
     : undefined
@@ -185,9 +196,7 @@ async function hostLutAccounts(
   if (deviceParams.lutProof || deviceParams.schema || deviceParams.certificate) return undefined
   try {
     const { accounts } = await resolveCanonicalLutAccounts(message, altFetcher, SOL_MAX_HOST_LUT_ACCOUNTS)
-    if (message.staticAccounts.length + accounts.length > SOL_MAX_HOST_LUT_ACCOUNTS) return undefined
-    const statics = new Set(message.staticAccounts.map((k) => Buffer.from(k).toString('hex')))
-    if (accounts.some((k) => statics.has(k.toString('hex')))) return undefined
+    if (reviewSolanaRc15(message, accounts.map(account => Uint8Array.from(account))) === 'malformed') return undefined
     return accounts
   } catch (err: any) {
     console.warn(`[${logPrefix}] lookup accounts not sent to the device: ${err?.message || err}`)
