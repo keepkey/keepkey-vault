@@ -21,6 +21,7 @@ import { createReportFonts, reportText as sanitize } from './report-fonts'
 import { embedBitcoinComLogo } from './report-branding'
 import { buildFlowTx, withRunningBalance, flowTotals, describeOwnPath, buildAddressFlow, type BtcFlowTx } from './report-btc-flow'
 import { csvCell } from './csv'
+import { deviceModel } from './features-format'
 
 const BTC_NETWORK_ID = CHAINS.find(c => c.id === 'bitcoin')!.networkId
 
@@ -141,7 +142,8 @@ function buildDeviceFeaturesSection(): ReportSection {
 	if (features.initialized !== undefined) items.push(`Initialized: ${features.initialized ? 'Yes' : 'No'}`)
 	if (features.pinProtection !== undefined) items.push(`PIN Protection: ${features.pinProtection ? 'Enabled' : 'Disabled'}`)
 	if (features.passphraseProtection !== undefined) items.push(`Passphrase Protection: ${features.passphraseProtection ? 'Enabled' : 'Disabled'}`)
-	if (features.model) items.push(`Model: ${features.model}`)
+	const model = deviceModel(features.model)
+	if (model) items.push(`Model: ${model}`)
 	if (features.deviceId) items.push(`Hardware ID: ${features.deviceId}`)
 	items.push(`Snapshot Date: ${new Date(snapshot.updatedAt).toISOString()}`)
 
