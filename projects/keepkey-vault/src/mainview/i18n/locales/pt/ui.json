@@ -2994,5 +2994,10 @@
   "m8fb58854": "Use o cabo USB que veio com ela. O KeepKey Desktop a encontra sozinho.",
   "mf35adb8": "Mantenha-a conectada. Leva alguns segundos.",
   "mecc9caa5": "Digite seu PIN usando a grade embaralhada na tela da sua KeepKey.",
-  "m1962a44e": "Sua KeepKey usa uma frase secreta. Digite-a para abrir esta carteira."
+  "m1962a44e": "Sua KeepKey usa uma frase secreta. Digite-a para abrir esta carteira.",
+  "m78a7d8e1": "Um site está pedindo para se conectar",
+  "m8f50ef96": "Qualquer site aberto no seu navegador pode pedir. Conecte apenas se você acabou de pedir para {{origin}} se conectar.",
+  "mee99ce2": "Pedido do site {{origin}}",
+  "m871c9401": "Esc para recusar",
+  "meb3fae5f": "Seus contatos foram certificados por uma versão anterior do KeepKey Desktop e não são mais usados. Certifique os contatos novamente."
 }

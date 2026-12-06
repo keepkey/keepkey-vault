@@ -34,12 +34,13 @@ test.each(['approve', 'reject', 'abort', 'timeout'])('signing approval owns focu
   expect(results[`sign-${outcome}`]).toEqual({ pending: { refs: 1, alwaysOnTop: true }, approved: outcome === 'approve', done: { refs: 0, alwaysOnTop: false }, calls: [true, 'focus', false] })
 })
 
-test.each(['approve', 'reject', 'timeout'])('pairing dialog releases focus on %s', outcome => {
-  expect(results[`pair-${outcome}`]).toEqual({ pending: { refs: 1, alwaysOnTop: true }, status: outcome === 'approve' ? 200 : 500, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'focus', false] })
+// H12: any web page can POST /auth/pair, so its prompt must never take focus.
+test.each(['approve', 'reject', 'timeout'])('REST pairing prompt never takes focus or raises the window (%s)', outcome => {
+  expect(results[`pair-${outcome}`]).toEqual({ pending: { refs: 0, alwaysOnTop: false }, status: outcome === 'approve' ? 200 : 500, done: { refs: 0, alwaysOnTop: false }, calls: [] })
 })
 
-test('overlapping signing and pairing approvals keep the remaining dialog elevated', () => {
-  expect(results.overlap).toEqual({ both: { refs: 2, alwaysOnTop: true }, afterSign: { refs: 1, alwaysOnTop: true }, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'focus', false] })
+test('a pairing prompt during a signing approval neither adds nor holds focus', () => {
+  expect(results.overlap).toEqual({ both: { refs: 1, alwaysOnTop: true }, afterSign: { refs: 0, alwaysOnTop: false }, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'focus', false] })
 })
 
 test('WalletConnect signing and pairing use the same balanced approval ownership', () => {

@@ -21,7 +21,7 @@ test('pairing origin mismatch: the URL the app sends against the Origin Desktop 
   expect(pairingOriginMismatch('https://swaps.pro', '')).toBe(true)
 })
 
-test('pairing dialog on the preflight console: warnings from the observed origin, claims in Technical details, Enter/Esc kept', () => {
+test('pairing dialog: website origin said plainly, only a press on Connect connects (no Enter/Space, no focus), Esc declines', () => {
   const run = Bun.spawnSync([process.execPath, new URL('./support/pairing-approval-ui.tsx', import.meta.url).pathname], {
     cwd: new URL('../', import.meta.url).pathname, stdout: 'pipe', stderr: 'pipe', timeout: 30000,
   })
@@ -29,7 +29,7 @@ test('pairing dialog on the preflight console: warnings from the observed origin
   if (!line) throw new Error(run.stderr.toString() || run.stdout.toString())
   expect(JSON.parse(line.slice('PAIRING_RESULT '.length))).toEqual({
     extensionWarned: true, observedOriginShown: true, neverVault: true, glyphNotDisc: true, actionsPinned: true, fitsWindow: true, noOldCopy: true,
-    enterIgnoredRightAway: true, enterConnects: true, escDeclines: true, webNotWarned: true, claimedUrlOnlyInDetails: true, iconShown: true,
+    keysNeverConnect: true, connectNotFocused: true, clickConnects: true, escDeclines: true, websiteSaidPlainly: true, claimedUrlOnlyInDetails: true, iconShown: true,
     mismatchWarned: true, extensionFromOrigin: true, urlClaimNotTrusted: true, localWarned: true, oauthMarked: true,
   })
 }, 35000)

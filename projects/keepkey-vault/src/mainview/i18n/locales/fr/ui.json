@@ -754,5 +754,10 @@
   "m8fb58854": "Utilisez le câble USB fourni. KeepKey Desktop la trouve tout seul.",
   "mf35adb8": "Laissez-la branchée. Cela prend quelques secondes.",
   "mecc9caa5": "Saisissez votre PIN à l’aide de la grille mélangée affichée sur votre KeepKey.",
-  "m1962a44e": "Votre KeepKey utilise une phrase secrète. Saisissez-la pour ouvrir ce portefeuille."
+  "m1962a44e": "Votre KeepKey utilise une phrase secrète. Saisissez-la pour ouvrir ce portefeuille.",
+  "m78a7d8e1": "Un site web demande à se connecter",
+  "m8f50ef96": "N’importe quel site ouvert dans votre navigateur peut le demander. Connectez-le seulement si vous venez de demander à {{origin}} de se connecter.",
+  "mee99ce2": "Demande du site web {{origin}}",
+  "m871c9401": "Échap pour refuser",
+  "meb3fae5f": "Vos contacts ont été certifiés par une ancienne version de KeepKey Desktop et ne sont plus utilisés. Certifiez à nouveau les contacts."
 }

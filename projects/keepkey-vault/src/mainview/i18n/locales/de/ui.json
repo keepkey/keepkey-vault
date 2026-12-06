@@ -752,5 +752,10 @@
   "m8fb58854": "Nutze das mitgelieferte USB-Kabel. KeepKey Desktop findet sie von selbst.",
   "mf35adb8": "Lass sie angesteckt. Das dauert ein paar Sekunden.",
   "mecc9caa5": "Gib deine PIN über das gemischte Raster auf dem Display deiner KeepKey ein.",
-  "m1962a44e": "Deine KeepKey nutzt eine Passphrase. Gib sie ein, um diese Wallet zu öffnen."
+  "m1962a44e": "Deine KeepKey nutzt eine Passphrase. Gib sie ein, um diese Wallet zu öffnen.",
+  "m78a7d8e1": "Eine Website möchte sich verbinden",
+  "m8f50ef96": "Jede in deinem Browser geöffnete Website kann das anfragen. Verbinde nur, wenn du {{origin}} gerade selbst zum Verbinden aufgefordert hast.",
+  "mee99ce2": "Anfrage von der Website {{origin}}",
+  "m871c9401": "Esc zum Ablehnen",
+  "meb3fae5f": "Deine Kontakte wurden mit einer älteren Version von KeepKey Desktop zertifiziert und werden nicht mehr verwendet. Zertifiziere die Kontakte erneut."
 }

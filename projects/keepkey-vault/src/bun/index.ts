@@ -413,7 +413,7 @@ import { collectAndAnalyzeWithGate, MAX_CHUNK_BYTES } from "./rng-audit"
 import { withoutCallerErc7730 } from '../shared/erc7730-support'
 import { recordReviewCard, recordReviewCardText, reviewTapeRecording } from './test-review-tape'
 import { SigningReviewSessions } from "./signing-review-session"
-import { ADDRESS_BOOK_CERTIFY_UNSUPPORTED, ALL_CHAIN_CONTACT_CAPABILITY, buildCertificationRequest, certificateForDevice, contactProofAllowed, buildContactProof, CONTACT_DESTINATION, evmRecipient, isAddressBookCertifyUnsupported, signWithContactProofAck, type AddressBookCertification } from "./addressbook-clearsign"
+import { ADDRESS_BOOK_CERTIFY_UNSUPPORTED, ALL_CHAIN_CONTACT_CAPABILITY, buildCertificationRequest, certificateForDevice, certificateNeedsRecertify, contactProofAllowed, buildContactProof, CONTACT_DESTINATION, evmRecipient, isAddressBookCertifyUnsupported, signWithContactProofAck, type AddressBookCertification } from "./addressbook-clearsign"
 
 // L3 fix: withTimeout imported from engine-controller (was duplicated here)
 const PIONEER_TIMEOUT_MS = 60_000
@@ -1548,6 +1548,11 @@ function storedAddressBookCertification(): AddressBookCertification | undefined 
 	try { return certificateForDevice(JSON.parse(raw) as AddressBookCertification, engine.getDeviceState().deviceId) } catch { return undefined }
 }
 
+function addressBookCertificationStale(): boolean {
+	const raw = getSetting('addressbook_clearsign_certification')
+	try { return !!raw && certificateNeedsRecertify(JSON.parse(raw) as AddressBookCertification) } catch { return false }
+}
+
 engine.contactProofState = () => ({ enabled: addressBookClearsignEnabled, certificate: storedAddressBookCertification() })
 
 function allChainContactsSupported(): boolean {
@@ -1992,6 +1997,7 @@ function getAppSettings() {
 		alphaFirmware,
 		addressBookClearsignEnabled,
 		addressBookCertifyUnsupported: addressBookCertifyUnsupported(),
+		addressBookCertificationStale: addressBookCertificationStale(),
 		privateModeEnabled,
 		passphraseIntroShown: getSetting('passphrase_intro_shown') === '1',
 		evmSimulationRpcUrls: getEvmSimulationRpcUrls(),
@@ -2380,12 +2386,12 @@ const restCallbacks: RestApiCallbacks = {
 	},
 	// AdvancedMode off over REST ends the Studio provider-key session too.
 	onPolicyApplied: (policy) => { providerKeySession.onPolicy(policy) },
+	// Any web page may POST /auth/pair, so the prompt never takes focus or raises
+	// the window: a keystroke meant for another app must never land on it.
 	onPairRequest: (info) => {
 		try { rpc.send['pair-request'](info) } catch { /* webview not ready */ }
-		acquireWindowFocus()
 	},
 	onPairDismissed: () => {
-		releaseWindowFocus()
 		try { rpc.send['pair-dismissed']({}) } catch { /* webview not ready */ }
 	},
 	getVersion: () => appVersionCache,

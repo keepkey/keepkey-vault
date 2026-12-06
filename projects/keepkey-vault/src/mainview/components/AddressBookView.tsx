@@ -71,7 +71,10 @@ export function AddressBookView() {
 
   useEffect(() => {
     rpcRequest<AppSettings>("getAppSettings", undefined, 5000)
-      .then(settings => { setClearSignEnabled(settings.addressBookClearsignEnabled); setCertifyUnsupported(!!settings.addressBookCertifyUnsupported) })
+      .then(settings => {
+        setClearSignEnabled(settings.addressBookClearsignEnabled); setCertifyUnsupported(!!settings.addressBookCertifyUnsupported)
+        if (settings.addressBookClearsignEnabled && settings.addressBookCertificationStale) setCertificationNotice(uiText("Your contacts were certified by an older version of KeepKey Desktop and are no longer used. Certify contacts again."))
+      })
       .catch(() => {})
   }, [])
 

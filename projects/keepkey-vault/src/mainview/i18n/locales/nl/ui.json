@@ -753,5 +753,10 @@
   "m8fb58854": "Gebruik de meegeleverde USB-kabel. KeepKey Desktop vindt hem vanzelf.",
   "mf35adb8": "Laat hem aangesloten. Dit duurt een paar seconden.",
   "mecc9caa5": "Voer je pincode in met het gehusselde raster op het scherm van je KeepKey.",
-  "m1962a44e": "Je KeepKey gebruikt een wachtwoordzin. Voer die in om deze wallet te openen."
+  "m1962a44e": "Je KeepKey gebruikt een wachtwoordzin. Voer die in om deze wallet te openen.",
+  "m78a7d8e1": "Een website vraagt om verbinding",
+  "m8f50ef96": "Elke website die in je browser open staat kan dit vragen. Koppel alleen als je {{origin}} net zelf hebt gevraagd te koppelen.",
+  "mee99ce2": "Verzoek van de website {{origin}}",
+  "m871c9401": "Esc om te weigeren",
+  "meb3fae5f": "Je contacten zijn gecertificeerd door een oudere versie van KeepKey Desktop en worden niet meer gebruikt. Certificeer de contacten opnieuw."
 }

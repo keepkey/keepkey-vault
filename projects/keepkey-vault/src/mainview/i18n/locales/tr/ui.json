@@ -763,5 +763,10 @@
   "m8fb58854": "Birlikte gelen USB kablosunu kullan. KeepKey Desktop onu kendisi bulur.",
   "mf35adb8": "Takılı bırak. Bu birkaç saniye sürer.",
   "mecc9caa5": "PIN'ini KeepKey ekranındaki karışık ızgarayı kullanarak gir.",
-  "m1962a44e": "KeepKey'in bir parola ifadesi kullanıyor. Bu cüzdanı açmak için onu gir."
+  "m1962a44e": "KeepKey'in bir parola ifadesi kullanıyor. Bu cüzdanı açmak için onu gir.",
+  "m78a7d8e1": "Bir web sitesi bağlanmak istiyor",
+  "m8f50ef96": "Tarayıcınızda açık olan her web sitesi bunu isteyebilir. Yalnızca {{origin}} sitesinden az önce bağlanmasını istediyseniz bağlayın.",
+  "mee99ce2": "{{origin}} web sitesinden gelen istek",
+  "m871c9401": "Reddetmek için Esc",
+  "meb3fae5f": "Kişileriniz KeepKey Desktop’ın eski bir sürümüyle onaylandı ve artık kullanılmıyor. Kişileri yeniden onaylayın."
 }
