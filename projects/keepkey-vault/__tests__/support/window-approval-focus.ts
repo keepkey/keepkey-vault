@@ -18,7 +18,7 @@ mock.module('node-hid', () => ({ devices: () => [], HID: class {} }))
 process.dlopen = (() => { throw new Error('Native addons are forbidden in the focus fixture') }) as typeof process.dlopen
 globalThis.fetch = (() => { throw new Error('Network requests are forbidden in the focus fixture') }) as typeof fetch
 const db = await import('../../src/bun/db')
-const { AuthStore } = await import('../../src/bun/auth')
+const { AuthStore, PAIR_TIMEOUT_MS } = await import('../../src/bun/auth')
 const { startRestApi } = await import('../../src/bun/rest-api')
 const { SigningReviewSessions } = await import('../../src/bun/signing-review-session')
 db.initDb()
@@ -67,7 +67,7 @@ const timers = new Map<ReturnType<typeof setTimeout>, { ms: number; fire: () => 
 const realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout
 globalThis.setTimeout = ((callback: (...args: any[]) => void, ms?: number, ...args: any[]) => {
   const timer = realSetTimeout(callback, ms, ...args)
-  if (ms === 600_000 || ms === 900_000) timers.set(timer, { ms, fire: () => callback(...args) })
+  if (ms === PAIR_TIMEOUT_MS || ms === 900_000) timers.set(timer, { ms, fire: () => callback(...args) })
   return timer
 }) as typeof setTimeout
 globalThis.clearTimeout = ((timer: ReturnType<typeof setTimeout>) => { timers.delete(timer); realClearTimeout(timer) }) as typeof clearTimeout
@@ -242,7 +242,7 @@ try {
       const pending = h.callbacks.state()
       if (outcome === 'approve') h.auth.approvePairing()
       else if (outcome === 'reject') h.auth.rejectPairing()
-      else expireApproval(600_000)
+      else expireApproval(PAIR_TIMEOUT_MS)
       results[`pair-${outcome}`] = { pending, status: (await request).status, done: h.callbacks.state(), calls: h.calls }
     } finally { await h.stop() }
   }
