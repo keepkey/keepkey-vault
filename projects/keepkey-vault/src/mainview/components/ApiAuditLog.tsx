@@ -323,6 +323,7 @@ export function ApiAuditLog({ open, entries, onClose, side = "right" }: ApiAudit
 										color="kk.textPrimary"
 										fontFamily="mono"
 										flex="1"
+										title={entry.route}
 										truncate
 									>
 										{entry.route}

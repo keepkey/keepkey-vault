@@ -446,6 +446,12 @@ export function uiHeartbeat(_viewDeviceId: string | null = null) {
 }
 
 // ── Cosmos-family amino signing helper ─────────────────────────────────
+// Older @keepkey/keepkey-sdk releases call these legacy Desktop paths.
+const AMINO_DEPOSIT_ALIASES = new Map([
+  ['/thorchain/sign-amino-desposit', '/thorchain/sign-amino-deposit'],
+  ['/mayachain/sign-amino-desposit', '/mayachain/sign-amino-deposit'],
+])
+
 async function cosmosAminoSign(
   wallet: any,
   auth: AuthStore,
@@ -1334,8 +1340,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
     // Every request runs tagged, so its device writes are checked when they happen (device-gate.ts).
     fetch(req, server) { return restRequest.run({ whileLocked: false, cachedOnly: req.headers.get('X-KeepKey-Device-Access') === 'cached' }, async () => {
       const url = new URL(req.url)
-      const path = url.pathname
+      const requestedPath = url.pathname
       const method = req.method
+      // Resolve aliases before signing timeouts, approval and dispatch.
+      const path = method === 'POST'
+        ? AMINO_DEPOSIT_ALIASES.get(requestedPath) ?? requestedPath
+        : requestedPath
       const requestStart = Date.now()
       // DNS-rebinding guard: a rebound site reaches 127.0.0.1 under its own name, so its Host is never loopback.
       if (!LOOPBACK_HOST.test(req.headers.get('host') || '')) {
@@ -1474,7 +1484,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             return out
           }
           callbacks.onApiLog({
-            method, route: path, timestamp: requestStart,
+            // Keep the client's spelling visible in the audit log.
+            method, route: requestedPath, timestamp: requestStart,
             durationMs: Date.now() - requestStart,
             status, appName, imageUrl: imageUrl || undefined,
             // Request body kept as-is so the user can see what they signed.
