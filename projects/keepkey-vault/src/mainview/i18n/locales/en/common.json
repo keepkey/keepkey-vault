@@ -26,7 +26,10 @@
 		"title": "Incoming payment",
 		"activityRefreshed": "Balance refreshed",
 		"activityTitle": "Wallet activity",
-		"activityOnChain": "{{chain}} · balance refreshed"
+		"activityOnChain": "{{chain}} · balance refreshed",
+		"failedTitle": "Transaction failed",
+		"failedOnChain": "{{chain}} · see Activity for details",
+		"failedSeeActivity": "See Activity for details"
 	},
 	"language": "Language",
 	"currency": "Currency",

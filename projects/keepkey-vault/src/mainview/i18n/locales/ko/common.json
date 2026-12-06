@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · 잔액 새로고침 중",
 		"refreshing": "잔액 새로고침 중",
 		"title": "입금",
-		"activityOnChain": "{{chain}} · 잔액 새로고침 완료"
+		"activityOnChain": "{{chain}} · 잔액 새로고침 완료",
+		"failedTitle": "거래 실패",
+		"failedOnChain": "{{chain}} · 자세한 내용은 활동에서 확인",
+		"failedSeeActivity": "자세한 내용은 활동에서 확인"
 	},
 	"language": "언어",
 	"currency": "통화",

@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · 正在刷新余额",
 		"refreshing": "正在刷新余额",
 		"title": "收到付款",
-		"activityOnChain": "{{chain}} · 余额已刷新"
+		"activityOnChain": "{{chain}} · 余额已刷新",
+		"failedTitle": "交易失败",
+		"failedOnChain": "{{chain}} · 详情请查看活动",
+		"failedSeeActivity": "详情请查看活动"
 	},
 	"language": "语言",
 	"currency": "货币",

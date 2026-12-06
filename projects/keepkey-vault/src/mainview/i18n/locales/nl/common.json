@@ -24,7 +24,10 @@
 		"onChain": "{{chain}} · saldo vernieuwen",
 		"refreshing": "Saldo vernieuwen",
 		"title": "Inkomende betaling",
-		"activityOnChain": "{{chain}} · saldo bijgewerkt"
+		"activityOnChain": "{{chain}} · saldo bijgewerkt",
+		"failedTitle": "Transactie mislukt",
+		"failedOnChain": "{{chain}} · zie Activiteit voor details",
+		"failedSeeActivity": "Zie Activiteit voor details"
 	},
 	"language": "Taal",
 	"currency": "Valuta",
