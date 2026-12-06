@@ -995,35 +995,42 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     // before the device is ever asked to sign. params.amount is the amount 1Click
     // committed to receive; if the built tx delivers less, that's PARTIAL_DEPOSIT.
     // No network call needed — we already know both numbers locally.
-    if ((params.swapper === 'NEAR Intents' || params.integration === 'nearIntents') && params.inboundAddress) {
-      const outputs = unsignedTx.outputs as Array<{ address?: string; value: number }> | undefined
+    const isNearDeposit = params.swapper === 'NEAR Intents' || params.integration === 'nearIntents'
+    if (isNearDeposit && params.inboundAddress) {
+      // The UTXO builder emits { address, amount: String(sat) }; reading `.value`
+      // here made this guard dead (Audit v10 V10-1).
+      const outputs = unsignedTx.outputs as Array<{ address?: string; amount?: string }> | undefined
       // Normalize BCH addresses for comparison: buildUtxoTx may have converted
       // the legacy inboundAddress to cashaddr, so compare normalized forms.
       const normInbound = fromChain.id === 'bitcoincash'
         ? normalizeBchAddress(params.inboundAddress)
         : params.inboundAddress
       const depositOut = outputs?.find(o => o.address === normInbound)
-      if (!depositOut || depositOut.value <= 0) {
+      const depositSat = depositOut?.amount ? BigInt(depositOut.amount) : 0n
+      if (depositSat <= 0n) {
         throw new Error(
           `NEAR Intents: deposit output to ${params.inboundAddress} not found in built tx — aborting to prevent fund loss`
         )
       }
-      const quotedSat = Math.round(parseFloat(params.amount) * Math.pow(10, fromChain.decimals))
-      if (quotedSat > 0 && quotedSat - depositOut.value > 1) {
-        const shortfall = quotedSat - depositOut.value
+      const quotedSat = parseUnits(params.amount, fromChain.decimals)
+      if (depositSat < quotedSat) {
+        const shortfall = quotedSat - depositSat
         throw new Error(
-          `NEAR Intents: deposit shortfall — tx delivers ${depositOut.value} sat but ` +
+          `NEAR Intents: deposit shortfall — tx delivers ${depositSat} sat but ` +
           `quote expects ${quotedSat} sat (short by ${shortfall} sat). ` +
-          `Refresh the quote and try again.`
+          (params.isMax
+            ? `MAX leaves no room for the network fee, and NEAR Intents refunds a short deposit. Enter a smaller amount and get a new quote.`
+            : `Refresh the quote and try again.`)
         )
       }
-      swapLog(`[swap] NEAR Intents deposit verified: ${depositOut.value} sat (quote expects ${quotedSat} sat)`)
+      swapLog(`[swap] NEAR Intents deposit verified: ${depositSat} sat (quote expects ${quotedSat} sat)`)
     }
 
     // An exact-amount memo deposit must carry the quoted amount: a short one
     // misses the memo's limit and is refunded (Audit v9 V9-3). Only MAX may
-    // size the deposit from what is left after fees.
-    if (!params.isMax && params.memo && params.inboundAddress) {
+    // size the deposit from what is left after fees. A NEAR Intents deposit has
+    // no memo but is bound to its quoted amount the same way (Audit v10 V10-1).
+    if (!params.isMax && (params.memo || isNearDeposit) && params.inboundAddress) {
       const inbound = fromChain.id === 'bitcoincash' ? normalizeBchAddress(params.inboundAddress) : params.inboundAddress
       const deposit = (unsignedTx.outputs as Array<{ address?: string; amount?: string }> | undefined)?.find(o => o.address === inbound)
       const quoted = parseUnits(params.amount, fromChain.decimals)
@@ -1747,8 +1754,102 @@ async function buildRelaySwapTx(
     chosenPriorityFeePerGas: maxPriorityFeePerGas ? BigInt(maxPriorityFeePerGas) : undefined,
   })
   const relayGasReserve = relayGasLimit * signedFeePerGas
-  // ERC-20 relay swaps run an approve tx before the swap. Reserve gas for both.
-  const approveGasReserve = isErc20Source ? 80000n * signedFeePerGas : 0n
+  // ── ERC-20 allowance check & approve generation ────────────────────
+  // Relay-aggregator txs (e.g. shapeshiftSwap calling THORChain Router) pull
+  // ERC-20 tokens via transferFrom — the user MUST have approved relay.to as
+  // the spender. Without this check the swap silently reverts on-chain.
+  let pendingResetApproveTx: any | undefined
+  let pendingApproveTx: any | undefined
+  let allowanceInfo: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string } | undefined
+  let balanceInfo: { current: string; required: string; sufficient: boolean; tokenContract?: string } | undefined
+
+  if (isErc20Source) {
+    const tokenContract = (extractContractFromCaip(params.fromCaip) || '').toLowerCase()
+    // NEAR Intents ERC-20: relay.to IS the token contract (direct transfer to solver).
+    // No approval needed, but balance must still be checked.
+    const isDirectTransfer = relay.to.toLowerCase() === tokenContract
+    // A spender route with no allowance read sends no approve and the swap
+    // reverts on chain, burning gas: refuse instead (Audit v10 V10-12).
+    if (!isDirectTransfer && !rpcUrl) throw allowanceUnreadable(relay.to, tokenContract, `no EVM service for ${fromChain.id}`)
+    if (rpcUrl && tokenContract && tokenContract.startsWith('0x')) {
+      try {
+        const tokenDecimals = await getErc20Decimals(rpcUrl, tokenContract).catch((e) => {
+          if (!isDirectTransfer) throw allowanceUnreadable(relay.to, tokenContract, `token decimals unreadable: ${e?.message ?? e}`)
+          return undefined
+        })
+        if (tokenDecimals !== undefined) {
+          const amountBaseUnits = parseUnits(params.amount, tokenDecimals)
+
+          // Always check balance — direct transfers revert on-chain if insufficient.
+          const currentBalance = await getErc20Balance(rpcUrl, tokenContract, fromAddress).catch(() => null)
+          if (currentBalance !== null) {
+            const balSufficient = currentBalance >= amountBaseUnits
+            balanceInfo = {
+              current: currentBalance.toString(),
+              required: amountBaseUnits.toString(),
+              sufficient: balSufficient,
+              tokenContract,
+            }
+            swapLog(`${TAG} Relay tx balance check: current=${currentBalance}, required=${amountBaseUnits}, sufficient=${balSufficient}`)
+            if (!balSufficient && !previewMode) {
+              throw new Error(`Insufficient ${tokenContract} balance: have ${currentBalance.toString()} units, need ${amountBaseUnits.toString()} units. The swap would revert on-chain — refusing to sign.`)
+            }
+          }
+
+          // Approval only needed when routing through a spender contract.
+          if (!isDirectTransfer) {
+            // An unread allowance refuses the swap (rethrown below): approving
+            // against a guessed 0 reverts on USDT-style tokens (Audit v9 B8).
+            const currentAllowance = await getErc20Allowance(rpcUrl, tokenContract, fromAddress, relay.to)
+              .catch((e) => { throw allowanceUnreadable(relay.to, tokenContract, e) })
+            const sufficient = currentAllowance >= amountBaseUnits
+            allowanceInfo = {
+              current: currentAllowance.toString(),
+              required: amountBaseUnits.toString(),
+              sufficient,
+              spender: relay.to,
+              tokenContract,
+            }
+            swapLog(`${TAG} Relay tx allowance check: current=${currentAllowance}, required=${amountBaseUnits}, sufficient=${sufficient}`)
+            // A leftover allowance is reset to 0 first: approve(0) at nonce,
+            // approve(amount) at nonce+1, the swap after them.
+            const approveCalls = erc20ApproveCalls(relay.to, currentAllowance, amountBaseUnits)
+            for (const [step, approveData] of approveCalls.entries()) {
+              const approveGasLimit = 80000n
+              const approveTx: any = {
+                chainId,
+                addressNList: evmSigningPath,
+                nonce: toHex(BigInt(nonce)),
+                gasLimit: toHex(approveGasLimit),
+                to: tokenContract,
+                value: '0x0',
+                data: approveData,
+              }
+              if (maxFeePerGas) {
+                approveTx.maxFeePerGas = toHex(signedFeePerGas)
+                approveTx.maxPriorityFeePerGas = toHex(signedPrioFeePerGas)
+              } else if (gasPrice) {
+                approveTx.gasPrice = gasPrice
+              }
+              if (step === approveCalls.length - 1) pendingApproveTx = approveTx
+              else pendingResetApproveTx = approveTx
+              nonce += 1
+            }
+          }
+        }
+      } catch (e: any) {
+        // Too little token balance means the swap reverts on chain: refuse.
+        if (e instanceof Erc20AllowanceUnreadable || String(e?.message).startsWith('Insufficient ')) throw e
+        console.warn(`${TAG} Relay ERC-20 check failed (non-fatal): ${e?.message}`)
+      }
+    }
+  }
+
+  // ERC-20 relay swaps run every approve tx before the swap: a leftover
+  // allowance needs approve(0) and approve(amount). Reserve gas for each, like
+  // the THORChain router path (Audit v10 V10-4).
+  const approveCount = [pendingResetApproveTx, pendingApproveTx].filter(Boolean).length
+  const approveGasReserve = isErc20Source ? 80000n * BigInt(Math.max(1, approveCount)) * signedFeePerGas : 0n
   const relayNativeRequired = relayValue + relayGasReserve + approveGasReserve
   console.log(`${TAG} relay fee: quoted=${relay.maxFeePerGas} liveBumped=${relayFeePerGas} signedCap=${signedFeePerGas}`)
   let nativeBalance: bigint | undefined
@@ -1813,90 +1914,6 @@ async function buildRelaySwapTx(
       `(${valStr} value + ${gasStr} gas), have ${haveStr}. ` +
       `If you used MAX, your balance may have changed — go back and re-enter MAX with your current balance.`
     )
-  }
-
-  // ── ERC-20 allowance check & approve generation ────────────────────
-  // Relay-aggregator txs (e.g. shapeshiftSwap calling THORChain Router) pull
-  // ERC-20 tokens via transferFrom — the user MUST have approved relay.to as
-  // the spender. Without this check the swap silently reverts on-chain.
-  let pendingResetApproveTx: any | undefined
-  let pendingApproveTx: any | undefined
-  let allowanceInfo: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string } | undefined
-  let balanceInfo: { current: string; required: string; sufficient: boolean; tokenContract?: string } | undefined
-
-  if (isErc20Source && rpcUrl) {
-    const tokenContract = (extractContractFromCaip(params.fromCaip) || '').toLowerCase()
-    // NEAR Intents ERC-20: relay.to IS the token contract (direct transfer to solver).
-    // No approval needed, but balance must still be checked.
-    const isDirectTransfer = relay.to.toLowerCase() === tokenContract
-    if (tokenContract && tokenContract.startsWith('0x')) {
-      try {
-        const tokenDecimals = await getErc20Decimals(rpcUrl, tokenContract).catch(() => undefined)
-        if (tokenDecimals !== undefined) {
-          const amountBaseUnits = parseUnits(params.amount, tokenDecimals)
-
-          // Always check balance — direct transfers revert on-chain if insufficient.
-          const currentBalance = await getErc20Balance(rpcUrl, tokenContract, fromAddress).catch(() => null)
-          if (currentBalance !== null) {
-            const balSufficient = currentBalance >= amountBaseUnits
-            balanceInfo = {
-              current: currentBalance.toString(),
-              required: amountBaseUnits.toString(),
-              sufficient: balSufficient,
-              tokenContract,
-            }
-            swapLog(`${TAG} Relay tx balance check: current=${currentBalance}, required=${amountBaseUnits}, sufficient=${balSufficient}`)
-            if (!balSufficient && !previewMode) {
-              throw new Error(`Insufficient ${tokenContract} balance: have ${currentBalance.toString()} units, need ${amountBaseUnits.toString()} units. The swap would revert on-chain — refusing to sign.`)
-            }
-          }
-
-          // Approval only needed when routing through a spender contract.
-          if (!isDirectTransfer) {
-            // An unread allowance refuses the swap (rethrown below): approving
-            // against a guessed 0 reverts on USDT-style tokens (Audit v9 B8).
-            const currentAllowance = await getErc20Allowance(rpcUrl, tokenContract, fromAddress, relay.to)
-              .catch((e) => { throw allowanceUnreadable(relay.to, tokenContract, e) })
-            const sufficient = currentAllowance >= amountBaseUnits
-            allowanceInfo = {
-              current: currentAllowance.toString(),
-              required: amountBaseUnits.toString(),
-              sufficient,
-              spender: relay.to,
-              tokenContract,
-            }
-            swapLog(`${TAG} Relay tx allowance check: current=${currentAllowance}, required=${amountBaseUnits}, sufficient=${sufficient}`)
-            // A leftover allowance is reset to 0 first: approve(0) at nonce,
-            // approve(amount) at nonce+1, the swap after them.
-            const approveCalls = erc20ApproveCalls(relay.to, currentAllowance, amountBaseUnits)
-            for (const [step, approveData] of approveCalls.entries()) {
-              const approveGasLimit = 80000n
-              const approveTx: any = {
-                chainId,
-                addressNList: evmSigningPath,
-                nonce: toHex(BigInt(nonce)),
-                gasLimit: toHex(approveGasLimit),
-                to: tokenContract,
-                value: '0x0',
-                data: approveData,
-              }
-              if (maxFeePerGas) {
-                approveTx.maxFeePerGas = toHex(signedFeePerGas)
-                approveTx.maxPriorityFeePerGas = toHex(signedPrioFeePerGas)
-              } else if (gasPrice) {
-                approveTx.gasPrice = gasPrice
-              }
-              if (step === approveCalls.length - 1) pendingApproveTx = approveTx
-              else pendingResetApproveTx = approveTx
-              nonce += 1
-            }
-          }
-        }
-      } catch (e: any) {
-        if (e instanceof Erc20AllowanceUnreadable) throw e
-        console.warn(`${TAG} Relay ERC-20 check failed (non-fatal): ${e?.message}`)
-      }
-    }
   }
 
   // Build ethSignTx params for hdwallet
