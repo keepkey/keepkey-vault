@@ -2994,5 +2994,10 @@
   "mf4b0338d": "KeepKey waiting to be replugged",
   "mf52ddcef": "Detected · can’t connect",
   "mf572c593": "KeepKey detected",
-  "mfa2edfff": "View-only shows your saved wallets. Reopen this any time from the bottom of the window."
+  "mfa2edfff": "View-only shows your saved wallets. Reopen this any time from the bottom of the window.",
+  "m78a7d8e1": "A website is asking to connect",
+  "m8f50ef96": "Any website open in your browser can ask. Connect only if you just asked {{origin}} to connect.",
+  "mee99ce2": "Request from the website {{origin}}",
+  "m871c9401": "Esc to decline",
+  "meb3fae5f": "Your contacts were certified by an older version of KeepKey Desktop and are no longer used. Certify contacts again."
 }

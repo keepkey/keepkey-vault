@@ -2329,15 +2329,50 @@ export class EngineController extends EventEmitter {
     }
   }
 
-  async verifySeed(opts: { wordCount: 12 | 18 | 24 }, _retryCount = 0): Promise<{ success: boolean; message: string }> {
-    const MAX_WORD_RETRIES = 5
+  async verifySeed(opts: { wordCount: 12 | 18 | 24 }): Promise<{ success: boolean; message: string }> {
+    if (!this.wallet) throw new Error('No device connected')
+    if (!this.wallet.transport) throw new Error('No transport available')
+    const wallet = this.wallet
+    this.verifyInProgress = true
+    this.pinRequestCount = 0
 
-    if (_retryCount === 0) {
-      if (!this.wallet) throw new Error('No device connected')
-      if (!this.wallet.transport) throw new Error('No transport available')
-      this.verifyInProgress = true
+    // Firmware 7.14.2 aborts a dry run once the STORED auto-lock delay passes
+    // (typed letters do not reset it), so a short user delay (1-10 min) cuts a
+    // 24-word check off mid-entry. As for recovery: store a long one first (one
+    // button press), best effort, and put the user's own delay back afterwards.
+    let restoreAutoLockMs: number | undefined
+    try {
+      const current = Number((await wallet.getFeatures()).autoLockDelayMs)
+      // Only the short settings (1-10 min) cut a dry run off; the 1 h default is
+      // plenty, so it costs no extra button presses.
+      if (current > 0 && current < DEFAULT_AUTO_LOCK_MS) {
+        await this.confirmDeviceSetup(() => wallet.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS }), 'verifyAutoLock')
+        restoreAutoLockMs = current
+      }
+    } catch (err) {
+      if (isTransportTimeout(err)) { this.verifyInProgress = false; throw err }
+      console.warn('[Engine] Verify auto-lock not applied, verifying anyway:', extractErrorMessage(err))
+    }
+
+    try {
+      return await this.dryRunRecovery(opts, 0)
+    } finally {
+      // Success, failure or cancel: the user's delay comes back, on the same KeepKey only.
+      if (restoreAutoLockMs !== undefined && this.wallet === wallet) {
+        try {
+          await this.confirmDeviceSetup(() => wallet.applySettings({ autoLockDelayMs: restoreAutoLockMs }), 'verifyAutoLockRestore')
+        } catch (err) {
+          console.warn('[Engine] Could not restore the auto-lock delay after seed verification:', extractErrorMessage(err))
+        }
+      }
+      this.verifyInProgress = false
       this.pinRequestCount = 0
     }
+  }
+
+  private async dryRunRecovery(opts: { wordCount: 12 | 18 | 24 }, _retryCount: number): Promise<{ success: boolean; message: string }> {
+    const MAX_WORD_RETRIES = 5
+    if (!this.wallet?.transport) throw new Error('No transport available')
 
     // hdwallet's recover() doesn't support dryRun, so we construct
     // the raw RecoveryDevice protobuf with dryRun=true and send via transport.
@@ -2362,8 +2397,6 @@ export class EngineController extends EventEmitter {
         { msgTimeout: 10 * 60 * 1000 }
       )
 
-      this.verifyInProgress = false
-      this.pinRequestCount = 0
       return { success: true, message: 'Seed verified successfully' }
     } catch (err: any) {
       const rawMessage = extractErrorMessage(err)
@@ -2378,12 +2411,8 @@ export class EngineController extends EventEmitter {
           autoRetrying: true,
         })
         await new Promise(r => setTimeout(r, 2000))
-        return this.verifySeed(opts, _retryCount + 1)
+        return this.dryRunRecovery(opts, _retryCount + 1)
       }
-
-      // Terminal error — clean up
-      this.verifyInProgress = false
-      this.pinRequestCount = 0
 
       let errorType: 'invalid-mnemonic' | 'bad-words' | 'word-not-found' | 'cancelled' | 'unknown' = 'unknown'
       if (rawMessage.includes('Action cancelled')) {

@@ -98,6 +98,38 @@ describe('recovery auto-lock', () => {
   }, 10_000)
 })
 
+describe('seed verification auto-lock', () => {
+  // V10-5: on 7.14.2 a short stored auto-lock (Settings offers 1-10 min) cut a
+  // 24-word dry run off mid-entry. The dry run gets the long delay first and the
+  // user's own delay back afterwards, whatever the outcome.
+  test('a dry run on a short auto-lock stores the long one first and always restores the user delay', async () => {
+    const run = async (autoLockDelayMs: number | undefined, dryRunError?: string, settingsError?: string) => {
+      const { engine, internal, calls } = fixture({ initialized: true, settingsError })
+      internal.wallet.getFeatures = async () => ({ initialized: true, autoLockDelayMs })
+      internal.wallet.transport.call = async (type: number) => {
+        calls.push(['dryRun', type])
+        if (dryRunError) throw new Error(dryRunError)
+      }
+      const outcome = await engine.verifySeed({ wordCount: 24 }).then(() => 'ok', (e: Error) => e.message)
+      return { outcome, calls, busy: internal.verifyInProgress }
+    }
+    const { MessageType } = await import('@keepkey/device-protocol/lib/messages_pb')
+    const dryRun = ['dryRun', MessageType.MESSAGETYPE_RECOVERYDEVICE]
+    for (const error of [undefined, 'Action cancelled', 'Invalid mnemonic']) {
+      expect(await run(60_000, error)).toEqual({
+        outcome: error ?? 'ok', busy: false,
+        calls: [['applySettings', { autoLockDelayMs: RECOVERY_AUTO_LOCK_MS }], dryRun, ['applySettings', { autoLockDelayMs: 60_000 }]],
+      })
+    }
+    // Already long enough (the 1 h default included), or unknown: the lock is left alone.
+    expect((await run(RECOVERY_AUTO_LOCK_MS)).calls).toEqual([dryRun])
+    expect((await run(3_600_000)).calls).toEqual([dryRun])
+    expect((await run(undefined)).calls).toEqual([dryRun])
+    // Firmware that refuses ApplySettings still verifies.
+    expect((await run(60_000, undefined, 'Unknown message')).calls.map(c => c[0])).toEqual(['applySettings', 'dryRun'])
+  })
+})
+
 describe('REST recover-device', () => {
   // The REST route drives the wallet directly (no engine harness): check the
   // order in its source.

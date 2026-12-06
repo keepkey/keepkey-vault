@@ -1,5 +1,5 @@
 import { useUiTranslation } from "../../i18n/ui"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { Z } from "../../lib/z-index"
 import { DocsLink } from "../DocsLink"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
@@ -10,8 +10,6 @@ import { pairingOrigin, pairingOriginMismatch } from "../../../shared/pairing-or
 
 /** The product name: not translated. */
 const KEEPKEY = "KeepKey"
-/** Enter is ignored this long after a prompt appears (it steals focus). */
-const ENTER_GRACE_MS = 1000
 
 interface PairingApprovalProps {
 	request: PairingRequestInfo
@@ -39,19 +37,18 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 	const claimed = pairingOrigin(request.url)
 	const mismatch = pairingOriginMismatch(request.url, request.origin)
 	const name = (request.name || '').trim() || uiText("An app")
+	// Any web page can open this prompt: say so whenever the Origin is a site.
+	const website = /^https?:\/\//i.test(request.origin || '')
 
-	// Keyboard: Enter connects, Escape declines. The prompt takes focus when it appears, so
-	// an Enter typed for another app in that moment must not connect (keyjacking).
-	const shownAt = useRef(0)
-	useEffect(() => { shownAt.current = Date.now() }, [request])
+	// Escape declines. Connecting has no shortcut and nothing here moves focus to it: a
+	// stray Enter or Space must never connect. Tab to the button still works.
 	useEffect(() => {
 		const handler = (e: KeyboardEvent) => {
-			if (e.key === "Enter") { e.preventDefault(); if (Date.now() - shownAt.current >= ENTER_GRACE_MS) onApprove() }
 			if (e.key === "Escape") { e.preventDefault(); onReject() }
 		}
 		document.addEventListener("keydown", handler)
 		return () => document.removeEventListener("keydown", handler)
-	}, [onApprove, onReject])
+	}, [onReject])
 
 	// One status mark per row, most severe first (PreflightList sorts).
 	const rows: PreflightRow[] = [
@@ -60,7 +57,10 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 		{ key: 'sign', status: 'ok', title: uiText("Every signature still goes through your KeepKey"), detail: uiText("You review each one here and confirm it on the device.") },
 		{ key: 'off', status: 'ok', title: uiText("You can disconnect it"), detail: uiText("Settings → Paired Apps.") },
 	]
-	if (origin.kind === 'extension') rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'extension' },
+	if (website) rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'web' },
+		title: uiText("A website is asking to connect"),
+		detail: uiText("Any website open in your browser can ask. Connect only if you just asked {{origin}} to connect.", { origin: request.origin }) })
+	else if (origin.kind === 'extension') rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'extension' },
 		title: uiText("KeepKey Desktop can’t verify this extension"),
 		detail: uiText("The name and icon come from the extension itself. Connect only if you just asked {{app}} to connect.", { app: name }) })
 	else if (request.oauth) rows.push({ key: 'origin', status: 'warn', attrs: { 'data-pairing-warning': 'oauth' },
@@ -92,8 +92,10 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 						<span className="kk-pf-acct" style={{ fontSize: 22 }}><span>{KEEPKEY}</span></span>
 					</div>
 					{/* What Desktop observed: the request Origin, in full. */}
-					<p className="kk-pf-cap" style={{ maxWidth: 'none', overflowWrap: 'anywhere', color: 'var(--text-0)' }} data-pairing-origin>
-						{request.origin
+					<p className="kk-pf-cap" style={{ maxWidth: 'none', overflowWrap: 'anywhere', color: 'var(--text-0)', fontWeight: 600 }} data-pairing-origin>
+						{website
+							? uiText("Request from the website {{origin}}", { origin: request.origin })
+							: request.origin
 							? uiText("Request from {{origin}}", { origin: request.origin })
 							: uiText("Request from a local app (no web origin)")}
 					</p>
@@ -130,7 +132,7 @@ export function PairingApproval({ request, onApprove, onReject }: PairingApprova
 							<button type="button" className="kk-pf-cancel" onClick={onReject}>{uiText("Decline")}</button>
 							<button type="button" className="kk-pf-go" onClick={onApprove}>{uiText("Connect app")}</button>
 						</div>
-						<div className="kk-pf-hint">{uiText("Enter to connect · Esc to decline")}</div>
+						<div className="kk-pf-hint">{uiText("Esc to decline")}</div>
 					</div>
 				</div>
 			</div>

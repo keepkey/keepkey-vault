@@ -42,24 +42,29 @@ try {
     && css.includes('.kk-pf-fit > .kk-pf-right.kk-pf-split > .kk-pf-body { flex: 1 1 auto; }')
     && css.includes('.kk-pf-fit > .kk-pf-right, .kk-pf-fit > .kk-pf-left { flex: none; overflow: visible; }')
   result.noOldCopy = !/wants to connect to your KeepKey|^Approve$|^Reject$/m.test(container.textContent || '')
-  // The prompt steals focus when it appears: an Enter typed for another app right then is ignored.
-  await key('Enter'); result.enterIgnoredRightAway = approved === 0
+  // Any web page can open this prompt: no keyboard shortcut connects, at once or later,
+  // and the prompt never moves focus to Connect. A deliberate press on the button does.
+  await key('Enter'); await key(' ')
   await Bun.sleep(1050)
-  await key('Enter'); result.enterConnects = approved === 1
+  await key('Enter'); await key(' ')
+  result.keysNeverConnect = approved === 0
+  result.connectNotFocused = document.activeElement !== go && !go?.hasAttribute('autofocus') && !container.querySelector('[autofocus]')
+  await act(async () => { go!.click() }); result.clickConnects = approved === 1
   await key('Escape'); result.escDeclines = rejected === 1
-  // A site: same origin as the URL it sends, so no warning; its full URL stays in Technical details.
+  // A site, even one whose URL matches: the prompt says plainly a website is asking; its full URL stays in Technical details.
   await render({ name: 'swaps.pro', url: 'https://swaps.pro/app', imageUrl: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E', origin: 'https://swaps.pro' })
-  result.webNotWarned = warning() === ''
+  result.websiteSaidPlainly = warning() === 'web' && observed() === 'Request from the website https://swaps.pro'
+    && /A website is asking to connect/.test(onScreen()) && /Connect only if you just asked https:\/\/swaps\.pro to connect/.test(onScreen())
   result.claimedUrlOnlyInDetails = !onScreen().includes('swaps.pro/app') && container.querySelector('[data-pairing-tech] [data-pairing-url]')?.textContent === 'https://swaps.pro/app'
   result.iconShown = !!container.querySelector('.kk-pf-who img')
   // The app claims a site, Desktop saw another: warn, and show what Desktop saw.
   await render({ name: 'swaps.pro', url: 'https://swaps.pro', imageUrl: '', origin: 'https://swaps-pro.example' })
-  result.mismatchWarned = warning() === 'mismatch' && (container.querySelector('[data-pairing-warning="mismatch"]')?.textContent || '').includes('https://swaps.pro') && observed() === 'Request from https://swaps-pro.example'
+  result.mismatchWarned = warning() === 'mismatch,web' && (container.querySelector('[data-pairing-warning="mismatch"]')?.textContent || '').includes('https://swaps.pro') && observed() === 'Request from the website https://swaps-pro.example'
   // Classified from the origin Desktop saw, not the URL the app sent.
   await render({ name: 'swaps.pro', url: 'https://swaps.pro', imageUrl: '', origin: extOrigin })
   result.extensionFromOrigin = warning() === 'extension,mismatch'
   await render({ name: 'Skate Wallet', url: ext, imageUrl: '', origin: 'https://skate.example' })
-  result.urlClaimNotTrusted = warning() === 'mismatch'
+  result.urlClaimNotTrusted = warning() === 'mismatch,web'
   // No origin: a program on this computer.
   await render({ name: 'CLI', url: '', imageUrl: '', origin: '' })
   result.localWarned = warning() === 'local' && observed() === 'Request from a local app (no web origin)'

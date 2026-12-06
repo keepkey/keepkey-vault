@@ -760,5 +760,10 @@
   "m8fb58854": "Użyj dołączonego kabla USB. KeepKey Desktop sam go znajdzie.",
   "mf35adb8": "Nie odłączaj go. To potrwa kilka sekund.",
   "mecc9caa5": "Wpisz PIN, korzystając z pomieszanej siatki na ekranie KeepKey.",
-  "m1962a44e": "KeepKey używa frazy hasła. Wpisz ją, aby otworzyć ten portfel."
+  "m1962a44e": "KeepKey używa frazy hasła. Wpisz ją, aby otworzyć ten portfel.",
+  "m78a7d8e1": "Strona internetowa prosi o połączenie",
+  "m8f50ef96": "Może o to poprosić każda strona otwarta w przeglądarce. Połącz tylko, jeśli przed chwilą sam poprosiłeś {{origin}} o połączenie.",
+  "mee99ce2": "Żądanie ze strony {{origin}}",
+  "m871c9401": "Esc, aby odrzucić",
+  "meb3fae5f": "Twoje kontakty zostały poświadczone przez starszą wersję KeepKey Desktop i nie są już używane. Poświadcz kontakty ponownie."
 }

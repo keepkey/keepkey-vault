@@ -759,5 +759,10 @@
   "m8fb58854": "Usa el cable USB que venía con ella. KeepKey Desktop la encuentra solo.",
   "mf35adb8": "Déjala conectada. Tarda unos segundos.",
   "mecc9caa5": "Introduce tu PIN usando la cuadrícula desordenada de la pantalla de tu KeepKey.",
-  "m1962a44e": "Tu KeepKey usa una frase de contraseña. Introdúcela para abrir esta billetera."
+  "m1962a44e": "Tu KeepKey usa una frase de contraseña. Introdúcela para abrir esta billetera.",
+  "m78a7d8e1": "Un sitio web pide conectarse",
+  "m8f50ef96": "Cualquier sitio web abierto en tu navegador puede pedirlo. Conecta solo si acabas de pedir a {{origin}} que se conecte.",
+  "mee99ce2": "Solicitud del sitio web {{origin}}",
+  "m871c9401": "Esc para rechazar",
+  "meb3fae5f": "Tus contactos se certificaron con una versión anterior de KeepKey Desktop y ya no se usan. Vuelve a certificar los contactos."
 }
