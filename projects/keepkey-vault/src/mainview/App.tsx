@@ -32,7 +32,7 @@ import { NodeStatusBar } from "./components/NodeStatusBar"
 import { NodeConnectedDialog } from "./components/NodeConnectedDialog"
 import { BitcoinOnlyOnboardingDialog } from "./components/BitcoinOnlyOnboardingDialog"
 import { NetworkPickerDialog } from "./components/NetworkPickerDialog"
-import { usbConnectionErrorKind, type UsbConnectionErrorKind } from "../shared/usb-connection-error"
+import { usbConnectionErrorKind, isPairTimeout, type UsbConnectionErrorKind } from "../shared/usb-connection-error"
 import { DeviceGrid } from "./components/DeviceGrid"
 import type { VaultIdentity } from "../shared/vault-identity"
 import { VaultIdentityDialog } from "./components/VaultCards"
@@ -81,6 +81,12 @@ const DEVICE_ERROR_DEFAULTS: Record<UsbConnectionErrorKind, { status: string; hi
 	"not-responding": { status: "Your KeepKey stopped responding", hint: "Unplug and replug your KeepKey. If it happens again, try another cable or USB port." },
 	unknown: { status: "Can't connect to your KeepKey", hint: "Try unplugging and replugging your KeepKey." },
 }
+
+// Pairing timed out on the claimed screen, which keeps retrying: mostly a KeepKey
+// counting down after wrong PINs. It answers nothing until the wait ends, and a
+// replug starts the wait again, so say to leave it plugged in.
+const NOT_ANSWERING = { status: "deviceErrorNotAnswering", hint: "deviceErrorNotAnsweringHint" }
+const NOT_ANSWERING_DEFAULTS = { status: "Your KeepKey isn't answering yet", hint: "If its screen says \"Previous PIN Failures: Wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port." }
 
 function App() {
   const uiText = useUiTranslation()
@@ -352,8 +358,14 @@ function App() {
 	const unlockAttempt = useRef(0)
 	const unlockPending = useRef(false)
 	const unlockConnection = useRef({ id: deviceState.deviceId, transport: deviceState.activeTransport })
+	const unlockPaused = !!deviceState.pinUnlockPaused
 	const handleRequestUnlock = useCallback(async () => {
-		if (unlockPending.current) return
+		// Cancelled during the countdown: the first request is still pending.
+		// Unlock again takes it back instead of starting a new full wait.
+		if (unlockPending.current) {
+			if (unlockPaused) void rpcRequest("requestDeviceUnlock", undefined, 0).catch(() => {})
+			return
+		}
 		const attempt = ++unlockAttempt.current
 		unlockPending.current = true
 		setUnlocking(true)
@@ -368,7 +380,7 @@ function App() {
 				setUnlocking(false)
 			}
 		}
-	}, [uiText])
+	}, [uiText, unlockPaused])
 	useEffect(() => {
 		const changed = unlockConnection.current.id !== deviceState.deviceId || unlockConnection.current.transport !== deviceState.activeTransport
 		unlockConnection.current = { id: deviceState.deviceId, transport: deviceState.activeTransport }
@@ -1000,7 +1012,8 @@ function App() {
 		setAutoUnlockTried(autoUnlock)
 		void handleRequestUnlock()
 	}, [autoUnlock, autoUnlockTried, deviceState.state, handleRequestUnlock])
-	const showUnlockButton = !unlocking && (!autoUnlock || autoUnlockTried === autoUnlock)
+	const unlockBusy = unlocking && !unlockPaused
+	const showUnlockButton = !unlockBusy && (!autoUnlock || autoUnlockTried === autoUnlock)
 
 	// ── Overlays (render above everything) ──────────────────────────
 	// PIN is highest priority (z-index 2010) — must show above signing
@@ -1084,7 +1097,7 @@ function App() {
 
 	// Locked: a lock in the header status line, click to unlock (no banner).
 	const lockProps = deviceState.lockedPortfolioAvailable
-		? { locked: true, unlocking, unlockError, onUnlock: handleRequestUnlock } : {}
+		? { locked: true, unlocking: unlockBusy, unlockError, onUnlock: handleRequestUnlock } : {}
 
 	// Vault scope is independent of any owner's device portfolio. All balances
 	// and actions below remain bound to the vault's exact network and account.
@@ -1176,9 +1189,12 @@ function App() {
 	// wallets; the dock brings it back. PIN and passphrase replace it while open.
 	if (flowView) {
 		const errorKind = usbConnectionErrorKind(deviceState.error)
+		const countingDown = flowView === "claimed" && isPairTimeout(deviceState.error)
+		const errorKeys = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[errorKind]
+		const errorDefaults = countingDown ? NOT_ANSWERING_DEFAULTS : DEVICE_ERROR_DEFAULTS[errorKind]
 		const errorCopy = {
-			title: t(DEVICE_ERROR_COPY[errorKind].status, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].status }),
-			lede: t(DEVICE_ERROR_COPY[errorKind].hint, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].hint }),
+			title: t(errorKeys.status, { ns: "nav", defaultValue: errorDefaults.status }),
+			lede: t(errorKeys.hint, { ns: "nav", defaultValue: errorDefaults.hint }),
 		}
 		// Claim "up to date" only from a live bootloader read with no flash in
 		// progress or failed; features are cleared while a flash reboots.
@@ -1220,14 +1236,14 @@ function App() {
 					/>
 				</ConnectHome>
 				{!unlockPrompt && (flowOpen
-					? <ConnectFlow view={flowView} title={copy[flowView].title} lede={copy[flowView].lede} errorCode={deviceState.error}
+					? <ConnectFlow view={flowView} title={copy[flowView].title} lede={copy[flowView].lede} errorCode={deviceState.error} errorStatus={errorCopy.title}
 						bitcoinOnly={splashBitcoinOnly || (flowView === "bootloader" && !!deviceState.installedBitcoinOnly)}
 						onClose={() => setFlowClosedFor(flowView)} onRetry={retry} onUnlock={handleRequestUnlock}
-						unlocking={unlocking} unlockError={unlockError} showUnlockButton={showUnlockButton}
+						unlocking={unlockBusy} unlockError={unlockError} showUnlockButton={showUnlockButton}
 						// Windows: a connected KeepKey can be invisible to the app if WinUSB
 						// didn't bind. Offer a read-only diagnostic when nothing is detected.
 						troubleshooter={IS_WINDOWS && deviceState.state === "disconnected" ? <WindowsUsbTroubleshooter /> : undefined} />
-					: <ConnectDock view={flowView} onOpen={() => setFlowClosedFor(null)} />)}
+					: <ConnectDock view={flowView} errorStatus={errorCopy.title} onOpen={() => setFlowClosedFor(null)} />)}
 			</>
 		)
 	}

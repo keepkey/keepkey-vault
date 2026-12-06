@@ -19,3 +19,9 @@ export function usbConnectionErrorKind(raw: string | null | undefined): UsbConne
   for (const [kind, pattern] of PATTERNS) if (pattern.test(raw)) return kind
   return 'unknown'
 }
+
+/** Pairing got no answer in time: what a KeepKey counting down after wrong PINs
+ * looks like (it reads no USB until the wait ends). Desktop keeps retrying it. */
+export function isPairTimeout(raw: string | null | undefined): boolean {
+  return !!raw && /\btimed out\b/i.test(raw) && !/after multiple attempts/i.test(raw)
+}

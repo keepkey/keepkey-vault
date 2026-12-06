@@ -20,7 +20,10 @@
 		"setupStep": "Etapa {{step}} de 2",
 		"howPinWorks": "Como funciona a digitação do PIN",
 		"wipeConfirmOnDevice": "Pressione e segure o botão da sua KeepKey para confirmar a limpeza.",
-		"wipeFailed": "Falha na limpeza: {{error}}. Desconecte e reconecte sua KeepKey e tente novamente."
+		"wipeFailed": "Falha na limpeza: {{error}}. Desconecte e reconecte sua KeepKey e tente novamente.",
+		"stopWhileWaiting": "Sua KeepKey ainda está em contagem regressiva. Se você parar agora, a próxima tentativa pode fazer você esperar todo o tempo de novo.",
+		"keepWaiting": "Continuar esperando",
+		"stopAnyway": "Parar mesmo assim"
 	},
 	"passphrase": {
 		"title": "Inserir frase-senha",

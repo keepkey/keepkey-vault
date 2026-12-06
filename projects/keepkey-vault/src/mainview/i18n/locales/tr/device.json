@@ -15,7 +15,10 @@
 		"wipeDevice": "Cihazı sıfırla",
 		"wiping": "Sıfırlanıyor...",
 		"incorrectPin": "Yanlış PIN",
-		"tryAgainDescription": "KeepKey ekranınızı kontrol edin ve tekrar deneyin"
+		"tryAgainDescription": "KeepKey ekranınızı kontrol edin ve tekrar deneyin",
+		"stopWhileWaiting": "KeepKey hâlâ geri sayıyor. Şimdi durdurursanız bir sonraki denemede tüm süreyi yeniden beklemeniz gerekebilir.",
+		"keepWaiting": "Beklemeye devam et",
+		"stopAnyway": "Yine de durdur"
 	},
 	"passphrase": {
 		"title": "Parola girin",

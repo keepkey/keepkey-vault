@@ -77,6 +77,8 @@ export interface DeviceStateInfo {
   /** The device is showing its PIN grid and waiting for the PIN; false while it counts down after wrong PINs. */
   pinPromptOpen?: boolean
   pinUnlockWaiting?: boolean
+  /** A PIN unlock cancelled during the countdown; its request is still on the device and Unlock resumes it. */
+  pinUnlockPaused?: boolean
   /** Why installing each official build may wipe or lock this device's wallet
    *  (see flashWipeReason); undefined = it does not. The install must carry an
    *  explicit acknowledgement when set. */

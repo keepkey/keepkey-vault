@@ -15,7 +15,10 @@
 		"wipeDevice": "Сбросить устройство",
 		"wiping": "Сброс...",
 		"incorrectPin": "Неверный PIN",
-		"tryAgainDescription": "Проверьте экран KeepKey и попробуйте снова"
+		"tryAgainDescription": "Проверьте экран KeepKey и попробуйте снова",
+		"stopWhileWaiting": "KeepKey ещё ведёт обратный отсчёт. Если остановиться сейчас, при следующей попытке, возможно, придётся снова ждать всё время.",
+		"keepWaiting": "Продолжать ждать",
+		"stopAnyway": "Всё равно остановить"
 	},
 	"passphrase": {
 		"title": "Введите кодовую фразу",

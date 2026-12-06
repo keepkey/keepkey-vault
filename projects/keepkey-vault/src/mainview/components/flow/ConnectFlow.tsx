@@ -33,6 +33,8 @@ export interface ConnectFlowProps {
 	lede?: string
 	/** Raw technical code (libusb / WebUSB) for support, error screens only. */
 	errorCode?: string | null
+	/** Localized reason shared with the heading; a timeout is not another app. */
+	errorStatus?: string
 	onClose: () => void
 	onRetry: () => void
 	onUnlock: () => void
@@ -46,7 +48,7 @@ export interface ConnectFlowProps {
 	bitcoinOnly?: boolean
 }
 
-export function ConnectFlow({ view, title, lede, errorCode, onClose, onRetry, onUnlock, unlocking, unlockError, showUnlockButton, troubleshooter, bitcoinOnly }: ConnectFlowProps) {
+export function ConnectFlow({ view, title, lede, errorCode, errorStatus, onClose, onRetry, onUnlock, unlocking, unlockError, showUnlockButton, troubleshooter, bitcoinOnly }: ConnectFlowProps) {
 	const uiText = useUiTranslation()
 	const { step, problem } = connectStep(view)
 	const kicker = bitcoinOnly
@@ -91,7 +93,7 @@ export function ConnectFlow({ view, title, lede, errorCode, onClose, onRetry, on
 			screen={s.screen}
 			screenLabel={s.label}
 			unplugged={view === "searching"}
-			status={s.status}
+			status={errorStatus && (view === "claimed" || view === "error") ? { ...s.status, text: errorStatus } : s.status}
 			track={{ step, problem }}
 			onClose={onClose}
 			closeLabel={viewOnly}
@@ -127,7 +129,7 @@ export function ConnectHome({ children }: { children: ReactNode }) {
 }
 
 /** Shown while the flow is closed: where the KeepKey is, and the way back. */
-export function ConnectDock({ view, onOpen }: { view: ConnectView; onOpen: () => void }) {
+export function ConnectDock({ view, onOpen, errorStatus }: { view: ConnectView; onOpen: () => void; errorStatus?: string }) {
 	const uiText = useUiTranslation()
 	const { problem } = connectStep(view)
 	const text: Record<ConnectView, string> = {
@@ -150,7 +152,7 @@ export function ConnectDock({ view, onOpen }: { view: ConnectView; onOpen: () =>
 				style={{ pointerEvents: "auto", display: "inline-flex", alignItems: "center", gap: 10, maxWidth: "100%", height: 44, padding: "0 6px 0 16px", borderRadius: 999, border: 0, cursor: "pointer",
 					background: "rgba(16,16,21,.92)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.1), 0 12px 32px -12px rgba(0,0,0,.8)", color: "var(--text-0)", fontFamily: "var(--font-ui-sans)", fontSize: 13 }}>
 				<span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: color, flex: "none" }} />
-				<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text[view]}</span>
+				<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{errorStatus && (view === "claimed" || view === "error") ? errorStatus : text[view]}</span>
 				<span style={{ flex: "none", height: 32, display: "inline-flex", alignItems: "center", padding: "0 14px", borderRadius: 999, background: "linear-gradient(180deg, var(--gold-2), #c9aa5c)", color: "#17140a", fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 600 }}>{action}</span>
 			</button>
 		</div>
