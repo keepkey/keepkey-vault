@@ -16,7 +16,7 @@ import type { DeviceStateInfo, AppSettings, EmulatorWalletInfo, EmulatorBuildInf
 import { isBitcoinOnlyVariant } from "../../shared/flags"
 import { SelfHostNodePanel } from "./SelfHostNodePanel"
 import { MoneroNodePanel } from './MoneroNodePanel'
-import { moneroToggleError } from "../lib/monero-toggle-error"
+import { moneroNodeError, moneroToggleError } from "../lib/monero-toggle-error"
 import { EmulatorBuildOptions, useEmulatorNames } from "./EmulatorIdentity"
 import { SigningReviewOverview } from "./device/SigningReviewOverview"
 import { ClearSignStudio } from "./ClearSignStudio"
@@ -1644,7 +1644,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
                                         <Button size="xs" variant="outline" disabled={moneroBusy} onClick={async () => {
                                             setMoneroBusy(true); setMoneroError(null)
                                             try { const suggested = await rpcRequest<{ restoreHeight: number }>("moneroSuggestRestoreHeight", {}, 20000); setAppSettings(previous => ({ ...previous, moneroRestoreHeight: suggested.restoreHeight })) }
-                                            catch (error) { setMoneroError(error instanceof Error ? error.message : "Unable to read the node height") }
+                                            catch (error) { setMoneroError(moneroNodeError(error, uiText, uiText("Unable to read the node height"))) }
                                             finally { setMoneroBusy(false) }
                                         }}>{uiText("New wallet: a week back")}</Button>
                                     </Flex>
@@ -1652,7 +1652,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
                                     <Button size="xs" disabled={moneroBusy} onClick={async () => {
                                         setMoneroBusy(true); setMoneroError(null)
                                         try { const current = await rpcRequest<AppSettings>('getAppSettings'); setAppSettings(await rpcRequest<AppSettings>("setMoneroNode", { daemonUrl: current.moneroDaemonUrl, mode: current.moneroNodeMode, restoreHeight: appSettings.moneroRestoreHeight })); window.dispatchEvent(new Event("keepkey-settings-changed")) }
-                                        catch (error) { setMoneroError(error instanceof Error ? error.message : "Unable to save Monero daemon") }
+                                        catch (error) { setMoneroError(moneroNodeError(error, uiText)) }
                                         finally { setMoneroBusy(false) }
                                     }}>{uiText("Save Monero settings")}</Button>
                                     </details>
