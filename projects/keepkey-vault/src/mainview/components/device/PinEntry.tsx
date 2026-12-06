@@ -1,9 +1,9 @@
 import { useUiTranslation } from "../../i18n/ui"
 import { useState, useEffect, useCallback } from "react"
-import { Box, Text, VStack, Flex, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import type { PinRequestType } from "../../../shared/types"
-import { KeepKeyUILogo } from "../logo/keepkey-ui"
+import { FlowFrame, type FlowTrack } from "../flow/FlowFrame"
+import { OledPinMatrix } from "../flow/ConnectFlow"
 import { Z } from "../../lib/z-index"
 import { rpcRequest } from "../../lib/rpc"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
@@ -23,6 +23,8 @@ interface PinEntryProps {
 	onCancelDeferredWipe?: () => Promise<void>
 	/** False while the device counts down after wrong PINs: it reads nothing, so typed PINs are lost. */
 	deviceAsking?: boolean
+	/** Unlocking before the wallet opens: show where this sits on the connect flow. */
+	track?: FlowTrack
 }
 
 const TITLE_KEYS: Record<PinRequestType, string> = {
@@ -37,23 +39,32 @@ const DESCRIPTION_KEYS: Record<PinRequestType, string> = {
 	"new-second": "pin.confirmDescription",
 }
 
+/* Pad left, entry right; stacks under 420px of column width. Keys are hairline
+   cells like the recovery cipher, tall enough to hit on a touch screen. */
+const PIN_CSS = `
+.kk-pin { display: flex; gap: 18px; align-items: stretch; flex-wrap: wrap; }
+.kk-pin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(100%, 222px); flex: none;
+  border-top: 1px solid rgba(255,255,255,.1); border-left: 1px solid rgba(255,255,255,.1); border-radius: 12px; overflow: hidden; }
+.kk-pin-key { height: clamp(44px, 8.5vh, 64px); }
+@media (max-height: 540px) and (max-width: 760px) { .kk-pin-key { height: 38px; } .kk-pin { gap: 12px; } }
+.kk-pin-key span { width: 7px; height: 7px; }
+.kk-pin-side { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.kk-pin-field { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid rgba(255,255,255,.14); padding: 4px 0 6px; }
+.kk-pin-field[data-error] { border-bottom-color: var(--rose); }
+.kk-pin-dots { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 26px; letter-spacing: 8px; color: var(--gold); line-height: 1.2; overflow: hidden; white-space: nowrap; }
+.kk-pin-field[data-error] .kk-pin-dots { color: var(--rose); }
+.kk-pin-dots > span { display: inline-block; }
+.kk-pin-back { flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--text-1); cursor: pointer; display: grid; place-items: center; }
+.kk-pin-back:hover:not(:disabled) { color: var(--text-0); background: rgba(255,255,255,.06); }
+.kk-pin-back:disabled { opacity: .35; cursor: default; }
+.kk-pin-back:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+`
+
 const PIN_ANIMATIONS = `
-	@keyframes pinFadeIn {
-		0%   { opacity: 0; transform: scale(0.92); }
-		100% { opacity: 1; transform: scale(1); }
-	}
-	@keyframes pinOverlayFadeIn {
-		0%   { opacity: 0; }
-		100% { opacity: 1; }
-	}
 	@keyframes pinDotPop {
 		0%   { transform: scale(0.5); opacity: 0; }
 		60%  { transform: scale(1.2); }
 		100% { transform: scale(1); opacity: 1; }
-	}
-	@keyframes pinLogoGlow {
-		0%, 100% { filter: drop-shadow(0 0 2px rgba(233,196,106, 0.3)); }
-		50%      { filter: drop-shadow(0 0 6px rgba(233,196,106, 0.6)); }
 	}
 	@keyframes pinShake {
 		0%, 100% { transform: translateX(0); }
@@ -71,7 +82,7 @@ const PIN_ANIMATIONS = `
  * The device screen shows scrambled numbers; the user taps
  * position-based buttons (1-9) on this grid.
  */
-export function PinEntry({ type = "current", failed, errorDetail, requestSeq, onSubmit, onCancel, onWipe, deviceAsking = true, wipeDeferred = false, onCancelDeferredWipe }: PinEntryProps) {
+export function PinEntry({ type = "current", failed, errorDetail, requestSeq, onSubmit, onCancel, onWipe, deviceAsking = true, wipeDeferred = false, onCancelDeferredWipe, track }: PinEntryProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("device")
@@ -151,325 +162,123 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 		["4", "5", "6"],
 		["1", "2", "3"],
 	]
+	const wrong = showError && type === "current"
+	const setupStep = type === "new-first" ? 1 : type === "new-second" ? 2 : 0
+
+	const wipePanel = (
+		<div className="kk-flow-error" style={{ display: "grid", gap: 10 }} data-pin-wipe>
+			<div><b>{t("pin.wipeWarningTitle")}</b>{t("pin.wipeWarningDescription")}</div>
+			<label className="kk-pf-check" style={{ marginTop: 0 }}>
+				<input type="checkbox" checked={wipeAcknowledged} onChange={(e) => setWipeAcknowledged(e.target.checked)} />
+				<span style={{ fontWeight: 500 }}>{t("pin.wipeAcknowledge")}</span>
+			</label>
+			{wiping && <span style={{ color: "var(--gold)", fontSize: 12 }}>{t("pin.wipeConfirmOnDevice")}</span>}
+			{wipeDeferred && !wipeError && <span style={{ color: "var(--gold)", fontSize: 12 }}>{t("replugToWipe", { ns: "nav" })}</span>}
+			{wipeError && <span style={{ color: "var(--rose)", fontSize: 12 }}>{t("pin.wipeFailed", { error: wipeError })}</span>}
+		</div>
+	)
+
+	const pad = (
+		<div className="kk-pin" data-pin-pad>
+			<div className="kk-pin-grid" style={{ opacity: deviceAsking ? 1 : 0.4 }}>
+				{rows.flat().map((digit) => (
+					<button key={digit} type="button" className="kk-pf-pos kk-pin-key" onClick={() => handleDigit(digit)}
+						disabled={pin.length >= 9 || !deviceAsking} aria-label={uiText("Position {{n}}", { n: digit })}>
+						<span />
+					</button>
+				))}
+			</div>
+			<div className="kk-pin-side">
+				<div className="kk-pin-field" data-error={showError ? "" : undefined}
+					style={showError ? { animation: "pinShake 0.4s ease-out" } : undefined}>
+					<span role="status" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>
+						{uiText("{{count}} digits entered", { count: pin.length })}
+					</span>
+					<span className="kk-pin-dots" aria-hidden="true">
+						{pin.length > 0
+							? pin.split("").map((_, i) => <span key={i} style={{ animation: `pinDotPop 0.15s ease-out ${i * 0.03}s both` }}>{"•"}</span>)
+							: " "}
+					</span>
+					<button type="button" className="kk-pin-back" onClick={handleBackspace} disabled={pin.length === 0} aria-label={t("pin.backspace")}>
+						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+							<path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z" /><path d="M12 9l6 6M18 9l-6 6" />
+						</svg>
+					</button>
+				</div>
+				{wrong && (
+					<p className="kk-flow-error" role="alert" style={{ animation: "pinErrorFadeIn 0.25s ease-out" }}>
+						<b>{t("pin.incorrectPin")}</b>
+						{errorDetail?.code !== undefined && errorDetail.code !== 7 && errorDetail.message
+							? `Device: ${errorDetail.message}`
+							: t("pin.tryAgainDescription")}
+					</p>
+				)}
+				{!deviceAsking && (
+					<p className="kk-pf-note" style={{ fontSize: 12 }}>
+						{t("pin.waitingForDevice", { defaultValue: "Waiting for your KeepKey. After wrong PINs it makes you wait before it asks again; the keypad turns on when it does." })}
+					</p>
+				)}
+			</div>
+		</div>
+	)
+
+	const foot = showingWipe ? (
+		<div className="kk-pf-actions">
+			<button type="button" className="kk-pf-cancel" disabled={wiping}
+				onClick={async () => {
+					try {
+						if (wipeDeferred) await onCancelDeferredWipe?.()
+						setShowWipeConfirm(false)
+						setWipeAcknowledged(false)
+						setWipeError(null)
+					} catch (e: any) { setWipeError(e?.message || String(e)) }
+				}}>
+				{t("cancel", { ns: "common" })}
+			</button>
+			<button type="button" className="kk-pf-go kk-pf-go-danger" onClick={handleWipe} disabled={!wipeAcknowledged || wiping || wipeDeferred}>
+				{wiping ? t("pin.wiping") : t("pin.wipeDevice")}
+			</button>
+		</div>
+	) : (
+		<>
+			{/* Cancel only while unlocking, as before: setting a PIN finishes on the device. */}
+			<div className={`kk-pf-actions${type === "current" ? "" : " kk-pf-wrap"}`}>
+				{type === "current" && <button type="button" className="kk-pf-cancel" onClick={onCancel}>{t("cancel", { ns: "common" })}</button>}
+				<button type="button" className="kk-pf-go" onClick={handleSubmit} disabled={pin.length === 0 || !deviceAsking}>
+					{type === "current" ? t("pin.unlock") : t("confirm", { ns: "common" })}
+				</button>
+			</div>
+			{type === "current" && onWipe && (
+				<button type="button" className="kk-pf-link" style={{ justifySelf: "center", color: "var(--text-2)", fontSize: 11 }} onClick={() => setShowWipeConfirm(true)}>
+					{t("pin.forgotPinWipe")}
+				</button>
+			)}
+		</>
+	)
 
 	return (
-		<Flex
-			position="fixed"
-			top={0}
-			left={0}
-			w="100vw"
-			h="100vh"
-			bg="rgba(11,11,14,0.28)"
-			align="center"
-			justify="center"
+		<FlowFrame
+			testId="pin"
 			zIndex={Z.overlay + 10}
-			backdropFilter="blur(20px) saturate(140%)"
-			style={{ animation: "pinOverlayFadeIn 0.25s ease-out" }}
+			kicker={setupStep ? t("pin.setupStep", { step: setupStep }) : uiText("Unlock your KeepKey")}
+			keepKicker={!!setupStep}
+			title={t(TITLE_KEYS[type])}
+			lede={t(DESCRIPTION_KEYS[type])}
+			screen={<OledPinMatrix />}
+			screenLabel={uiText("Your KeepKey shows a scrambled number grid")}
+			status={{ text: deviceAsking ? uiText("Look at your KeepKey") : uiText("Waiting for your KeepKey"), color: "var(--gold)", pulse: !deviceAsking }}
+			track={track}
+			foot={foot}
 		>
-			<style>{PIN_ANIMATIONS}</style>
-			<Box
-				borderRadius="22px"
-				p="8"
-				maxH="100vh"
-				overflowY="auto"
-				maxW="360px"
-				w="90%"
-				border="1px solid rgba(255,255,255,0.10)"
-				style={{
-					animation: "pinFadeIn 0.3s ease-out",
-					// True glass: barely-tinted dark fill so the blurred backdrop
-					// shows through, paired with a stronger blur and a gold halo
-					// so the modal still reads as a focused, important surface.
-					background:
-						"linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015)), rgba(16,16,21,0.62)",
-					backdropFilter: "blur(32px) saturate(160%)",
-					WebkitBackdropFilter: "blur(32px) saturate(160%)",
-					boxShadow:
-						"0 0 0 1px rgba(233,196,106,0.22), 0 0 40px -6px rgba(233,196,106,0.18), 0 24px 60px -16px rgba(0,0,0,0.8), 0 4px 12px -4px rgba(0,0,0,0.5)",
-				}}
-			>
-				{/* Setting a PIN is two entries; users who skim miss that and get stuck. */}
-				{type !== "current" && (
-					<Flex justify="center" mb="3">
-						<Text fontSize="xs" fontWeight="700" letterSpacing="0.08em" textTransform="uppercase"
-							color="kk.gold" border="1px solid" borderColor="rgba(233,196,106,0.45)" borderRadius="full" px="3" py="1">
-							{t("pin.setupStep", { step: type === "new-first" ? 1 : 2 })}
-						</Text>
-					</Flex>
-				)}
-				<Text fontSize="xl" fontWeight="bold" mb="2" textAlign="center" color="kk.textPrimary">
-					{t(TITLE_KEYS[type])}
-				</Text>
-				<Text color="kk.textSecondary" fontSize="sm" mb="2" textAlign="center">
-					{t(DESCRIPTION_KEYS[type])}
-				</Text>
-				{/* openUrl RPC: target="_blank" is a dead click in Electrobun. */}
-				<Flex justify="center" align="center" gap="3" mb="5">
-					<Box as="button" type="button" fontSize="xs" color="kk.gold" textDecoration="underline"
-						onClick={() => rpcRequest("openUrl", { url: DOCS_LINKS.pinScrambled }).catch(() => {})}>
-						{t("pin.howPinWorks")}
-					</Box>
-					<DocsLink href={watch('intro-more-forgot-pin')} label={uiText("Watch video")} />
-				</Flex>
-
-				{!showingWipe && (<>
-				{/* Incorrect PIN error banner */}
-				{showError && type === "current" && (
-					<Box
-						bg="rgba(255, 59, 48, 0.08)"
-						borderRadius="md"
-						border="1px solid"
-						borderColor="rgba(255, 59, 48, 0.3)"
-						px="3"
-						py="2"
-						mb="4"
-						textAlign="center"
-						style={{ animation: "pinErrorFadeIn 0.25s ease-out" }}
-					>
-						<Text fontSize="sm" fontWeight="600" color="kk.error">
-							{t("pin.incorrectPin")}
-						</Text>
-						<Text fontSize="xs" color="kk.textSecondary" mt="1">
-							{errorDetail?.code !== undefined && errorDetail.code !== 7 && errorDetail.message
-								? `Device: ${errorDetail.message}`
-								: t("pin.tryAgainDescription")}
-						</Text>
-					</Box>
-				)}
-
-				{/* PIN display - masked dots, transparent so the glass card shows through */}
-				<Box
-					bg="transparent"
-					borderRadius="12px"
-					border="1px solid"
-					borderColor={showError ? "rgba(255, 59, 48, 0.5)" : pin.length > 0 ? "kk.gold" : "rgba(255,255,255,0.10)"}
-					p="3"
-					mb="5"
-					textAlign="center"
-					fontFamily="mono"
-					fontSize="2xl"
-					letterSpacing="8px"
-					minH="48px"
-					color={showError ? "kk.error" : "kk.gold"}
-					transition="border-color 0.2s ease, color 0.2s ease"
-					style={showError ? { animation: "pinShake 0.4s ease-out" } : undefined}
-				>
-					{pin.length > 0
-						? pin.split("").map((_, i) => (
-							<Box
-								key={i}
-								as="span"
-								display="inline-block"
-								style={{ animation: `pinDotPop 0.15s ease-out ${i * 0.03}s both` }}
-							>
-								{"\u2022"}
-							</Box>
-						))
-						: "\u00A0"
-					}
-				</Box>
-
-				{!deviceAsking && (
-					<Text fontSize="sm" color="kk.textSecondary" textAlign="center" mb="3">
-						{t("pin.waitingForDevice", { defaultValue: "Waiting for your KeepKey. After wrong PINs it makes you wait before it asks again; the keypad turns on when it does." })}
-					</Text>
-				)}
-
-				{/* 3x3 PIN pad */}
-				<VStack gap="3" mb="5" opacity={deviceAsking ? 1 : 0.4}>
-					{rows.map((row, i) => (
-						<Flex key={i} gap="3" justifyContent="center">
-							{row.map((digit) => (
-								<Button
-									key={digit}
-									onClick={() => handleDigit(digit)}
-									w="72px"
-									h="72px"
-									bg="rgba(255,255,255,0.03)"
-									border="1px solid"
-									borderColor="rgba(255,255,255,0.10)"
-									color="kk.textPrimary"
-									fontSize="xl"
-									fontWeight="bold"
-									borderRadius="16px"
-									transition="all 0.15s ease"
-									_hover={{ borderColor: "rgba(233,196,106,0.6)", bg: "rgba(233,196,106,0.08)", transform: "scale(1.05)" }}
-									_active={{ bg: "kk.gold", borderColor: "kk.gold", color: "black", transform: "scale(0.95)" }}
-									disabled={pin.length >= 9 || !deviceAsking}
-									css={{ backdropFilter: "blur(12px) saturate(140%)" }}
-								>
-									{"\u2022"}
-								</Button>
-							))}
-						</Flex>
-					))}
-				</VStack>
-
-				{/* Action buttons */}
-				<Flex gap="3" justifyContent="center">
-					<Button
-						onClick={handleBackspace}
-						size="md"
-						bg="rgba(255,255,255,0.03)"
-						border="1px solid rgba(255,255,255,0.10)"
-						borderRadius="12px"
-						color="kk.textSecondary"
-						transition="all 0.15s ease"
-						_hover={{ borderColor: "rgba(233,196,106,0.6)", color: "kk.textPrimary", bg: "rgba(233,196,106,0.06)" }}
-						_active={{ transform: "scale(0.97)" }}
-						disabled={pin.length === 0}
-						flex={1}
-						css={{ backdropFilter: "blur(12px) saturate(140%)" }}
-					>
-						{t("pin.backspace")}
-					</Button>
-					<Button
-						onClick={handleSubmit}
-						size="md"
-						bg="kk.gold"
-						color="black"
-						fontWeight="semibold"
-						borderRadius="12px"
-						transition="all 0.15s ease"
-						_hover={{ bg: "kk.goldHover", transform: "scale(1.02)", boxShadow: "0 0 24px -4px rgba(233,196,106,0.5)" }}
-						_active={{ transform: "scale(0.97)" }}
-						disabled={pin.length === 0 || !deviceAsking}
-						flex={1}
-					>
-						{type === "current" ? t("pin.unlock") : t("confirm", { ns: "common" })}
-					</Button>
-				</Flex>
-			</>)}
-
-				{type === "current" && !showingWipe && (
-					<>
-						<Button
-							onClick={onCancel}
-							size="sm"
-							variant="ghost"
-							color="kk.textMuted"
-							transition="color 0.15s ease"
-							_hover={{ color: "kk.error" }}
-							w="100%"
-							mt="3"
-						>
-							{t("cancel", { ns: "common" })}
-						</Button>
-						{onWipe && (
-							<Text
-								fontSize="xs"
-								color="kk.textMuted"
-								textAlign="center"
-								mt="2"
-								cursor="pointer"
-								transition="color 0.15s ease"
-								_hover={{ color: "kk.error" }}
-								onClick={() => setShowWipeConfirm(true)}
-							>
-								{t("pin.forgotPinWipe")}
-							</Text>
-						)}
-					</>
-				)}
-
-				{/* Wipe confirmation panel */}
-				{showingWipe && (
-					<Box
-						mt="4"
-						p="4"
-						bg="rgba(255, 59, 48, 0.06)"
-						borderRadius="lg"
-						border="1px solid"
-						borderColor="rgba(255, 59, 48, 0.3)"
-					>
-						<Text fontSize="sm" fontWeight="600" color="kk.error" mb="2">
-							{t("pin.wipeWarningTitle")}
-						</Text>
-						<Text fontSize="xs" color="kk.textSecondary" mb="3" lineHeight="1.5">
-							{t("pin.wipeWarningDescription")}
-						</Text>
-						<Flex
-							as="label"
-							align="flex-start"
-							gap="2"
-							mb="3"
-							cursor="pointer"
-							userSelect="none"
-						>
-							<Box
-								as="input"
-								type="checkbox"
-								checked={wipeAcknowledged}
-								onChange={(e: any) => setWipeAcknowledged(e.target.checked)}
-								mt="1"
-								accentColor="var(--gold)"
-							/>
-							<Text fontSize="xs" color="kk.textSecondary" lineHeight="1.4">
-								{t("pin.wipeAcknowledge")}
-							</Text>
-						</Flex>
-						<Flex gap="2">
-							<Button
-								size="sm"
-								variant="outline"
-								borderColor="rgba(233,196,106, 0.2)"
-								color="kk.textSecondary"
-								_hover={{ borderColor: "kk.gold", color: "kk.textPrimary" }}
-								flex={1}
-								onClick={async () => {
-									try {
-										if (wipeDeferred) await onCancelDeferredWipe?.()
-										setShowWipeConfirm(false)
-										setWipeAcknowledged(false)
-										setWipeError(null)
-									} catch (e: any) { setWipeError(e?.message || String(e)) }
-								}}
-								disabled={wiping}
-							>
-								{t("cancel", { ns: "common" })}
-							</Button>
-							<Button
-								size="sm"
-								bg="kk.error"
-								color="white"
-								fontWeight="600"
-								_hover={{ opacity: 0.85 }}
-								_active={{ transform: "scale(0.97)" }}
-								flex={1}
-								onClick={handleWipe}
-								disabled={!wipeAcknowledged || wiping || wipeDeferred}
-							>
-								{wiping ? t("pin.wiping") : t("pin.wipeDevice")}
-							</Button>
-						</Flex>
-						{wiping && (
-							<Text fontSize="xs" color="kk.gold" mt="3">
-								{t("pin.wipeConfirmOnDevice")}
-							</Text>
-						)}
-						{wipeDeferred && !wipeError && <Text fontSize="xs" color="kk.gold" mt="3">{t("replugToWipe", { ns: "nav" })}</Text>}
-						{wipeError && (
-							<Text fontSize="xs" color="kk.error" mt="3">
-								{t("pin.wipeFailed", { error: wipeError })}
-							</Text>
-						)}
-					</Box>
-				)}
-
-				<Flex justify="flex-end" mt="3">
-					<Box
-						w="28px"
-						h="28px"
-						p="3px"
-						borderRadius="md"
-						border="1px solid"
-						borderColor="rgba(233,196,106, 0.3)"
-						style={{ animation: "pinLogoGlow 3s ease-in-out infinite" }}
-					>
-						<KeepKeyUILogo style={{ opacity: 0.5 }} />
-					</Box>
-				</Flex>
-			</Box>
-		</Flex>
+			<style>{PIN_ANIMATIONS + PIN_CSS}</style>
+			{/* openUrl RPC: target="_blank" is a dead click in Electrobun. */}
+			<div className="kk-flow-links">
+				<button type="button" className="kk-pf-link" onClick={() => rpcRequest("openUrl", { url: DOCS_LINKS.pinScrambled }).catch(() => {})}>
+					{t("pin.howPinWorks")}
+				</button>
+				<DocsLink href={watch('intro-more-forgot-pin')} label={uiText("Watch video")} />
+			</div>
+			{showingWipe ? wipePanel : pad}
+		</FlowFrame>
 	)
 }

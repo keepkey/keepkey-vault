@@ -231,7 +231,7 @@ try {
   console.warn(`[Boot] Failed to dump boot environment: ${err?.message || err}`)
 }
 
-import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, ApplicationMenu } from "electrobun/main"
+import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, ApplicationMenu, Screen } from "electrobun/main"
 import { backendText } from './i18n'
 import { supportedLanguage } from '../mainview/i18n/languages'
 import { validNumberLocale } from '../shared/locale'
@@ -274,6 +274,7 @@ import { txBuildParams } from "./rest-tx-build"
 import { ensurePioneerQueryKeyRegistered, getPioneer, getPioneerApiBase, resetPioneer, setPioneerOffline, DEFAULT_API_BASE, getQueryKey as getPioneerQueryKey } from "./pioneer"
 import { setBtcBackendOffline, setBtcNodeConfig, setBtcNodeDeviceEligible, setBtcNodeWatchOnlyEligible, isBtcNodeActive, getBtcBackend, getWatchOnlyBtcBackend, getPsbtBroadcastRoute, broadcastBtcTx } from "./btc-backend"
 import { isBitcoinOnlyVariant } from "../shared/flags"
+import { fitWindowFrame } from "../shared/window-frame"
 import { bitcoinOnlyActivityList, bitcoinOnlyAddressBookHistoryList, bitcoinOnlyBalanceList, bitcoinOnlyChainList, bitcoinOnlyLedgerJournalList, bitcoinOnlyLedgerSummaryList, bitcoinOnlyPendingSigningRejection, bitcoinOnlyReportAllowed, bitcoinOnlyWatchOnlyScope, enforceBitcoinOnlyRpcBoundary } from "./bitcoin-only-boundary"
 import { assertOnline } from "./offline-policy"
 import { setPerfTelemetryOffline } from "./perf-telemetry"
@@ -12501,17 +12502,20 @@ const instanceClaim = await startupInstanceGate({
 })
 
 perf('creating BrowserWindow')
+// Fit the screen it opens on (1366×768 laptops, 125–150% scaling), centred.
+// macOS sizes the content area; its ~28px title bar sits on top of that.
+const initialWindowFrame = fitWindowFrame((() => {
+	try {
+		const area = Screen.getPrimaryDisplay().workArea
+		return process.platform === "darwin" && area?.height ? { ...area, height: area.height - 28 } : area
+	} catch { return null }
+})())
 const mainWindow = new BrowserWindow({
 	title: `KeepKey Vault v${pkg.version}`,
 	url,
 	rpc,
 	// titleBarStyle left as default — "hidden" breaks WKWebView keyboard input
-	frame: {
-		width: 1200,
-		height: 800,
-		x: 100,
-		y: 100,
-	},
+	frame: initialWindowFrame,
 })
 _mainWindow = mainWindow
 uiWatchdog.start()

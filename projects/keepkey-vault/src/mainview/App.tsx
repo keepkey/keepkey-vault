@@ -21,6 +21,8 @@ import { PsbtSignDialog } from "./components/PsbtSignDialog"
 import { BroadcastSignedDialog } from "./components/BroadcastSignedDialog"
 import { WatchOnlyImportDialog } from "./components/WatchOnlyImportDialog"
 import { SplashScreen } from "./components/SplashScreen"
+import { ConnectDock, ConnectFlow, ConnectHome } from "./components/flow/ConnectFlow"
+import { connectView, type ConnectView } from "../shared/connect-flow"
 import { isBitcoinOnlyVariant } from "../shared/flags"
 import { useOnline } from "./hooks/useOnline"
 import { useBtcNodeStatus } from "./hooks/useBtcNodeStatus"
@@ -35,8 +37,6 @@ import { DeviceGrid } from "./components/DeviceGrid"
 import type { VaultIdentity } from "../shared/vault-identity"
 import { VaultIdentityDialog } from "./components/VaultCards"
 import { EmulatorWalletChooser, loadEmulatorFirmware, type EmulatorFirmwareChoices } from "./components/EmulatorWalletChooser"
-import { DeviceErrorDialog } from "./components/DeviceErrorDialog"
-import { LinuxUdevWarning } from "./components/LinuxUdevWarning"
 import { WindowsUsbTroubleshooter } from "./components/WindowsUsbTroubleshooter"
 import { IS_WINDOWS } from "./lib/platform"
 import { OobSetupWizard } from "./components/OobSetupWizard"
@@ -133,7 +133,8 @@ function App() {
 		prevDeviceStateRef.current = deviceState.state
 	}, [deviceState.state])
 	const [portfolioLoaded, setPortfolioLoaded] = useState(false)
-	const [gridReady, setGridReady] = useState(false)
+	// The connect flow closed by the user, for the screen it was closed on: a new screen reopens it.
+	const [flowClosedFor, setFlowClosedFor] = useState<ConnectView | null>(null)
 	// Hold the bitcoin-only branded splash for a beat on startup so it's actually
 	// seen — a purged btc-only device loads its (BTC-only) portfolio near-instantly,
 	// which would otherwise flash the splash by. Cleared by a timer once connected.
@@ -1012,8 +1013,13 @@ function App() {
 		{pairRequest && <PairingApproval request={pairRequest} onApprove={handleApprovePairing} onReject={handleRejectPairing} />}
 	</>
 
+	// Before the wallet opens, PIN and passphrase are the Unlock step of the connect flow.
+	const flowView = connectView({ phase, state: deviceState.state, linuxUdevBlocked: !!deviceState.linuxUdevPermissionDenied, wipePending: deviceState.wipePending })
+	// Closing hides the flow for that screen only: any other screen (or the wallet opening) reopens it next time.
+	if (flowClosedFor && flowView !== flowClosedFor) setFlowClosedFor(null)
+	const unlockTrack = flowView ? { step: "unlock" as const } : undefined
 	const passphraseOverlay = passphraseRequested ? (
-		<PassphraseEntry onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />
+		<PassphraseEntry onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} track={unlockTrack} />
 	) : null
 
 	const waitingForPin = deviceState.state === "needs_pin" && deviceState.pinUnlockWaiting
@@ -1021,7 +1027,7 @@ function App() {
 	const pinOverlay = (pinRequestType || waitingForPin || wipeDeferred) && !passphraseRequested ? (
 		<PinEntry type={pinRequestType ?? "current"} failed={pinFailed} errorDetail={pinErrorDetail} requestSeq={pinRequestSeq} onSubmit={handlePinSubmit} onCancel={handlePinCancel} onWipe={handlePinWipe}
 			deviceAsking={!!pinRequestType && (deviceState.pinPromptOpen ?? true)} wipeDeferred={wipeDeferred}
-			onCancelDeferredWipe={() => rpcRequest("cancelDeferredWipe")} />
+			onCancelDeferredWipe={() => rpcRequest("cancelDeferredWipe")} track={unlockTrack} />
 	) : null
 
 	const charOverlay = (charRequest || recoveryError) ? (
@@ -1165,97 +1171,63 @@ function App() {
 	const showNodeBar = !offline && !!nodeStatus?.active
 	const bottomBar = offline || showNodeBar
 
-	if (phase === "claimed") {
-		const kind = usbConnectionErrorKind(deviceState.error)
-		return (
-			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<SplashScreen statusText="" variant="claimed" childrenReady isBitcoinOnly={splashBitcoinOnly}>
-					<DeviceErrorDialog
-						title={t(DEVICE_ERROR_COPY[kind].status, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[kind].status })}
-						hint={t(DEVICE_ERROR_COPY[kind].hint, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[kind].hint })}
-						code={deviceState.error} onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} />
-				</SplashScreen>
-			</>
-		)
-	}
-
-	if (phase === "leave-bootloader") {
+	// Before the wallet opens (no KeepKey, detected, locked, can't connect): the
+	// connect flow over the view-only screen. Closing the flow shows the saved
+	// wallets; the dock brings it back. PIN and passphrase replace it while open.
+	if (flowView) {
+		const errorKind = usbConnectionErrorKind(deviceState.error)
+		const errorCopy = {
+			title: t(DEVICE_ERROR_COPY[errorKind].status, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].status }),
+			lede: t(DEVICE_ERROR_COPY[errorKind].hint, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].hint }),
+		}
 		// Claim "up to date" only from a live bootloader read with no flash in
 		// progress or failed; features are cleared while a flash reboots.
 		const installed = deviceState.bootloaderMode && deviceState.updatePhase === "idle"
 			? deviceState.resolvedFwVersion?.replace(/^v/, "").replace(/-.*$/, "")
 			: undefined
 		const variant = deviceState.installedBitcoinOnly ? "Bitcoin-only firmware" : "Firmware"
+		const copy: Record<ConnectView, { title: string; lede?: string }> = {
+			searching: { title: uiText("Plug in your KeepKey"), lede: uiText("Use the USB cable that came with it. KeepKey Desktop finds it on its own.") },
+			connecting: { title: t("keepkeyDetectedConnecting", { ns: "nav" }), lede: uiText("Keep it plugged in. This takes a few seconds.") },
+			error: errorCopy,
+			claimed: errorCopy,
+			udev: { title: uiText("KeepKey detected, but Linux is blocking access"), lede: uiText("Your KeepKey is plugged in, but this user account doesn't have permission to talk to it. Linux requires a one-time udev rule to grant USB access to the device.") },
+			bootloader: {
+				title: t("leaveBootloader.title", { ns: "nav", defaultValue: "Your KeepKey is in bootloader mode" }),
+				lede: installed
+					? t("leaveBootloader.hintVersion", { ns: "nav", defaultValue: "{{variant}} v{{version}} is installed and up to date. Unplug your KeepKey and plug it back in without holding the button.", version: installed, variant })
+					: t("leaveBootloader.hint", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in without holding the button." }),
+			},
+			locked: { title: t("unlockYourKeepKey", { ns: "nav" }), lede: uiText("Enter your PIN using the scrambled grid on your KeepKey’s screen.") },
+			passphrase: { title: t("passphraseRequired", { ns: "nav" }), lede: uiText("Your KeepKey uses a passphrase. Enter it to open this wallet.") },
+			"wipe-confirm": { title: t("confirmWipeOnDevice", { ns: "nav", defaultValue: "Confirm the wipe on your KeepKey" }),
+				// The device has no reject button on this screen: unplugging is the way out.
+				lede: t("unplugToCancelWipe", { ns: "nav", defaultValue: "Changed your mind? Unplug your KeepKey to cancel." }) },
+			"wipe-replug": { title: t("replugToWipe", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in to wipe it" }) },
+		}
+		const retry = () => { rpcRequest("retryConnect").catch(() => {}) }
+		const unlockPrompt = !!pinOverlay || !!passphraseOverlay
+		const flowOpen = flowClosedFor !== flowView
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<SplashScreen
-					statusText={t("leaveBootloader.title", { ns: "nav", defaultValue: "Your KeepKey is in bootloader mode" })}
-					hintText={installed
-						? t("leaveBootloader.hintVersion", { ns: "nav", defaultValue: "{{variant}} v{{version}} is installed and up to date. Unplug your KeepKey and plug it back in without holding the button.", version: installed, variant })
-						: t("leaveBootloader.hint", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in without holding the button." })}
-					variant="connecting"
-					isBitcoinOnly={!!deviceState.installedBitcoinOnly}
-				/>
-			</>
-		)
-	}
-
-	if (phase === "splash") {
-		const isConnecting = deviceState.state === "connected_unpaired"
-		const isError = deviceState.state === "error"
-		const needsPin = deviceState.state === "needs_pin"
-		const needsPassphrase = deviceState.state === "needs_passphrase"
-		const linuxUdevBlocked = !!deviceState.linuxUdevPermissionDenied
-		// Plain reason + what to do; the raw libusb/WebUSB text stays as a small detail line.
-		const errorKind = usbConnectionErrorKind(deviceState.error)
-		return (
-			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<SplashScreen
-					statusText={
-						linuxUdevBlocked ? "KeepKey detected — install udev rules to continue"
-						: needsPin && deviceState.wipePending === "confirm" ? t("confirmWipeOnDevice", { ns: "nav", defaultValue: "Confirm the wipe on your KeepKey" })
-						: needsPin && deviceState.wipePending === "replug" ? t("replugToWipe", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in to wipe it" })
-						: needsPin ? t("unlockYourKeepKey", { ns: "nav" })
-						: needsPassphrase ? t("passphraseRequired", { ns: "nav" })
-						: isConnecting ? t("keepkeyDetectedConnecting", { ns: "nav" })
-						: isError ? "" // the DeviceErrorDialog below carries the reason
-						: t("searchingForKeepKey", { ns: "nav" })
-					}
-					hintText={isError ? undefined
-						// The device has no reject button on this screen: unplugging is the way out.
-						: needsPin && deviceState.wipePending === "confirm" ? t("unplugToCancelWipe", { ns: "nav", defaultValue: "Changed your mind? Unplug your KeepKey to cancel." })
-						: undefined}
-					variant={linuxUdevBlocked ? "error" : needsPin || needsPassphrase || isConnecting ? "connecting" : isError ? "error" : "searching"}
-					childrenReady={linuxUdevBlocked || needsPin || needsPassphrase || isError ? true : gridReady}
-					onLogoClick={linuxUdevBlocked || needsPin || needsPassphrase ? undefined : () => { rpcRequest("retryConnect").catch(() => {}) }}
-					isBitcoinOnly={splashBitcoinOnly}
-				>
-					{linuxUdevBlocked ? (
-						<LinuxUdevWarning />
-					) : (
-						/* Unified device grid — registered devices + emulator wallets */
-						<>
-							{(needsPin || needsPassphrase) && !deviceState.wipePending && showUnlockButton && <Box textAlign="center" mb="4">
-								<Button size="sm" bg="kk.gold" color="black" loading={unlocking} loadingText={uiText("Unlocking…")} onClick={handleRequestUnlock}>{t("pin.unlock", { ns: "device" })}</Button>
-								{unlockError && <Text fontSize="xs" color="kk.error" mt="2">{unlockError}</Text>}
-							</Box>}
-							{isError && <DeviceErrorDialog
-								title={t(DEVICE_ERROR_COPY[errorKind].status, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].status })}
-								hint={t(DEVICE_ERROR_COPY[errorKind].hint, { ns: "nav", defaultValue: DEVICE_ERROR_DEFAULTS[errorKind].hint })}
-								code={deviceState.error} onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} />}
-							<DeviceGrid
-								onOpenVault={handleOpenVault}
-								onViewPortfolio={(id, label) => { setWatchOnlyDeviceId(id); setWatchOnlyLabel(label); setWatchOnlyMode(true) }}
-								onReady={() => setGridReady(true)}
-								emulatorEnabled={emulatorEnabled}
-								bitcoinOnly={splashBitcoinOnly}
-							/>
-							{/* Windows: a connected KeepKey can be invisible to the app if WinUSB
-							    didn't bind. Offer a read-only diagnostic when nothing is detected. */}
-							{IS_WINDOWS && deviceState.state === "disconnected" && <WindowsUsbTroubleshooter />}
-						</>
-					)}
-				</SplashScreen>
+				<ConnectHome>
+					{/* Unified device grid — registered devices + emulator wallets */}
+					<DeviceGrid
+						onOpenVault={handleOpenVault}
+						onViewPortfolio={(id, label) => { setWatchOnlyDeviceId(id); setWatchOnlyLabel(label); setWatchOnlyMode(true) }}
+						emulatorEnabled={emulatorEnabled}
+						bitcoinOnly={splashBitcoinOnly}
+					/>
+				</ConnectHome>
+				{!unlockPrompt && (flowOpen
+					? <ConnectFlow view={flowView} title={copy[flowView].title} lede={copy[flowView].lede} errorCode={deviceState.error}
+						bitcoinOnly={splashBitcoinOnly || (flowView === "bootloader" && !!deviceState.installedBitcoinOnly)}
+						onClose={() => setFlowClosedFor(flowView)} onRetry={retry} onUnlock={handleRequestUnlock}
+						unlocking={unlocking} unlockError={unlockError} showUnlockButton={showUnlockButton}
+						// Windows: a connected KeepKey can be invisible to the app if WinUSB
+						// didn't bind. Offer a read-only diagnostic when nothing is detected.
+						troubleshooter={IS_WINDOWS && deviceState.state === "disconnected" ? <WindowsUsbTroubleshooter /> : undefined} />
+					: <ConnectDock view={flowView} onOpen={() => setFlowClosedFor(null)} />)}
 			</>
 		)
 	}
@@ -1361,7 +1333,7 @@ function App() {
 					onWatchWallet={(id, lbl) => { setWatchOnlyDeviceId(id); setWatchOnlyLabel(lbl); setWatchOnlyMode(true) }}
 					onReturnToConnected={() => { /* already on connected wallet */ }}
 				/>
-				<Flex flex="1" direction="column" overflow="auto" pt={showBanner ? NAV_CONTENT_OFFSET_WITH_BANNER : NAV_CONTENT_OFFSET} pb={bottomBar ? "38px" : "4"} transition="padding-top 0.2s">
+				<Flex flex="1" direction="column" overflow="auto" pt={showBanner ? NAV_CONTENT_OFFSET_WITH_BANNER : NAV_CONTENT_OFFSET} pb={bottomBar ? "94px" : "72px"} transition="padding-top 0.2s">
 				{/* TopNav offset plus banner height when visible. */}
 					{/* Kept mounted while another tab is open: a remount re-ran the mount
 					    fetch, so coming back from Address Book refreshed balances every

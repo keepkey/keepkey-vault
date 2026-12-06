@@ -169,6 +169,8 @@ export function DogeEasterEgg() {
 					src={dogeImg}
 					alt={uiText("doge")}
 					w={{ base: "120px", md: "150px" }}
+					// Short windows: smaller, so it covers less of the page while it's up.
+					css={{ "@media (max-height: 600px)": { width: "80px" } }}
 					h="auto"
 					draggable={false}
 					userSelect="none"

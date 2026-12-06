@@ -222,16 +222,28 @@ function OrbitalView({
 
 	const [hover, setHover] = useState<string | null>(null)
 	const [size, setSize] = useState(540)
+	const boxRef = useRef<HTMLDivElement>(null)
 
-	useEffect(() => {
+	// Size from the hero slot this renders in, not the window: the sidebar is
+	// 260/320px and banners/status bars move the slot, so window maths clipped
+	// the orbit on short windows. Satellites reach ~0.36 × size from the centre;
+	// the square's empty corners may overflow the slot's height (it clips) but
+	// never its width (mx="auto" would push the orbit off-centre).
+	useLayoutEffect(() => {
+		const slot = boxRef.current?.parentElement
+		if (!slot) return
 		const compute = () => {
-			const w = window.innerWidth - 420 // minus sidebar
-			const h = window.innerHeight - 220 // minus topnav + utility row
-			setSize(Math.max(320, Math.min(640, w, h)))
+			const cs = getComputedStyle(slot)
+			const px = (v: string) => parseFloat(v) || 0
+			const w = slot.clientWidth - px(cs.paddingLeft) - px(cs.paddingRight)
+			const h = slot.clientHeight - px(cs.paddingTop) - px(cs.paddingBottom) - 16 // my="2"
+			setSize(Math.max(0, Math.floor(Math.min(640, w, h / 0.8))))
 		}
 		compute()
-		window.addEventListener('resize', compute)
-		return () => window.removeEventListener('resize', compute)
+		if (typeof ResizeObserver === 'undefined') return
+		const ro = new ResizeObserver(compute)
+		ro.observe(slot)
+		return () => ro.disconnect()
 	}, [])
 
 	const cx = size / 2
@@ -245,7 +257,7 @@ function OrbitalView({
 		.slice(0, 8)
 
 	return (
-		<Box position="relative" w={`${size}px`} h={`${size}px`} mx="auto" my="2">
+		<Box ref={boxRef} position="relative" w={`${size}px`} h={`${size}px`} mx="auto" my="2" flexShrink={0}>
 			<svg width={size} height={size} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
 				<circle
 					cx={cx}
@@ -2298,7 +2310,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					alignSelf="stretch"
 					position="sticky"
 					top="2"
-					maxH="calc(100vh - 110px)"
+					// Nav + page padding + bottom status bar, plus the update banner when shown.
+					maxH="calc(100vh - 110px - var(--kk-update-banner-h, 0px))"
 					overflowY="auto"
 					pr="1"
 					style={{ colorScheme: "dark" }}
@@ -3097,7 +3110,11 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 				    heatmap, which fills its parent, keeps a fixed clipped slot. */}
 				<Flex
 					h={drilledChainId ? (viewMode === 'heatmap' ? "380px" : "auto") : "62vh"}
-					minH={drilledChainId && viewMode !== 'heatmap' && viewMode !== 'orbital' ? "380px" : undefined}
+					minH={drilledChainId
+						? (viewMode !== 'heatmap' && viewMode !== 'orbital' ? "380px" : undefined)
+						// Short windows: 62vh left the orbit/donut ~220px and clipped them;
+						// the page scrolls instead (300px chart + pt).
+						: (viewMode !== 'heatmap' ? "324px" : undefined)}
 					align="center"
 					justify="center"
 					w="100%"

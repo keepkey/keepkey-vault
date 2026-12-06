@@ -15,6 +15,7 @@ ${RULE_CONTENT}
 EOF
 sudo udevadm control --reload-rules && sudo udevadm trigger`
 
+/** The one-time udev fix: install the rule for the user, or show the manual steps. */
 export function LinuxUdevWarning() {
   const uiText = useUiTranslation()
 
@@ -39,30 +40,10 @@ export function LinuxUdevWarning() {
 		}
 	}
 
+	// Lives in the connect flow, which already says what is wrong: this is the fix.
 	return (
-		<Box
-			position="absolute"
-			top="50%"
-			left="50%"
-			transform="translate(-50%, -50%)"
-			mt="60px"
-			bg="linear-gradient(180deg, var(--ink-2), var(--ink-1))"
-			border="1px solid var(--line-2)"
-			borderRadius="var(--r-lg)"
-			px={8}
-			py={7}
-			maxW="540px"
-			w="90%"
-			boxShadow="var(--shadow-2)"
-		>
 			<VStack gap={4} align="stretch">
-				<Flex align="center" gap={2}>
-					<Box w="6px" h="6px" borderRadius="full" bg="var(--gold)" />
-					<Text fontSize="lg" fontWeight="600" color="var(--text-0)" letterSpacing="-0.01em">{uiText("KeepKey detected, but Linux is blocking access")}</Text>
-				</Flex>
-
-				<Text fontSize="14px" color="var(--text-1)" lineHeight="1.55">{uiText("Your KeepKey is plugged in, but this user account doesn't have permission to talk to it. Linux requires a one-time udev rule to grant USB access to the device.")}</Text>
-				<DocsLink href={DOCS_LINKS.linuxTips} alignSelf="flex-start" mt={-2} />
+				<DocsLink href={DOCS_LINKS.linuxTips} alignSelf="flex-start" />
 
 				{phase === "success" ? (
 					<Box
@@ -154,6 +135,5 @@ export function LinuxUdevWarning() {
 					className="electrobun-webkit-app-region-no-drag"
 				>{uiText("Need help? support.keepkey.com")}</Link>
 			</VStack>
-		</Box>
 	)
 }
