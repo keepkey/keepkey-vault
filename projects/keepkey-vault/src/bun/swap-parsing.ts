@@ -548,7 +548,14 @@ function parseSingleQuote(
     .flatMap((step: any) => Array.isArray(step.items) ? step.items : [])
     .map((item: any) => item?.data)
     .filter((data: any) => Array.isArray(data?.instructions)) : []
-  const relayOrder = /^relay$/i.test(String(integration ?? '')) ? {
+  const isRelayOrder = /^relay$/i.test(String(integration ?? ''))
+  // Desktop binds only an EVM or a Solana deposit to Relay's order. From any
+  // other source (Bitcoin, TRON, …) nothing would compare the signed deposit's
+  // address and amount with the order, so the route is refused (Audit v10 V10-2).
+  if (isRelayOrder && !/^(eip155|solana):/.test(params.fromCaip)) {
+    throw new Error(`Desktop cannot check a Relay deposit from ${params.fromCaip.split(':')[0]} against Relay's order, so this route is refused. Choose another route or source asset.`)
+  }
+  const relayOrder = isRelayOrder ? {
     requestId: typeof raw.requestId === 'string' ? raw.requestId : typeof quote.relayRequestId === 'string' ? quote.relayRequestId : undefined,
     recipient: typeof raw.details?.recipient === 'string' ? raw.details.recipient : undefined,
     // undefined is the legacy shape with no transaction body. A present but
@@ -559,12 +566,11 @@ function parseSingleQuote(
         to: relayDeposits[0].to, data: relayDeposits[0].data,
         value: relayDeposits[0].value, chainId: relayDeposits[0].chainId,
       } : null }
-      : params.fromCaip.startsWith('solana:') ? { solanaDeposit: relaySolanaDeposits.length === 1 ? {
+      : { solanaDeposit: relaySolanaDeposits.length === 1 ? {
         instructions: relaySolanaDeposits[0].instructions,
         addressLookupTableAddresses: Array.isArray(relaySolanaDeposits[0].addressLookupTableAddresses)
           ? relaySolanaDeposits[0].addressLookupTableAddresses : [],
-      } : null }
-      : {}),
+      } : null }),
   } : undefined
 
   const nearIntentsTracking = swapper === 'NEAR Intents' ? {
