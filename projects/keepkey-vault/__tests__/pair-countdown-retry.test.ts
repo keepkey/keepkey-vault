@@ -74,9 +74,8 @@ describe('PIN window during the countdown', () => {
   })
   test('only the retrying claimed screen says to stay plugged in; error screens keep the replug copy', async () => {
     const app = await read('../src/mainview/App.tsx')
-    const claimed = app.slice(app.indexOf('if (phase === "claimed") {'), app.indexOf('if (phase === "leave-bootloader")'))
-    expect(claimed).toContain('const countingDown = isPairTimeout(deviceState.error)')
-    expect(claimed).toContain('const copy = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[kind]')
+    expect(app).toContain('const countingDown = flowView === "claimed" && isPairTimeout(deviceState.error)')
+    expect(app).toContain('const errorKeys = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[errorKind]')
     expect(app).toContain('"not-responding": { status: "deviceErrorNotResponding", hint: "deviceErrorNotRespondingHint" }')
     const nav = JSON.parse(await read('../src/mainview/i18n/locales/en/nav.json'))
     expect(nav.deviceErrorNotAnsweringHint).toMatch(/leave it plugged in/)

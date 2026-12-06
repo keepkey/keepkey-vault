@@ -8,4 +8,6 @@ export const Z = {
    *  so PIN/passphrase prompts always trump asset selection. */
   assetPicker: 1700,
   overlay: 2000,
+  /** Borderless Windows edges must remain reachable over device prompts. */
+  windowResize: 2100,
 } as const

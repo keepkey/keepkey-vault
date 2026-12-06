@@ -1189,7 +1189,7 @@ function App() {
 	// wallets; the dock brings it back. PIN and passphrase replace it while open.
 	if (flowView) {
 		const errorKind = usbConnectionErrorKind(deviceState.error)
-		const countingDown = isPairTimeout(deviceState.error)
+		const countingDown = flowView === "claimed" && isPairTimeout(deviceState.error)
 		const errorKeys = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[errorKind]
 		const errorDefaults = countingDown ? NOT_ANSWERING_DEFAULTS : DEVICE_ERROR_DEFAULTS[errorKind]
 		const errorCopy = {
@@ -1236,14 +1236,14 @@ function App() {
 					/>
 				</ConnectHome>
 				{!unlockPrompt && (flowOpen
-					? <ConnectFlow view={flowView} title={copy[flowView].title} lede={copy[flowView].lede} errorCode={deviceState.error}
+					? <ConnectFlow view={flowView} title={copy[flowView].title} lede={copy[flowView].lede} errorCode={deviceState.error} errorStatus={errorCopy.title}
 						bitcoinOnly={splashBitcoinOnly || (flowView === "bootloader" && !!deviceState.installedBitcoinOnly)}
 						onClose={() => setFlowClosedFor(flowView)} onRetry={retry} onUnlock={handleRequestUnlock}
 						unlocking={unlockBusy} unlockError={unlockError} showUnlockButton={showUnlockButton}
 						// Windows: a connected KeepKey can be invisible to the app if WinUSB
 						// didn't bind. Offer a read-only diagnostic when nothing is detected.
 						troubleshooter={IS_WINDOWS && deviceState.state === "disconnected" ? <WindowsUsbTroubleshooter /> : undefined} />
-					: <ConnectDock view={flowView} onOpen={() => setFlowClosedFor(null)} />)}
+					: <ConnectDock view={flowView} errorStatus={errorCopy.title} onOpen={() => setFlowClosedFor(null)} />)}
 			</>
 		)
 	}

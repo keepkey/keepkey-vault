@@ -12,7 +12,9 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useUiTranslation } from "../../i18n/ui"
 import { NAV_HEIGHT } from "../../layout"
 import { Z } from "../../lib/z-index"
-import { IS_MAC } from "../../lib/platform"
+import { IS_MAC, IS_WINDOWS } from "../../lib/platform"
+import { useWindowDrag } from "../../hooks/useWindowDrag"
+import { rpcRequest } from "../../lib/rpc"
 import { PreflightStyles, usePreflightShort } from "../preflight/PreflightConsole"
 import { SpinningDevice } from "../v3"
 import { CONNECT_STEPS, stepStates, type ConnectStep } from "../../../shared/connect-flow"
@@ -130,6 +132,7 @@ export interface FlowFrameProps {
 
 export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel, unplugged, status, track, children, foot, onClose, closeLabel, zIndex = Z.dialog, testId }: FlowFrameProps) {
 	const uiText = useUiTranslation()
+	const windowDrag = useWindowDrag()
 	const short = usePreflightShort()
 	const tiny = useMedia("(max-height: 540px), (max-width: 760px)")
 	const stepLabel: Record<ConnectStep, string> = {
@@ -159,6 +162,8 @@ export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel
 		<>
 		{/* Covers the top bar so the app behind stays out of reach, but the window can still be dragged by it. */}
 		<div className={IS_MAC ? "electrobun-webkit-app-region-drag" : undefined} aria-hidden="true"
+			onMouseDown={windowDrag?.onMouseDown}
+			onDoubleClick={IS_WINDOWS ? () => { void rpcRequest("windowMaximize").catch(() => {}) } : undefined}
 			style={{ position: "fixed", top: 0, left: 0, right: 0, height: NAV_HEIGHT, zIndex }} />
 		<div className="kk-flow-overlay" style={{ zIndex }} data-flow={testId}>
 			<PreflightStyles />

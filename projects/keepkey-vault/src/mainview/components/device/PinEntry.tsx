@@ -51,9 +51,9 @@ const PIN_CSS = `
 .kk-pin-side { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .kk-pin-field { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid rgba(255,255,255,.14); padding: 4px 0 6px; }
 .kk-pin-field[data-error] { border-bottom-color: var(--rose); }
-.kk-pin-dots { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 26px; letter-spacing: 8px; color: var(--gold); line-height: 1.2; overflow: hidden; white-space: nowrap; }
+.kk-pin-dots { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; font-family: var(--font-mono); font-size: 20px; color: var(--gold); line-height: 1.2; text-align: center; }
 .kk-pin-field[data-error] .kk-pin-dots { color: var(--rose); }
-.kk-pin-dots > span { display: inline-block; }
+.kk-pin-dots > span { display: block; width: 6px; height: 6px; margin: 9px auto; border-radius: 50%; background: currentColor; font-size: 0; }
 .kk-pin-back { flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--text-1); cursor: pointer; display: grid; place-items: center; }
 .kk-pin-back:hover:not(:disabled) { color: var(--text-0); background: rgba(255,255,255,.06); }
 .kk-pin-back:disabled { opacity: .35; cursor: default; }
@@ -226,14 +226,14 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 	)
 
 	const foot = confirmStop && !deviceAsking && !showingWipe ? (
-  <div data-testid="pin-stop-confirm">
-   <p className="kk-pf-note">{t("pin.stopWhileWaiting")}</p>
-   <div className="kk-pf-actions">
-    <button type="button" className="kk-pf-cancel" onClick={onCancel}>{t("pin.stopAnyway")}</button>
-    <button type="button" className="kk-pf-go" onClick={() => setConfirmStop(false)}>{t("pin.keepWaiting")}</button>
-   </div>
-  </div>
- ) : showingWipe ? (
+		<div data-testid="pin-stop-confirm">
+			<p className="kk-pf-note">{t("pin.stopWhileWaiting")}</p>
+			<div className="kk-pf-actions">
+				<button type="button" className="kk-pf-cancel" onClick={onCancel}>{t("pin.stopAnyway")}</button>
+				<button type="button" className="kk-pf-go" onClick={() => setConfirmStop(false)}>{t("pin.keepWaiting")}</button>
+			</div>
+		</div>
+	) : showingWipe ? (
 		<div className="kk-pf-actions">
 			<button type="button" className="kk-pf-cancel" disabled={wiping}
 				onClick={async () => {
