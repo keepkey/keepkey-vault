@@ -21,6 +21,7 @@ export const TX_BUILD_CAIPS = {
   'bip122:12a765e31ffd4059bada1e25190f6e98/slip44:2': 'litecoin',
   'bip122:00000000001a91e3dace36e2be3bf030/slip44:3': 'dogecoin',
   'bip122:000007d91d1254d60e2dd1ae58038307/slip44:5': 'dash',
+  'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133': 'zcash',
   'cosmos:cosmoshub-4/slip44:118': 'cosmos',
   'cosmos:osmosis-1/slip44:118': 'osmosis',
   'cosmos:thorchain-mainnet-v1/slip44:931': 'thorchain',
@@ -161,7 +162,13 @@ export function toTxBuildResponse(
     }
     return {
       signRoute: '/utxo/sign-transaction',
-      signBody: { coin: u.coin, inputs: u.inputs, outputs: u.outputs, version: u.version, locktime: u.locktime },
+      signBody: {
+        coin: u.coin, inputs: u.inputs, outputs: u.outputs, version: u.version, locktime: u.locktime,
+        // Zcash: the Nu7 transparent plan fields the sign route hands to Desktop's validated signer.
+        ...(u.zcashTransparent ? {
+          zcashTransparent: true, expiry: u.expiry, versionGroupId: u.versionGroupId, branchId: u.branchId,
+        } : {}),
+      },
       summary: {
         to: spends[0].address, amount: display(spends[0].amount), ...base,
         ...(account ? { scriptType: account.scriptType, accountIndex: account.path[2] - 0x80000000 } : {}),
