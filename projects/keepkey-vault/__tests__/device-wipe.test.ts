@@ -437,6 +437,13 @@ describe('wiring', () => {
     expect(pad).toContain('if (pin.length > 0 && deviceAsking)')
   })
 
+  test('a wipe put off until the replug shows the replug hint, never "Wipe failed" with the English deferral text (KEEPKEY-197, hardware 2026-12-07)', () => {
+    const pad = readFileSync(path.join(import.meta.dir, '../src/mainview/components/device/PinEntry.tsx'), 'utf8')
+    expect(pad).toContain('useEffect(() => { setWipeError(null) }, [wipeDeferred])')
+    expect(pad).toContain('{wipeDeferred && <span')
+    expect(pad).toContain('{wipeError && !wipeDeferred && <span')
+  })
+
   test('REST and UI wipes both go through the engine, never straight to wallet.wipe()', () => {
     const route = rest.slice(rest.indexOf("'/system/wipe-device'"), rest.indexOf("'/system/clear-session'"))
     expect(route).toContain('engine.wipeDevice()')

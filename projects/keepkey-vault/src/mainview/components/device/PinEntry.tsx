@@ -96,6 +96,10 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 	const [confirmStop, setConfirmStop] = useState(false)
 	const showingWipe = showWipeConfirm || wipeDeferred
 	useEffect(() => { if (deviceAsking) setConfirmStop(false) }, [deviceAsking])
+	// A wipe put off until the replug is not a failure: the translated replug hint
+	// says what to do. Dropping the error whenever the deferral starts or ends keeps
+	// Desktop's English deferral text from showing as "Wipe failed" (KEEPKEY-197).
+	useEffect(() => { setWipeError(null) }, [wipeDeferred])
 
 	// Show error banner when failed prop becomes true
 	useEffect(() => {
@@ -176,8 +180,8 @@ export function PinEntry({ type = "current", failed, errorDetail, requestSeq, on
 				<span style={{ fontWeight: 500 }}>{t("pin.wipeAcknowledge")}</span>
 			</label>
 			{wiping && <span style={{ color: "var(--gold)", fontSize: 12 }}>{t("pin.wipeConfirmOnDevice")}</span>}
-			{wipeDeferred && !wipeError && <span style={{ color: "var(--gold)", fontSize: 12 }}>{t("replugToWipe", { ns: "nav" })}</span>}
-			{wipeError && <span style={{ color: "var(--rose)", fontSize: 12 }}>{t("pin.wipeFailed", { error: wipeError })}</span>}
+			{wipeDeferred && <span style={{ color: "var(--gold)", fontSize: 12 }}>{t("replugToWipe", { ns: "nav" })}</span>}
+			{wipeError && !wipeDeferred && <span style={{ color: "var(--rose)", fontSize: 12 }}>{t("pin.wipeFailed", { error: wipeError })}</span>}
 		</div>
 	)
 

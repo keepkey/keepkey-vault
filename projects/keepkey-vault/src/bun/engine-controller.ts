@@ -778,14 +778,20 @@ export class EngineController extends EventEmitter {
     // intentional device operation may ask for a PIN/passphrase. A deferred
     // wipe remains explicit intent and must run on its requested replug.
     const connection = this.wallet
+    // ponytail: diagnostics for KEEPKEY-197 (Windows never wipes after the replug); drop once the cause is fixed.
+    if (this.wipeOnReconnect) console.log(`[Engine] Deferred wipe check: state=${state} wipeInProgress=${this.wipeInProgress} newConnection=${connection !== this.wipeDeferredWallet} unlockPending=${!!this.unlockRequest} sameDevice=${this.wipeOnReconnect === this.cachedFeatures?.deviceId}`)
     if (state === 'needs_pin' && !this.wipeInProgress && this.wipeOnReconnect && connection !== this.wipeDeferredWallet && !this.unlockRequest) {
       const sameDevice = this.wipeOnReconnect === this.cachedFeatures?.deviceId
       if (!sameDevice) this.cancelDeferredWipe()
       else setTimeout(() => {
-        if (this.wallet !== connection || !this.wipeOnReconnect || this.wipeInProgress || this.lastState !== 'needs_pin') return
+        if (this.wallet !== connection || !this.wipeOnReconnect || this.wipeInProgress || this.lastState !== 'needs_pin') {
+          console.log(`[Engine] Deferred wipe skipped: sameConnection=${this.wallet === connection} pending=${!!this.wipeOnReconnect} wipeInProgress=${this.wipeInProgress} state=${this.lastState}`)
+          return
+        }
         if (this.wipeOnReconnect !== this.cachedFeatures?.deviceId) return
         this.wipeOnReconnect = null
         this.wipeDeferredWallet = null
+        console.log('[Engine] Deferred wipe: sending WipeDevice after the replug')
         const wipe = this.wipeDevice()
         this.emit('state-change', this.getDeviceState())
         void wipe.catch(err => console.warn('[Engine] Wipe after replug failed:', err?.message))
@@ -2679,6 +2685,7 @@ export class EngineController extends EventEmitter {
     if (!locked || this.isEmulator || !deviceId) return false
     this.wipeOnReconnect = deviceId
     this.wipeDeferredWallet = this.wallet
+    console.log(`[Engine] Deferred wipe armed: waiting for ${deviceId} to be replugged (transport=${this.activeTransport})`)
     this.emit('state-change', this.getDeviceState())
     return true
   }
