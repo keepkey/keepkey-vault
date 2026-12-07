@@ -48,8 +48,7 @@ const callbackObject = (object: ts.ObjectLiteralExpression, names: string[]) => 
 
 // Ownership is a source-level boundary as well as a runtime invariant: no
 // startup, PIN/state event, arbitrary RPC or device-read handler can opt in.
-// REST /auth/pair is not an owner: any web page can open that prompt.
-const allowedOwners = new Set(['onSigningRequest', 'requestSigningApproval', 'onPairApprovalRequest'])
+const allowedOwners = new Set(['onSigningRequest', 'requestSigningApproval', 'onPairRequest', 'onPairApprovalRequest'])
 const approvalOwners = collect(source, ts.isCallExpression).flatMap(call => {
   if (!ts.isIdentifier(call.expression) || call.expression.text !== 'acquireWindowFocus') return []
   let owner: ts.Node | undefined = call.parent

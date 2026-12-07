@@ -2386,12 +2386,15 @@ const restCallbacks: RestApiCallbacks = {
 	},
 	// AdvancedMode off over REST ends the Studio provider-key session too.
 	onPolicyApplied: (policy) => { providerKeySession.onPolicy(policy) },
-	// Any web page may POST /auth/pair, so the prompt never takes focus or raises
-	// the window: a keystroke meant for another app must never land on it.
+	// The window comes to the front so a pairing prompt is never missed (owner
+	// 12-06). That is safe because the prompt focuses nothing and Enter does not
+	// connect (H12): only a press on Connect does.
 	onPairRequest: (info) => {
 		try { rpc.send['pair-request'](info) } catch { /* webview not ready */ }
+		acquireWindowFocus()
 	},
 	onPairDismissed: () => {
+		releaseWindowFocus()
 		try { rpc.send['pair-dismissed']({}) } catch { /* webview not ready */ }
 	},
 	getVersion: () => appVersionCache,
