@@ -2336,35 +2336,12 @@ export class EngineController extends EventEmitter {
     this.verifyInProgress = true
     this.pinRequestCount = 0
 
-    // Firmware 7.14.2 aborts a dry run once the STORED auto-lock delay passes
-    // (typed letters do not reset it), so a short user delay (1-10 min) cuts a
-    // 24-word check off mid-entry. As for recovery: store a long one first (one
-    // button press), best effort, and put the user's own delay back afterwards.
-    let restoreAutoLockMs: number | undefined
-    try {
-      const current = Number((await wallet.getFeatures()).autoLockDelayMs)
-      // Only the short settings (1-10 min) cut a dry run off; the 1 h default is
-      // plenty, so it costs no extra button presses.
-      if (current > 0 && current < DEFAULT_AUTO_LOCK_MS) {
-        await this.confirmDeviceSetup(() => wallet.applySettings({ autoLockDelayMs: RECOVERY_AUTO_LOCK_MS }), 'verifyAutoLock')
-        restoreAutoLockMs = current
-      }
-    } catch (err) {
-      if (isTransportTimeout(err)) { this.verifyInProgress = false; throw err }
-      console.warn('[Engine] Verify auto-lock not applied, verifying anyway:', extractErrorMessage(err))
-    }
-
+    // 7.14.2 aborts a dry run once a short stored auto-lock passes. Raising it
+    // around the dry run left Desktop stuck and restarting the check on a real
+    // KeepKey (1.7.7 Windows test), so the setting is left alone.
     try {
       return await this.dryRunRecovery(opts, 0)
     } finally {
-      // Success, failure or cancel: the user's delay comes back, on the same KeepKey only.
-      if (restoreAutoLockMs !== undefined && this.wallet === wallet) {
-        try {
-          await this.confirmDeviceSetup(() => wallet.applySettings({ autoLockDelayMs: restoreAutoLockMs }), 'verifyAutoLockRestore')
-        } catch (err) {
-          console.warn('[Engine] Could not restore the auto-lock delay after seed verification:', extractErrorMessage(err))
-        }
-      }
       this.verifyInProgress = false
       this.pinRequestCount = 0
     }

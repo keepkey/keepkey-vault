@@ -137,7 +137,9 @@ const CSS = `
 /* One column: the whole dialog scrolls and the decision row sticks to its bottom. */
 @media (max-width: 760px) {
   .kk-pf.kk-pf-fit { display: flex; flex-direction: column; overflow-y: auto; }
-  .kk-pf-fit > .kk-pf-left.kk-pf-split { display: contents; }
+  /* Both split columns: a sticky foot stays in view only as a direct child of the scroller. */
+  .kk-pf-fit > .kk-pf-left.kk-pf-split, .kk-pf-fit > .kk-pf-right.kk-pf-split { display: contents; }
+  .kk-pf-fit > .kk-pf-right.kk-pf-split::before { display: none; }
   .kk-pf-fit .kk-pf-split > .kk-pf-body { flex: none; overflow: visible; }
   .kk-pf-fit > .kk-pf-right, .kk-pf-fit > .kk-pf-left { flex: none; overflow: visible; }
   .kk-pf-fit .kk-pf-split > .kk-pf-foot { order: 1; position: sticky; bottom: 0; z-index: 1; background: var(--ink-0); }
