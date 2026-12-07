@@ -163,6 +163,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init required submodules
+        run: git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+
       - name: Download Electrobun devkit
         uses: actions/download-artifact@v4
         with:
@@ -176,9 +179,6 @@ jobs:
           mkdir -p "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
           tar xzf "$RUNNER_TEMP/electrobun-devkit/electrobun-devkit-${{ matrix.devkit }}.tar.gz" -C "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
           node scripts/verify-electrobun-devkit.mjs "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
-
-      - name: Init required submodules
-        run: git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol
 
       - uses: oven-sh/setup-bun@v2
         with:
