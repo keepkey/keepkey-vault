@@ -13,11 +13,24 @@ beforeAll(async () => {
   results = JSON.parse(out.trim().split('\n').at(-1)!)
 }, 25_000)
 
-test.each(['locked', 'unlocked', 'no-device', 'no-approval-callback', 'forged-modern-plan', 'case-variation', 'incomplete-zcash'])('%s REST Zcash signing rejects before approval or device admission', name => {
+test.each(['locked', 'unlocked', 'no-device', 'no-approval-callback', 'case-variation', 'incomplete-zcash'])('%s legacy REST Zcash signing rejects before approval or device admission', name => {
   expect(results[name].status).toBe(501)
-  expect(results[name].data.error).toContain('Desktop')
-  expect(results[name].data.error).toContain('7.17 alpha emulator')
+  expect(results[name].data.error).toContain('Nu7 transparent plan')
   expect(results[name].counts).toEqual({ acquisitions: 0, unlocks: 0, approvals: 0, reads: 0, signs: 0, releases: 0 })
+})
+
+test('a malformed Nu7 plan with forged trust flags is refused before approval or device admission', () => {
+  expect(results['forged-modern-plan'].status).toBe(400)
+  expect(results['forged-modern-plan'].data.error).toContain('Zcash Nu7')
+  expect(results['forged-modern-plan'].counts).toEqual({ acquisitions: 0, unlocks: 0, approvals: 0, reads: 0, signs: 0, releases: 0 })
+})
+
+test('a valid Nu7 plan reaches approval and the validated signer, which keeps its own firmware authorization', () => {
+  const result = results['nu7-plan']
+  expect(result.counts.approvals).toBe(1)
+  expect(result.counts.signs).toBe(0) // generic btcSignTx is never used for Zcash
+  expect(result.status).not.toBe(200)
+  expect(JSON.stringify(result.data)).toContain('firmware 7.17')
 })
 
 test('authentication still precedes the Zcash capability response', () => {
