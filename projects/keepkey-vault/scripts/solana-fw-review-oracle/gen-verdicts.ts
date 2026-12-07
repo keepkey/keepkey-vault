@@ -32,6 +32,7 @@ const STAKE = pk('Stake11111111111111111111111111111111111111')
 const COMPUTE_BUDGET = pk('ComputeBudget111111111111111111111111111111')
 const MEMO = pk('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
 const CLOCK = pk('SysvarC1ock11111111111111111111111111111111')
+const RENT = pk('SysvarRent111111111111111111111111111111111')
 const RECENT_BLOCKHASHES = pk('SysvarRecentB1ockHashes11111111111111111111')
 const key = (byte: number) => Buffer.alloc(32, byte)
 const SIGNER = key(0x11)
@@ -199,6 +200,36 @@ const cases: { name: string; rawTx: string }[] = [
   {
     name: 'v0 transfer with an unused lookup table',
     rawTx: tx([transfer(RECIPIENT)], { v0: true, alts: [{ key: key(0x42), writable: [], readonly: [5] }] }),
+  },
+  {
+    name: 'Token-2022 transferChecked with a transfer-hook account',
+    rawTx: tx([{ ...transferChecked(TOKEN_2022), accounts: [key(0x24), key(0x23), key(0x21), SIGNER, key(0x26)] }]),
+  },
+  {
+    name: 'Token-2022 MintTo',
+    rawTx: tx([{ program: TOKEN_2022, accounts: [key(0x23), key(0x24), SIGNER], data: Buffer.concat([Buffer.from([7]), u64(1_000n)]) }]),
+  },
+  {
+    name: 'stake Initialize',
+    rawTx: tx([{ program: STAKE, accounts: [key(0x31), RENT], data: Buffer.concat([u32(0), Buffer.alloc(112, 1)]) }]),
+  },
+  {
+    name: 'stake Initialize without the rent sysvar',
+    rawTx: tx([{ program: STAKE, accounts: [key(0x31), CLOCK], data: Buffer.concat([u32(0), Buffer.alloc(112, 1)]) }]),
+  },
+  {
+    name: 'stake InitializeChecked',
+    rawTx: tx([{ program: STAKE, accounts: [key(0x31), RENT, key(0x32), SIGNER], data: u32(9) }]),
+  },
+  {
+    name: 'stake InitializeChecked, withdrawer not a signer',
+    rawTx: tx([{ program: STAKE, accounts: [key(0x31), RENT, SIGNER, key(0x32)], data: u32(9) }]),
+  },
+  { name: 'thirteen SOL transfers', rawTx: tx(Array.from({ length: 13 }, () => transfer(RECIPIENT))) },
+  { name: 'twenty-five SOL transfers', rawTx: tx(Array.from({ length: 25 }, () => transfer(RECIPIENT))) },
+  {
+    name: 'SOL transfer with 65 static accounts',
+    rawTx: tx([{ ...transfer(RECIPIENT), accounts: [SIGNER, RECIPIENT, ...Array.from({ length: 62 }, (_, i) => key(0x80 + i))] }]),
   },
   { name: 'Relay depositNative, v0 without lookup tables (mainnet)', rawTx: relayNoAlt.rawTxBase64 },
   { name: 'Relay depositNative, v0 with one lookup table (mainnet)', rawTx: relayAlt.rawTxBase64 },

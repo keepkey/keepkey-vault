@@ -20,6 +20,7 @@ const COMPUTE_BUDGET_PROGRAM = 'ComputeBudget111111111111111111111111111111'
 const MEMO_V2_PROGRAM = 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'
 const STAKE_PROGRAM = 'Stake11111111111111111111111111111111111111'
 const VOTE_PROGRAM = 'Vote111111111111111111111111111111111111111'
+const RENT_SYSVAR = 'SysvarRent111111111111111111111111111111111'
 
 /**
  * This is deliberately an allowlist, not "anything the host registry knows".
@@ -179,10 +180,11 @@ function predictFirmwareReview(
   const external = message.instructions.some(
     (ix) => ix.programIdIndex >= count || ix.accountIndices.some((i) => i >= count),
   )
-  // More than SOL_MAX_ACCOUNTS (32) static keys: too many to review, so every
-  // release treats it as OPAQUE (AdvancedMode). Only more than 32 signers is
-  // MALFORMED: they cannot fit a Solana packet (solana.c oversized key list).
-  if (count > 32) return message.header.numRequiredSignatures > 32 ? 'malformed' : 'opaque'
+  // More than SOL_MAX_ACCOUNTS (32; 64 from 7.17) static keys: too many to
+  // review, so every release treats it as OPAQUE (AdvancedMode). Only more than
+  // 32 signers is MALFORMED: they cannot fit a Solana packet (solana.c oversized
+  // key list).
+  if (count > (at('7.17.0') ? 64 : 32)) return message.header.numRequiredSignatures > 32 ? 'malformed' : 'opaque'
   if (message.version === 'legacy') {
     if (external) return 'malformed'
   } else if (!at('7.15.0')) {
@@ -193,16 +195,17 @@ function predictFirmwareReview(
     // Lookup-table accounts are chain state the device cannot resolve.
     return 'opaque'
   }
-  // The released 7.16.0 reviews up to twelve instructions, older builds eight.
-  const maxInstructions = at('7.16.0') ? 12 : 8
+  // 7.17 reviews up to 24 instructions, 7.16.0 twelve, older builds eight.
+  const maxInstructions = at('7.17.0') ? 24 : at('7.16.0') ? 12 : 8
   if (message.instructions.length === 0 || message.instructions.length > maxInstructions) return 'opaque'
-  return message.instructions.some((ix) => firmwareForcesOpaque(keys, ix, at)) ? 'opaque' : undefined
+  return message.instructions.some((ix) => firmwareForcesOpaque(keys, ix, at, message.header.numRequiredSignatures)) ? 'opaque' : undefined
 }
 
 function firmwareForcesOpaque(
   keys: string[],
   ix: SolanaInstruction,
   at: (version: string) => boolean,
+  signers: number,
 ): boolean {
   const program = keys[ix.programIdIndex]
   const data = Buffer.from(ix.data)
@@ -219,8 +222,16 @@ function firmwareForcesOpaque(
     return strict && (
       ix.accountIndices.length < 6
       || keys[ix.accountIndices[4]] !== SYSTEM_PROGRAM
-      || keys[ix.accountIndices[5]] !== TOKEN_PROGRAM
+      || (keys[ix.accountIndices[5]] !== TOKEN_PROGRAM
+        && !(at('7.17.0') && keys[ix.accountIndices[5]] === TOKEN_2022_PROGRAM))
     )
+  }
+  // 7.17 adds stake Initialize (0) and InitializeChecked (9).
+  if (at('7.17.0') && program === STAKE_PROGRAM && data.length >= 4 && [0, 9].includes(data.readUInt32LE(0))) {
+    if (keys[ix.accountIndices[1]] !== RENT_SYSVAR) return true
+    return data.readUInt32LE(0) === 0
+      ? data.length !== 116
+      : data.length !== 4 || ix.accountIndices.length < 4 || ix.accountIndices[3] >= signers
   }
   const layouts = FIRMWARE_LAYOUTS[program]
   if (!layouts) return true
@@ -237,11 +248,15 @@ function firmwareForcesOpaque(
   }
   if (program !== TOKEN_PROGRAM && program !== TOKEN_2022_PROGRAM) return false
   // From 7.14.2 every build refuses to clear-sign unchecked Transfer and
-  // Approve (no mint), SetAuthority, and Token-2022 TransferChecked (hooks).
-  if (at('7.14.2') && ([3, 4, 6].includes(op) || (program === TOKEN_2022_PROGRAM && op === 12))) {
+  // Approve (no mint) and SetAuthority. Token-2022 TransferChecked can run
+  // transfer hooks: 7.17 reviews it only with no accounts beyond the four.
+  const token2022 = program === TOKEN_2022_PROGRAM
+  if (at('7.14.2') && ([3, 4, 6].includes(op)
+    || (token2022 && op === 12 && (!at('7.17.0') || ix.accountIndices.length > 4)))) {
     return true
   }
-  return strict && (program === TOKEN_2022_PROGRAM || [7, 8, 14, 15].includes(op))
+  // Before 7.17, strict builds refuse every Token-2022 instruction.
+  return strict && ((token2022 && !at('7.17.0')) || [7, 8, 14, 15].includes(op))
 }
 
 /**
@@ -269,7 +284,7 @@ export function applySolanaSigningGates(
 }
 
 /** The newest release predictFirmwareReview mirrors. */
-const NEWEST_MIRRORED_FW = '7.16.0'
+const NEWEST_MIRRORED_FW = '7.17.0'
 
 /**
  * When every build of the connected firmware refuses this transaction as
