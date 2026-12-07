@@ -233,7 +233,9 @@
 			},
 			"appConnections": {
 				"title": "App-Verbindungen sind aus",
-				"body": "Drittanbieter-Apps und dApps verbinden sich über die REST-API. Sie ist zu Ihrem Schutz standardmäßig deaktiviert. Aktivieren Sie sie in den Einstellungen nur bei Bedarf."
+				"body": "Die KeepKey-Browsererweiterung, dApps und andere Apps verbinden sich über die REST-API. Sie ist zu Ihrem Schutz standardmäßig aus. Schalten Sie sie hier ein, wenn Sie diese nutzen.",
+				"toggleLabel": "App-Verbindungen einschalten",
+				"settingsHint": "Sie können dies jederzeit unter Einstellungen › App-Verbindungen ein- oder ausschalten."
 			},
 			"hiddenWallets": {
 				"title": "Versteckte Wallets (erweitert)",

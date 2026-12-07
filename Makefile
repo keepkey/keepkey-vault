@@ -584,6 +584,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/activity-fee-usd.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/device-signing-wait.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/lock-controls.test.tsx
+	cd $(PROJECT_DIR) && bun test __tests__/tutorial-app-connections.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/device-state-resync.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/route-map.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/eth-device-screens.test.ts __tests__/preflight-css-classes.test.ts

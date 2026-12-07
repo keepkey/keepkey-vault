@@ -233,7 +233,9 @@
 			},
 			"appConnections": {
 				"title": "Połączenia aplikacji są wyłączone",
-				"body": "Aplikacje zewnętrzne i dAppy łączą się przez REST API. Domyślnie jest wyłączone dla twojej ochrony. Włączaj je w Ustawieniach tylko wtedy, gdy jest potrzebne."
+				"body": "Rozszerzenie przeglądarki KeepKey, dAppy i inne aplikacje łączą się przez REST API. Domyślnie jest wyłączone dla twojej ochrony. Włącz je tutaj, jeśli z nich korzystasz.",
+				"toggleLabel": "Włącz połączenia aplikacji",
+				"settingsHint": "Możesz to w każdej chwili włączyć lub wyłączyć w Ustawienia › Połączenia aplikacji."
 			},
 			"hiddenWallets": {
 				"title": "Ukryte portfele (zaawansowane)",

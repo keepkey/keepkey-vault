@@ -233,7 +233,9 @@
 			},
 			"appConnections": {
 				"title": "Kết nối ứng dụng đang tắt",
-				"body": "Ứng dụng bên thứ ba và dApp kết nối qua REST API. Tính năng này tắt mặc định để bảo vệ bạn. Chỉ bật trong Cài đặt khi cần."
+				"body": "Tiện ích trình duyệt KeepKey, dApp và các ứng dụng khác kết nối qua REST API. Tính năng này tắt mặc định để bảo vệ bạn. Hãy bật ở đây nếu bạn dùng chúng.",
+				"toggleLabel": "Bật kết nối ứng dụng",
+				"settingsHint": "Bạn có thể bật hoặc tắt bất cứ lúc nào trong Cài đặt › Kết nối ứng dụng."
 			},
 			"hiddenWallets": {
 				"title": "Ví ẩn (nâng cao)",

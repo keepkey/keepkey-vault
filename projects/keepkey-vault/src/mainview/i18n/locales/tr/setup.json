@@ -233,7 +233,9 @@
 			},
 			"appConnections": {
 				"title": "Uygulama bağlantıları kapalı",
-				"body": "Üçüncü taraf uygulamalar ve dApp’ler REST API ile bağlanır. Korumanız için varsayılan olarak kapalıdır. Yalnızca gerektiğinde Ayarlar’dan açın."
+				"body": "KeepKey tarayıcı uzantısı, dApp’ler ve diğer uygulamalar REST API ile bağlanır. Korumanız için varsayılan olarak kapalıdır. Bunları kullanıyorsanız buradan açın.",
+				"toggleLabel": "Uygulama bağlantılarını aç",
+				"settingsHint": "Bunu istediğiniz zaman Ayarlar › Uygulama bağlantıları bölümünden açıp kapatabilirsiniz."
 			},
 			"hiddenWallets": {
 				"title": "Gizli cüzdanlar (gelişmiş)",

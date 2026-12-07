@@ -4,11 +4,14 @@
  * Pre-tutorial: PIN, Recovery Phrase, Recovery Cipher (before device setup)
  * Post-tutorial: Verify on Device, REST API, Passphrase (after setup)
  */
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Box, Text, Flex, Spinner } from '@chakra-ui/react'
 import { useTranslation } from 'react-i18next'
 import { useUiTranslation } from '../i18n/ui'
 import { DOCS_LINKS } from '../../shared/docs-links'
+import type { AppSettings } from '../../shared/types'
+import { rpcRequest } from '../lib/rpc'
+import settingsAppConnectionsShot from '../assets/onboarding/settings-app-connections.png'
 import { DocsLink } from './DocsLink'
 import { PreflightList, PreflightStyles } from './preflight/PreflightConsole'
 import { OledCipher, OledPin, OledText, SpinningDevice } from './v3'
@@ -51,13 +54,15 @@ interface TutorialCard {
   lede?: string
   /** What the KeepKey screen shows (SpinningDevice `screen` slot). */
   screen: ReactNode
+  /** A screenshot of Desktop shown instead of the device, for cards about a Desktop setting. */
+  shot?: { src: string; alt: string }
   /** The user has to read this screen: keep the device facing front. */
   readable?: boolean
   /** A real-risk line, shown as the only semantic-red row. */
   danger?: string
   // Renders an inline opt-in toggle (currently only the passphrase card) so the
   // user can act on the explanation right here instead of hunting in Settings.
-  interactive?: 'passphrase'
+  interactive?: 'passphrase' | 'appConnections'
   // Hides the Skip button — the user must make a choice and continue. Skipping
   // earlier cards routes here (see OobSetupWizard) so this card can't be bypassed.
   nonSkippable?: boolean
@@ -106,6 +111,8 @@ const POST_CARDS: TutorialCard[] = [
     helpUrl: DOCS_LINKS.appConnections,
     bodyKey: 'tutorial.cards.appConnections.body',
     screen: <OledText kicker="APP CONNECTIONS" headline="OFF BY DEFAULT" />,
+    shot: { src: settingsAppConnectionsShot, alt: 'Settings, App connections: the API Bridge switch turned on' },
+    interactive: 'appConnections',
   },
   {
     titleKey: 'tutorial.cards.hiddenWallets.title',
@@ -134,6 +141,42 @@ function CardToggle({ checked, onChange, disabled }: { checked: boolean; onChang
     >
       <Box position="absolute" top="2px" left={checked ? '22px' : '2px'} w="20px" h="20px"
         borderRadius="full" bg="white" transition="left 0.2s" boxShadow="0 1px 3px rgba(0,0,0,0.4)" />
+    </Box>
+  )
+}
+
+/** The Settings › App connections switch, applied as soon as it is flipped (no device involved). */
+function AppConnectionsToggle() {
+  const { t } = useTranslation('setup')
+  const [enabled, setEnabled] = useState<boolean | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    rpcRequest<AppSettings>('getAppSettings').then((s) => setEnabled(s.restApiEnabled)).catch((e) => setError(e?.message || String(e)))
+  }, [])
+  const toggle = async (next: boolean) => {
+    setBusy(true)
+    setError(null)
+    try {
+      setEnabled((await rpcRequest<AppSettings>('setRestApiEnabled', { enabled: next }, 10000)).restApiEnabled)
+    } catch (e: any) {
+      setError(e?.message || String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Box>
+      <Flex align="center" justify="space-between" gap={3} py={3} borderTop="1px solid rgba(255,255,255,0.06)" borderBottom="1px solid rgba(255,255,255,0.06)">
+        <Text fontSize="14px" fontWeight="600" color="kk.textPrimary">
+          {t('tutorial.cards.appConnections.toggleLabel', { defaultValue: 'Turn on app connections' })}
+        </Text>
+        <CardToggle checked={!!enabled} onChange={toggle} disabled={busy || enabled === null} />
+      </Flex>
+      <Text mt={2} fontSize="12px" color="kk.textMuted">
+        {t('tutorial.cards.appConnections.settingsHint', { defaultValue: 'You can turn this on or off anytime in Settings › App connections.' })}
+      </Text>
+      {error && <Text mt={2} fontSize="12px" color="var(--rose)">{error}</Text>}
     </Box>
   )
 }
@@ -174,8 +217,14 @@ export function TutorialPage({ type, cardIndex, onNext, onSkip, passphraseEnable
       <Box display="grid" gridTemplateColumns={{ base: '1fr', md: 'minmax(0,1fr) minmax(0,1fr)' }} gap={{ base: 6, md: 10 }} alignItems="center">
         {/* Device as the hero, its app-side counterpart beside it. */}
         <Flex direction="column" gap={5} align={{ base: 'center', md: 'flex-start' }}>
-          {/* Screens the user must read stay facing front; the rest sway slowly. */}
-          <SpinningDevice screen={card.screen} motion={card.readable ? 'still' : 'sway'} durationSeconds={9} scale={1.05} />
+          {card.shot ? (
+            // A Desktop setting: show where it lives in Settings, as it really looks.
+            <img src={card.shot.src} alt={uiText(card.shot.alt)}
+              style={{ width: '100%', maxWidth: 560, borderRadius: 12, border: '1px solid rgba(255,255,255,0.08)', boxShadow: '0 18px 40px rgba(0,0,0,0.45)' }} />
+          ) : (
+            // Screens the user must read stay facing front; the rest sway slowly.
+            <SpinningDevice screen={card.screen} motion={card.readable ? 'still' : 'sway'} durationSeconds={9} scale={1.05} />
+          )}
         </Flex>
 
         <Flex direction="column" gap={4}>
@@ -208,6 +257,8 @@ export function TutorialPage({ type, cardIndex, onNext, onSkip, passphraseEnable
               </Text>
             </Box>
           )}
+
+          {card.interactive === 'appConnections' && <AppConnectionsToggle />}
 
           <Flex align="center" gap={5} flexWrap="wrap" mt={1}>
             <button type="button" className="kk-pf-go" style={{ borderRadius: 999, padding: '12px 22px', border: 0, fontFamily: 'var(--font-mono)', fontSize: 12.5, cursor: nextPending ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap' }}

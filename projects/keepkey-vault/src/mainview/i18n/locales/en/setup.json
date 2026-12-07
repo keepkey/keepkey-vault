@@ -263,7 +263,9 @@
 			},
 			"appConnections": {
 				"title": "App Connections Are Off",
-				"body": "Third-party apps and dApps connect via the REST API. It's disabled by default for your protection. Only enable it in Settings when you need it."
+				"body": "The KeepKey browser extension, dApps and other apps connect through the REST API. It's off by default for your protection. Turn it on here if you use them.",
+				"toggleLabel": "Turn on app connections",
+				"settingsHint": "You can turn this on or off anytime in Settings › App connections."
 			},
 			"hiddenWallets": {
 				"title": "Hidden Wallets (Advanced)",

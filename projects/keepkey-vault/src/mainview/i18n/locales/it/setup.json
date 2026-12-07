@@ -233,7 +233,9 @@
 			},
 			"appConnections": {
 				"title": "Le connessioni app sono disattivate",
-				"body": "App di terze parti e dApp si collegano tramite API REST. È disattivata per impostazione predefinita per proteggerti. Attivala nelle Impostazioni solo quando serve."
+				"body": "L’estensione browser di KeepKey, le dApp e le altre app si collegano tramite l’API REST. È disattivata per impostazione predefinita per proteggerti. Attivala qui se le usi.",
+				"toggleLabel": "Attiva le connessioni app",
+				"settingsHint": "Puoi attivarla o disattivarla in qualsiasi momento in Impostazioni › Connessioni app."
 			},
 			"hiddenWallets": {
 				"title": "Wallet nascosti (avanzato)",

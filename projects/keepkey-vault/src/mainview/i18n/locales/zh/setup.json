@@ -233,7 +233,9 @@
 			},
 			"appConnections": {
 				"title": "应用连接已关闭",
-				"body": "第三方应用和 dApp 通过 REST API 连接。为保护你，默认关闭。只有在需要时才在设置中启用。"
+				"body": "KeepKey 浏览器扩展、dApp 和其他应用通过 REST API 连接。为保护你，默认关闭。如果你使用它们，请在这里开启。",
+				"toggleLabel": "开启应用连接",
+				"settingsHint": "你可以随时在 设置 › 应用连接 中开启或关闭。"
 			},
 			"hiddenWallets": {
 				"title": "隐藏钱包（高级）",

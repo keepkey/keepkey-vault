@@ -233,7 +233,9 @@
 			},
 			"appConnections": {
 				"title": "App-verbindingen staan uit",
-				"body": "Apps van derden en dApps verbinden via de REST API. Die staat standaard uit voor uw bescherming. Schakel hem alleen in Instellingen in wanneer nodig."
+				"body": "De KeepKey-browserextensie, dApps en andere apps verbinden via de REST API. Die staat standaard uit voor uw bescherming. Zet hem hier aan als u ze gebruikt.",
+				"toggleLabel": "App-verbindingen aanzetten",
+				"settingsHint": "U kunt dit altijd aan- of uitzetten in Instellingen › App-verbindingen."
 			},
 			"hiddenWallets": {
 				"title": "Verborgen wallets (geavanceerd)",

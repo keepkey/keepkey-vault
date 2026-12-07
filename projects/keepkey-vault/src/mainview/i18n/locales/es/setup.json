@@ -233,7 +233,9 @@
 			},
 			"appConnections": {
 				"title": "Las conexiones de apps están desactivadas",
-				"body": "Las apps de terceros y dApps se conectan mediante la API REST. Está desactivada por defecto para protegerte. Actívala en Configuración solo cuando la necesites."
+				"body": "La extensión de navegador de KeepKey, las dApps y otras apps se conectan mediante la API REST. Está desactivada por defecto para protegerte. Actívala aquí si las usas.",
+				"toggleLabel": "Activar las conexiones de apps",
+				"settingsHint": "Puedes activarla o desactivarla en cualquier momento en Ajustes › Conexiones de apps."
 			},
 			"hiddenWallets": {
 				"title": "Billeteras ocultas (avanzado)",
