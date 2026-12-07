@@ -170,6 +170,11 @@ export const UtxoSignTransactionRequest = z.object({
   outputs: z.array(UtxoSignEntry).min(1),
   version: z.number().int().optional(),
   locktime: z.number().int().optional(),
+  // Zcash Nu7 transparent plan: the marker selects Desktop's validated signer, which checks every field itself.
+  zcashTransparent: z.literal(true).optional(),
+  expiry: z.number().int().optional(),
+  versionGroupId: z.number().int().optional(),
+  branchId: z.number().int().optional(),
 }).strip().superRefine((tx, ctx) => {
   const check = (entry: any, path: (string | number)[], allowed: readonly string[]) => {
     // hdwallet's toProtoMultisig asserts these; a request that fails them is a 400, not a 500.

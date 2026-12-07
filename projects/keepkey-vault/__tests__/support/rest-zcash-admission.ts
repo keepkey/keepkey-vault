@@ -98,6 +98,19 @@ try {
   results['no-device'] = await request('no-device', zcash, { wallet: false })
   results['no-approval-callback'] = await request('no-approval-callback', zcash, { approval: false })
   results['forged-modern-plan'] = await request('forged-modern-plan', { ...zcash, version: 6, zcashTransparent: true, isAlphaEmulator: true, firmwareVersion: '7.17.0', branchId: 0x77190ad9 })
+  // A well-formed Nu7 transparent plan reaches approval and Desktop's validated signer, which applies its own
+  // wallet/firmware authorization (this fixture's 7.16 synthetic wallet is not authorized, so nothing is signed).
+  const H = 0x80000000
+  const nu7 = {
+    coin: 'Zcash', zcashTransparent: true, version: 6, versionGroupId: 0xd884b698, branchId: 0x77190ad9, locktime: 0, expiry: 0,
+    inputs: [{ addressNList: [H + 44, H + 133, H, 0, 0], scriptType: 'p2pkh', txid: '11'.repeat(32), vout: 0, amount: '50000',
+      scriptPubkey: `76a914${'33'.repeat(20)}88ac` }],
+    outputs: [
+      { address: 't1Lz5sUzNoMBWmq8qk1zS4q5A54RgF5e4Ua', addressType: 'spend', amount: '20000' },
+      { addressNList: [H + 44, H + 133, H, 1, 0], scriptType: 'p2pkh', addressType: 'change', isChange: true, amount: '20000' },
+    ],
+  }
+  results['nu7-plan'] = await request('nu7-plan', nu7, { allowDevice: true })
   results['case-variation'] = await request('case-variation', { ...zcash, coin: ' zCaSh ' })
   results['incomplete-zcash'] = await request('incomplete-zcash', { coin: 'Zcash' })
   results.unauthenticated = await request('unauthenticated', zcash, { authenticated: false })

@@ -1,5 +1,5 @@
 import {hasMultisigSigningData,btcMultisigEnabled,BTC_MULTISIG_DISABLED,deviceScriptType} from './btc-psbt/multisig-feature'
-import { signUtxoTx } from './txbuilder/zcash-transparent'
+import { signUtxoTx, validateZcashTransparentPlan } from './txbuilder/zcash-transparent'
 import type { EngineController } from './engine-controller'
 import { takeDeviceRefusal } from './device-refusal'
 import { withPermit2SpenderName } from './permit2-spender-name'
@@ -1911,13 +1911,19 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
         }
 
-        // REST's UTXO schema carries only the legacy transaction format. Nu7
-        // plans must use Desktop's validated transparent flow; reject before
-        // requireWallet can acquire a lease, unlock, or open host approval.
+        // Zcash over REST signs only a Nu7 transparent plan, through the same
+        // validated signer Desktop's own send uses (it rechecks paths, scripts,
+        // fees and wallet/firmware authorization itself; request flags confer no
+        // trust). Legacy or malformed plans are refused before requireWallet can
+        // acquire a lease, unlock, or open host approval.
         if (method === 'POST' && path === '/utxo/sign-transaction') {
           auth.requireAuth(req)
           if (typeof reqBody?.coin === 'string' && reqBody.coin.trim().toLowerCase() === 'zcash') {
-            return json({ error: 'Zcash signing over REST is not supported. Use KeepKey Vault Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
+            if (reqBody.coin !== 'Zcash' || reqBody.zcashTransparent !== true) {
+              return json({ error: 'Zcash signing over REST needs a Nu7 transparent plan (coin "Zcash", zcashTransparent: true, version 6). Legacy Zcash transactions are refused.' }, 501)
+            }
+            try { validateZcashTransparentPlan(reqBody) }
+            catch (error: any) { return json({ error: error?.message || 'Invalid Zcash Nu7 plan' }, 400) }
           }
         }
 
@@ -3594,6 +3600,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             ...(body.expiry !== undefined ? { expiry: body.expiry } : {}),
             ...(body.versionGroupId !== undefined ? { versionGroupId: body.versionGroupId } : {}),
             ...(body.branchId !== undefined ? { branchId: body.branchId } : {}),
+            ...(body.zcashTransparent ? { zcashTransparent: true } : {}),
           }, { firmwareVersion: engine.getDeviceState().firmwareVersion }), { operation: 'btcSignTx', chain: coin })
           // Explicit chain for UTXO — auto-detect defaults to BTC but could be LTC/DOGE/etc
           const coinSymbol = coin === 'Bitcoin' ? 'BTC' : coin === 'Litecoin' ? 'LTC' : coin === 'Dogecoin' ? 'DOGE' : coin === 'Dash' ? 'DASH' : coin === 'BitcoinCash' ? 'BCH' : coin
