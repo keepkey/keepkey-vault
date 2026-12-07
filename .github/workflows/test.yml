@@ -1,0 +1,156 @@
+name: Test KeepKey Vault
+
+# The check for pull requests and for develop: the unit, localization and
+# emulator tests, with no packaging. Platform builds (macOS, Intel, Linux
+# packages, Windows) run only for a release, in build.yml (owner 2026-12-07).
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop, master, 'release/*']
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same pins as build.yml.
+  BUN_VERSION: '1.3.14'
+  NODE_VERSION: '20'
+
+jobs:
+  test:
+    name: Tests (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Unit, i18n and Bitcoin-only boundary tests.
+          - name: Linux unit
+            runner: ubuntu-24.04
+          # The certified emulator ships for macOS: PIN entry and Zcash NU7 signing on it.
+          - name: macOS emulator
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init required submodules
+        run: git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Yarn
+        run: npm install -g yarn
+
+      - name: Install Hutch
+        uses: ./.github/actions/install-hutch
+
+      - name: Cache proto-tx-builder
+        uses: actions/cache@v4
+        with:
+          path: modules/proto-tx-builder/node_modules
+          key: proto-tx-builder-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/proto-tx-builder/package.json', 'modules/proto-tx-builder/yarn.lock') }}
+
+      - name: Cache hdwallet
+        uses: actions/cache@v4
+        with:
+          path: |
+            modules/hdwallet/node_modules
+            modules/hdwallet/packages/*/dist
+          key: hdwallet-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/hdwallet/yarn.lock') }}
+
+      - name: Cache vault node_modules
+        uses: actions/cache@v4
+        with:
+          path: projects/keepkey-vault/node_modules
+          key: vault-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('projects/keepkey-vault/package.json', 'projects/keepkey-vault/bun.lock') }}
+
+      - name: Build modules (hdwallet + proto-tx-builder)
+        shell: bash
+        run: |
+          cd modules/hdwallet
+          yarn install --frozen-lockfile
+          yarn tsc --build
+          cd ../proto-tx-builder
+          git submodule update --init osmosis-frontend
+          yarn install --frozen-lockfile
+          npx tsc -p .
+          test -f dist/index.js
+
+      - name: Build device-protocol lib/ from the pinned submodule
+        run: make device-protocol-build
+
+      # Tests only need the Electrobun SDK to resolve imports: Hutch's own devkit
+      # does that. Release builds pack the pinned fork's devkit (build.yml).
+      - name: Install vault dependencies
+        shell: bash
+        run: |
+          cd projects/keepkey-vault
+          bun install --frozen-lockfile
+          rm -rf .hutch/devkit .hutch/devkit.lock
+          hutch electrobun sync
+
+      - name: Refresh the default emulator from current fork alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/refresh-alpha-emulator.mjs
+
+      - name: Verify and build Monero CLI sidecar
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd projects/keepkey-vault
+          python3 monero-cli/prepare.py
+          bun run monero:build
+          bun run monero:test
+
+      - name: Unit and submodule-contract tests
+        if: runner.os == 'Linux'
+        run: make test-unit
+
+      - name: Localization and financial locale boundaries
+        if: runner.os == 'Linux'
+        run: make test-i18n
+
+      - name: Bitcoin-only host boundary
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd projects/keepkey-vault
+          bun test \
+            src/bun/bitcoin-only-boundary.test.ts \
+            src/bun/perf-telemetry-offline.test.ts \
+            src/bun/txbuilder/utxo-selfhost-policy.test.ts \
+            src/bun/txbuilder/utxo-taproot.test.ts \
+            __tests__/taproot-host.test.ts
+          bun src/bun/btc-backend/address-discovery.test.ts
+          bun src/bun/btc-backend/core.test.ts
+          bun src/bun/btc-backend/normalize.test.ts
+          bun src/bun/btc-backend/device-only.test.ts
+          bun src/bun/offline-policy.test.ts
+          bun src/bun/pioneer-guard.test.ts
+
+      # The emulator Desktop ships must draw the PIN grid and end every PIN wait.
+      - name: PIN entry on the certified emulator
+        if: runner.os == 'macOS'
+        run: make test-emu-pin KK_EMU_DYLIB="$PWD/projects/keepkey-vault/emulator-bundle/libkkemu.dylib"
+
+      - name: PIN display delivery and emulator window reopen
+        if: runner.os == 'macOS'
+        working-directory: projects/keepkey-vault
+        run: bun test src/bun/emulator-window-lifecycle.test.ts
+
+      - name: Nu7 transparent signing on the certified alpha emulator
+        if: runner.os == 'macOS'
+        run: make test-emu-zcash-nu7 KK_EMU_DYLIB="$PWD/projects/keepkey-vault/emulator-bundle/libkkemu.dylib"
