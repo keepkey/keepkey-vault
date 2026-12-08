@@ -1735,6 +1735,8 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
   } else {
     return null
   }
+  // The KeepKey takes any address as a Safe; this computer checked (bun/safe-proxy-check).
+  for (const warning of req.safeProxyWarnings ?? []) add('high', warning)
   // The device refuses it whatever AdvancedMode is set to: promise an update
   // only where the newest firmware clear-signs it.
   if (req.firmwareCannotSign) {

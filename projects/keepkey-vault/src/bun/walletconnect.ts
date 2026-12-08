@@ -1369,12 +1369,12 @@ export class WalletConnectManager {
         await this.checkTransactionFee(effectiveChainId, m)
         signedMsg = m
         return this.callbacks.ethSignTx(m)
-      }, async () => {
+      }, async (_plain: any, reason: string) => {
         // The device refused the definition. The user approved a card that
         // said the device shows the call; it now signs blind. Always ask again
         // with the card for the blind call it now is, whatever AdvancedMode
         // (the card offers to turn it on when it is off).
-        const again = withoutErc7730Description(signingInfo)
+        const again = withoutErc7730Description(signingInfo, reason)
         shown = again
         if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId)
         this.callbacks.dismissSigning(cardId)

@@ -30,6 +30,7 @@ import firmwareTokens717 from './firmware-token-table-717.json'
 import { versionCompare } from '../shared/firmware-versions'
 import { evmTokenIdentity } from '../shared/evm-contract-identity'
 import { CHAINS } from '../shared/chains'
+import { ERC7730_ANY_ADDRESS_SELECTORS } from '../shared/erc7730-support'
 import { decodeMultiSend, safeContract, type SafeInnerCall } from '../shared/safe-tx'
 import { SAFE_TX_TYPEHASH } from './safe-core'
 import type { Erc7730Description, InnerApproval } from '../shared/types'
@@ -167,7 +168,7 @@ const ZERO_ADDRESS = `0x${'0'.repeat(40)}`
 /** Safe setup(): `to` (word 2) is delegatecalled when nonzero. */
 const SAFE_SETUP = '0xb63e800d'
 /** Safe execTransaction and its relatives (erc7730_workflow.c safe_exec_selector): operation is word 3. */
-const SAFE_EXEC = new Set(['0x6a761202', '0x468721a7', '0x5229073f', '0x6928e74b', '0xc6fe8747', '0xb0c19912', '0x2b99e506'])
+const SAFE_EXEC = new Set(['0x6a761202', '0x468721a7', '0x5229073f', '0x6928e74b', '0xc6fe8747', '0xb0c19912', '0x2b99e506', '0xee072baf'])
 /** A call that runs another as the Safe. */
 export const isSafeRunSelector = (data: string) => data.slice(0, 10).toLowerCase() === SAFE_SETUP || SAFE_EXEC.has(data.slice(0, 10).toLowerCase())
 /** ethereum_isAllowanceSelector: an inner one gets the device's own allowance screen. */
@@ -265,7 +266,9 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
   const signedBy = walk.root === undefined ? '' : catalogSigner(program, proof, cert, sig, chainId, walk.root)
   if (signedBy === undefined || chainId !== BigInt(call.chainId)) throw new Error('not signed for this chain')
   // An embedded call's definition names its callee and selector (H8).
-  if (call.depth > 0 && (hex(program.subarray(18, 38)) !== call.to.toLowerCase()
+  const named = hex(program.subarray(18, 38))
+  if (call.depth > 0 && ((named !== call.to.toLowerCase()
+    && !(named === ZERO_ADDRESS && ERC7730_ANY_ADDRESS_SELECTORS.has(call.data.slice(0, 10).toLowerCase())))
     || hex(program.subarray(38, 42)) !== call.data.slice(0, 10).toLowerCase())) throw new Erc7730Refusal('ERC-7730 inner definition does not match')
 
   // Sections: u8 type | be32 length | body.
@@ -547,7 +550,9 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
     // names every element it shows.
   }
   // erc7730_workflow_safe_unshown (SafeTx typed data shows what its definition omits).
-  if (is717(call.firmwareVersion) && !call.typed && !reviewed && (delegatecall || SAFE_EXEC.has(selector))) throw new Erc7730Refusal('Safe call not shown')
+  // A gas refund (execTransaction's gasPrice, setup()'s payment: word 6) is never shown, so it is refused.
+  const pays = (selector === '0x6a761202' || selector === SAFE_SETUP) && /[1-9a-f]/i.test(call.data.slice(10 + 64 * 6, 10 + 64 * 7))
+  if (is717(call.firmwareVersion) && !call.typed && (pays || (!reviewed && (delegatecall || SAFE_EXEC.has(selector))))) throw new Erc7730Refusal('Safe call or refund not shown')
   // erc7730_catalog.c second_word_token_id: argument 1 is read only as a shown NFT token id.
   const secondWord = (a?: { source: number; index: number }) => a?.source === 1 && paths[a.index].source === 1 && paths[a.index].steps.join() === '1'
   let iterating = false
@@ -678,8 +683,13 @@ export function describeErc7730TypedData(envelopeHex: string, typedData: any, fi
 
 /** A depth-0 level's description, with its protocol and explorer link. Throws when it cannot say. */
 function describeLevel(envelopeHex: string, call: Level, walk: Walk): Erc7730Description {
-  const { signedBy, intent, parts, fields } = readLevel(envelopeHex, call, walk)
+  const { signedBy, intent, parts, fields, tokenId } = readLevel(envelopeHex, call, walk)
   const to = call.to.toLowerCase()
+  // 7.17 shows its own allowance screen before the definition's (erc7730_allowance_policy).
+  const allowance = call.data.slice(0, 10).toLowerCase()
+  if (!call.typed && is717(call.firmwareVersion) && ALLOWANCES.has(allowance)) {
+    fields.unshift(approvalScreen(call, to, call.data.toLowerCase(), tokenId && allowance === '0x095ea7b3'))
+  }
   const protocol = PROTOCOLS[`${call.chainId}:${to}`]
   const about = call.typed ? undefined : protocol?.about[call.data.slice(0, 10).toLowerCase()]
   const explorer = CHAINS.find((c) => c.chainFamily === 'evm' && c.chainId === String(call.chainId))?.explorerAddressUrl

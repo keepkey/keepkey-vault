@@ -1423,6 +1423,9 @@ export interface SigningRequestInfo {
   erc7730?: Erc7730Catalog
   /** What that definition makes the KeepKey show, read here from its bytes. */
   erc7730Description?: Erc7730Description
+  /** Approval card only: addresses this request treats as a Safe that are not,
+   *  or could not be checked, as a standard Safe (bun/safe-proxy-check). */
+  safeProxyWarnings?: string[]
   /** Approvals the attached definitions' embedded calls make (bun/erc7730-describe). */
   innerApprovals?: InnerApproval[]
   /** true when the UI must enable AdvancedMode before allowing approval */

@@ -396,7 +396,7 @@ describe('attached only when the device will clear-sign it (7.17)', () => {
     it('a Safe exec definition that leaves out the call is not attached', async () => {
       // The transfer program under execTransaction's selector: it shows the first two arguments only.
       const envelope = testErc7730Envelope(defs.token_transfer.envelope, (program) => program.write(`${base.to.slice(2)}6a761202`, 18, 'hex'))
-      expect(planErc7730EmbeddedCalls(envelope, base, []).refused).toBe('Safe call not shown')
+      expect(planErc7730EmbeddedCalls(envelope, base, []).refused).toBe('Safe call or refund not shown')
       const impl = (async () => Response.json({ envelope, definitionId: createHash('sha256').update(envelope, 'hex').digest('hex') })) as unknown as typeof fetch
       restoreRoot()
       restoreRoot = trustTestRoot()

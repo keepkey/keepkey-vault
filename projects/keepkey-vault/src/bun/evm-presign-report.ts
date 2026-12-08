@@ -10,6 +10,7 @@ import { buildClearSignReport, type ClearSignDescriptorEvidence, type ClearSignR
 import { CERTIFIED_METADATA_KEY_ID, describeCertifiedEvmCall } from './evm-certified-schema'
 import { certifiedBodyRefused, certifiedEnvelopeShown, metadataPayloadBytes } from '../shared/certified-evm-envelope'
 import { assessSigningRisk, typedDataRecognition, type RiskLevel } from '../shared/clearsign-risk'
+import { isSafeRefusal, SAFE_REFUSED_MESSAGE } from './erc7730-resolver'
 import { applyEvmTxPreview, attachErc7730Definition } from './evm-signing-preview'
 import { firmwareClearSigns } from './calldata-decoder'
 import { measureLiveDeployment, resolveCertifiedEvmTransaction, resolveEvmSchema } from './evm-schema-registry'
@@ -160,9 +161,13 @@ const DERIVED_REPORT_CODES = new Set(['ASSETS_LEAVE_WALLET', 'AUTHORITY_GRANTED'
  * call is signed without it, so the card reads as the blind call it now is and
  * asks for the normal blind-sign / AdvancedMode handling (a new card id).
  */
-export function withoutErc7730Description(info: SigningRequestInfo): SigningRequestInfo {
+export function withoutErc7730Description(info: SigningRequestInfo, reason = ''): SigningRequestInfo {
   const { erc7730: _refused, erc7730Description: _shown, ...rest } = info
   const next: SigningRequestInfo = { ...rest, id: `${info.id}:without-erc7730`, needsBlindSigning: true }
+  const safe = isSafeRefusal(reason)
+  // A refused Safe transaction is never answered with "turn on Advanced Mode":
+  // with it off, the card only says the KeepKey will not sign this.
+  if (safe && info.advancedModeEnabled !== true) next.firmwareCannotSign = true
   const report = info.clearSignReport
   if (report) {
     const sim = report.simulation
@@ -175,7 +180,7 @@ export function withoutErc7730Description(info: SigningRequestInfo): SigningRequ
       hostFindings: report.findings.filter(keep),
       hostLimitations: [...report.limitations.filter(keep), {
         code: 'ERC7730_DEFINITION_REFUSED',
-        message: 'Your KeepKey could not show this call from its ClearSign description. It shows raw data instead.',
+        message: safe ? SAFE_REFUSED_MESSAGE : 'Your KeepKey could not show this call from its ClearSign description. It shows raw data instead.',
         severity: 'danger',
       }],
       rating: report.rating,

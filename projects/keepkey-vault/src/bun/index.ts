@@ -382,7 +382,8 @@ import { prioritizeExtraContracts, type PortfolioExtraContract } from "./portfol
 import { buildSolanaSchema, inspectSolanaSchema } from "./clearsign-studio"
 import { resolvePromotedEvmArtifact, resolvePromotedSolanaArtifact } from "./clearsign-artifact-resolver"
 import { resolveEvmSchema } from "./evm-schema-registry"
-import { resolveErc7730ForCall, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
+import { isSafeRefusal, resolveErc7730ForCall, SAFE_REFUSED_MESSAGE, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
+import { attachSafeProxyWarnings } from "./safe-proxy-check"
 import { signTypedDataWithFeatures } from "./typed-data-sign"
 import { requestClearSignReview } from "./clearsign-review"
 import { trustRuntimeSigner, type RuntimeEvmSigner } from "./evm-runtime-metadata"
@@ -1915,6 +1916,7 @@ function getOrCreateWcManager(): WalletConnectManager {
 			attachSigningPolicySnapshot(info)
 			attachSafeKnownAddresses(info)
 			await attachSafeCallPreviews(info)
+			await attachSafeProxyWarnings(info)
 			await attachSafeMessagePreimage(info)
 			// Typed data gets a report level once the firmware version is known.
 			// The order's contract facts were read in walletconnect.ts signTypedData.
@@ -2350,6 +2352,7 @@ const restCallbacks: RestApiCallbacks = {
 		attachSigningPolicySnapshot(info)
 		attachSafeKnownAddresses(info)
 		await attachSafeCallPreviews(info)
+		await attachSafeProxyWarnings(info)
 		await attachSafeMessagePreimage(info)
 		// Emulator test tape only; a real device is never recorded or marked.
 		const taping = engine.isEmulator && process.env.KEEPKEY_TEST_EMULATOR_CONTROL === '1' && reviewTapeRecording()
@@ -6159,11 +6162,15 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const sign = async () => {
 						sentToDevice = true
 						// No Desktop card on this path: a refused definition is signed
-						// without it, and the device applies its own AdvancedMode gate.
+						// without it, and the device applies its own AdvancedMode gate. A
+						// refused Safe transaction stops instead of asking for that mode.
 						if (!contactProofAttached) return signWithErc7730Fallback(effectiveParams, (p: any) => {
 							signedParams = p
 							return engine.wallet!.ethSignTx(p)
-						}, () => { if (observationId) refuseClearSignObservationDefinition(observationId) }, '[ethSignTx]')
+						}, (_plain: any, reason: string) => {
+							if (observationId) refuseClearSignObservationDefinition(observationId)
+							if (isSafeRefusal(reason) && getAdvancedModeEnabled() !== true) throw new Error(SAFE_REFUSED_MESSAGE)
+						}, '[ethSignTx]')
 						// Only the device's "Contact verified" ack means it showed the label.
 						const signed = await signWithContactProofAck((engine.wallet as any)?.transport, () => engine.wallet!.ethSignTx(effectiveParams))
 						contactVerified = signed.contactVerified

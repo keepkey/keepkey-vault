@@ -3387,13 +3387,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               clearSignSentToDevice = true
               signedMsg = m
               return wallet.ethSignTx(m)
-            }, evmConfirmDetails('ethSignTx', evmChainName, m)), async () => {
+            }, evmConfirmDetails('ethSignTx', evmChainName, m)), async (_plain: any, reason: string) => {
               // The device refused the definition. The user approved a card
               // that said the device shows the call; it now signs blind. Always
               // ask again with the card for the blind call it now is, whatever
               // AdvancedMode (the card offers to turn it on when it is off or
               // unknown), and report and record that one.
-              const again = withoutErc7730Description(activeSigningInfo!)
+              const again = withoutErc7730Description(activeSigningInfo!, reason)
               if (activeSigningId) callbacks?.onSigningDismissed?.(activeSigningId)
               activeSigningId = again.id
               activeSigningInfo = again

@@ -93,7 +93,7 @@ const unlockCallback = expression(required(rpcProperty('requestDeviceUnlock')?.i
 const restCallbackNames = ['onDeviceRequest', 'onSigningRequest', 'onSigningDismissed', 'onPairRequest', 'onPairDismissed']
 const code = transpiler.transformSync(`
   const {mainWindow, rpc, auth, engine, BrowserWindow, initialWindowFrame, pkg, url, attachSigningPolicySnapshot,
-    attachSafeKnownAddresses, attachSafeCallPreviews, attachSafeMessagePreimage, reviewTapeRecording, recordReviewCard, deviceOperationContext,
+    attachSafeKnownAddresses, attachSafeCallPreviews, attachSafeProxyWarnings, attachSafeMessagePreimage, reviewTapeRecording, recordReviewCard, deviceOperationContext,
     signingReviewSessions, activitySessionEpoch} = dependencies;
   let _alwaysOnTopRefs = 0;
   const blindSigningApprovalIds = new Set();
@@ -128,7 +128,7 @@ function harness() {
     auth, engine, mainWindow: { setAlwaysOnTop: (value: boolean) => calls.push(value), focus: () => calls.push('focus') },
     rpc: { send: new Proxy({}, { get: (_target, name: string) => () => { events.push(name) } }) },
     BrowserWindow: class { options: any; constructor(options: any) { this.options = options } }, initialWindowFrame: { x: 100, y: 100, width: 1200, height: 800 }, pkg: { version: 'synthetic' }, url: 'about:blank',
-    attachSigningPolicySnapshot() {}, attachSafeKnownAddresses() {}, attachSafeCallPreviews: async () => {}, attachSafeMessagePreimage: async () => {},
+    attachSigningPolicySnapshot() {}, attachSafeKnownAddresses() {}, attachSafeCallPreviews: async () => {}, attachSafeProxyWarnings: async () => {}, attachSafeMessagePreimage: async () => {},
     reviewTapeRecording: () => false, recordReviewCard() { throw new Error('A real-device callback cannot record a tape') },
     deviceOperationContext: { getStore: () => undefined },
     signingReviewSessions: new SigningReviewSessions(), activitySessionEpoch: 0,
