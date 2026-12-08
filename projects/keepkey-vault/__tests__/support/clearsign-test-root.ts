@@ -46,3 +46,15 @@ export function testSigned(signedPayload: string): string {
   const hex = signedPayload.replace(/^0x/i, '')
   return testCertifiedEnvelope(hex.slice(2 + 278, hex.length - 130))
 }
+
+/** A K773 envelope's program under the TEST root: no Merkle proof, its certificate and signature. */
+export function testErc7730Envelope(envelopeHex: string, patch: (program: Buffer) => void = () => {}): string {
+  const envelope = Buffer.from(envelopeHex.replace(/^0x/i, ''), 'hex')
+  const program = Buffer.from(envelopeHex.replace(/^0x/i, '').slice(20, 20 + 2 * envelope.readUInt32BE(6)), 'hex')
+  patch(program)
+  const sha = (...hex: string[]) => createHash('sha256').update(hex.join(''), 'hex').digest('hex')
+  const catalog = Buffer.from('KEEPKEY:ERC7730:CATALOG\0').toString('hex')
+  const signature = DELEGATE.signDigest(`0x${sha(catalog, sha('00', program.toString('hex')))}`)
+  const cert = testCertificate(Number(program.readBigUInt64BE(10)))
+  return `${envelope.subarray(0, 10).toString('hex')}${program.toString('hex')}00008b${cert}${signature.r.slice(2)}${signature.s.slice(2)}`
+}

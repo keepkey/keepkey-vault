@@ -168,8 +168,10 @@ const ZERO_ADDRESS = `0x${'0'.repeat(40)}`
 const SAFE_SETUP = '0xb63e800d'
 /** Safe execTransaction and its relatives (erc7730_workflow.c safe_exec_selector): operation is word 3. */
 const SAFE_EXEC = new Set(['0x6a761202', '0x468721a7', '0x5229073f', '0x6928e74b', '0xc6fe8747', '0xb0c19912', '0x2b99e506'])
-/** An inner approve() gets the device's own allowance screens, which the card does not show. */
-const INNER_APPROVALS = new Set(['0x095ea7b3', '0x39509351'])
+/** A call that runs another as the Safe. */
+export const isSafeRunSelector = (data: string) => data.slice(0, 10).toLowerCase() === SAFE_SETUP || SAFE_EXEC.has(data.slice(0, 10).toLowerCase())
+/** ethereum_isAllowanceSelector: an inner one gets the device's own allowance screen. */
+const ALLOWANCES = new Set(['0x095ea7b3', '0x39509351', '0xd73dd623'])
 
 /** One call the device reviews: the transaction (depth 0) or an embedded call. */
 interface Level {
@@ -232,25 +234,30 @@ function safeSetupToL2(chainId: number, data: string): { to: string; call: strin
   return { to, call, l2 }
 }
 
-/** The calls of a Safe delegatecall the device expands (erc7730_workflow.c
- *  safe_batch_bound, erc7730_workflow_safe_batch_call): the definition's callee
- *  and data are the signed `to` and `data`, `to` is a pinned MultiSend, and
- *  every packed entry is a CALL. Undefined otherwise: the device refuses. */
-function safeBatch(call: Level, callee: string, data: string, path: { source: number; steps: number[] }): SafeInnerCall[] | undefined {
-  // `data` is argument 2 of a SafeTx or exec, 3 of setup(); `to` is argument 0, or setup()'s 2.
-  const setup = !call.typed && call.data.slice(0, 10).toLowerCase() === SAFE_SETUP
-  if (call.noBatch || path.source !== 1 || path.steps.length !== 1 || path.steps[0] !== (setup ? 3 : 2)) return undefined
-  const word = 10 + 64 * (setup ? 2 : 0)
-  const to = call.typed ? String(call.typed[0]).toLowerCase()
-    : call.data.slice(word, word + 24) === '0'.repeat(24) ? `0x${call.data.slice(word + 24, word + 64).toLowerCase()}` : undefined
+/** The calls of a Safe delegatecall the device expands
+ *  (erc7730_workflow_safe_batch_call), once its callee and data are the signed
+ *  ones: a pinned MultiSend, every entry a CALL, none to address zero. */
+function safeBatch(call: Level, callee: string, data: string): SafeInnerCall[] | undefined {
   const kind = safeContract(call.chainId, callee)?.kind
-  if (to !== callee || (kind !== 'multisend' && kind !== 'multisend-call-only')) return undefined
+  if (call.noBatch || (kind !== 'multisend' && kind !== 'multisend-call-only')) return undefined
   const calls = decodeMultiSend(data)
-  return calls && calls.length <= 64 && calls.every((c) => c.operation === 0) ? calls : undefined
+  return calls && calls.length <= 64 && calls.every((c) => c.operation === 0 && c.to !== ZERO_ADDRESS) ? calls : undefined
+}
+
+/** The screen before an inner approval (fsm_msg_ethereum.h confirm_erc7730_approval),
+ *  from the signed words. `tokenId`: a certified ERC-721 approve(to, tokenId). */
+function approvalScreen(call: Level, token: string, data: string, tokenId: boolean): Field {
+  const spender = ethersUtils.getAddress(`0x${data.slice(34, 74)}`)
+  const amount = BigInt(`0x${data.slice(74, 138)}`)
+  const known = (is717(call.firmwareVersion) ? DEVICE_TOKENS_717 : DEVICE_TOKENS_716)[`${call.chainId}:${token}`]
+  const contract = ethersUtils.getAddress(token)
+  if (!tokenId && amount >= 2n ** 255n) return { label: 'UNLIMITED approval', value: `Allow ${spender} to spend ALL your ${known ? known[0] : contract}` }
+  const unit = tokenId ? 'Token ID' : !data.startsWith('0x095ea7b3') ? 'Increase in base units' : known ? 'Amount in base units' : 'Base units or token ID'
+  return { label: 'Token approval', value: `Contract ${contract}\nSpender ${spender}\n${unit}: ${amount}` }
 }
 
 /** The intent, interpolated summary and fields of one level, as the device shows them. Throws when it cannot say. */
-function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: string; intent: string; parts: string[]; fields: Field[] } {
+function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: string; intent: string; parts: string[]; fields: Field[]; tokenId: boolean } {
   const envelope = Uint8Array.from(Buffer.from(envelopeHex.replace(/^0x/i, ''), 'hex'))
   const { program, proof, cert, sig, chainId } = envelopeParts(envelope)
   const signedBy = walk.root === undefined ? '' : catalogSigner(program, proof, cert, sig, chainId, walk.root)
@@ -436,7 +443,8 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
   const delegatecall = safeDelegatecall(call.data)
   const toL2 = delegatecall ? safeSetupToL2(call.chainId, call.data) : undefined
   const selector = call.data.slice(0, 10).toLowerCase()
-  let batched = false
+  /** This level showed the call it runs as the Safe. */
+  let reviewed = false
   /** An embedded call (7.17, kind 13): per element, the device's context line,
    *  then the inner definition's own intent and fields. A Safe delegatecall to
    *  a pinned MultiSend is that, for each call of the batch. */
@@ -451,13 +459,25 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
     resolve(f.args.get(1)!.index).forEach((bytes, i) => {
       const pick = (role: number) => { const list = argument(f, role); return list?.[list.length === 1 ? 0 : i] }
       const callee = String(pick(15)!.value).toLowerCase()
-      const value = pick(17)?.value as bigint | undefined
-      const spender = pick(18)?.value as string | undefined
       const data = String(bytes.value).toLowerCase()
       const op = call.typed ? Number(call.typed[3]) : 0
       if (call.typed && op !== 0 && op !== 1) throw new Erc7730Refusal('Invalid Safe operation')
+      // erc7730_workflow_safe_exec_field: `data` is argument 2 of a SafeTx or exec,
+      // 3 of setup(); the callee is argument 0, or setup()'s 2.
+      const setup = !call.typed && selector === SAFE_SETUP
+      const exec = !!call.typed || SAFE_EXEC.has(selector)
+      const word = (n: number) => call.data.slice(10 + 64 * n, 74 + 64 * n).toLowerCase()
+      const toWord = word(setup ? 2 : 0)
+      const signedTo = call.typed ? String(call.typed[0]).toLowerCase() : /^0{24}/.test(toWord) ? `0x${toWord.slice(24)}` : undefined
+      const path = paths[f.args.get(1)!.index]
+      const bound = (exec || setup) && path.source === 1 && path.steps.length === 1 && path.steps[0] === (setup ? 3 : 2) && callee === signedTo
+      if (bound) reviewed = true
+      if (exec && !bound) throw new Erc7730Refusal("Not the Safe's call")
+      // A Safe exec's value and caller are the device's own, not the definition's.
+      const value = exec ? BigInt(call.typed ? String(call.typed[1]) : `0x${word(1)}`) : pick(17)?.value as bigint | undefined
+      const spender = exec ? call.to.toLowerCase() : pick(18)?.value as string | undefined
       const isDelegate = delegatecall || op === 1
-      const calls = isDelegate ? safeBatch(call, callee, data, paths[f.args.get(1)!.index]) : undefined
+      const calls = isDelegate && bound ? safeBatch(call, callee, data) : undefined
       // A Safe delegatecall is never shown as the callee's own action; Safe{Wallet}'s
       // own setup() module is said by the device itself (fsm_msg_ethereum.h show_erc7730_safe_to_l2).
       if (isDelegate && !calls) {
@@ -467,7 +487,6 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
         }
         throw new Erc7730Refusal('DELEGATECALL cannot be clear-signed')
       }
-      if (calls) batched = true
       const batch: Array<{ to: string; data: string; value?: bigint }> = calls ?? [{ to: callee, data, value }]
       for (const [n, { to: callee, data, value }] of batch.entries()) {
         if (calls) out.push({ label: 'Safe batch', value: `Call ${n + 1} of ${calls.length}` })
@@ -483,7 +502,8 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
           continue
         }
         if (call.depth >= EMBED_MAX_DEPTH || length < 4 || (length - 4) % 32 !== 0) throw new Erc7730Refusal('Inner call cannot be clear-signed')
-        if (INNER_APPROVALS.has(innerSelector)) throw new Error('inner approval')
+        const approval = ALLOWANCES.has(innerSelector)
+        if (approval && (length < 68 || !/^0{24}/.test(data.slice(10, 34)))) throw new Erc7730Refusal('Inner call cannot be clear-signed')
         const envelope = walk.inner(callee, innerSelector)
         if (!envelope) {
           if (!walk.missing) throw new Erc7730Refusal('Inner call cannot be clear-signed')
@@ -494,13 +514,13 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
         if (value === undefined && readsValue(Uint8Array.from(Buffer.from(envelope.replace(/^0x/i, ''), 'hex')))) {
           throw new Erc7730Refusal('Inner call cannot be clear-signed')
         }
-        out.push({ label, value: context(true) })
         const inner = readLevel(envelope, {
           chainId: call.chainId, to: callee, data, value: value ?? 0n,
           from: spender ?? call.to.toLowerCase(), signer: call.signer, firmwareVersion: call.firmwareVersion, depth: call.depth + 1,
           noBatch: call.noBatch || !!call.typed || !!calls,
         }, walk)
-        out.push({ label: 'Inner action', value: inner.intent, depth: call.depth + 1 }, ...inner.fields)
+        if (approval) out.push(approvalScreen(call, callee, data, inner.tokenId && innerSelector === '0x095ea7b3'))
+        out.push({ label, value: context(true) }, { label: 'Inner action', value: inner.intent, depth: call.depth + 1 }, ...inner.fields)
       }
     })
     return out
@@ -514,7 +534,7 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
     if (d.op === 1) {
       intent = strings[d.a]
       // Said before any field, whatever the definition shows, at whatever level.
-      if (delegatecall && !toL2) fields.push({ label: 'DELEGATECALL', value: "Runs the contract in 'to' as the Safe, with its full authority. Not checked.", ...depth })
+      if (delegatecall && !toL2) fields.push({ label: 'DELEGATECALL', value: `Runs the contract in 'to' as the Safe, with its full authority.${is717(call.firmwareVersion) ? '' : ' Not checked.'}`, ...depth })
     } else if (d.op === 2) parts.push(strings[d.a])
     else if (d.op === 3) parts.push(format(d.a).value)
     else if (d.op === 4 && formatters[d.b].kind === 13) fields.push(...embedded(d.b, strings[d.a]).map((x) => ({ ...depth, ...x })))
@@ -523,11 +543,20 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
     // 5/6 groups and 7/8 array runs only frame fields; a field's own path
     // names every element it shows.
   }
-  // A batch the device expands is checked call by call.
-  const warning = batched ? fields.find((x) => x.label === 'DELEGATECALL') : undefined
-  if (warning) warning.value = warning.value.replace(' Not checked.', '')
+  // erc7730_workflow_safe_unshown (SafeTx typed data shows what its definition omits).
+  if (is717(call.firmwareVersion) && !call.typed && !reviewed && (delegatecall || SAFE_EXEC.has(selector))) throw new Erc7730Refusal('Safe call not shown')
+  // erc7730_catalog.c second_word_token_id: argument 1 is read only as a shown NFT token id.
+  const secondWord = (a?: { source: number; index: number }) => a?.source === 1 && paths[a.index].source === 1 && paths[a.index].steps.join() === '1'
+  let iterating = false
+  let shownAsId = false
+  for (const d of display) {
+    if (d.op === 7 || d.op === 8) iterating = d.op === 7
+    const f = d.op === 3 ? formatters[d.a] : d.op === 4 ? formatters[d.b] : undefined
+    if (!iterating && f?.kind === 4 && secondWord(f.args.get(1))) shownAsId = true
+  }
+  const tokenId = shownAsId && !formatters.some((f) => [...f.args].some(([role, a]) => secondWord(a) && !(f.kind === 4 && role === 1)))
   if (!intent) throw new Error('no intent')
-  return { signedBy, intent, parts, fields }
+  return { signedBy, intent, parts, fields, tokenId }
 }
 
 /** The program reads @.value: a path to it, or a TX_VALUE field (erc7730_catalog.c reads_value). */

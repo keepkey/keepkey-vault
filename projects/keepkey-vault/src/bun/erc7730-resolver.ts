@@ -31,7 +31,7 @@ import { utils as ethersUtils } from 'ethers'
 import { CAPABILITY_SAFE_TYPED_CALLS, erc7730CalldataSkipReason, supportsErc7730EmbeddedCalls, supportsErc7730Transport, supportsErc7730TypedData } from '../shared/erc7730-support'
 import { deviceErrorMessage } from '../shared/device-error'
 import { SAFE_TX_TYPEHASH } from './safe-core'
-import { erc7730EnvelopeSigner, planErc7730EmbeddedCalls, planErc7730TypedEmbeddedCalls } from './erc7730-describe'
+import { erc7730EnvelopeSigner, isSafeRunSelector, planErc7730EmbeddedCalls, planErc7730TypedEmbeddedCalls } from './erc7730-describe'
 import type { Erc7730Catalog } from '../shared/types'
 
 const TAG = '[erc7730]'
@@ -280,7 +280,8 @@ export async function fetchErc7730CalldataDefinition(
     return undefined
   }
   const header = readErc7730Envelope(Uint8Array.from(Buffer.from(checked.entry.envelope.slice(2), 'hex')))
-  const inner = header?.embeddedCall || header?.formatterFlags
+  // 7.17 refuses a Safe exec or setup() whose definition leaves out the call: plan those too.
+  const inner = header?.embeddedCall || header?.formatterFlags || (supportsErc7730EmbeddedCalls(firmwareVersion) && isSafeRunSelector(data))
     ? await innerDefinitionsFor(checked.entry.envelope, { chainId, to: contract, data, value }, fetchImpl)
     : []
   if (typeof inner === 'string') {
@@ -522,10 +523,10 @@ export async function withErc7730TypedData<T extends { typedData: any; txMetadat
 /** Refusals of the definition, not of the transaction (7.16/7.17
  *  fsm_msg_ethereum.h, and hdwallet's own check that the device used the
  *  preload). 7.17 names an inner DELEGATECALL and refuses to describe it. */
-const DEFINITION_REFUSAL = /ERC-7730|Value too long to clear-sign|Inner call cannot be clear-signed|DELEGATECALL cannot be clear-signed/i
+const DEFINITION_REFUSAL = /Not the Safe's call|Safe call not shown|ERC-7730|Value too long to clear-sign|Inner call cannot be clear-signed|DELEGATECALL cannot be clear-signed/i
 /** Refusals of one transaction (its inner call, or its value), not of the
  *  definition: the next call to the same contract may still clear-sign. */
-const CALL_REFUSAL = /Inner call cannot be clear-signed|DELEGATECALL cannot be clear-signed|ERC-7730 inner definition does not match|ERC-7730 value does not match the call|recursion depth exceeds host limit/i
+const CALL_REFUSAL = /Not the Safe's call|Safe call not shown|Inner call cannot be clear-signed|DELEGATECALL cannot be clear-signed|ERC-7730 inner definition does not match|ERC-7730 value does not match the call|recursion depth exceeds host limit/i
 
 /** The device (or hdwallet) refused the attached definition. A cancel is the user's answer, never a refusal. */
 export function isErc7730Refusal(error: unknown): boolean {
