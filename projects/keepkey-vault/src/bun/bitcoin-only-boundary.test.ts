@@ -57,6 +57,7 @@ describe('Bitcoin-only REST boundary', () => {
       '/xrp/sign-transaction', '/solana/sign-message', '/tron/verify-message',
       '/ton/build-transfer', '/hive/sign-message', '/bnb/sign-transaction',
       '/api/zcash/shielded/status', '/api/zcash/shielded/build',
+      '/monero/status', '/monero/prepare-send',
     ]) {
       expect(bitcoinOnlyRejection(path.endsWith('/status') ? 'GET' : 'POST', path, {})).not.toBeNull()
     }

@@ -8,7 +8,10 @@ import { HttpError, OAUTH_CLIENT_PREFIX } from './auth'
 import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE } from './device-wipe'
 import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
 import { WalletCacheSession, WalletSessionChangedError, WalletSessionMap } from './wallet-session-cache'
-import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo } from '../shared/types'
+import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo, MoneroSendReview, MoneroStatus } from '../shared/types'
+import { MoneroError } from './monero-wire'
+import { MoneroWalletPolicyError } from '../shared/monero-wallet-policy'
+import { formatXmrAtomic } from '../shared/monero-address'
 import { applyTronSigningPreview } from './tron-preview'
 import { applyTonSigningPreview, checkTonTransfer, tonRawTxBytes } from './ton-preview'
 import { deviceErrorMessage } from '../shared/device-error'
@@ -189,6 +192,17 @@ export interface RestApiCallbacks {
   /** Schedule delayed post-tx Orchard rescans (shield/deshield/z2z) so the
    *  local note DB reconciles with the chain without user action. */
   zcashSchedulePostTxRescans?: () => void
+  /** Desktop's own Monero wallet (the monero* RPCs). Absent, or `unavailable()`
+   *  naming a reason (build flag, Settings, offline, firmware that cannot sign
+   *  XMR), and every /monero/ route answers 501 before any wallet, approval or
+   *  sidecar call: XMR is sign or nothing. */
+  monero?: {
+    unavailable: () => string | undefined
+    getStatus: () => Promise<MoneroStatus>
+    getAddress: (params: { showDisplay: boolean; minor: number }) => Promise<{ address: string; minor: number }>
+    prepareSend: (params: { address: string; amountAtomic?: string; max?: boolean }) => Promise<MoneroSendReview>
+    send: (params: { prepareId: string }) => Promise<{ txid: string }>
+  }
   /** Returns initialized Pioneer client (for debug endpoints) */
   getPioneer?: () => Promise<any>
   /** Returns the active Pioneer API base URL */
@@ -1244,6 +1258,23 @@ function zcashSigningPreview(path: string, body: any): Pick<SigningRequestInfo, 
   return { chain: 'zcash', to, value, data: `Zcash shielded send\namount: ${value}\nto: ${to}\nmemo: ${body.memo || '(none)'}` }
 }
 
+const MONERO_SEND_ROUTE = '/monero/send'
+export const MONERO_NOT_IN_BUILD = 'Monero is not enabled in this KeepKey Desktop build'
+
+/** The approval card for a Monero send: the review the wallet prepared under
+ *  this prepareId, which is exactly what the device will be asked to sign. */
+function moneroSigningPreview(review: MoneroSendReview): Pick<SigningRequestInfo, 'chain' | 'to' | 'value' | 'data'> {
+  const value = formatXmrAtomic(review.amountAtomic)
+  return { chain: 'monero', to: review.recipient, value, data: [
+    'Monero send',
+    `amount: ${value}`,
+    `network fee: ${formatXmrAtomic(review.feeAtomic)}`,
+    `total: ${formatXmrAtomic(review.totalAtomic)}`,
+    `to: ${review.recipient}`,
+    `change (back to this wallet): ${formatXmrAtomic(review.changeAtomic)}`,
+  ].join('\n') }
+}
+
 const ROUTE_TO_CHAIN: Record<string, string> = {
   eth: 'ETH', utxo: 'BTC', cosmos: 'ATOM', osmosis: 'OSMO',
   thorchain: 'RUNE', mayachain: 'CACAO', xrp: 'XRP',
@@ -1280,6 +1311,23 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
   // authoritative one from the matching /finalize. The sidecar holds a single
   // pending PCZT, so one slot suffices.
   let lastShieldedFinalize: { rawTx: string; txid: string; sessionEpoch?: number } | undefined
+  // The last Monero send prepared over REST. The wallet keeps one prepared send
+  // too, so a newer prepare (here or in Desktop) replaces this one.
+  let moneroReview: MoneroSendReview | undefined
+  /** Desktop's Monero wallet, or 501 with why XMR is off. */
+  const moneroWallet = () => {
+    const monero = callbacks?.monero
+    const reason = monero ? monero.unavailable() : MONERO_NOT_IN_BUILD
+    if (reason || !monero) throw new HttpError(501, reason || MONERO_NOT_IN_BUILD)
+    return monero
+  }
+  /** The wallet's own refusals (not connected, syncing, review expired, bad address) reach the caller as 409. */
+  const moneroCall = async <T,>(run: () => Promise<T>): Promise<T> => {
+    try { return await run() } catch (error) {
+      if (error instanceof MoneroError || error instanceof MoneroWalletPolicyError) throw new HttpError(409, error.message)
+      throw error
+    }
+  }
   // What this vault signed over REST, per wallet session — /api/v2/tx/broadcast
   // lists only those as activity (see signed-tx-registry.ts).
   const signedTxs = createSignedTxRegistry()
@@ -1716,6 +1764,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       let activeAllowBlindSigning = false
       // Certified envelope found for this request's raw_tx before approval.
       let activeSolanaCertified: { rawTx: string; proof: CertifiedSolanaProof } | undefined
+      // The prepared Monero send this request's approval card showed.
+      let moneroSendReview: MoneroSendReview | undefined
 
       try {
         // ═══════════════════════════════════════════════════════════════
@@ -1947,6 +1997,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           catch (error: any) { return json({ error: error?.message || 'Invalid Hive header' }, 400) }
         }
 
+        // Monero: auth, then 501 while XMR is off, before the approval card,
+        // the device lease or any wallet call.
+        if (path.startsWith('/monero/')) {
+          auth.requireAuth(req)
+          moneroWallet()
+        }
+
         // ═══════════════════════════════════════════════════════════════
         // SIGNING APPROVAL GATE — auth required, then user must approve
         // ═══════════════════════════════════════════════════════════════
@@ -2027,6 +2084,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             }
             const invalid = zcashShieldedRequestError(path, probeCheckBody)
             if (invalid) return json({ error: invalid }, 400)
+          }
+
+          // A Monero send signs only a review prepared over this API; the card shows that review.
+          if (path === MONERO_SEND_ROUTE) {
+            if (typeof probeCheckBody.prepareId !== 'string' || probeCheckBody.prepareId !== moneroReview?.prepareId) {
+              return json({ error: 'No Monero send is prepared under this prepareId (it expired or a newer one replaced it); call /monero/prepare-send again' }, 409)
+            }
+            moneroSendReview = moneroReview
           }
 
           const gateWallet = await requireWallet(engine)
@@ -2322,6 +2387,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 `memo: ${preview.memo || '(none)'}`
             } else if (ZCASH_SEND_ROUTES.has(path)) {
               Object.assign(signingInfo, zcashSigningPreview(path, preview))
+            } else if (path === MONERO_SEND_ROUTE) {
+              Object.assign(signingInfo, moneroSigningPreview(moneroSendReview!))
             } else if (path === '/hive/sign-transfer') {
               // amount is integer milli-units (1.000 HIVE = 1000): shown the way
               // the device shows it ("Send 1.5 HIVE to @bob?").
@@ -5362,6 +5429,58 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // Gate ALL zcash endpoints behind the feature flag (matches RPC handlers in index.ts)
         if (path.startsWith('/api/zcash/') && getSetting('zcash_privacy_enabled') !== '1') {
           return json({ error: 'Zcash privacy feature is disabled' }, 403)
+        }
+
+        // ── Monero (XMR): Desktop's own wallet. Each route was answered 501
+        // above while XMR is off; moneroWallet() asks again in case that changed.
+        if (path === '/monero/status' && method === 'GET') {
+          auth.requireAuth(req)
+          return json(await moneroCall(() => moneroWallet().getStatus()))
+        }
+
+        if (path === '/monero/address' && method === 'POST') {
+          auth.requireAuth(req)
+          const body = await req.json().catch(() => ({})) as { minor?: unknown; showDisplay?: unknown }
+          const minor = body?.minor ?? 0, display = body?.showDisplay ?? false
+          if (typeof minor !== 'number' || !Number.isSafeInteger(minor) || minor < 0) throw new HttpError(400, 'minor must be a non-negative integer')
+          if (typeof display !== 'boolean') throw new HttpError(400, 'showDisplay must be a boolean')
+          const monero = moneroWallet()
+          await requireWallet(engine)
+          const { address } = await moneroCall(() => monero.getAddress({ showDisplay: display, minor }))
+          return json({ address, minor })
+        }
+
+        // Builds and reviews the send; nothing is signed.
+        if (path === '/monero/prepare-send' && method === 'POST') {
+          auth.requireAuth(req)
+          const body = await req.json().catch(() => null) as { address?: unknown; amountAtomic?: unknown; max?: unknown } | null
+          const max = body?.max === true
+          if (typeof body?.address !== 'string' || (body.max !== undefined && typeof body.max !== 'boolean')
+            || (max ? body.amountAtomic !== undefined : typeof body.amountAtomic !== 'string')) {
+            throw new HttpError(400, 'address (string) and either amountAtomic (atomic units, decimal string) or max: true are required')
+          }
+          const monero = moneroWallet()
+          server.timeout(req, 0) // the wallet may build several drafts to size the fee
+          moneroReview = undefined
+          const review = await moneroCall(() => monero.prepareSend(max
+            ? { address: body.address as string, max: true }
+            : { address: body.address as string, amountAtomic: body.amountAtomic as string }))
+          moneroReview = review
+          return json(review)
+        }
+
+        // Signs the prepared send after the approval card above, then broadcasts.
+        if (path === MONERO_SEND_ROUTE && method === 'POST') {
+          auth.requireAuth(req)
+          const body = await req.json() as { prepareId?: unknown }
+          if (activeSigningInfo?.method !== MONERO_SEND_ROUTE || !moneroSendReview || body?.prepareId !== moneroSendReview.prepareId) {
+            throw new HttpError(403, 'A Monero send needs approval in KeepKey Desktop')
+          }
+          const monero = moneroWallet()
+          await requireWallet(engine)
+          if (moneroReview?.prepareId === moneroSendReview.prepareId) moneroReview = undefined
+          const { txid } = await moneroCall(() => monero.send({ prepareId: moneroSendReview!.prepareId }))
+          return json({ txid })
         }
 
         const zcashShieldedDef = CHAINS.find(c => c.id === 'zcash-shielded')
