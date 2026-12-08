@@ -313,7 +313,7 @@ describe('validateTxBuildRequest', () => {
   })
 
   test('unknown, token and EVM caips are refused as UNSUPPORTED_ASSET', () => {
-    for (const caip of ['cosmos:thorchain-mainnet-v1/denom:tcy', 'eip155:1/slip44:60', 'nope']) {
+    for (const caip of ['cosmos:mayachain-mainnet-v1/denom:maya', 'eip155:1/slip44:60', 'nope']) {
       expect(code(() => validateTxBuildRequest({ caip, to: SIGNERS.thorchain, amount: '1' }, CHAINS))).toBe('UNSUPPORTED_ASSET')
     }
   })
@@ -468,7 +468,8 @@ describe('txBuildParams: what buildTxHeadless hands buildTxForCurrentWallet', ()
     const pathBranch = fn.indexOf('} else if (params.accountPath) {')
     expect(btcBranch).toBeGreaterThan(0)
     expect(pathBranch).toBeGreaterThan(btcBranch)
-    expect(src).toContain('buildTxForCurrentWallet(txBuildParams(')
+    expect(src).toContain('const params = txBuildParams(r, chain, btcAccounts.toAccountSet())')
+    expect(src).toContain('return buildTxForCurrentWallet(params)')
   })
 })
 

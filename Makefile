@@ -537,7 +537,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/swap-api-assets.test.ts __tests__/swap-quote-lease.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-rest-approval.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-amino-deposit-compat.test.ts
-	cd $(PROJECT_DIR) && bun test src/bun/rest-tx-build.test.ts __tests__/rest-tx-build-http.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/rest-tx-build.test.ts __tests__/rest-tx-build-http.test.ts __tests__/rest-tx-build-solana.test.ts __tests__/rest-monero.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/bip32-account.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-utxo-sign-preapproval.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-utxo-p2wsh.test.ts
