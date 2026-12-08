@@ -2430,7 +2430,15 @@ const restCallbacks: RestApiCallbacks = {
 	buildTxHeadless: async (r) => {
 		const chain = getAllChains().find(c => c.id === r.chainId)
 		if (!chain) throw new HttpError(400, `Unknown chain: ${r.chainId}`, { code: 'UNSUPPORTED_ASSET' })
-		return buildTxForCurrentWallet(txBuildParams(r, chain, btcAccounts.toAccountSet()))
+		const params = txBuildParams(r, chain, btcAccounts.toAccountSet())
+		if (!r.tokenCaip) return buildTxForCurrentWallet(params)
+		if (chain.chainFamily === 'cosmos') return buildTxForCurrentWallet({ ...params, tokenDecimals: chain.decimals })
+		// Decimals come from the mint on chain, never from the client.
+		const { resolveSolanaMint } = await import('./solana-token')
+		const meta = await resolveSolanaMint(r.tokenCaip.split('/token:')[1], getSetting('solana_rpc_endpoint') || undefined)
+		if (!meta) throw new HttpError(422, 'Could not read this token mint from Solana', { code: 'BUILD_FAILED' })
+		const built = await buildTxForCurrentWallet({ ...params, tokenDecimals: meta.decimals })
+		return { ...built, token: { to: r.to, amount: r.amount!, symbol: meta.symbol } }
 	},
 	zcashSchedulePostTxRescans: () => schedulePostZcashTxRescans(),
 	zcashPreSendGate: async (account: number) => {

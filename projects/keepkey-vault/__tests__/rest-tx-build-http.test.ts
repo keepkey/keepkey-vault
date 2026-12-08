@@ -115,7 +115,7 @@ describe('POST /api/v2/tx/build', () => {
   })
 
   test('an asset outside the allowlist is 400 UNSUPPORTED_ASSET', async () => {
-    const r = await call({ ...atom, caip: 'cosmos:thorchain-mainnet-v1/denom:tcy' })
+    const r = await call({ ...atom, caip: 'cosmos:mayachain-mainnet-v1/denom:maya' })
     expect(r.status).toBe(400)
     expect(r.body.code).toBe('UNSUPPORTED_ASSET')
     expect(r.received).toEqual([])
