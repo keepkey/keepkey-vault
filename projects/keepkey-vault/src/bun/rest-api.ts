@@ -2578,7 +2578,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             )
             return json({ error: 'Signing rejected by user' }, 403)
           }
-          if (signingInfo.requiresBlindSigningConsent && !approval.allowBlindSigning) {
+          if (signingInfo.requiresBlindSigningConsent && !signingInfo.unverifiedOnDevice && !approval.allowBlindSigning) {
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'policy-blocked', 'blind-signing-consent')
             return json({ error: 'One-shot blind-signing consent required' }, 403)
           }

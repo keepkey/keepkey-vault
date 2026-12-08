@@ -64,6 +64,7 @@ function notOnThisFirmware(what: string, req: SigningRequestInfo): string {
   // A request this firmware refuses outright gets one reason for that
   // (assessSigningRisk); AdvancedMode would not help, so it is not mentioned.
   if (req.firmwareCannotSign) return 'Check the details here.'
+  if (req.unverifiedOnDevice) return `Not verified: ${firmwareName(req)} cannot show ${what} on the device. Check your KeepKey screen and the details here.`
   return `${firmwareName(req)} cannot show ${what} on the device yet, so the device shows raw data and needs Advanced Mode to sign. Later firmware may add it. Check the details here.`
 }
 
@@ -1449,6 +1450,8 @@ function tronTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void)
       && !!req.firmwareVersion && versionCompare(req.firmwareVersion, '7.16.0') >= 0
     add(unverified || !shown ? 'medium' : 'low', `Sends ${t.amount} to ${t.to}.${unverified ? ` This computer does not recognize token ${t.tokenContract}.` : ''} ${shown
       ? 'Your KeepKey shows this transfer; check it there.'
+      : req.unverifiedOnDevice
+        ? 'Not verified: check your KeepKey screen, and check the amount and recipient here.'
       : fieldsAfterWarning
         ? `${firmwareName(req)} does not know this token: it warns "TRON Blind Sign" and needs Advanced Mode, then shows the token contract, the amount in base units and the recipient. Check those on your KeepKey.`
         : `${firmwareName(req)} cannot show this transfer on the device: it signs it blind, without the amount or recipient, and needs Advanced Mode. Check them here.`}`)

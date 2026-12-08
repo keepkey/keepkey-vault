@@ -1198,7 +1198,7 @@ export class WalletConnectManager {
     }
     // Same calldata decode + verdict as REST: native firmware decode, else a
     // 7.16 KeepKey-certified schema, else AdvancedMode (blind).
-    await applyEvmTxPreview(signingInfo, tx.to, tx.data, effectiveChainId, this.callbacks.getFirmwareVersion(), undefined, '[WC]')
+    await applyEvmTxPreview(signingInfo, tx.to, tx.data, effectiveChainId, this.callbacks.getFirmwareVersion(), undefined, '[WC]', this.callbacks.getDeviceCapabilities?.())
 
     const from = tx.from ?? this.callbacks.getEvmAddressInfo()?.address
     let clearSignSchema: SignedEvmSchema | undefined

@@ -4,6 +4,7 @@
  * overlay's SigningRequestInfo with prepareEvmTxSigningInfo and read the risk
  * lines from shared/clearsign-risk, so the same bytes get the same words.
  */
+import { markUnverifiedTx } from '../shared/unverified-tx'
 import type { ClearSignProtectionLevel, SigningRequestInfo } from '../shared/types'
 import type { EffectFinding, EffectReport } from '../shared/transaction-effects'
 import { buildClearSignReport, type ClearSignDescriptorEvidence, type ClearSignReport, type ContractRating } from '../shared/clearsign-report'
@@ -35,7 +36,7 @@ export async function prepareEvmTxSigningInfo(
 ): Promise<void> {
   await applyEvmTxPreview(
     signingInfo, preview.to, preview.data, signingInfo.chainId as number | undefined,
-    firmwareVersion, preview.txMetadata,
+    firmwareVersion, preview.txMetadata, '[REST]', capabilities,
   )
   // A call the firmware decodes natively still gets the certified schema the
   // sign handler would send (resolveEvmSchema), so the card names what the
@@ -334,7 +335,9 @@ export function buildEvmPresignReport(input: {
   })
   else if (info.needsBlindSigning) report.limitations.push({
     code: 'DEVICE_SHOWS_RAW_DATA',
-    message: 'Your KeepKey cannot show this call: its screen shows raw data, and signing it requires Advanced Mode (blind signing) on the device.',
+    message: info.unverifiedOnDevice
+      ? 'Not verified: your KeepKey cannot show this call. It warns you on its screen before signing.'
+      : 'Your KeepKey cannot show this call: its screen shows raw data, and signing it requires Advanced Mode (blind signing) on the device.',
     severity: 'danger',
   })
   return report
@@ -387,6 +390,7 @@ export async function buildEvmReportForTx(input: {
   // The request as a dapp would send it: no caller metadata, so the shared
   // preview resolves certified envelopes itself, as the signing path does.
   await prepareEvmTxSigningInfo(signingInfo, { ...tx, data }, firmwareVersion, input.capabilities)
+  markUnverifiedTx(signingInfo, input.capabilities)
   // The vault a THORChain/Maya router deposit pays, checked as the signing overlay checks it.
   await addThorDepositFacts(signingInfo, input.deviceId)
   const report = buildEvmPresignReport({

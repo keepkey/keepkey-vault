@@ -1,4 +1,5 @@
 import type { SyncProgress } from '../shared/sync-progress'
+import { confirmsUnverifiedTx, markUnverifiedTx } from '../shared/unverified-tx'
 import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
 import { probeNetworkReachability } from './network-probe'
 import { createSyncProgressTracker } from './sync-progress'
@@ -1329,6 +1330,7 @@ function attachSigningPolicySnapshot(info: SigningRequestInfo): SigningRequestIn
 	if (!info.firmwareVersion) {
 		info.firmwareVersion = engine.getDeviceState().firmwareVersion
 	}
+	markUnverifiedTx(info, engine.getDeviceState().capabilities)
 	return info
 }
 
@@ -8703,6 +8705,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					plan, payer: payer.address, fee: fee.toString(), balance: balance.toString(),
 					payerOwnsSafe: payerSafes.length > 0 || ownsCreatedSafe(params.chainId, payer.address),
 					advancedMode: getAdvancedModeEnabled() ?? null,
+					unverifiedConfirm: confirmsUnverifiedTx(engine.getDeviceState().capabilities),
 					calldataHash: (await import('ethers')).ethers.utils.keccak256(plan.data),
 				}
 			},
@@ -8738,9 +8741,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					await engine.refreshFeaturesSnapshot()
 					if (getAdvancedModeEnabled() !== enabled) throw new Error(`AdvancedMode did not turn ${enabled ? 'on' : 'off'}`)
 				}
+				// Capability firmware signs it after its own NOT VERIFIED warning.
 				// Firmware 7.16 has no decoder for the factory call, so it signs only under AdvancedMode.
 				// Desktop holds the device for that window and turns AdvancedMode off right after.
-				const wasOn = getAdvancedModeEnabled() === true
+				const wasOn = getAdvancedModeEnabled() === true || confirmsUnverifiedTx(engine.getDeviceState().capabilities)
 				let signed: any
 				engine.exclusiveHolder = 'creating a Safe'
 				try {

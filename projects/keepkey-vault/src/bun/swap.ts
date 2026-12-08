@@ -9,6 +9,7 @@
  * Fail fast if Pioneer is down. NEAR plain-deposit quotes additionally verify
  * the registered deposit and refund record directly with 1Click.
  */
+import { confirmsUnverifiedTx } from '../shared/unverified-tx'
 import { CHAINS, supportedBtcScriptTypes, btcAccountPath, evmAddressPath } from '../shared/chains'
 import type { ChainDef } from '../shared/chains'
 import type { SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, RuntimeProviderNamed } from '../shared/types'
@@ -721,6 +722,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   // a generic "Action cancelled", indistinguishable from pressing Cancel.
   // Applies to the swap and to the ERC-20 approve before it.
   const assertEvmSignable = (tx: any) => {
+    if (confirmsUnverifiedTx(ctx.getDeviceCapabilities?.())) return
     if (!evmCallRequiresAdvancedMode(tx?.to, tx?.data, Number(tx?.chainId), ctx.isAdvancedModeEnabled?.(),
       tx?.txMetadata, tx?.erc7730, ctx.getFirmwareVersion?.(), tx?.value, ctx.getDeviceCapabilities?.())) return
     // Always logged: this host prediction is the only trace of why a swap stopped.
@@ -1191,6 +1193,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   }
   if (
     needsOpaqueSolanaFallback &&
+    !confirmsUnverifiedTx(ctx.getDeviceCapabilities?.()) &&
     ctx.isAdvancedModeEnabled?.() !== true &&
     params.allowSolanaBlindSigning !== true
   ) {

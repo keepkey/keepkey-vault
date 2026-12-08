@@ -1440,6 +1440,9 @@ export interface SigningRequestInfo {
   /** true when this request needs a separate, explicit one-shot opaque-signing
    * consent in the Vault UI. External callers cannot set the device flag. */
   requiresBlindSigningConsent?: boolean
+  /** Capability-33 firmware signs this unrecognised transaction after its own
+   *  "NOT VERIFIED" warning: no AdvancedMode, no one-shot consent. */
+  unverifiedOnDevice?: boolean
   /** true when device AdvancedMode policy is currently enabled */
   advancedModeEnabled?: boolean
   /** Device firmware version string e.g. "7.14.0" — used to gate blind-signing UI */

@@ -19,7 +19,7 @@ import type { AddressBookEntry } from "../../shared/types"
 
 type Plan = {
 	plan: { chainId: number; owners: string[]; threshold: number; saltNonce: string; factory: string; singleton: string; fallbackHandler: string; predicted: string }
-	ownerCode: Record<string, "none" | "contract">; payer: string; fee: string; balance: string; payerOwnsSafe: boolean; advancedMode: boolean | null; calldataHash: string
+	ownerCode: Record<string, "none" | "contract">; payer: string; fee: string; balance: string; payerOwnsSafe: boolean; advancedMode: boolean | null; unverifiedConfirm: boolean; calldataHash: string
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -34,7 +34,7 @@ function Row({ k, v }: { k: string; v: string }) {
 	)
 }
 
-function Creating() {
+function Creating({ unverified }: { unverified?: boolean }) {
   const uiText = useUiTranslation()
 
 	return createPortal(
@@ -43,9 +43,11 @@ function Creating() {
 				<Flex justify="center"><Spinner color="kk.gold" /></Flex>
 				<Text fontSize="15px" fontWeight="600" color="var(--text-0)" textAlign="center">{uiText("Creating your Safe")}</Text>
 				<Text fontSize="13px" color="var(--text-2)">{uiText("Your KeepKey will ask you to:")}</Text>
-				<Text fontSize="13px" color="var(--text-1)">{uiText("1. Turn Advanced Mode on, for this one transaction.")}</Text>
-				<Text fontSize="13px" color="var(--text-1)">{uiText("2. Sign the transaction to Safe's factory. It shows the factory address and data it cannot read; compare them with the review.")}</Text>
-				<Text fontSize="13px" color="var(--text-1)">{uiText("3. Turn Advanced Mode off again.")}</Text>
+				{!unverified && <Text fontSize="13px" color="var(--text-1)">{uiText("1. Turn Advanced Mode on, for this one transaction.")}</Text>}
+				{unverified
+					? <Text fontSize="13px" color="#f5c542">{uiText("Not verified: check your KeepKey screen")}</Text>
+					: <Text fontSize="13px" color="var(--text-1)">{uiText("2. Sign the transaction to Safe's factory. It shows the factory address and data it cannot read; compare them with the review.")}</Text>}
+				{!unverified && <Text fontSize="13px" color="var(--text-1)">{uiText("3. Turn Advanced Mode off again.")}</Text>}
 				<Text fontSize="12px" color="var(--text-2)">{uiText("Then Desktop waits for the transaction and reads the new Safe back from the chain.")}</Text>
 			</VStack>
 		</Flex>,
@@ -263,7 +265,9 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 					<Row k="Data hash" v={review.calldataHash} />
 					<Row k="Paid from" v={`${review.payer} (selected account)`} />
 					<Row k="Network fee, at most" v={`${eth(review.fee)} ${symbol}`} />
-					<Text fontSize="12px" color="var(--text-2)" mt="2">{uiText("Your KeepKey (firmware 7.16) cannot read this transaction, so it never shows the owners or threshold. Desktop turns Advanced Mode on for this one signature and off again right after, and checks the new Safe on")}{" "}{chainName}{" "}{uiText("before showing it as ready.")}</Text>
+					{review.unverifiedConfirm
+						? <Text fontSize="12px" color="#f5c542" mt="2">{uiText("Not verified: check your KeepKey screen")}</Text>
+						: <Text fontSize="12px" color="var(--text-2)" mt="2">{uiText("Your KeepKey (firmware 7.16) cannot read this transaction, so it never shows the owners or threshold. Desktop turns Advanced Mode on for this one signature and off again right after, and checks the new Safe on")}{" "}{chainName}{" "}{uiText("before showing it as ready.")}</Text>}
 					{review.payerOwnsSafe && <Text fontSize="12px" color="#F56565" mt="2">{uiText("The selected account already owns a Safe on")}{" "}{chainName}{uiText(". Select an account that owns none to pay for this one.")}</Text>}
 					{!review.payerOwnsSafe && BigInt(review.balance) < BigInt(review.fee) && (
 						<Text fontSize="12px" color="#F56565" mt="2">{review.payer}{" "}{uiText("has")}{" "}{eth(review.balance)} {symbol}{uiText("; it needs")}{" "}{eth(review.fee)} {symbol}{" "}{uiText("for the fee.")}</Text>
@@ -275,7 +279,7 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 				</Box>
 			)}
 			{error && <Text fontSize="12px" color="#F56565" mt="2">{error}</Text>}
-			{busy === "creating" && <Creating />}
+			{busy === "creating" && <Creating unverified={review?.unverifiedConfirm} />}
 		</Box>
 	)
 }

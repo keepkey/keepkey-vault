@@ -1124,12 +1124,12 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		request.chain === 'solana'
 	const isSimpleTransfer =
 		!hasCalldata && !request.typedDataDecoded && !request.ethMessageDecoded && !request.solanaMessageDecoded && !isSolanaRequest
-	const blindSigningConsentRequired = !!request.requiresBlindSigningConsent
+	const blindSigningConsentRequired = !!request.requiresBlindSigningConsent && !request.unverifiedOnDevice
 	const solanaPlainText = isSolanaSignMessage && request.solanaMessageDecoded?.plainText === true
 	// A request this firmware refuses outright: AdvancedMode would not help,
 	// so it is never offered, and Approve stays off (the risk bar says why).
 	const firmwareCannotSign = !!request.firmwareCannotSign
-	const advancedModeRequired = !firmwareCannotSign && (
+	const advancedModeRequired = !firmwareCannotSign && !request.unverifiedOnDevice && (
 		(isSolanaSignMessage && !solanaPlainText)
 		|| !!request.requiresAdvancedMode
 		|| (fwSupportsBlindSignGate && !!request.needsBlindSigning && !blindSigningConsentRequired))
@@ -1297,6 +1297,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	const preflight: PreflightRow[] = []
 	if (firmwareCannotSign) preflight.push({ key: 'fw', status: 'block', tag: uiText("blocks"), title: t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this") })
 	if (advancedModeBlocked) preflight.push({ key: 'adv', status: 'block', tag: uiText("blocks"), title: t("signing.turnOnAdvancedMode", "Turn on Advanced Mode"), detail: t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") })
+	if (request.unverifiedOnDevice) preflight.push({ key: 'unverified', status: 'warn', title: uiText("Not verified: check your KeepKey screen") })
 	if (blindSigningConsentBlocked) preflight.push({ key: 'consent', status: 'block', tag: uiText("blocks"), title: t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve") })
 	guide.warnings.forEach((w, i) => preflight.push({ key: `w${i}`, status: 'warn', title: uiText(w.text, w.values), attrs: { 'data-review-warning': '' } }))
 	if (guide.noFundsMove) preflight.push({ key: 'funds', status: 'ok', title: uiText("No funds move now"), detail: uiText("A message signature, not a transaction.") })
@@ -1491,7 +1492,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					{request.method === '/tron/sign-transaction' && !request.tronDecoded && !request.tronCallShown && (
 						<Box w="100%" bg="rgba(239,68,68,0.15)" border="1px solid rgba(239,68,68,0.6)" borderRadius="lg" px="3" py="2">
 							<Text fontSize="xs" fontWeight="700" color="var(--rose)">{uiText("TRON transaction cannot be verified from signed bytes")}</Text>
-							<Text fontSize="2xs" color="kk.textSecondary">{uiText("Amount and destination in the request are untrusted. The device requires Advanced Mode for unsupported TRON payloads.")}</Text>
+							{!request.unverifiedOnDevice && <Text fontSize="2xs" color="kk.textSecondary">{uiText("Amount and destination in the request are untrusted. The device requires Advanced Mode for unsupported TRON payloads.")}</Text>}
 						</Box>
 					)}
 					{utxo && (

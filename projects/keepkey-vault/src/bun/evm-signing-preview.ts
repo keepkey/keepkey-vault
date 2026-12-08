@@ -356,6 +356,7 @@ export async function applyEvmTxPreview(
   firmwareVersion: string | undefined,
   callerMetadata?: { signedPayload?: string; keyId?: number },
   tag = '[REST]',
+  capabilities?: readonly number[],
 ): Promise<void> {
   if (!data || data.length < 10 || !to) return
   try {
@@ -365,7 +366,7 @@ export async function applyEvmTxPreview(
   if (swapRows.length > 0 && signingInfo.calldataDecoded) {
     signingInfo.calldataDecoded.fields = [...swapRows, ...signingInfo.calldataDecoded.fields]
   }
-  signingInfo.deviceClearSigns = firmwareClearSigns(to, data, chainId, firmwareVersion, signingInfo.value)
+  signingInfo.deviceClearSigns = firmwareClearSigns(to, data, chainId, firmwareVersion, signingInfo.value, capabilities)
   // approve / increaseAllowance: is the spender one KeepKey has reviewed?
   const selector = data.slice(0, 10).toLowerCase()
   if ((selector === '0x095ea7b3' || selector === '0x39509351') && /^0{24}[0-9a-fA-F]{40}$/.test(data.slice(10, 74))) {
