@@ -1,0 +1,292 @@
+name: Test KeepKey Vault
+
+# The check for pull requests and for develop: the unit, localization and
+# emulator tests, with no packaging. Platform builds (macOS, Intel, Linux
+# packages, Windows) run only for a release, in build.yml (owner 2026-12-07).
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop, master, 'release/*']
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same pins as build.yml.
+  BUN_VERSION: '1.3.14'
+  NODE_VERSION: '20'
+  PACKAGED_BUN_VERSION: '1.4.4'
+  MACOS_DEPLOYMENT_TARGET: '13.0'
+
+jobs:
+  # ponytail: copy of build.yml's devkit job (no Intel leg); move both into one
+  # reusable workflow the next time the devkit recipe changes.
+  devkit:
+    name: Electrobun devkit (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Xcode 26: Xcode 16.4's ld fails to link the fork's native wrapper
+          # for the 13.0 target ("___dso_handle does not have address").
+          - platform: macos-arm64
+            runner: macos-26
+          - platform: linux-x64
+            runner: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init modules/electrobun
+      - id: pin
+        run: echo "sha=$(git rev-parse HEAD:modules/electrobun)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: electrobun-devkit-${{ matrix.platform }}.tar.gz
+          # The recipes are part of the key: the macOS one is the Makefile's devkit
+          # stamp rule, the Linux one is inline below (with the toolchain env).
+          key: electrobun-devkit-${{ matrix.platform }}-${{ matrix.runner }}-${{ steps.pin.outputs.sha }}-macos${{ env.MACOS_DEPLOYMENT_TARGET }}-${{ hashFiles('Makefile', '.github/workflows/test.yml', 'scripts/build-electrobun-macos-helpers.sh', 'scripts/verify-electrobun-devkit.mjs', '.github/actions/install-hutch/action.yml') }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          # The fork's build scripts run on the Bun its devkit pins.
+          bun-version: ${{ env.PACKAGED_BUN_VERSION }}
+
+      - name: Install Hutch (macOS)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+        uses: ./.github/actions/install-hutch
+      - name: Build macOS devkit (${{ env.MACOS_DEPLOYMENT_TARGET }} floor)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          make electrobun-macos-helpers electrobun-devkit MACOS_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET"
+          node scripts/verify-electrobun-devkit.mjs --release modules/electrobun/package/dist
+          # Vault bundles neither CEF nor WGPU.
+          tar czf "electrobun-devkit-${{ matrix.platform }}.tar.gz" -C modules/electrobun/package/dist --exclude ./cef .
+
+      - name: Build Linux devkit (glibc 2.35)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        shell: bash
+        working-directory: modules/electrobun/package
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            libpipewire-0.3-dev build-essential cmake pkg-config
+          npm ci
+          # HUTCH_BINARY=bun: the fork's scripts run their Bun steps through Hutch
+          # by default; plain Bun is the same runtime without Hutch's glibc 2.38.
+          export HUTCH_BINARY=bun
+          # Source-level ABI contract: the symbols the TypeScript runtime, the core
+          # and the SDKs bind are the ones the native wrappers define.
+          node scripts/run-bun-test.js src/shared/native-symbol-contract.test.ts
+          # The fork's release packaging: build.ts --release --core-only, then its
+          # ELF/manifest verifiers; writes electrobun-core-linux-x64.tar.gz (no CEF).
+          node scripts/package-release.js
+          # Record the fork commit it was built from, as make electrobun-devkit does.
+          mkdir "$RUNNER_TEMP/linux-devkit"
+          tar xzf electrobun-core-linux-x64.tar.gz -C "$RUNNER_TEMP/linux-devkit"
+          node "$GITHUB_WORKSPACE/scripts/verify-electrobun-devkit.mjs" --record --release "$RUNNER_TEMP/linux-devkit"
+          tar czf "$GITHUB_WORKSPACE/electrobun-devkit-${{ matrix.platform }}.tar.gz" -C "$RUNNER_TEMP/linux-devkit" .
+
+      - name: Verify devkit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/devkit"
+          tar xzf "electrobun-devkit-${{ matrix.platform }}.tar.gz" -C "$RUNNER_TEMP/devkit"
+          node scripts/verify-electrobun-devkit.mjs "$RUNNER_TEMP/devkit"
+          shasum -a 256 "electrobun-devkit-${{ matrix.platform }}.tar.gz"
+
+      # Every ELF that can ship must sit at the 2.35 floor. libwebgpu_dawn.so is
+      # a prebuilt (glibc 2.38) the devkit carries for WGPU apps; Vault does not
+      # bundle WGPU, and the app's own glibc audit fails if it ever ships.
+      - name: Audit devkit glibc footprint (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail=0
+          while IFS= read -r -d '' f; do
+            [ "$(head -c 4 "$f" | xxd -p)" = 7f454c46 ] || continue
+            [ "$(basename "$f")" != libwebgpu_dawn.so ] || continue
+            max=$(strings "$f" | { grep -oE 'GLIBC_[0-9]+\.[0-9]+' || true; } | sed 's/^GLIBC_//' | sort -V | tail -1)
+            rel="${f#"$RUNNER_TEMP"/devkit/}"
+            echo "  $rel: GLIBC_${max:-none}"
+            if [ -n "$max" ] && [ "$(printf '%s\n2.35\n' "$max" | sort -V | tail -1)" != 2.35 ]; then
+              echo "::error::$rel requires GLIBC_$max (floor 2.35)"; fail=1
+            fi
+          done < <(find "$RUNNER_TEMP/devkit" -type f -print0)
+          exit $fail
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: electrobun-devkit-${{ matrix.platform }}
+          path: electrobun-devkit-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+
+  test:
+    name: Tests (${{ matrix.name }})
+    needs: devkit
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Unit, i18n and Bitcoin-only boundary tests.
+          - name: Linux unit
+            runner: ubuntu-24.04
+            devkit: linux-x64
+          # The certified emulator ships for macOS: PIN entry and Zcash NU7 signing on it.
+          - name: macOS emulator
+            runner: macos-15
+            devkit: macos-arm64
+    env:
+      HUTCH_ELECTROBUN_DEVKIT_ROOT: ${{ github.workspace }}/.electrobun-devkit
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init required submodules
+        run: git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+
+      - name: Download Electrobun devkit
+        uses: actions/download-artifact@v4
+        with:
+          name: electrobun-devkit-${{ matrix.devkit }}
+          path: ${{ runner.temp }}/electrobun-devkit
+
+      - name: Extract and verify Electrobun devkit
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
+          tar xzf "$RUNNER_TEMP/electrobun-devkit/electrobun-devkit-${{ matrix.devkit }}.tar.gz" -C "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
+          node scripts/verify-electrobun-devkit.mjs "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Yarn
+        run: npm install -g yarn
+
+      - name: Install Hutch
+        uses: ./.github/actions/install-hutch
+
+      - name: Cache proto-tx-builder
+        uses: actions/cache@v4
+        with:
+          path: modules/proto-tx-builder/node_modules
+          key: proto-tx-builder-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/proto-tx-builder/package.json', 'modules/proto-tx-builder/yarn.lock') }}
+
+      - name: Cache hdwallet
+        uses: actions/cache@v4
+        with:
+          path: |
+            modules/hdwallet/node_modules
+            modules/hdwallet/packages/*/dist
+          key: hdwallet-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/hdwallet/yarn.lock') }}
+
+      - name: Cache vault node_modules
+        uses: actions/cache@v4
+        with:
+          path: projects/keepkey-vault/node_modules
+          key: vault-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('projects/keepkey-vault/package.json', 'projects/keepkey-vault/bun.lock') }}
+
+      - name: Build modules (hdwallet + proto-tx-builder)
+        shell: bash
+        run: |
+          cd modules/hdwallet
+          yarn install --frozen-lockfile
+          yarn tsc --build
+          cd ../proto-tx-builder
+          git submodule update --init osmosis-frontend
+          yarn install --frozen-lockfile
+          npx tsc -p .
+          test -f dist/index.js
+
+      - name: Build device-protocol lib/ from the pinned submodule
+        run: make device-protocol-build
+
+      - name: Install vault dependencies and project the devkit
+        shell: bash
+        run: |
+          cd projects/keepkey-vault
+          bun install --frozen-lockfile
+          rm -rf .hutch/devkit .hutch/devkit.lock
+          hutch electrobun sync
+
+      - name: Refresh the default emulator from current fork alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/refresh-alpha-emulator.mjs
+
+      - name: Verify and build Monero CLI sidecar
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd projects/keepkey-vault
+          python3 monero-cli/prepare.py
+          bun run monero:build
+          bun run monero:test
+
+      - name: Unit and submodule-contract tests
+        if: runner.os == 'Linux'
+        run: make test-unit
+
+      - name: Localization and financial locale boundaries
+        if: runner.os == 'Linux'
+        run: make test-i18n
+
+      - name: Bitcoin-only host boundary
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd projects/keepkey-vault
+          bun test \
+            src/bun/bitcoin-only-boundary.test.ts \
+            src/bun/perf-telemetry-offline.test.ts \
+            src/bun/txbuilder/utxo-selfhost-policy.test.ts \
+            src/bun/txbuilder/utxo-taproot.test.ts \
+            __tests__/taproot-host.test.ts
+          bun src/bun/btc-backend/address-discovery.test.ts
+          bun src/bun/btc-backend/core.test.ts
+          bun src/bun/btc-backend/normalize.test.ts
+          bun src/bun/btc-backend/device-only.test.ts
+          bun src/bun/offline-policy.test.ts
+          bun src/bun/pioneer-guard.test.ts
+
+      # The emulator Desktop ships must draw the PIN grid and end every PIN wait.
+      - name: PIN entry on the certified emulator
+        if: runner.os == 'macOS'
+        run: make test-emu-pin KK_EMU_DYLIB="$PWD/projects/keepkey-vault/emulator-bundle/libkkemu.dylib"
+
+      - name: PIN display delivery and emulator window reopen
+        if: runner.os == 'macOS'
+        working-directory: projects/keepkey-vault
+        run: bun test src/bun/emulator-window-lifecycle.test.ts
+
+      - name: Nu7 transparent signing on the certified alpha emulator
+        if: runner.os == 'macOS'
+        run: make test-emu-zcash-nu7 KK_EMU_DYLIB="$PWD/projects/keepkey-vault/emulator-bundle/libkkemu.dylib"
