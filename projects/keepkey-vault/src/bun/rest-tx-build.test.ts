@@ -130,6 +130,19 @@ describe('toTxBuildResponse: UTXO', () => {
     expect(out.summary.symbol).toBe('BCH')
   })
 
+  test('ZEC: the Nu7 transparent plan reaches the sign route with its marker and constants', async () => {
+    const c = chain('zcash')
+    const script = `76a914${'33'.repeat(20)}88ac`
+    const u = { ...utxo("m/44'/133'/0'/0/0", '500000'), tx: { vout: [{ scriptPubKey: { hex: script } }] } }
+    const built = await buildTx(utxoPioneer(u), c, { chainId: 'zcash', to: 't1Lz5sUzNoMBWmq8qk1zS4q5A54RgF5e4Ua', amount: '0.001', feeLevel: 3, xpub: 'xpub-fixture' })
+    const out = toTxBuildResponse(c, built)
+    expect((out.signBody as any).inputs[0].scriptPubkey).toBe(script)
+    expect(out.signRoute).toBe('/utxo/sign-transaction')
+    expectSignRouteKeepsEverything(out.signRoute, out.signBody)
+    expect(out.signBody).toMatchObject({ coin: 'Zcash', zcashTransparent: true, version: 6, versionGroupId: 0xd884b698, branchId: 0x77190ad9, locktime: 0, expiry: 0 })
+    expect(out.summary).toMatchObject({ to: 't1Lz5sUzNoMBWmq8qk1zS4q5A54RgF5e4Ua', amount: '0.001', symbol: 'ZEC' })
+  })
+
   test('DOGE: hard-coded 1 DOGE minimum fee is the summary fee', async () => {
     const { c, built } = await buildUtxoChain('dogecoin', 'DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L', '2.5', "m/44'/3'/0'/0/0", '1000000000')
     const out = toTxBuildResponse(c, built)
@@ -285,11 +298,12 @@ const VALID_TO: Record<string, string> = {
   bitcoin: BTC_TO, bitcoincash: BCH_CASHADDR, litecoin: 'ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9',
   dogecoin: 'DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L', dash: 'XpESxaUmonkq8RaLLp46Brx2K39ggQe226',
   cosmos: SIGNERS.cosmos, osmosis: SIGNERS.osmosis, thorchain: SIGNERS.thorchain, mayachain: SIGNERS.mayachain, ripple: XRP_TO,
+  zcash: 't1Lz5sUzNoMBWmq8qk1zS4q5A54RgF5e4Ua',
 }
 
 describe('validateTxBuildRequest', () => {
-  test('allowlist is exactly the ten native assets, each matching its Desktop chain', () => {
-    expect(Object.keys(TX_BUILD_CAIPS)).toHaveLength(10)
+  test('allowlist is exactly the eleven native assets, each matching its Desktop chain', () => {
+    expect(Object.keys(TX_BUILD_CAIPS)).toHaveLength(11)
     for (const [caip, id] of Object.entries(TX_BUILD_CAIPS)) {
       expect(caipOf(id)).toBe(caip)
       const { chain: c, request } = validateTxBuildRequest(req(id, { to: VALID_TO[id] }), CHAINS)
@@ -299,7 +313,7 @@ describe('validateTxBuildRequest', () => {
   })
 
   test('unknown, token and EVM caips are refused as UNSUPPORTED_ASSET', () => {
-    for (const caip of ['cosmos:thorchain-mainnet-v1/denom:tcy', 'eip155:1/slip44:60', 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133', 'nope']) {
+    for (const caip of ['cosmos:thorchain-mainnet-v1/denom:tcy', 'eip155:1/slip44:60', 'nope']) {
       expect(code(() => validateTxBuildRequest({ caip, to: SIGNERS.thorchain, amount: '1' }, CHAINS))).toBe('UNSUPPORTED_ASSET')
     }
   })
