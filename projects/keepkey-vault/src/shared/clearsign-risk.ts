@@ -375,6 +375,18 @@ function certifiedBlobShown(req: SigningRequestInfo): boolean {
  *  or none of these. */
 type Recognition = 'shows' | 'unchecked' | 'known' | 'used' | 'unknown'
 
+/** An approval inside an embedded call, scored as the same approve sent on its
+ *  own: spender, token and amount. The worst reason drives the verdict. */
+function innerApprovalRisk(req: SigningRequestInfo, approvals: NonNullable<SigningRequestInfo['innerApprovals']>, add: (l: RiskLevel, t: string) => void) {
+  for (const a of approvals) {
+    evmTx({
+      id: req.id, method: '/eth/sign-transaction', appName: req.appName, firmwareVersion: req.firmwareVersion,
+      chainId: a.chainId, from: a.from, to: a.token, data: a.data, value: a.value,
+      recognizedSpender: a.recognizedSpender, deviceClearSigns: a.deviceClearSigns,
+    }, (level, text) => add(level, `Inside this call: ${text}`))
+  }
+}
+
 /** `notShown` says the device cannot show a protocol yet; a call inside a
  *  SafeTx passes its own (the card says that once for the whole SafeTx). */
 function evmTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void,
@@ -406,6 +418,8 @@ function evmTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void,
     return 'shows'
   }
   let recognition: Recognition = 'unknown'
+  // Kept when the device refuses the definition: the call still approves.
+  innerApprovalRisk(req, req.innerApprovals ?? [], add)
 
   const sel = data.slice(0, 10)
   const across = decodeAcrossDepositV3(to, data, chainId)
@@ -1353,6 +1367,8 @@ function evmTypedData(req: SigningRequestInfo, add: (l: RiskLevel, t: string) =>
     return !!req.firmwareVersion && versionCompare(req.firmwareVersion, '7.15.0') >= 0 ? 'shows' : 'unknown'
   }
   const { knownCalm, unverified, opaque, safeRecognition, hostRead } = describeTypedDoc(req, d, add)
+  // A SafeTx's own plain approve() calls are scored there; add the ones it does not read.
+  innerApprovalRisk(req, (req.innerApprovals ?? []).filter((a) => a.depth > 0 || a.data.length !== 138), add)
   const safeClearSign = d.primaryType === 'SafeTx' && !!req.erc7730 &&
     !!req.erc7730Description && !!req.firmwareVersion &&
     versionCompare(req.firmwareVersion, '7.17.0') >= 0

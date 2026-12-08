@@ -1423,6 +1423,8 @@ export interface SigningRequestInfo {
   erc7730?: Erc7730Catalog
   /** What that definition makes the KeepKey show, read here from its bytes. */
   erc7730Description?: Erc7730Description
+  /** Approvals the attached definitions' embedded calls make (bun/erc7730-describe). */
+  innerApprovals?: InnerApproval[]
   /** true when the UI must enable AdvancedMode before allowing approval */
   requiresAdvancedMode?: boolean
   /** true when the connected firmware refuses this request whether
@@ -2211,6 +2213,20 @@ export interface RelayTxParams {
 /** What a KeepKey ClearSign ERC-7730 definition makes the KeepKey show for one
  *  call (bun/erc7730-describe). `protocol` is Desktop's own name for the
  *  contract, not part of the signed definition. */
+/** An approve()/increaseAllowance() inside an embedded call, for the risk verdict. */
+export interface InnerApproval {
+  chainId: number
+  token: string
+  data: string
+  value: string
+  /** Whose allowance it is: the account making that call. */
+  from: string
+  /** 0: a call of the signed transaction or message itself; more: nested below one. */
+  depth: number
+  recognizedSpender?: string
+  deviceClearSigns?: boolean
+}
+
 export interface Erc7730Description {
   /** The certificate alias: this computer checked the envelope's signature up
    *  to KeepKey's production root (no description otherwise). */

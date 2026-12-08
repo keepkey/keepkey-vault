@@ -32,7 +32,7 @@ import { evmTokenIdentity } from '../shared/evm-contract-identity'
 import { CHAINS } from '../shared/chains'
 import { decodeMultiSend, safeContract, type SafeInnerCall } from '../shared/safe-tx'
 import { SAFE_TX_TYPEHASH } from './safe-core'
-import type { Erc7730Description } from '../shared/types'
+import type { Erc7730Description, InnerApproval } from '../shared/types'
 
 /**
  * Desktop's own names for contracts the ClearSign service describes. The
@@ -202,6 +202,8 @@ interface Walk {
   inner: (callee: string, selector: string) => string | undefined
   /** Plan only: embedded calls with no definition yet; their screens are not read. */
   missing?: Array<{ contractAddress: string; selector: string }>
+  /** Plan only: the approvals the embedded calls make. */
+  approvals?: InnerApproval[]
 }
 
 type Field = Erc7730Description['fields'][number]
@@ -504,6 +506,7 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
         if (call.depth >= EMBED_MAX_DEPTH || length < 4 || (length - 4) % 32 !== 0) throw new Erc7730Refusal('Inner call cannot be clear-signed')
         const approval = ALLOWANCES.has(innerSelector)
         if (approval && (length < 68 || !/^0{24}/.test(data.slice(10, 34)))) throw new Erc7730Refusal('Inner call cannot be clear-signed')
+        if (approval) walk.approvals?.push({ chainId: call.chainId, token: callee, data, value: String(value ?? 0n), from: spender ?? call.to.toLowerCase(), depth: call.depth })
         const envelope = walk.inner(callee, innerSelector)
         if (!envelope) {
           if (!walk.missing) throw new Erc7730Refusal('Inner call cannot be clear-signed')
@@ -641,18 +644,19 @@ function typedTuple(typedData: any, type: string, value: any): any {
 }
 
 export function planErc7730TypedEmbeddedCalls(envelopeHex: string, typedData: any, known: readonly InnerDefinition[]):
-  { missing: Array<{ contractAddress: string; selector: string }>; refused?: string } {
+  { missing: Array<{ contractAddress: string; selector: string }>; approvals: InnerApproval[]; refused?: string } {
   const missing: Array<{ contractAddress: string; selector: string }> = []
+  const approvals: InnerApproval[] = []
   try {
     const chainId = Number(typedData.domain.chainId)
     readLevel(envelopeHex, {
       chainId, to: typedData.domain.verifyingContract, data: '', value: 0n,
       typed: typedTuple(typedData, typedData.primaryType, typedData.message),
       from: ZERO_ADDRESS, signer: ZERO_ADDRESS, firmwareVersion: undefined, depth: 0,
-    }, { inner: innerLookup(chainId, known), missing })
-    return { missing }
+    }, { inner: innerLookup(chainId, known), missing, approvals })
+    return { missing, approvals }
   } catch (error: any) {
-    return { missing, refused: error instanceof Erc7730Refusal ? error.message : `cannot be read (${error?.message || 'error'})` }
+    return { missing, approvals, refused: error instanceof Erc7730Refusal ? error.message : `cannot be read (${error?.message || 'error'})` }
   }
 }
 
@@ -702,15 +706,16 @@ export function planErc7730EmbeddedCalls(
   envelopeHex: string,
   call: { chainId: number; to: string; data: string; value?: unknown },
   known: readonly InnerDefinition[],
-): { missing: Array<{ contractAddress: string; selector: string }>; refused?: string } {
+): { missing: Array<{ contractAddress: string; selector: string }>; approvals: InnerApproval[]; refused?: string } {
   const missing: Array<{ contractAddress: string; selector: string }> = []
+  const approvals: InnerApproval[] = []
   try {
     readLevel(envelopeHex, {
       // @.from, "(this wallet)" and token names change no screen count and no lookup.
       chainId: call.chainId, to: call.to, data: call.data, value: toBigint(call.value), from: ZERO_ADDRESS, signer: ZERO_ADDRESS, firmwareVersion: undefined, depth: 0,
-    }, { inner: innerLookup(call.chainId, known), missing })
-    return { missing }
+    }, { inner: innerLookup(call.chainId, known), missing, approvals })
+    return { missing, approvals }
   } catch (error: any) {
-    return { missing, refused: error instanceof Erc7730Refusal ? error.message : `cannot be read (${error?.message || 'error'})` }
+    return { missing, approvals, refused: error instanceof Erc7730Refusal ? error.message : `cannot be read (${error?.message || 'error'})` }
   }
 }

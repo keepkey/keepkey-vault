@@ -23,6 +23,9 @@ import { ERC7730_EMBEDDED_MIN_FW, supportsErc7730EmbeddedCalls } from '../shared
 import fixtures from './erc7730-embedded.fixtures.json'
 import { TEST_ROOT_PUBLIC_KEY, testErc7730Envelope, trustTestRoot } from '../../__tests__/support/clearsign-test-root'
 import { PRODUCTION_ROOT_PUBLIC_KEY } from './clearsign-alpha-ceremony'
+import { attachErc7730Definition } from './evm-signing-preview'
+import { assessSigningRisk } from '../shared/clearsign-risk'
+import type { SigningRequestInfo } from '../shared/types'
 
 type Def = (typeof fixtures.definitions)[keyof typeof fixtures.definitions]
 const defs = fixtures.definitions
@@ -350,6 +353,20 @@ describe('attached only when the device will clear-sign it (7.17)', () => {
       }) as unknown as typeof fetch
       restoreRoot()
       restoreRoot = trustTestRoot()
+      // The verdict scores each inner approval as a top-level one; the worst drives it.
+      const verdict = async (calls: Entry[]) => {
+        const tx = exec(pack(calls))
+        const info: SigningRequestInfo = { id: 'a', method: '/eth/sign-transaction', appName: 'Safe', chain: 'eth', chainId: 1,
+          from: ME, to: tx.to, data: tx.data, value: '0', firmwareVersion: '7.17.0', needsBlindSigning: true }
+        const real = globalThis.fetch
+        globalThis.fetch = impl
+        try { expect(await attachErc7730Definition(info, tx.to, tx.data, '7.17.0', CAPS)).toBe(true) } finally { globalThis.fetch = real }
+        return assessSigningRisk(info)!
+      }
+      const unlimited = await verdict([transfer, approve('0x095ea7b3', 'f'.repeat(64))])
+      expect(unlimited.level).toBe('critical')
+      expect(unlimited.reasons.some((r) => r.text.startsWith('Inside this call: Lets '))).toBe(true)
+      expect((await verdict([approve('0x095ea7b3', word('0x0')), transfer])).level).not.toBe('critical')
       const tx = exec(pack([approve('0x095ea7b3', 'f'.repeat(64)), approve('0x39509351', word('0x5')), transfer]))
       const catalog = (await attach717(tx, impl))!
       expect(catalog.definitions).toHaveLength(4)

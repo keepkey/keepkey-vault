@@ -5,7 +5,7 @@
  *   needsAdvancedMode = !(firmwareNativelyDecodes || (fw >= 7.16 && certifiedPayloadAttached))
  * Runtime/provider metadata is annotation only and never relaxes the verdict.
  */
-import type { CalldataDecodedField, SafeCallPreview, SigningRequestInfo } from '../shared/types'
+import type { CalldataDecodedField, InnerApproval, SafeCallPreview, SigningRequestInfo } from '../shared/types'
 import { decodeCalldata, firmwareClearSigns, formatDeadline, thor714Refuses } from './calldata-decoder'
 import { findCertifiedEvmSchema, findCertifiedUniswapSwap } from './evm-schema-registry'
 import { describeCertifiedEvmCall, findEvmNameRecord, findReviewedUniversalRouter, reviewedSwapToken } from './evm-certified-schema'
@@ -16,7 +16,7 @@ import { v4SingleSwapSummary } from './uniswap-universal-router'
 import { supportsCertifiedClearSign } from './solana-certified-policy'
 import { certifiedBodyRefused, certifiedEnvelopeShown, metadataPayloadBytes } from '../shared/certified-evm-envelope'
 import { fetchErc7730CalldataDefinition, resolveErc7730ForCall, resolveErc7730ForTypedData } from './erc7730-resolver'
-import { describeErc7730Call, describeErc7730TypedData } from './erc7730-describe'
+import { describeErc7730Call, describeErc7730TypedData, planErc7730EmbeddedCalls, planErc7730TypedEmbeddedCalls } from './erc7730-describe'
 import { safeTxCalls } from '../shared/safe-tx'
 import { zeroExSettlerName } from './swap-decoders'
 import { versionCompare } from '../shared/firmware-versions'
@@ -118,6 +118,8 @@ export async function attachErc7730Definition(
     chainId: signingInfo.chainId as number, to: to!, data: data!, value: signingInfo.value, from: signingInfo.from, firmwareVersion,
   }, catalog.definitions)
   if (description) signingInfo.erc7730Description = description
+  scoreInnerApprovals(signingInfo, planErc7730EmbeddedCalls(catalog.definitions[0].envelope,
+    { chainId: signingInfo.chainId as number, to: to!, data: data!, value: signingInfo.value }, catalog.definitions).approvals, firmwareVersion)
   console.log(`${tag} EVM clear-sign: ERC-7730 definition ${catalog.primaryDefinitionId.slice(0, 18)}… attached (chain ${signingInfo.chainId}, to ${to})`)
   return true
 }
@@ -141,8 +143,24 @@ export async function attachErc7730TypedDefinition(
   signingInfo.erc7730 = catalog
   const description = describeErc7730TypedData(catalog.definitions[0].envelope, typedData, firmwareVersion, from, catalog.definitions)
   if (description) signingInfo.erc7730Description = description
+  scoreInnerApprovals(signingInfo, planErc7730TypedEmbeddedCalls(catalog.definitions[0].envelope, typedData, catalog.definitions).approvals, firmwareVersion)
   console.log(`${tag} EIP-712 clear-sign: ERC-7730 definition ${catalog.primaryDefinitionId.slice(0, 18)}… attached`)
   return true
+}
+
+/** What the risk verdict needs to score each inner approval as a top-level one. */
+function scoreInnerApprovals(signingInfo: SigningRequestInfo, approvals: InnerApproval[], firmwareVersion: string | undefined): void {
+  const unique = new Map(approvals.map((a) => [`${a.depth}:${a.token}:${a.value}:${a.data}`, a]))
+  if (!unique.size) return
+  signingInfo.innerApprovals = [...unique.values()].map((a) => {
+    // increaseApproval(spender, amount) is increaseAllowance under another name.
+    const data = a.data.replace(/^0xd73dd623/, '0x39509351')
+    return {
+      ...a, data,
+      recognizedSpender: recognizedSpender(a.chainId, `0x${data.slice(34, 74)}`),
+      deviceClearSigns: firmwareClearSigns(a.token, data, a.chainId, firmwareVersion, a.value),
+    }
+  })
 }
 
 /** msg.value as the request carries it (hex, decimal, number); undefined if unreadable. */
