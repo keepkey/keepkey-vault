@@ -14,6 +14,7 @@ import {
   isErc7730Refusal, readErc7730Envelope, resolveErc7730ForCall, resolveErc7730InnerDefinition, signWithErc7730Fallback,
 } from './erc7730-resolver'
 import { evmCallRequiresAdvancedMode } from './evm-signing-policy'
+import { utils as ethersUtils } from 'ethers'
 import { describeErc7730Call, planErc7730EmbeddedCalls } from './erc7730-describe'
 import { makeErc7730DefinitionChunk } from '@keepkey/hdwallet-keepkey/dist/ethereum'
 import * as Erc7730Proto from '@keepkey/hdwallet-keepkey/dist/ethereum-erc7730-proto'
@@ -287,6 +288,66 @@ describe('attached only when the device will clear-sign it (7.17)', () => {
     for (const tx of [modules[0], modules[2], modules[3]]) {
       expect(planErc7730EmbeddedCalls(defs.safe_factory.envelope, tx, Object.values(defs) as any).refused).toBe('DELEGATECALL cannot be clear-signed')
     }
+  })
+
+  describe('a Safe DELEGATECALL to a pinned MultiSend', () => {
+    const MULTISEND = '0xa238cbeb142c10ef7ad8442c6d1f9e89e07e7761'
+    const SAFE_ABI = new ethersUtils.Interface([
+      'function execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)',
+      'function setup(address[],uint256,address,bytes,address,address,uint256,address)',
+      'function createProxyWithNonce(address,bytes,uint256)',
+    ])
+    type Entry = { to: string; data?: string; value?: number; operation?: number }
+    const pack = (entries: Entry[]) => '0x8d80ff0a' + ethersUtils.defaultAbiCoder.encode(['bytes'], [ethersUtils.hexConcat(entries.map((e) => ethersUtils.hexConcat([
+      ethersUtils.hexZeroPad(ethersUtils.hexlify(e.operation ?? 0), 1), e.to, ethersUtils.hexZeroPad(ethersUtils.hexlify(e.value ?? 0), 32),
+      ethersUtils.hexZeroPad(ethersUtils.hexlify(ethersUtils.arrayify(e.data ?? '0x').length), 32), e.data ?? '0x'])))]).slice(2)
+    const base = txs.safe_exec_transfer
+    const args = SAFE_ABI.decodeFunctionData('execTransaction', base.data)
+    const transfer: Entry = { to: args[0].toLowerCase(), data: args[2] }
+    const send: Entry = { to: `0x${'33'.repeat(20)}`, value: 1 }
+    const exec = (data: string, to = MULTISEND) => ({ ...base, data: SAFE_ABI.encodeFunctionData('execTransaction', [to, 0, data, 1, ...[...args].slice(4)]) })
+    const creation = (data: string) => {
+      const outer = SAFE_ABI.decodeFunctionData('createProxyWithNonce', txs.safe_create_l2_setup.data)
+      const setup = SAFE_ABI.decodeFunctionData('setup', outer[1])
+      const initializer = SAFE_ABI.encodeFunctionData('setup', [setup[0], setup[1], MULTISEND, data, setup[4], setup[5], setup[6], setup[7]])
+      return { ...txs.safe_create_l2_setup, data: SAFE_ABI.encodeFunctionData('createProxyWithNonce', [outer[0], initializer, outer[2]]) }
+    }
+    const lines = async (tx: any) => (await card(tx))!.fields.map((f) => `${'>'.repeat(f.depth ?? 0)}${f.label}: ${f.value.replace(/\n/g, ' / ')}`)
+
+    it('execTransaction: carries the inner definitions and lists every call', async () => {
+      const tx = exec(pack([transfer, send, transfer]))
+      const catalog = await attach717(tx, service().impl)
+      expect(catalog?.definitions.map((d) => d.definitionId.slice(2))).toEqual([defs.safe_exec_a.definitionId, defs.token_transfer.definitionId])
+      expect(evmCallRequiresAdvancedMode(tx.to, tx.data, tx.chainId, false, undefined, catalog, '7.17.0', tx.value, CAPS)).toBe(false)
+      const out = await lines(tx)
+      expect(out).toContain("DELEGATECALL: Runs the contract in 'to' as the Safe, with its full authority.")
+      expect(out.filter((l) => l.startsWith('Safe batch:'))).toEqual(['Safe batch: Call 1 of 3', 'Safe batch: Call 2 of 3', 'Safe batch: Call 3 of 3'])
+      expect(out.filter((l) => l === '>Inner action: Send')).toHaveLength(2)
+      expect(out.some((l) => l.startsWith(`Transaction: To ${ethersUtils.getAddress(send.to)} / No data / Value 1 Wei`))).toBe(true)
+    })
+
+    it('setup(): the module batch is listed under the new Safe', async () => {
+      const out = await lines(creation(pack([transfer, transfer])))
+      expect(out.filter((l) => l.endsWith('Call 2 of 2'))).toEqual(['>Safe batch: Call 2 of 2'])
+      expect(out.filter((l) => l === '>>Inner action: Send')).toHaveLength(2)
+    })
+
+    it('anything the device refuses is not attached', async () => {
+      const good = pack([transfer])
+      for (const tx of [
+        exec(good, `0x${'99'.repeat(20)}`), // not a pinned MultiSend
+        exec(pack([transfer, { ...transfer, operation: 1 }])), // inner delegatecall
+        exec(good.slice(0, -64)), // bad packing
+        exec(pack(Array.from({ length: 65 }, () => transfer))),
+        exec(pack([transfer, { to: send.to, data: '0x12345678' }])), // no definition
+        exec(pack([{ to: base.to, data: exec(good).data }])), // a batch within a batch
+        creation(pack([send])), // setup() moves no value: an empty call is not clear-signed
+      ]) expect(await attach717(tx, service().impl)).toBeUndefined()
+    })
+
+    it('firmware before 7.17 gets nothing', async () => {
+      expect(await resolveErc7730ForCall({ ...exec(pack([transfer])), firmwareVersion: '7.16.0', capabilities: CAPS }, service().impl)).toBeUndefined()
+    })
   })
 
   it("Safe{Wallet}'s creation (setup() delegatecalls the pinned SafeToL2Setup with a pinned SafeL2) is attached and said as the device says it", async () => {
