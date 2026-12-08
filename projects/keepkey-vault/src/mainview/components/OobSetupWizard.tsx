@@ -147,6 +147,8 @@ interface OobSetupWizardProps {
   onSkipFirmware?: () => void
   onSetupInProgress?: (inProgress: boolean) => void
   onWordCountChange?: (count: 12 | 18 | 24) => void
+  /** Opened from the bootloader screen: go straight to reinstalling the official firmware. */
+  reinstallOfficial?: boolean
 }
 
 // ── Confetti pieces ─────────────────────────────────────────────────────────
@@ -161,10 +163,10 @@ const confettiPieces = Array.from({ length: 50 }, (_, i) => ({
 
 // ── Main Wizard ─────────────────────────────────────────────────────────────
 
-export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, onSkipFirmware, onSetupInProgress, onWordCountChange }: OobSetupWizardProps) {
+export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, onSkipFirmware, onSetupInProgress, onWordCountChange, reinstallOfficial }: OobSetupWizardProps) {
   const uiText = useUiTranslation()
 
-  const [step, setStep] = useState<WizardStep>('authenticity')
+  const [step, setStep] = useState<WizardStep>(reinstallOfficial ? 'firmware' : 'authenticity')
   useEffect(() => {
     rpcRequest('logOnboarding', { event: `wizard step=${step}` }).catch(() => {})
   }, [step])
@@ -190,7 +192,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   const [coinReturnStep, setCoinReturnStep] = useState<WizardStep | null>(null)
   // An explicit reinstall must remain available even when a custom build's
   // version is the same as, or newer than, the official release.
-  const [officialFirmwareRequested, setOfficialFirmwareRequested] = useState(false)
+  const [officialFirmwareRequested, setOfficialFirmwareRequested] = useState(!!reinstallOfficial)
   // Wipe/lock acknowledgement for the official install (see installWipeReason).
   const [installWipeAcknowledged, setInstallWipeAcknowledged] = useState(false)
   const [setupType, setSetupType] = useState<'create' | 'recover' | null>(null)
@@ -863,6 +865,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     // update. Landing on that screen unannounced reads as "my KeepKey was wiped"
     // even when nothing happened to the seed. Always stop on the neutral
     // update-done card; the user clicks through from there.
+    setOfficialFirmwareRequested(false)
     setStep('update-done')
   }, [step, rebootPhase, deviceStatus.firmwareVersion, deviceStatus.state])
 
@@ -877,6 +880,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     // Device is now past bootloader. Stop on update-done rather than routing by
     // needsInit — see the reboot effect above.
     setFirmwareJustFlashed(false)
+    setOfficialFirmwareRequested(false)
     setStep('update-done')
   }, [step, firmwareJustFlashed, rebootPhase, deviceStatus.state])
 
@@ -1793,6 +1797,10 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                 )}
 
                 {/* In bootloader — show firmware install options (user must click) */}
+                {reinstallOfficial && updateState === 'idle' && !isRebooting && !firmwareJustFlashed && (
+                  <Button size="sm" variant="ghost" color="kk.textMuted" onClick={onComplete}>{uiText("Cancel")}</Button>
+                )}
+
                 {updateState === 'idle' && inBootloader && !isRebooting && customFwPhase === 'idle' && (
                   <>
                     {/* Device status, not a second success check: the step

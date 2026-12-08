@@ -46,9 +46,11 @@ export interface ConnectFlowProps {
 	troubleshooter?: ReactNode
 	/** Bitcoin-only firmware: the flow carries the orange ₿ mark, as the splash did. */
 	bitcoinOnly?: boolean
+	/** Bootloader screen only: tucked behind a caret, for reinstalling the official release. */
+	onReinstallOfficial?: () => void
 }
 
-export function ConnectFlow({ view, title, lede, errorCode, errorStatus, onClose, onRetry, onUnlock, unlocking, unlockError, showUnlockButton, troubleshooter, bitcoinOnly }: ConnectFlowProps) {
+export function ConnectFlow({ view, title, lede, errorCode, errorStatus, onClose, onRetry, onUnlock, unlocking, unlockError, showUnlockButton, troubleshooter, bitcoinOnly, onReinstallOfficial }: ConnectFlowProps) {
 	const uiText = useUiTranslation()
 	const { step, problem } = connectStep(view)
 	const kicker = bitcoinOnly
@@ -113,6 +115,12 @@ export function ConnectFlow({ view, title, lede, errorCode, errorStatus, onClose
 			{view === "udev" && <LinuxUdevWarning />}
 			{unlockView && unlockError && <p className="kk-flow-error" role="alert">{unlockError}</p>}
 			{view === "searching" && troubleshooter}
+			{view === "bootloader" && onReinstallOfficial && (
+				<details>
+					<summary style={{ cursor: "pointer", color: DIM, fontSize: 12 }}>{uiText("Advanced")}</summary>
+					<button type="button" className="kk-pf-cancel" onClick={onReinstallOfficial}>{uiText("Reinstall official firmware")}</button>
+				</details>
+			)}
 		</FlowFrame>
 	)
 }
