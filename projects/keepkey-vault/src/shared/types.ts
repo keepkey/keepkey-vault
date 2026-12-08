@@ -229,7 +229,7 @@ export type ClearSignObservationOutcome = 'pending' | 'signed' | 'rejected' | 't
  *  chain, non-EVM/Solana transactions): counted for coverage, never audited. */
 export type ClearSignObservationKind = 'evm-call' | 'evm-typed-data' | 'solana-transaction' | 'message' | 'transaction'
 export type ClearSignObservationChain = 'Ethereum' | 'Solana' | 'UTXO' | 'Zcash' | 'Cosmos' | 'Osmosis' | 'THORChain'
-  | 'Mayachain' | 'XRP' | 'Tron' | 'TON' | 'Hive'
+  | 'Mayachain' | 'XRP' | 'Tron' | 'TON' | 'Hive' | 'Monero'
 export type ClearSignSimulationStatus = 'not-requested' | 'success' | 'revert' | 'incomplete' | 'unavailable'
 export type ClearSignDefinitionResolution = 'not-checked' | 'selected' | 'invalid-request' | 'no-artifact' | 'shape-mismatch'
   | 'revoked' | 'expired' | 'identity-unavailable' | 'identity-stale' | 'identity-changed' | 'identity-mismatch' | 'unsupported-alt'

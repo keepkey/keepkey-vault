@@ -265,7 +265,8 @@ import { gateDeviceRpc } from "./device-rpc"
 import { backgroundDeviceRead, deviceOperationContext } from './device-operation'
 import { restRequest } from "./device-gate"
 import { runUsbDiagnostic as runUsbDiagnosticProbe } from "./windows-usb-probe"
-import { startRestApi, clearFeaturesCache, setUiActive, uiHeartbeat, type RestApiCallbacks } from "./rest-api"
+import { startRestApi, clearFeaturesCache, setUiActive, uiHeartbeat, MONERO_NOT_IN_BUILD, type RestApiCallbacks } from "./rest-api"
+import { supportsMoneroSigning } from "../shared/monero-capability"
 import { desktopRestStartDeps, startRestApiOrReport } from "./rest-api-startup"
 import { instanceSocketPath, startupInstanceGate } from "./single-instance"
 import { signSolanaWireTransaction } from "./solana-signing"
@@ -2446,6 +2447,23 @@ const restCallbacks: RestApiCallbacks = {
 		// Read-only REST balance still exposes local shielded state, so prove the
 		// sidecar DB belongs to the connected device before returning it.
 		await ensureZcashDeviceMatch(account)
+	},
+	// XMR over REST is sign or nothing: only while Monero is on and the connected
+	// firmware (or a reviewed signing emulator build) can sign it.
+	monero: {
+		unavailable: () => !MONERO_FEATURE ? MONERO_NOT_IN_BUILD
+			: !moneroEnabled ? 'Monero is turned off in KeepKey Desktop Settings'
+			: offlineMode ? 'Monero is unavailable in offline mode'
+			: !(supportsMoneroSigning(engine.getDeviceState().capabilities) || moneroSigningEmulatorActive())
+				? 'Monero needs a connected KeepKey whose firmware can sign Monero'
+			: undefined,
+		getStatus: async () => {
+			if (moneroHiddenWallet(engine)) { invalidateMoneroWallet(); return moneroHiddenWalletStatus(moneroEnabled) }
+			return getMoneroWallet().getStatus()
+		},
+		getAddress: (params) => getMoneroWallet().getAddress(params),
+		prepareSend: (params) => getMoneroWallet().prepareSend(params),
+		send: (params) => getMoneroWallet().send(params),
 	},
 	getPioneer: () => getPioneer(),
 	getPioneerApiBase: () => getPioneerApiBase(),

@@ -38,6 +38,9 @@ export const SIGNING_ROUTES = new Set([
   // Headless Zcash shielded send / deshield (z→t) / shield (t→z). Each signs
   // on the device; the card shows the ZEC amount, full recipient and memo.
   '/api/zcash/shielded/send', '/api/zcash/shielded/deshield', '/api/zcash/shielded/shield',
+  // Monero send of a review from /monero/prepare-send; the card shows that
+  // review (recipient, amount, fee, total) before the device signs it.
+  '/monero/send',
 ])
 
 /**
@@ -82,6 +85,7 @@ export function requiredSigningFields(path: string): string[] | null {
     '/api/zcash/shielded/send':     ['recipient', 'amount'],
     '/api/zcash/shielded/deshield': ['recipient', 'amount'],
     '/api/zcash/shielded/shield':   ['amount'],
+    '/monero/send':                 ['prepareId'],
   }
   if (exact[path]) return exact[path]
   // All Cosmos-family amino sign endpoints (cosmos/osmosis/thorchain/
