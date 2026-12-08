@@ -112,6 +112,8 @@ function App() {
 	// we deliberately never persist this — it resets on disconnect so the update
 	// is re-offered on every reconnect.
 	const [firmwareSkipped, setFirmwareSkipped] = useState(false)
+	// Asked for from the bootloader screen: run setup's firmware step on a device that needs nothing.
+	const [reinstallOfficial, setReinstallOfficial] = useState(false)
 	// Ref-based OOB lock: once the device enters an OOB state, keep the wizard
 	// mounted through disconnects. The state-based setupInProgress can lose races
 	// with React render batching on fast USB detach/reattach cycles (Windows).
@@ -969,7 +971,7 @@ function App() {
 	// A skipped firmware update is the one exception: don't re-arm the OOB lock,
 	// otherwise the user would be yanked back into the wizard after skipping.
 	// Bootloader mode with current firmware and bootloader: nothing for setup to do.
-	const bootloaderIdle = deviceState.state === "bootloader" && !deviceState.needsFirmwareUpdate && !deviceState.needsBootloaderUpdate
+	const bootloaderIdle = !reinstallOfficial && deviceState.state === "bootloader" && !deviceState.needsFirmwareUpdate && !deviceState.needsBootloaderUpdate
 	if (!wizardComplete && !firmwareSkipped && !bootloaderIdle && ["bootloader", "needs_firmware", "needs_init"].includes(deviceState.state)) {
 		oobEnteredRef.current = true
 	}
@@ -1247,6 +1249,8 @@ function App() {
 					? <ConnectFlow view={flowView} title={copy[flowView].title} lede={copy[flowView].lede} errorCode={deviceState.error} errorStatus={errorCopy.title}
 						bitcoinOnly={splashBitcoinOnly || (flowView === "bootloader" && !!deviceState.installedBitcoinOnly)}
 						onClose={() => setFlowClosedFor(flowView)} onRetry={retry} onUnlock={handleRequestUnlock}
+						// Always offered here (the installed version is often unknown in bootloader mode); the install page warns about any wipe.
+						onReinstallOfficial={deviceState.updatePhase === "idle" ? () => { setReinstallOfficial(true); setWizardComplete(false) } : undefined}
 						unlocking={unlockBusy} unlockError={unlockError} showUnlockButton={showUnlockButton}
 						// Windows: a connected KeepKey can be invisible to the app if WinUSB
 						// didn't bind. Offer a read-only diagnostic when nothing is detected.
@@ -1259,7 +1263,7 @@ function App() {
 	if (phase === "setup") {
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<OobSetupWizard onComplete={() => { setWizardComplete(true); setSetupInProgress(false) }} onSkipFirmware={() => { setFirmwareSkipped(true); setWizardComplete(true); setSetupInProgress(false) }} onSetupInProgress={setSetupInProgress} onWordCountChange={setRecoveryWordCount} onWalletCreated={handleWalletCreated} />
+				<OobSetupWizard reinstallOfficial={reinstallOfficial} onComplete={() => { setReinstallOfficial(false); setWizardComplete(true); setSetupInProgress(false) }} onSkipFirmware={() => { setFirmwareSkipped(true); setWizardComplete(true); setSetupInProgress(false) }} onSetupInProgress={setSetupInProgress} onWordCountChange={setRecoveryWordCount} onWalletCreated={handleWalletCreated} />
 				{/* Developer-only: shown once the emulator is enabled in Settings. */}
 				{emulatorEnabled && <Box position="fixed" right="24px" bottom="24px" zIndex={1900} textAlign="right">
 					{emulatorStartError && <Text mb="2" maxW="340px" fontSize="12px" color="kk.error">{emulatorStartError}</Text>}
