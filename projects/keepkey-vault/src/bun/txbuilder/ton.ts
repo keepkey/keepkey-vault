@@ -92,7 +92,7 @@ export function parseTonAddress(addr: string): { workchain: number; hash: Buffer
   // Buffer's decoder skips characters it cannot read, so without this check
   // hidden, look-alike or extra characters decode to the same account while
   // the string shown as the recipient reads differently.
-  if (!/^[A-Za-z0-9_-]{48}$|^[A-Za-z0-9+/]{48}$/.test(addr)) throw new Error('Invalid TON address format')
+  if (!/^[A-Za-z0-9_-]{48}$|^[A-Za-z0-9+/]{48}$/.test(addr)) throw new Error(balanceErrorMessage('tonAddressFormat'))
   const raw = Buffer.from(addr.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
   if (raw.length !== 36) throw new Error(`Invalid TON address length: ${raw.length}`)
 
@@ -103,7 +103,7 @@ export function parseTonAddress(addr: string): { workchain: number; hash: Buffer
   const expectedCrc = (raw[34] << 8) | raw[35]
   const actualCrc = tonCrc16(raw.subarray(0, 34))
   if (expectedCrc !== actualCrc) {
-    throw new Error(`Invalid TON address checksum: expected ${expectedCrc.toString(16)}, got ${actualCrc.toString(16)}`)
+    throw new Error(balanceErrorMessage('tonAddressChecksum', { expected: expectedCrc.toString(16), got: actualCrc.toString(16) }))
   }
 
   const wc = raw[1] === 0xFF ? -1 : raw[1]
@@ -614,7 +614,7 @@ export function buildTonTransfer(params: {
   const bounce = params.bounce ?? tonAddressBounceable(params.to)
 
   const amountNano = BigInt(params.amountNano)
-  if (amountNano <= 0n) throw new Error('TON transfer amount must be greater than zero')
+  if (amountNano <= 0n) throw new Error(balanceErrorMessage('tonAmountNotPositive'))
   const internalMsg = buildTonCoreInternalMessage(dest.workchain, dest.hash, amountNano, bounce, params.memo)
   const unsignedBody = buildTonCoreUnsignedBody(params.seqno, params.expireAt, internalMsg)
   const bodyHashBuf = unsignedBody.hash()

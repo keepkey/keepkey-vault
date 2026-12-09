@@ -16,6 +16,7 @@ import { ZCASH_NU7_MIN_FIRMWARE } from '../../shared/zcash-nu7'
 import { assertAccountIndex, hardenedAccount } from '../../shared/bip32-account'
 import { partialSend, type SplitSendResult } from "./zcash-batching"
 import { getSetting, setSetting } from "../db"
+import { balanceErrorMessage } from "../../shared/send-balance-errors"
 
 export interface ShieldedSendParams {
 	/** Hex-encoded Orchard recipient address (43 bytes) */
@@ -415,7 +416,7 @@ export async function sendShielded(
 	opts?: SendShieldedOptions,
 ): Promise<SplitSendResult> {
 	if (sendInProgress) {
-		throw new Error("A shielded send is already in progress — wait for it to complete")
+		throw new Error(balanceErrorMessage('zcashShieldedBusy'))
 	}
 	sendInProgress = true
 	beginZcashSend()

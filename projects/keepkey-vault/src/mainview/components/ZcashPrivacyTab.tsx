@@ -22,6 +22,7 @@ import { CHAINS } from "../../shared/chains"
 import type { AddressBookEntry, ZcashTexPayment, ZcashTxBatch } from "../../shared/types"
 import { zcashShieldedAmounts, zcashScanStatus, type ZcashShieldedBalance, type ZcashPrivacyPage } from '../../shared/zcash-privacy'
 import { DocsLink } from './DocsLink'
+import { describeBalanceError } from '../../shared/send-balance-errors'
 import { watch } from '../../shared/docs-links'
 
 // No client timeout for Zcash sends. Each batch is a Halo 2 proof plus device
@@ -156,6 +157,8 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
   const uiText = useUiTranslation()
 
 	const { t, i18n } = useTranslation(["asset", "addressbook", "common"])
+	// Builder errors come back in English (the REST API reads them); show the known ones translated.
+	const builderError = (e: any, fallback: string) => describeBalanceError(e?.message || '', t, getNumberLocale()) || e?.message || fallback
 	const { locale: fiatLocale } = useFiat()
 
 	useEffect(() => { ensureStylesInjected() }, [])
@@ -667,7 +670,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 			const result = await rpcRequest<{ txid: string }>(action, { index }, ZCASH_TX_TIMEOUT)
 			setSendResult(result.txid); playSent()
 			refreshBalance()
-		} catch (e: any) { setTexError(e.message || "TEX payment failed") }
+		} catch (e: any) { setTexError(builderError(e, "TEX payment failed")) }
 		setTexBusy(null); setSendStep(null); setSendBatch(null)
 		refreshTexPending()
 	}, [refreshBalance, refreshTexPending])
@@ -691,7 +694,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 				setSendError(partialSendMessage(zatoshis, result.unsentZat, result.txids, result.unsentReason))
 			} else { setRecipient(""); setZecAmount(""); setMemo("") }
 			refreshBalance()
-		} catch (e: any) { setSendError(e.message || "Send failed") }
+		} catch (e: any) { setSendError(builderError(e, "Send failed")) }
 		setSending(false); setSendStep(null); setSendBatch(null)
 		refreshTexPending()
 	}, [recipient, amount, memo, recipientValidation, refreshBalance, refreshTexPending, fiatLocale, i18n.language, t])
@@ -705,7 +708,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 				{ amount: zatoshis }, ZCASH_TX_TIMEOUT)
 			setShieldResult(result.txid); setShieldAmount(""); playSent()
 			refreshBalance(); refreshTransparentBalance()
-		} catch (e: any) { setShieldError(e.message || "Shield failed") }
+		} catch (e: any) { setShieldError(builderError(e, "Shield failed")) }
 		setShielding(false); setShieldStep(null); setShieldBatch(null)
 	}, [shieldAmount, refreshBalance, refreshTransparentBalance, fiatLocale, i18n.language, t])
 
@@ -726,7 +729,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 				setDeshieldError(partialSendMessage(zatoshis, result.unsentZat, result.txids, result.unsentReason))
 			} else { setDeshieldRecipient(""); setDeshieldAmount("") }
 			refreshBalance(); refreshTransparentBalance()
-		} catch (e: any) { setDeshieldError(e.message || "Deshield failed") }
+		} catch (e: any) { setDeshieldError(builderError(e, "Deshield failed")) }
 		setDeshielding(false); setDeshieldStep(null); setDeshieldBatch(null)
 	}, [deshieldRecipient, deshieldAmount, deshieldRecipientValidation, refreshBalance, refreshTransparentBalance, fiatLocale, i18n.language, t])
 
@@ -1076,7 +1079,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 												<div key={p.index} className="tex-pending-row">
 													<div className="tex-pending-info">
 														<span>{formatZec(held)}{" "}{uiText("ZEC →")}{" "}{p.tex.slice(0, 12)}…{p.tex.slice(-6)}</span>
-														{p.error && <span className="tex-pending-error">{p.error}</span>}
+														{p.error && <span className="tex-pending-error">{describeBalanceError(p.error, t, getNumberLocale()) || p.error}</span>}
 													</div>
 													<button type="button" disabled={texBusy !== null} onClick={() => handleTexRecovery(p.index, "zcashTexComplete")}>
 														{texBusy === p.index ? uiText("Working…") : uiText("Complete payment")}

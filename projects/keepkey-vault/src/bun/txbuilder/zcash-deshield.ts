@@ -11,6 +11,7 @@
 import { sendCommand, isSidecarReady, startSidecar, getCachedFvk, beginZcashSend, endZcashSend } from "../zcash-sidecar"
 import { initializeOrchardFromDevice } from "./zcash-shielded"
 import { partialSend, type SplitSendResult } from "./zcash-batching"
+import { balanceErrorMessage } from "../../shared/send-balance-errors"
 
 export interface DeshieldParams {
 	/** Transparent recipient address (t1... or t3...) */
@@ -71,7 +72,7 @@ export async function deshieldZec(
 	opts?: DeshieldOptions,
 ): Promise<SplitSendResult> {
 	if (deshieldInProgress) {
-		throw new Error("A deshield transaction is already in progress")
+		throw new Error(balanceErrorMessage('zcashDeshieldBusy'))
 	}
 	deshieldInProgress = true
 	beginZcashSend()
@@ -92,7 +93,7 @@ async function _deshieldZecInner(
 
 	// 0a. Validate inputs
 	if (!params.recipient || !/^t[13][a-km-zA-HJ-NP-Z1-9]{33}$/.test(params.recipient)) {
-		throw new Error("Invalid transparent Zcash address — must be t1... (P2PKH) or t3... (P2SH)")
+		throw new Error(balanceErrorMessage('zcashInvalidTransparentAddress'))
 	}
 	if (!Number.isInteger(params.amount) || params.amount <= 0) {
 		throw new Error("Deshield amount must be a positive integer (zatoshis)")

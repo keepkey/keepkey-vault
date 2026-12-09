@@ -548,7 +548,7 @@ export async function buildUtxoTx(
   const { memo, feeLevel = 5, isMax = false, xpub, allXpubs, scriptTypeOverride, accountPath, satPerVByte, isSwapDeposit = false, strictBackend } = params
   if (chain.id === 'zcash' && memo?.trim()) {
     if (isSwapDeposit) throw new Error(ZCASH_SWAP_MEMO_UNSUPPORTED)
-    throw new Error('Zcash Nu7 transparent sends cannot include a memo in this build. Clear the memo and rebuild.')
+    throw new Error(balanceErrorMessage('zcashMemo'))
   }
   const strict = !!strictBackend
   if (strict && chain.networkId !== BTC_NETWORK_ID) throw new Error(`${TAG} strict build is Bitcoin mainnet only`)
@@ -639,7 +639,7 @@ export async function buildUtxoTx(
       `This is a balance server problem, not an empty wallet. Try again in a moment.`,
     )
   }
-  if (!utxos.length) throw new Error(`No confirmed UTXOs found for ${chain.coin}. If you recently sent or received ${chain.symbol}, the transaction may still be confirming — please wait and try again.`)
+  if (!utxos.length) throw new Error(balanceErrorMessage('noConfirmedUtxos', { coin: chain.coin, symbol: chain.symbol }))
 
   // Diagnostic: dump raw UTXO[0]
   if (utxos.length > 0) {
