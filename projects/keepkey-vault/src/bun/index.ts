@@ -1,5 +1,5 @@
 import { dashboardSnapshot } from './dashboard-snapshot'
-import { parseDashboardTile } from '../shared/dashboard-tiles'
+import { parseDashboardTile, parseDashboardImport, exportDashboard } from '../shared/dashboard-tiles'
 import type { SyncProgress } from '../shared/sync-progress'
 import { confirmsUnverifiedTx, markUnverifiedTx } from '../shared/unverified-tx'
 import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
@@ -8561,6 +8561,22 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const parsed = parseDashboardTile(params)
 				if (!parsed.ok) throw new Error(parsed.error)
 				saveDashboardTile(parsed.tile)
+			},
+			exportDashboard: async (params) => exportDashboard(listDashboardTiles(), params?.includePrivate === true),
+			importDashboard: async (params) => {
+				if (typeof params?.json !== 'string' || params.json.length > 1_000_000) throw new Error('Paste a dashboard file')
+				const { tiles, skipped } = parseDashboardImport(params.json, () => crypto.randomUUID().slice(0, 8))
+				const devices = new Set(getAllDeviceSnapshots().map(d => d.deviceId))
+				const vaults = new Set(vaultAddressEntries().map(e => e.vault?.id))
+				const existing = listDashboardTiles().length
+				let added = 0
+				for (const tile of tiles) {
+					// A friend's KeepKey or vault does not exist here: say so instead of adding an empty tile.
+					if (tile.config.kind === 'keepkey' && !devices.has(tile.config.deviceId)) { skipped.push('A KeepKey tile was left out: that KeepKey is not saved on this computer'); continue }
+					if (tile.config.kind === 'vault' && !vaults.has(tile.config.vaultId)) { skipped.push('A vault tile was left out: that vault is not saved on this computer'); continue }
+					try { saveDashboardTile({ ...tile, position: existing + added }); added++ } catch (e: any) { skipped.push(e?.message || 'A tile could not be saved') }
+				}
+				return { added, skipped }
 			},
 			deleteDashboardTile: async (params) => {
 				if (typeof params?.id !== 'string' || !params.id) throw new Error('id required')
