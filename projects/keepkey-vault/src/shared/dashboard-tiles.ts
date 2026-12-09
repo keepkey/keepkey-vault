@@ -63,3 +63,29 @@ export function parseDashboardTile(input: any): { ok: true; tile: DashboardTile 
   else return fail('config must be token (caip), address (networkId, address), keepkey (deviceId) or vault (vaultId)')
   return { ok: true, tile: { id: input.id, position: input.position, w: input.w, h: input.h, label, notes, links, config } }
 }
+
+// ── Sharing ─────────────────────────────────────────────────────────
+export const DASHBOARD_FORMAT = 'keepkey-dashboard'
+/** Token tiles carry nothing private. Address, KeepKey and vault tiles name the sender's own accounts and devices. */
+export const isPrivateTile = (tile: DashboardTile) => tile.config.kind !== 'token'
+
+export function exportDashboard(tiles: DashboardTile[], includePrivate: boolean): string {
+  const shared = tiles.filter(tile => includePrivate || !isPrivateTile(tile))
+    .map(({ position, w, h, label, notes, links, config }) => ({ position, w, h, label, notes, links, config }))
+  return JSON.stringify({ format: DASHBOARD_FORMAT, version: 1, tiles: shared }, null, 2)
+}
+
+/** Reads a shared dashboard. Everything is re-validated as if typed by hand; a bad tile is skipped, never trusted.
+ *  Ids are always new, so an import can never overwrite a tile the user already has. */
+export function parseDashboardImport(text: string, newId: () => string): { tiles: DashboardTile[]; skipped: string[] } {
+  let data: any
+  try { data = JSON.parse(text) } catch { return { tiles: [], skipped: ['Not a dashboard file'] } }
+  if (data?.format !== DASHBOARD_FORMAT || data?.version !== 1 || !Array.isArray(data.tiles)) return { tiles: [], skipped: ['Not a KeepKey dashboard file'] }
+  const tiles: DashboardTile[] = [], skipped: string[] = []
+  data.tiles.slice(0, MAX_TILES).forEach((raw: any, i: number) => {
+    const parsed = parseDashboardTile({ ...raw, id: newId() })
+    if (parsed.ok) tiles.push(parsed.tile)
+    else skipped.push(`Tile ${i + 1}: ${parsed.error}`)
+  })
+  return { tiles, skipped }
+}

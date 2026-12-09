@@ -284,6 +284,9 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       getDashboardSources: { params: void; response: { devices: Array<{ deviceId: string; label: string; totalUsd: number | null; updatedAt: number }>; vaults: Array<{ id: string; name: string; address: string; chainId: string }> } }
       saveDashboardTile: { params: DashboardTile; response: void }
       deleteDashboardTile: { params: { id: string }; response: void }
+      /** The dashboard as a shareable file. Accounts, KeepKeys and vaults are left out unless includePrivate. */
+      exportDashboard: { params: { includePrivate: boolean }; response: string }
+      importDashboard: { params: { json: string }; response: { added: number; skipped: string[] } }
       removeTokenVisibility: { params: { caip: string }; response: void }
       getTokenVisibilityMap: { params: void; response: Record<string, TokenVisibilityStatus> }
 
