@@ -264,7 +264,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       browseChains: { params: { query?: string; page?: number; pageSize?: number }; response: { chains: PioneerChainInfo[]; total: number; page: number; pageSize: number } }
 
       // ── Custom tokens & chains ──────────────────────────────────────────
-      addCustomToken: { params: { chainId: string; contractAddress: string }; response: CustomToken }
+      addCustomToken: { params: { chainId: string; contractAddress: string }; response: CustomToken & { holdings?: Array<{ address: string; balance: string }> } }
       removeCustomToken: { params: { chainId: string; contractAddress: string }; response: void }
       getCustomTokens: { params: void; response: CustomToken[] }
       setCustomTokenIcon: { params: { chainId: string; contractAddress: string; iconUrl: string }; response: CustomToken }

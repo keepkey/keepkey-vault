@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react"
 import { Box, Flex, Text, Button, Input } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
+import { useUiTranslation } from "../i18n/ui"
 import { CHAINS } from "../../shared/chains"
 import { rpcRequest } from "../lib/rpc"
 import { Z } from "../lib/z-index"
@@ -15,11 +16,12 @@ interface AddTokenDialogProps {
 const evmChains = CHAINS.filter(c => c.chainFamily === 'evm')
 
 export function AddTokenDialog({ defaultChainId, onClose, onAdded }: AddTokenDialogProps) {
+	const uiText = useUiTranslation()
 	const { t } = useTranslation("dialogs")
 	const [chainId, setChainId] = useState(defaultChainId || evmChains[0]?.id || '')
 	const [contractAddress, setContractAddress] = useState('')
 	const [loading, setLoading] = useState(false)
-	const [result, setResult] = useState<CustomToken | null>(null)
+	const [result, setResult] = useState<(CustomToken & { holdings?: Array<{ address: string; balance: string }> }) | null>(null)
 	const [error, setError] = useState<string | null>(null)
 
 	const isValidAddress = /^0x[a-fA-F0-9]{40}$/.test(contractAddress.trim())
@@ -30,7 +32,7 @@ export function AddTokenDialog({ defaultChainId, onClose, onAdded }: AddTokenDia
 		setError(null)
 		setResult(null)
 		try {
-			const token = await rpcRequest<CustomToken>('addCustomToken', {
+			const token = await rpcRequest<CustomToken & { holdings?: Array<{ address: string; balance: string }> }>('addCustomToken', {
 				chainId,
 				contractAddress: contractAddress.trim(),
 			}, 30000)
@@ -124,6 +126,16 @@ export function AddTokenDialog({ defaultChainId, onClose, onAdded }: AddTokenDia
 						<Text fontSize="sm" fontWeight="600" color="kk.gold">{result.symbol}</Text>
 						<Text fontSize="xs" color="kk.textMuted">{result.name}</Text>
 						<Text fontSize="xs" color="kk.textMuted">{result.decimals} {t('addToken.decimals')}</Text>
+						{result.holdings && (
+							<Box mt="2" pt="2" borderTopWidth="1px" borderColor="kk.border">
+								{result.holdings.length === 0
+									? <Text fontSize="xs" color="kk.textMuted">{uiText("None of your tracked addresses hold this token.")}</Text>
+									: result.holdings.map(h => (
+										<Text key={h.address} fontSize="xs" fontFamily="mono" color="kk.textPrimary" wordBreak="break-all">
+											{h.balance} {result.symbol} {uiText("at")} {h.address}
+										</Text>))}
+							</Box>
+						)}
 					</Box>
 				)}
 

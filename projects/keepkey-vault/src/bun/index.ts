@@ -8429,7 +8429,19 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					iconUrl,
 				}
 				dbAddCustomToken(token)
-				return token
+				// Check every tracked address of this wallet for the new token, through the gateway (one cheap
+				// token-balance read each, no portfolio refresh), so the dialog can say where it is held.
+				const holdings: Array<{ address: string; balance: string }> = []
+				if (evmAddresses.isInitialized && chain.networkId) {
+					const pioneer = await getPioneer()
+					await Promise.all(evmAddresses.toAddressSet().addresses.map(async ({ address }) => {
+						try {
+							const balance = readPioneerTokenBalance(await pioneer.GetTokenBalance({ networkId: chain.networkId, address, contractAddress: addr }), `${token.symbol} balance`)
+							if (parseFloat(balance) > 0) holdings.push({ address, balance })
+						} catch (e: any) { console.warn(`[addCustomToken] holdings read failed for ${address.slice(0, 8)}:`, e?.message || e) }
+					}))
+				}
+				return { ...token, holdings }
 			},
 			removeCustomToken: async (params) => {
 				dbRemoveCustomToken(params.chainId, params.contractAddress)
