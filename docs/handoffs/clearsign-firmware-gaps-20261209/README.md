@@ -98,3 +98,7 @@ The Universal Router (`0xcAF2…7c67` on Base, Uniswap's own UR on each chain) s
 - **Added negative tests.** value > 0 (reject); `transferFrom` with from = a Safe (the queued "your <token>" wording); raw units must always have Desktop's decimals row beside them.
 - **Ledger evidence for "blind-signs it".** `docs/LEDGER-COMPARISON-20261209.md` (commit cba58e653) and the six owner photos `/Users/highlander/Downloads/IMG_1910.jpg`..`IMG_1915.jpg`:
   GOLD transfer shows "Blind signing ahead", To = token contract, no recipient, no amount, only a hash. Same for the Aerodrome swap.
+
+### F10 RESULT (12-09, emulator): shrinks to screen polish. See `GOLD-ALPHA-EMULATOR-RESULT.md` (commit 315b321a3).
+Alpha signs GOLD transfer/approve/transferFrom with AdvancedMode off and shows the full token contract, full recipient and raw amount. No new definition class, no flash for one.
+Remaining firmware asks: keep a number on one page, "message" wording on approve/transferFrom. Desktop owns symbol+decimals and the "Desktop checked" upgrade.
