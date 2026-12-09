@@ -53,7 +53,7 @@ function expectCalmSwap(r: Awaited<ReturnType<typeof review>>, protocol: string)
   expect(r.text).toContain(`Swap through ${protocol}`)
   expect(r.text).toContain('sent to your account')
   expect(r.text).not.toMatch(/Sends [\d.]+ ETH to the contract/)
-  expect(r.text).not.toContain('signing blind')
+  expect(r.text).not.toContain('Nobody can check it for you')
 }
 
 describe('0x AllowanceHolder.exec into Settler.execute (G06)', () => {

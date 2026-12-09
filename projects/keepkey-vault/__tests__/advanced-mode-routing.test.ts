@@ -129,7 +129,7 @@ describe('the approval card turns Advanced Mode on from its main button', () => 
   const card = readFileSync(new URL('../src/mainview/components/device/SigningApproval.tsx', import.meta.url), 'utf8')
 
   test('the main button enables Advanced Mode while it is the blocker', () => {
-    expect(card).toContain('onClick={advancedModeBlocked ? handleEnableAdvancedMode : submitApproval}')
+    expect(card).toContain('onClick={advancedModeBlocked ? handleEnableAdvancedMode : allowOnce ?')
     expect(card).not.toContain('Enable Advanced Mode to approve')
   })
 

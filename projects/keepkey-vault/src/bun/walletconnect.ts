@@ -22,6 +22,7 @@ import { addSeaportCreatorFee } from './seaport-creator-fee'
 import { addSeaportItemContracts } from './seaport-item-contracts'
 import { buildSolanaMessageDecodedInfo } from './solana-message-preview'
 import { ethMessagePreview } from './eth-message-preview'
+import { validateSolanaV1SigningRequest } from './solana-signing'
 import { buildSolanaDecodedInfo } from './solana-clearsign'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { applySolanaSigningGates, solanaSigningVerdict } from './solana-consent'
@@ -88,6 +89,7 @@ async function attachSolanaTransactionPreview(
     signingInfo.solanaDecoded = await buildSolanaDecodedInfo(
       transactionBase64,
       createRpcAltFetcher(endpoint || DEFAULT_SOLANA_RPC_ENDPOINT),
+      firmwareVersion,
     )
   } catch (e: any) {
     signingInfo.solanaDecodeError = `${e?.name || 'Error'}: ${e?.message || String(e)}`
@@ -799,6 +801,9 @@ export class WalletConnectManager {
     if (!SUPPORTED_SOLANA_CHAINS.includes(chainId)) {
       throw new Error(`Unsupported solana chain: ${chainId}`)
     }
+    if (method === 'solana_signTransaction' || method === 'solana_signAndSendTransaction') {
+      validateSolanaV1SigningRequest(Buffer.from(params.transaction, 'base64'))
+    }
     const account = await this.callbacks.getSolanaAccountInfo(chainId)
     if (!account) throw new Error('Solana account not available')
 
@@ -1198,7 +1203,7 @@ export class WalletConnectManager {
     }
     // Same calldata decode + verdict as REST: native firmware decode, else a
     // 7.16 KeepKey-certified schema, else AdvancedMode (blind).
-    await applyEvmTxPreview(signingInfo, tx.to, tx.data, effectiveChainId, this.callbacks.getFirmwareVersion(), undefined, '[WC]')
+    await applyEvmTxPreview(signingInfo, tx.to, tx.data, effectiveChainId, this.callbacks.getFirmwareVersion(), undefined, '[WC]', this.callbacks.getDeviceCapabilities?.())
 
     const from = tx.from ?? this.callbacks.getEvmAddressInfo()?.address
     let clearSignSchema: SignedEvmSchema | undefined
@@ -1369,12 +1374,12 @@ export class WalletConnectManager {
         await this.checkTransactionFee(effectiveChainId, m)
         signedMsg = m
         return this.callbacks.ethSignTx(m)
-      }, async () => {
+      }, async (_plain: any, reason: string) => {
         // The device refused the definition. The user approved a card that
         // said the device shows the call; it now signs blind. Always ask again
         // with the card for the blind call it now is, whatever AdvancedMode
         // (the card offers to turn it on when it is off).
-        const again = withoutErc7730Description(signingInfo)
+        const again = withoutErc7730Description(signingInfo, reason)
         shown = again
         if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId)
         this.callbacks.dismissSigning(cardId)

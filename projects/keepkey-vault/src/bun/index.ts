@@ -1,6 +1,7 @@
 import { dashboardSnapshot } from './dashboard-snapshot'
 import { parseDashboardTile } from '../shared/dashboard-tiles'
 import type { SyncProgress } from '../shared/sync-progress'
+import { confirmsUnverifiedTx, markUnverifiedTx } from '../shared/unverified-tx'
 import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
 import { probeNetworkReachability } from './network-probe'
 import { createSyncProgressTracker } from './sync-progress'
@@ -290,6 +291,7 @@ import { HIVE_KEY_DISPLAY_FIRMWARE_ERROR } from "../shared/hive-onboarding"
 import { createActiveWalletWatch, refreshWatchedChain, type OwnedWatch } from "./active-wallet-watch"
 import { createDurableWalletMonitor, type DurableMonitorSession } from "./durable-wallet-monitor"
 import { createWalletMonitorRegistry } from "./wallet-monitor-registry"
+import { isActivePioneerServer, normalizePioneerServer } from "../shared/pioneer-server"
 import { createPioneerServerSwitch } from "./pioneer-server-switch"
 import { startEventStream, stopEventStream, type AddressEntry, type StreamEvent } from "./event-stream"
 import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-capabilities"
@@ -384,7 +386,8 @@ import { prioritizeExtraContracts, type PortfolioExtraContract } from "./portfol
 import { buildSolanaSchema, inspectSolanaSchema } from "./clearsign-studio"
 import { resolvePromotedEvmArtifact, resolvePromotedSolanaArtifact } from "./clearsign-artifact-resolver"
 import { resolveEvmSchema } from "./evm-schema-registry"
-import { resolveErc7730ForCall, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
+import { isSafeRefusal, resolveErc7730ForCall, SAFE_REFUSED_MESSAGE, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
+import { attachSafeProxyWarnings } from "./safe-proxy-check"
 import { signTypedDataWithFeatures } from "./typed-data-sign"
 import { requestClearSignReview } from "./clearsign-review"
 import { trustRuntimeSigner, type RuntimeEvmSigner } from "./evm-runtime-metadata"
@@ -1330,6 +1333,7 @@ function attachSigningPolicySnapshot(info: SigningRequestInfo): SigningRequestIn
 	if (!info.firmwareVersion) {
 		info.firmwareVersion = engine.getDeviceState().firmwareVersion
 	}
+	markUnverifiedTx(info, engine.getDeviceState().capabilities)
 	return info
 }
 
@@ -1917,6 +1921,7 @@ function getOrCreateWcManager(): WalletConnectManager {
 			attachSigningPolicySnapshot(info)
 			attachSafeKnownAddresses(info)
 			await attachSafeCallPreviews(info)
+			await attachSafeProxyWarnings(info)
 			await attachSafeMessagePreimage(info)
 			// Typed data gets a report level once the firmware version is known.
 			// The order's contract facts were read in walletconnect.ts signTypedData.
@@ -1927,7 +1932,8 @@ function getOrCreateWcManager(): WalletConnectManager {
 			try { rpc.send['signing-request'](info) } catch { /* webview not ready */ }
 			acquireWindowFocus()
 			try {
-				return (await requestSigningApprovalDecision(info.id)).approved
+				const decision = await requestSigningApprovalDecision(info.id)
+				return decision.approved && (!info.requiresBlindSigningConsent || !!info.unverifiedOnDevice || decision.allowBlindSigning === true)
 			} finally {
 				releaseWindowFocus()
 			}
@@ -2352,6 +2358,7 @@ const restCallbacks: RestApiCallbacks = {
 		attachSigningPolicySnapshot(info)
 		attachSafeKnownAddresses(info)
 		await attachSafeCallPreviews(info)
+		await attachSafeProxyWarnings(info)
 		await attachSafeMessagePreimage(info)
 		// Emulator test tape only; a real device is never recorded or marked.
 		const taping = engine.isEmulator && process.env.KEEPKEY_TEST_EMULATOR_CONTROL === '1' && reviewTapeRecording()
@@ -2416,8 +2423,8 @@ const restCallbacks: RestApiCallbacks = {
 	sendSwapCmd: (cmd) => {
 		try { rpc.send['swap-cmd'](cmd) } catch { /* webview not ready */ }
 	},
-	// Headless swap (BEX swap epic): same engine as the in-app dialog, no GUI in
-	// the loop. The device still gates every signature. NOOP substage push.
+	// Headless clients supply their own quote UI. REST requires local payout
+	// review before execution, and the device approves each signature.
 	getSwapQuoteHeadless: (params) => headlessSwapQuote(params),
 	executeSwapHeadless: (params) => headlessExecuteSwap(params, () => { /* headless: no WebView substage */ }),
 	refreshSwapStatus: async (txid, scope, rescan) => {
@@ -2477,9 +2484,6 @@ const restCallbacks: RestApiCallbacks = {
 	},
 	getPioneer: () => getPioneer(),
 	getPioneerApiBase: () => getPioneerApiBase(),
-	setPioneerApiBase: async (url: string) => {
-		await setConfiguredPioneerServer(url)
-	},
 }
 
 /** Start or stop the REST API server based on the persisted setting */
@@ -6168,11 +6172,15 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const sign = async () => {
 						sentToDevice = true
 						// No Desktop card on this path: a refused definition is signed
-						// without it, and the device applies its own AdvancedMode gate.
+						// without it, and the device applies its own AdvancedMode gate. A
+						// refused Safe transaction stops instead of asking for that mode.
 						if (!contactProofAttached) return signWithErc7730Fallback(effectiveParams, (p: any) => {
 							signedParams = p
 							return engine.wallet!.ethSignTx(p)
-						}, () => { if (observationId) refuseClearSignObservationDefinition(observationId) }, '[ethSignTx]')
+						}, (_plain: any, reason: string) => {
+							if (observationId) refuseClearSignObservationDefinition(observationId)
+							if (isSafeRefusal(reason) && getAdvancedModeEnabled() !== true) throw new Error(SAFE_REFUSED_MESSAGE)
+						}, '[ethSignTx]')
 						// Only the device's "Contact verified" ack means it showed the label.
 						const signed = await signWithContactProofAck((engine.wallet as any)?.transport, () => engine.wallet!.ethSignTx(effectiveParams))
 						contactVerified = signed.contactVerified
@@ -6373,7 +6381,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					throw new Error('[solanaSignTx] rawTx is required')
 				}
 				const promotedResolution = (params as any)?.schema
-					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx))
+					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), engine.getDeviceState().firmwareVersion)
 				const promoted = promotedResolution?.status === 'selected' ? promotedResolution.artifact : undefined
 				const schema = (params as any)?.schema || promoted?.schema
 				let artifact: ClearSignSolanaSchemaArtifact | undefined
@@ -8722,6 +8730,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					plan, payer: payer.address, fee: fee.toString(), balance: balance.toString(),
 					payerOwnsSafe: payerSafes.length > 0 || ownsCreatedSafe(params.chainId, payer.address),
 					advancedMode: getAdvancedModeEnabled() ?? null,
+					unverifiedConfirm: confirmsUnverifiedTx(engine.getDeviceState().capabilities),
 					calldataHash: (await import('ethers')).ethers.utils.keccak256(plan.data),
 				}
 			},
@@ -8757,9 +8766,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					await engine.refreshFeaturesSnapshot()
 					if (getAdvancedModeEnabled() !== enabled) throw new Error(`AdvancedMode did not turn ${enabled ? 'on' : 'off'}`)
 				}
+				// Capability firmware signs it after its own NOT VERIFIED warning.
 				// Firmware 7.16 has no decoder for the factory call, so it signs only under AdvancedMode.
 				// Desktop holds the device for that window and turns AdvancedMode off right after.
-				const wasOn = getAdvancedModeEnabled() === true
+				const wasOn = getAdvancedModeEnabled() === true || confirmsUnverifiedTx(engine.getDeviceState().capabilities)
 				let signed: any
 				engine.exclusiveHolder = 'creating a Safe'
 				try {
@@ -9576,14 +9586,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 			addPioneerServer: async (params) => {
 				requireOnline('Pioneer server test')
-				const url = (params.url || '').trim().replace(/\/+$/, '')
+				const url = normalizePioneerServer(params.url || '')
 				const label = (params.label || '').trim()
-				if (!url || !/^https?:\/\//i.test(url)) throw new Error('URL must start with http:// or https://')
 				if (!label) throw new Error('Label is required')
 				// Health-check the server before adding
 				const healthUrl = `${url}/api/v1/health`
 				try {
-					const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(10000) })
+					const resp = await fetch(healthUrl, { redirect: 'error', signal: AbortSignal.timeout(10000) })
 					if (!resp.ok) throw new Error(`${healthUrl} returned HTTP ${resp.status}`)
 				} catch (e: any) {
 					throw new Error(`Health check failed for ${healthUrl}: ${e.message}`)
@@ -9597,7 +9606,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!url) throw new Error('URL is required')
 				// If the removed server was the active one, reset to default
 				const currentBase = getPioneerApiBase()
-				if (currentBase === url) {
+				if (isActivePioneerServer(currentBase, url)) {
 					await setConfiguredPioneerServer('')
 					console.log('[settings] Active server removed, reset to default')
 				}
@@ -9607,15 +9616,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			setActivePioneerServer: async (params) => {
 				requireOnline('Pioneer server test')
-				const url = (params.url || '').trim().replace(/\/+$/, '')
-				if (!url) throw new Error('URL is required')
+				const url = normalizePioneerServer(params.url || '')
 				// Verify the server exists in our list
 				const servers = getPioneerServers()
-				if (!servers.find(s => s.url === url)) throw new Error(`Server "${url}" not found in saved list (have: ${servers.map(s => s.url).join(', ')})`)
+				if (!servers.some(s => isActivePioneerServer(url, s.url))) throw new Error(`Server "${url}" not found in saved list`)
 				// Health-check before switching
 				const healthUrl = `${url}/api/v1/health`
 				try {
-					const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(10000) })
+					const resp = await fetch(healthUrl, { redirect: 'error', signal: AbortSignal.timeout(10000) })
 					if (!resp.ok) throw new Error(`${healthUrl} returned HTTP ${resp.status}`)
 				} catch (e: any) {
 					throw new Error(`Health check failed for ${healthUrl}: ${e.message}`)
@@ -10263,7 +10271,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						} catch {
 							decodedFindings.limitations.push({ code: 'SOLANA_HOST_DECODE_UNAVAILABLE', message: 'The bounded Solana instruction decoder could not analyze this transaction.', severity: 'warning' })
 						}
-						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx)
+						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx, engine.getDeviceState().firmwareVersion)
 						const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
 						const report = buildClearSignReport({
 							requestedLevel: simulation.status === 'success' ? 'P3' : 'P1',

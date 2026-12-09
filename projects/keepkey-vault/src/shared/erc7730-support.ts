@@ -46,8 +46,31 @@ export const CAPABILITY_ERC7730_RUNTIME_REVIEW = 4
 /** Distinguishes Safe inner review from earlier 7.17 builds. */
 export const CAPABILITY_SAFE_TYPED_CALLS = 28
 
-/** 7.16 refuses these with a preloaded definition ("ERC-7730 approval not supported"). */
+/** 7.16 refuses these with a preloaded definition ("ERC-7730 approval not
+ *  supported"). 7.17 takes them and shows its own allowance screen first. */
 export const ERC7730_REFUSED_SELECTORS: ReadonlySet<string> = new Set(['0x095ea7b3', '0x39509351'])
+/** ethereum_isAllowanceSelector. */
+export const ERC7730_ALLOWANCE_SELECTORS: ReadonlySet<string> = new Set([...ERC7730_REFUSED_SELECTORS, '0xd73dd623'])
+
+/**
+ * A definition whose header contract is all zeros describes these calls at any
+ * address (7.17+, erc7730_catalog.c any_address_selector): a Safe's own
+ * functions. The device cannot check the contract is a Safe; Desktop does
+ * (bun/safe-proxy-check). Desktop asks the service for one with
+ * `contract=` the zero address, only after the exact address has none.
+ */
+export const ERC7730_ANY_ADDRESS = `0x${'0'.repeat(40)}`
+export const ERC7730_ANY_ADDRESS_SELECTORS: ReadonlySet<string> = new Set([
+  '0x6a761202', // execTransaction
+  '0x0d582f13', // addOwnerWithThreshold
+  '0xf8dc5dd9', // removeOwner
+  '0xe318b52b', // swapOwner
+  '0x694e80c3', // changeThreshold
+  '0x610b5925', // enableModule
+  '0xe009cfde', // disableModule
+  '0xe19a9dd9', // setGuard
+  '0xf08a0323', // setFallbackHandler
+])
 
 /** Desktop may send this device an ERC-7730 calldata definition. */
 export function supportsErc7730Transport(firmwareVersion: string | undefined, capabilities: readonly number[] | undefined): boolean {
@@ -71,15 +94,19 @@ export function supportsErc7730TypedData(firmwareVersion: string | undefined, ca
 
 /**
  * Why this calldata never gets a definition, or undefined when it may.
- * approve/increaseAllowance: 7.16 refuses them with a definition. Arguments
+ * approve/increaseAllowance: 7.16 refuses them with a definition; 7.17
+ * (`takesApprovals`) refuses only a malformed one. Arguments
  * that are not whole 32-byte words: 7.16 refuses the program ("Invalid ERC-7730
  * execution program").
  */
-export function erc7730CalldataSkipReason(data: unknown): string | undefined {
+export function erc7730CalldataSkipReason(data: unknown, takesApprovals = false): string | undefined {
   if (typeof data !== 'string' || !/^0x(?:[0-9a-fA-F]{2})*$/.test(data)) return 'calldata is not hex'
   const bytes = (data.length - 2) / 2
   if (bytes < 4) return 'no selector'
-  if (ERC7730_REFUSED_SELECTORS.has(data.slice(0, 10).toLowerCase())) return 'approvals are refused with a definition'
+  const selector = data.slice(0, 10).toLowerCase()
+  if (!takesApprovals && ERC7730_REFUSED_SELECTORS.has(selector)) return 'approvals are refused with a definition'
+  // "Malformed ERC20 approval" fails the signature outright: never attach to one.
+  if (ERC7730_ALLOWANCE_SELECTORS.has(selector) && (bytes < 68 || !/^0{24}/.test(data.slice(10, 34)))) return 'malformed approval'
   if ((bytes - 4) % 32 !== 0) return 'arguments are not whole 32-byte words'
   return undefined
 }

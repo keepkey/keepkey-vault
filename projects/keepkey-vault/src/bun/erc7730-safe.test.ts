@@ -74,6 +74,7 @@ describe('Safe owner approvals with authenticated inner definitions', () => {
     expect(s.urls).toHaveLength(2)
     const d = describeErc7730TypedData(outer.envelope, doc, '7.17.0', owner, catalog?.definitions)
     expect(d?.fields.filter((f) => f.label === 'Amount' && f.value === '1.5 USDC')).toHaveLength(8)
+    expect(d?.fields.filter((f) => f.label === 'Safe batch').at(-1)?.value).toBe('Call 8 of 8')
   })
 
   test('nested metadata returns to the batch and describes its following call', async () => {

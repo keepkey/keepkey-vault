@@ -281,7 +281,7 @@ test('signing approval retains full fields, account and digests through both dev
     const results = ['approve', 'sending-payload', 'device-confirm'].map(phase => {
       const html = renderToStaticMarkup(createElement(ChakraProvider, { value: defaultSystem },
         createElement(I18nextProvider, { i18n }, createElement(SigningApproval, {
-          request, phase, onApprove() {}, onReject() {}, onCancel() {},
+          request, phase, startExpanded: true, onApprove() {}, onReject() {}, onCancel() {},
         }))))
       return {
         phase, account: html.includes(request.from), field: html.includes('1700000000000'),

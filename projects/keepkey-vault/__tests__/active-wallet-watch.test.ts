@@ -504,7 +504,8 @@ test('live hints retain retries after balance or history failure, without claimi
       : { ...h.deps, scanHistory: async () => { throw new Error('upstream failure') } }
     await expect(refreshWatchedChain(hint, deps, () => true)).rejects.toThrow('upstream failure')
     expect(h.follows).toEqual(['live-payment']); expect(h.retries).toEqual(['live-payment'])
-    expect(h.notices).toEqual([])
+    // A fresh balance with unreadable history shows the activity (never a receipt); a failed balance shows nothing.
+    expect(h.notices).toEqual(stage === 'history' ? ['activity'] : [])
   }
 })
 
@@ -564,4 +565,16 @@ describe('KEEPKEY-207: partial history is kept by the scan but never trusted by 
     expect(processed).toEqual([['evt-1']])
     h.watcher.stop()
   })
+})
+test('a pushed transaction is shown from the fresh balance when history cannot be read, and the chain still retries', async () => {
+  const activity: Array<[string, string | undefined]> = [], received: string[] = [], retries: string[] = []
+  const deps: any = { readBalance: async () => ({ syncState: 'confirmed' }), follow: () => {}, retry: (chain: string) => retries.push(chain),
+    onReceive: (_c: string, txid: string) => received.push(txid), onActivity: (c: string, txid?: string) => activity.push([c, txid]),
+    scanHistory: async () => { throw new Error('Conflict') } }
+  await expect(refreshWatchedChain({ chainId: 'ethereum', txids: ['0xabc'], catchup: false }, deps, () => true)).rejects.toThrow('Conflict')
+  expect(activity).toEqual([['ethereum', '0xabc']]); expect(received).toEqual([]); expect(retries).toEqual(['ethereum'])
+  // A catchup (reconnect) has no transaction to announce.
+  activity.length = 0
+  await expect(refreshWatchedChain({ chainId: 'ethereum', txids: [], catchup: true }, deps, () => true)).rejects.toThrow('Conflict')
+  expect(activity).toEqual([])
 })

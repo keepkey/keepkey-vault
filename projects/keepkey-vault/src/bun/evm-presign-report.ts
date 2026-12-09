@@ -4,12 +4,14 @@
  * overlay's SigningRequestInfo with prepareEvmTxSigningInfo and read the risk
  * lines from shared/clearsign-risk, so the same bytes get the same words.
  */
+import { markUnverifiedTx } from '../shared/unverified-tx'
 import type { ClearSignProtectionLevel, SigningRequestInfo } from '../shared/types'
 import type { EffectFinding, EffectReport } from '../shared/transaction-effects'
 import { buildClearSignReport, type ClearSignDescriptorEvidence, type ClearSignReport, type ContractRating } from '../shared/clearsign-report'
 import { CERTIFIED_METADATA_KEY_ID, describeCertifiedEvmCall } from './evm-certified-schema'
 import { certifiedBodyRefused, certifiedEnvelopeShown, metadataPayloadBytes } from '../shared/certified-evm-envelope'
 import { assessSigningRisk, typedDataRecognition, type RiskLevel } from '../shared/clearsign-risk'
+import { isSafeRefusal, SAFE_REFUSED_MESSAGE } from './erc7730-resolver'
 import { applyEvmTxPreview, attachErc7730Definition } from './evm-signing-preview'
 import { firmwareClearSigns } from './calldata-decoder'
 import { measureLiveDeployment, resolveCertifiedEvmTransaction, resolveEvmSchema } from './evm-schema-registry'
@@ -34,7 +36,7 @@ export async function prepareEvmTxSigningInfo(
 ): Promise<void> {
   await applyEvmTxPreview(
     signingInfo, preview.to, preview.data, signingInfo.chainId as number | undefined,
-    firmwareVersion, preview.txMetadata,
+    firmwareVersion, preview.txMetadata, '[REST]', capabilities,
   )
   // A call the firmware decodes natively still gets the certified schema the
   // sign handler would send (resolveEvmSchema), so the card names what the
@@ -160,9 +162,13 @@ const DERIVED_REPORT_CODES = new Set(['ASSETS_LEAVE_WALLET', 'AUTHORITY_GRANTED'
  * call is signed without it, so the card reads as the blind call it now is and
  * asks for the normal blind-sign / AdvancedMode handling (a new card id).
  */
-export function withoutErc7730Description(info: SigningRequestInfo): SigningRequestInfo {
+export function withoutErc7730Description(info: SigningRequestInfo, reason = ''): SigningRequestInfo {
   const { erc7730: _refused, erc7730Description: _shown, ...rest } = info
   const next: SigningRequestInfo = { ...rest, id: `${info.id}:without-erc7730`, needsBlindSigning: true }
+  const safe = isSafeRefusal(reason)
+  // A refused Safe transaction is never answered with "turn on Advanced Mode":
+  // with it off, the card only says the KeepKey will not sign this.
+  if (safe && info.advancedModeEnabled !== true) next.firmwareCannotSign = true
   const report = info.clearSignReport
   if (report) {
     const sim = report.simulation
@@ -175,7 +181,7 @@ export function withoutErc7730Description(info: SigningRequestInfo): SigningRequ
       hostFindings: report.findings.filter(keep),
       hostLimitations: [...report.limitations.filter(keep), {
         code: 'ERC7730_DEFINITION_REFUSED',
-        message: 'Your KeepKey could not show this call from its ClearSign description. It shows raw data instead.',
+        message: safe ? SAFE_REFUSED_MESSAGE : 'Your KeepKey could not show this call from its ClearSign description. It shows raw data instead.',
         severity: 'danger',
       }],
       rating: report.rating,
@@ -329,7 +335,9 @@ export function buildEvmPresignReport(input: {
   })
   else if (info.needsBlindSigning) report.limitations.push({
     code: 'DEVICE_SHOWS_RAW_DATA',
-    message: 'Your KeepKey cannot show this call: its screen shows raw data, and signing it requires Advanced Mode (blind signing) on the device.',
+    message: info.unverifiedOnDevice
+      ? 'Not verified: your KeepKey cannot show this call. It warns you on its screen before signing.'
+      : 'Your KeepKey cannot show this call: its screen shows raw data, and signing it requires Advanced Mode (blind signing) on the device.',
     severity: 'danger',
   })
   return report
@@ -382,6 +390,7 @@ export async function buildEvmReportForTx(input: {
   // The request as a dapp would send it: no caller metadata, so the shared
   // preview resolves certified envelopes itself, as the signing path does.
   await prepareEvmTxSigningInfo(signingInfo, { ...tx, data }, firmwareVersion, input.capabilities)
+  markUnverifiedTx(signingInfo, input.capabilities)
   // The vault a THORChain/Maya router deposit pays, checked as the signing overlay checks it.
   await addThorDepositFacts(signingInfo, input.deviceId)
   const report = buildEvmPresignReport({

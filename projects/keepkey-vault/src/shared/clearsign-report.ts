@@ -175,7 +175,7 @@ export function buildClearSignReport(input: {
       : protectionLevel === 'P3' ? 'Simulated on this computer; not authenticated by KeepKey'
         : protectionLevel === 'P2' ? 'Decoded on this computer; not authenticated by KeepKey'
           : protectionLevel === 'P0' ? 'Transaction blocked'
-            : 'Unknown transaction — blind review required'
+            : 'Unknown transaction — review it yourself'
 
   const claims: ClearSignReport['claims'] = [
     { source: 'transaction-bytes', statement: `Report is bound to transaction fingerprint ${simulation.transactionFingerprint}.` },

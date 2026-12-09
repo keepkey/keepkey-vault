@@ -9,6 +9,7 @@
  * Fail fast if Pioneer is down. NEAR plain-deposit quotes additionally verify
  * the registered deposit and refund record directly with 1Click.
  */
+import { confirmsUnverifiedTx } from '../shared/unverified-tx'
 import { CHAINS, supportedBtcScriptTypes, btcAccountPath, evmAddressPath } from '../shared/chains'
 import type { ChainDef } from '../shared/chains'
 import type { SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, RuntimeProviderNamed } from '../shared/types'
@@ -24,8 +25,11 @@ import { resolveSwapEvmSchema } from './swap-evm-review'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
 import { assertNearIntentsPlainDeposit } from './near-intents-deposit'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
+import { SOLANA_V1_PREFIX } from './solana-tx'
+import { validateSolanaV1SigningRequest } from './solana-signing'
+import { requiresSolanaBlindSigningConsent, solanaFirmwareCannotSign } from './solana-consent'
 import { certifiedSolanaProofApplies, findCertifiedSolanaProof } from './solana-certified-registry'
-import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign } from './solana-certified-policy'
+import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import { getPioneer } from './pioneer'
 import { pioneerSupportsRelaySolverDeposit } from '../shared/swap-server-capabilities'
 import { isNearIntentsPlainDepositSource, isPlainSwapDeposit } from '../shared/swap-deposit-routing'
@@ -689,12 +693,18 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   const allChains = getAllChains()
   const fromChain = allChains.find(c => c.id === params.fromChainId)
   if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
+    validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
+  }
 
   // CAIP-driven: '/erc20:' / '/bep20:' namespaces are tokens; '/slip44:' is native.
   const isErc20Source = isTokenCaip(params.fromCaip) && fromChain.chainFamily === 'evm'
 
   // 1. Get sender address (use override if provided, otherwise derive from path)
   let fromAddress = params.fromAddressOverride
+  // Set only when the device derived it from the signing path. A quote's
+  // override is not proof of which key signs.
+  let derivedFromAddress: string | undefined
   if (!fromAddress) {
     const fromPath = fromChain.chainFamily === 'evm' && params.fromEvmAddressIndex != null
       ? evmAddressPath(params.fromEvmAddressIndex)
@@ -708,6 +718,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     const addrMethod = fromChain.id === 'ripple' ? 'rippleGetAddress' : fromChain.rpcMethod
     const addrResult = await wallet[addrMethod](addrParams)
     fromAddress = typeof addrResult === 'string' ? addrResult : addrResult?.address
+    derivedFromAddress = fromAddress
   }
   if (!fromAddress) throw new Error('Could not derive sender address')
   const protectSign = (tx: any, kind: 'approval' | 'swap', sign: () => Promise<any>) =>
@@ -721,6 +732,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   // a generic "Action cancelled", indistinguishable from pressing Cancel.
   // Applies to the swap and to the ERC-20 approve before it.
   const assertEvmSignable = (tx: any) => {
+    if (confirmsUnverifiedTx(ctx.getDeviceCapabilities?.())) return
     if (!evmCallRequiresAdvancedMode(tx?.to, tx?.data, Number(tx?.chainId), ctx.isAdvancedModeEnabled?.(),
       tx?.txMetadata, tx?.erc7730, ctx.getFirmwareVersion?.(), tx?.value, ctx.getDeviceCapabilities?.())) return
     // Always logged: this host prediction is the only trace of why a swap stopped.
@@ -816,7 +828,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     // Skip the EVM-only buildRelaySwapTx and feed it straight to the Solana signer.
     if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
       swapLog(`${TAG} Relay Solana prebuilt tx — bypassing EVM relay builder`)
-      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.())
+      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), derivedFromAddress)
     } else if (fromChain.chainFamily === 'tron') {
       // Tron has no nonces — buildRelaySwapTx is EVM-only. Route through TronGrid txbuilder.
       swapLog(`${TAG} Relay Tron prebuilt tx — bypassing EVM relay builder`)
@@ -1086,12 +1098,14 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   // device must classify that exact route as opaque. Ask for explicit one-shot
   // consent before the hardware prompt, but do not block other Solana or v0
   // transactions that firmware can natively ClearSign.
-  const needsOpaqueSolanaFallback =
-    fromChain.chainFamily === 'solana' &&
-    !!params.relayTx?.serializedTx &&
+  const relaySolanaTx = fromChain.chainFamily === 'solana' ? params.relayTx?.serializedTx : undefined
+  const firmwareVersion = relaySolanaTx ? ctx.getFirmwareVersion?.() : undefined
+  const needsOpaqueSolanaFallback = Boolean(relaySolanaTx) &&
     // Both self-contained and LUT-backed certified messages bypass the host
     // opaque gate; firmware still authenticates every certificate/signature.
-    !hasCompleteCertifiedSolanaEnvelope(unsignedTx)
+    !hasCompleteCertifiedSolanaEnvelope(unsignedTx) &&
+    (!supportsSolanaV1(firmwareVersion) ||
+      requiresSolanaBlindSigningConsent(undefined, false, firmwareVersion, relaySolanaTx))
   const buildSolanaBlindSignRequirement = async (): Promise<Error> => {
     // The device can't verify this transaction, so check it here instead:
     // simulate against an independent RPC and report what actually leaves the
@@ -1191,6 +1205,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   }
   if (
     needsOpaqueSolanaFallback &&
+    !confirmsUnverifiedTx(ctx.getDeviceCapabilities?.()) &&
     ctx.isAdvancedModeEnabled?.() !== true &&
     params.allowSolanaBlindSigning !== true
   ) {
@@ -1373,6 +1388,7 @@ export async function buildRelaySolanaUnsignedTx(
   params: ExecuteSwapParams,
   addressNList: number[],
   firmwareVersion: string | undefined,
+  signerAddress?: string,
 ): Promise<any> {
   const rawTx = String(params.relayTx?.serializedTx || '')
   // A KeepKey-certified schema lets the device decode this instruction —
@@ -1383,12 +1399,21 @@ export async function buildRelaySolanaUnsignedTx(
   // service outage or a route outside the reviewed catalog just drops
   // through to the opaque-consent path below.
   let certifiedProof: Awaited<ReturnType<typeof findCertifiedSolanaProof>>
+  const rc15 = supportsSolanaV1(firmwareVersion)
+  if (rc15) {
+    const refusal = solanaFirmwareCannotSign(rawTx, firmwareVersion)
+    if (refusal?.reason) throw new Error(refusal.reason)
+  }
   if (params.allowSolanaBlindSigning === true) {
     // The user consented to signing this one blind, usually because the
     // device refused the certified proof. Sending the proof again would be
     // refused again and ask for consent again, in a loop.
     console.info(`${TAG} Solana blind signing consented; no certified proof attached`)
-  } else if (supportsCertifiedClearSign(firmwareVersion)) {
+  } else if (rc15 &&
+    !requiresSolanaBlindSigningConsent(undefined, false, firmwareVersion, rawTx)) {
+    console.info(`${TAG} Solana transaction is reviewed natively`)
+  } else if (supportsCertifiedClearSign(firmwareVersion) &&
+    (Buffer.from(rawTx, 'base64')[0] !== SOLANA_V1_PREFIX || supportsSolanaV1(firmwareVersion))) {
     const catalogKey = isTokenCaip(params.fromCaip) ? 'relayDepositToken' : 'relayDepositNative'
     try {
       certifiedProof = await findCertifiedSolanaProof(rawTx, catalogKey)
@@ -1398,7 +1423,7 @@ export async function buildRelaySolanaUnsignedTx(
     // The service matches a catalogKey request without the firmware's
     // companion rule. An envelope the device would not apply is a hard
     // failure there, so it is dropped and the consent path below runs.
-    if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof)) {
+    if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof, { firmwareVersion, signerAddress })) {
       console.info(`${TAG} certified Solana ClearSign proof dropped: the device would not apply ${catalogKey} to this transaction; using the existing consent flow`)
       certifiedProof = undefined
     }
@@ -1442,6 +1467,9 @@ export async function previewSwapBuild(
   const allChains = getAllChains()
   const fromChain = allChains.find(c => c.id === params.fromChainId)
   if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
+    validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
+  }
   const toChain = allChains.find(c => c.id === params.toChainId)
   if (!toChain) throw new Error(`Unknown destination chain: ${params.toChainId}`)
 

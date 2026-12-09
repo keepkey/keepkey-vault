@@ -174,11 +174,11 @@ describe('POST /clearsign/report — Desktop parity', () => {
   test('the same swap calldata to an unknown contract stays P1, unnamed, no rows', async () => {
     const r = await report({ ...UR, to: '0x1111111111111111111111111111111111111111' }, '7.15.0')
     expect(r.protectionLevel).toBe('P1')
-    expect(r.headline).toBe('Unknown transaction — blind review required')
+    expect(r.headline).toBe('Unknown transaction — review it yourself')
     expect(r.descriptor.label).toBeUndefined()
     expect(r.descriptor.resolution).toBe('no-artifact')
     expect(rows(r)).toEqual([])
-    expect(risk(r)[0]).toContain('You would be signing blind')
+    expect(risk(r)[0]).toContain('Nobody can check it for you')
   })
 })
 
@@ -351,7 +351,7 @@ describe('in-app swap card — the Desktop signing verdict for the same bytes', 
     expect(r.descriptor).toMatchObject({ authenticated: false, label: 'THORChain deposit' })
     const lines = risk(r).join('\n')
     expect(lines).toContain('Swap 0.04075 ETH on Base for at least 57.40830833 TRX on TRON via THORChain. KeepKey firmware 7.13.0 cannot show this deposit on the device yet')
-    expect(lines).not.toContain('signing blind')
+    expect(lines).not.toContain('Nobody can check it for you')
     // Blind on this firmware is not news in our own swap: no report box.
     expect(swapReportNeedsAttention(r)).toBe(false)
   })

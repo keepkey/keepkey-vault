@@ -45,6 +45,8 @@ describe('AdvancedMode is required exactly where every firmware build of the ver
         const refused = corpus.builds
           .filter((b) => b.version === version)
           .every((b) => verdicts[b.sha] === 'OPAQUE')
+          // Over the 2,048-byte raw_tx limit no build can take it, AdvancedMode or not.
+          && Buffer.from(c.rawTx, 'base64').length - 65 <= 2048
         expect({ version, requiresAdvancedMode: solanaFirmwareRequiresAdvancedMode(c.rawTx, version) })
           .toEqual({ version, requiresAdvancedMode: refused })
       }

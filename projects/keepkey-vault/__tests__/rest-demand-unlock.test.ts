@@ -10,6 +10,7 @@ mock.module('electrobun/main', () => ({ Utils: { paths: { userData: dir } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('../src/bun/db')
 const { AuthStore } = await import('../src/bun/auth')
+const { getPioneer, getPioneerApiBase, resetPioneer } = await import('../src/bun/pioneer')
 const { startRestApi } = await import('../src/bun/rest-api')
 const { DeviceOperationCoordinator } = await import('../src/bun/device-operation')
 const nativeFetch = globalThis.fetch
@@ -41,7 +42,7 @@ function fixture(initiallyLocked = true) {
   })
  } })
  engine.acquireDeviceOperation = async (options: any) => { const release = await coordinator.acquire(options); state.leases++; return () => { state.releases++; release() } }
- const server = startRestApi(engine, new AuthStore(), 0, { onApiLog: () => {}, onPairRequest: () => {}, getVersion: () => 'synthetic', getSessionEpoch: () => state.epoch,
+ const server = startRestApi(engine, new AuthStore(), 0, { onApiLog: () => {}, onPairRequest: () => {}, getVersion: () => 'synthetic', getPioneerApiBase, getSessionEpoch: () => state.epoch,
   // A legacy caller cannot elevate the window merely by requesting device data.
   onDeviceRequest: () => { state.focus++; return () => { state.focus-- } },
   onSigningRequest: async (_info: unknown, signal?: AbortSignal) => { state.approvals++; if (state.waitApproval) return new Promise(resolve => { const done = () => resolve({ approved: false }); signal?.addEventListener('abort', done, { once: true }); if (signal?.aborted) done() }); return { approved: false } }, onSigningDismissed: () => {},
@@ -54,6 +55,38 @@ function fixture(initiallyLocked = true) {
  return { state, engine, request, unlock: () => resolveUnlock() }
 }
 describe('API availability is separate from device access', () => {
+ test('Pioneer selection is local-only and survives a rejected change and restart', async () => {
+  let healthChecks = 0
+  const upstream = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
+   const url = new URL(req.url)
+   if (url.pathname === '/spec/swagger.json') return Response.json({
+    openapi: '3.0.0', info: { title: 'Test Pioneer', version: '1' }, servers: [{ url: url.origin }],
+    paths: { '/health': { get: { operationId: 'CheckTestHealth', responses: { '200': { description: 'OK' } } } } },
+   })
+   if (url.pathname === '/api/v1/user/register') return Response.json({})
+   if (url.pathname === '/health') return Response.json({ sequence: ++healthChecks })
+   return new Response(null, { status: 404 })
+  } })
+  const selected = upstream.url.origin
+  db.setSetting('pioneer_api_base', selected)
+  try {
+   const f = fixture(false)
+   const live = await getPioneer()
+   expect((await live.CheckTestHealth()).data.sequence).toBe(1)
+   expect((await f.request('/api/pioneer/status')).data.url).toBe(selected)
+   expect((await f.request('/api/pioneer/url', { url: 'https://other.example' })).status).toBe(403)
+   expect((await f.request('/api/pioneer/status')).data.url).toBe(selected)
+   expect(await getPioneer()).toBe(live)
+   expect((await live.CheckTestHealth()).data.sequence).toBe(2)
+   stop?.(); stop = undefined
+   resetPioneer()
+   db.closeDb(); db.initDb()
+   const restarted = fixture(false)
+   expect(db.getSetting('pioneer_api_base')).toBe(selected)
+   expect((await restarted.request('/api/pioneer/status')).data.url).toBe(selected)
+   expect((await (await getPioneer()).CheckTestHealth()).data.sequence).toBe(3)
+  } finally { resetPioneer(); db.setSetting('pioneer_api_base', ''); upstream.stop(true) }
+ })
  test.each(['reset', 'recover', 'load'])('uninitialized device can enter %s without a wallet unlock', async action => {
   const f = fixture(false); f.state.phase = 'needs_init'
   expect((await f.request(`/system/initialize/${action}-device`, {})).status).toBe(200)

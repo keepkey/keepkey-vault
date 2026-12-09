@@ -29,7 +29,7 @@ const settle = async () => { await React.act(async () => { await new Promise(r =
 const noop = () => {}
 let n = 0
 const render = async (request: any, devicePrompts: number) => {
-  await React.act(async () => root.render(<SigningApproval key={++n} request={request} phase="device-confirm" devicePrompts={devicePrompts} onApprove={noop} onReject={noop} onCancel={noop} />))
+  await React.act(async () => root.render(<SigningApproval startExpanded key={++n} request={request} phase="device-confirm" devicePrompts={devicePrompts} onApprove={noop} onReject={noop} onCancel={noop} />))
   await settle()
 }
 const mirror = () => container.querySelector('[data-device-mirror]') as HTMLElement | null
@@ -87,7 +87,7 @@ expect(sketch[0]!.textContent).toContain('A sketch, not a readback')
 expect(container.querySelector('[data-signing-review-depth]')!.textContent).not.toContain('A sketch, not a readback')
 expect(container.textContent).not.toContain('Device confirmation requests')
 // Approve phase: the same device on the left, before any confirmation.
-await React.act(async () => root.render(<SigningApproval key="approve-eth" request={contract} phase="approve" onApprove={noop} onReject={noop} onCancel={noop} />)); await settle()
+await React.act(async () => root.render(<SigningApproval startExpanded key="approve-eth" request={contract} phase="approve" onApprove={noop} onReject={noop} onCancel={noop} />)); await settle()
 expect(container.querySelectorAll('[data-device-sketch]')).toHaveLength(1)
 expect(container.querySelector('.kk-pf-left [data-device-sketch]')).not.toBeNull()
 result.fallback = true
@@ -99,7 +99,7 @@ const profile = { id: 'p1', method: '/hive/sign-operations', appName: 'skatehive
   account: 'sopadevs', json_metadata: '{"profile":{},"extensions":{"settings":{"voteSettings":{"default_voting_weight":5100,"enable_slider":true}}}}',
   posting_json_metadata: '{"profile":{"name":"sopadevs","profile_image":"https://ipfs.skatehive.app/ipfs/bafkreib3vjph33zmrsw5xpdnvhd7yc26h3i6vykhi6snmfkzr5vjszjohy?filename=skatehive.png","version":2}}', extensions: [] }]] } }
 const same = async (phase: 'sending-payload' | 'device-confirm', devicePrompts: number) => {
-  await React.act(async () => root.render(<SigningApproval key="profile" request={profile} phase={phase} devicePrompts={devicePrompts} onApprove={noop} onReject={noop} onCancel={noop} />))
+  await React.act(async () => root.render(<SigningApproval startExpanded key="profile" request={profile} phase={phase} devicePrompts={devicePrompts} onApprove={noop} onReject={noop} onCancel={noop} />))
   await settle()
 }
 const title = () => container.querySelector('[data-oled-screen]')!.children[0]!.textContent
@@ -123,10 +123,10 @@ result.follows = true
 
 // 6. A transfer that may first show a certified-contact screen: a range, not a guess.
 const transfer = { id: 't1', method: '/hive/sign-transfer', appName: 'PeakD', rawRequestBody: { from: 'vladtest', to: 'skatehive', amount: 1500, asset_symbol: 'HBD', memo: 'hi' } }
-await React.act(async () => root.render(<SigningApproval key="transfer" request={transfer} phase="device-confirm" devicePrompts={2} onApprove={noop} onReject={noop} onCancel={noop} />)); await settle()
+await React.act(async () => root.render(<SigningApproval startExpanded key="transfer" request={transfer} phase="device-confirm" devicePrompts={2} onApprove={noop} onReject={noop} onCancel={noop} />)); await settle()
 expect(container.textContent).toContain('Screen 1–2 of 3: your KeepKey is on one of these now.')
 expect(current()).toEqual(['1', '2'])
-await React.act(async () => root.render(<SigningApproval key="transfer" request={transfer} phase="device-confirm" devicePrompts={5} onApprove={noop} onReject={noop} onCancel={noop} />)); await settle()
+await React.act(async () => root.render(<SigningApproval startExpanded key="transfer" request={transfer} phase="device-confirm" devicePrompts={5} onApprove={noop} onReject={noop} onCancel={noop} />)); await settle()
 expect(container.textContent).toContain('Your KeepKey asked for more confirmations than these 3 screens. Trust its own screen.')
 result.range = true
 
