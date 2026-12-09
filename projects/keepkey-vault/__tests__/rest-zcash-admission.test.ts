@@ -45,6 +45,12 @@ test.each(['bitcoin', 'bitcoin-default'])('%s still unlocks, approves and dispat
   expect(results[name].signedCoin).toBe('Bitcoin')
 })
 
+test.each(['bitcoin-review-unavailable', 'evm-review-unavailable'])('%s requires local approval before device access', name => {
+  expect(results[name].status).toBe(503)
+  expect(results[name].data.error).toBe('Local signing review unavailable')
+  expect(results[name].counts).toEqual({ acquisitions: 0, unlocks: 0, approvals: 0, reads: 0, signs: 0, releases: 0 })
+})
+
 test.each(['swap-zcash-locked', 'swap-zcash-unlocked', 'swap-zcash-no-device', 'swap-zcash-no-approval-callback'])('%s rejects its validated Zcash source before wallet acquisition or approval', name => {
   expect(results[name].status).toBe(501)
   expect(results[name].data.error).toContain('Desktop')

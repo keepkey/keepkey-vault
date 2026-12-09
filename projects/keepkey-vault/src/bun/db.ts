@@ -351,14 +351,9 @@ export function initDb() {
     // Older builds could save a selected URL without adding it to the picker.
     // Preserve that selection and make it visible as a normal saved option.
     const selectedPioneer = resolvePioneerApiBase(getSetting('pioneer_api_base'))
-    try {
-      const selectedUrl = new URL(selectedPioneer)
-      if (selectedUrl.protocol === 'http:' || selectedUrl.protocol === 'https:') {
-        db.run('INSERT OR IGNORE INTO pioneer_servers (url, label, is_default, created_at) VALUES (?, ?, ?, ?)',
-          [selectedPioneer, selectedPioneer === DEFAULT_PIONEER_API_BASE ? 'KeepKey Official' : selectedUrl.host,
-            selectedPioneer === DEFAULT_PIONEER_API_BASE ? 1 : 0, Date.now()])
-      }
-    } catch { /* Invalid legacy selections remain visible in the actual URL. */ }
+    const official = selectedPioneer === DEFAULT_PIONEER_API_BASE
+    db.run('INSERT OR IGNORE INTO pioneer_servers (url, label, is_default, created_at) VALUES (?, ?, ?, ?)',
+      [selectedPioneer, official ? 'KeepKey Official' : new URL(selectedPioneer).host, official ? 1 : 0, Date.now()])
 
     // User-added ClearSign description providers (third-party, per-session trust).
     ensureClearSignProviderTable(db)

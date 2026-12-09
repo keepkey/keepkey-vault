@@ -72,6 +72,7 @@ async function restSign(opts: { advancedMode?: boolean; declineSecondCard?: bool
     getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.16.0', capabilities: [1, 4], deviceId: 'erc7730-rest-test' }),
     getCachedFeaturesSnapshot: () => undefined,
     wallet: {
+      ethGetAddress: async () => FROM,
       getFeatures: async () => ({
         majorVersion: 7, minorVersion: 16, patchVersion: 0,
         policiesList: [{ policyName: 'AdvancedMode', enabled: opts.advancedMode === true }],

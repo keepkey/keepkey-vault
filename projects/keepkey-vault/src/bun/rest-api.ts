@@ -23,14 +23,14 @@ import { networkInterfaces } from 'os'
 import { decodeEIP712 } from './eip712-decoder'
 import { addSeaportCreatorFee } from './seaport-creator-fee'
 import { addSeaportItemContracts } from './seaport-item-contracts'
-import { attachErc7730TypedDefinition, evmPriorityFee, evmQuantity, normalizeEvmChainId, recognizedTypedDataSpender, applyTypedDataSigningGate } from './evm-signing-preview'
+import { attachErc7730TypedDefinition, normalizeEvmChainId, recognizedTypedDataSpender, applyTypedDataSigningGate } from './evm-signing-preview'
 import { buildEvmReportForTx, buildTypedDataReport, evmSigningVerdict, prepareEvmTxSigningInfo, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
 import { describeErc7730Call } from './erc7730-describe'
 import { signWithErc7730Fallback } from './erc7730-resolver'
 import { signTypedDataWithFeatures } from './typed-data-sign'
 import { CHAINS, isChainSupported, hiveRolePath, evmChainLabel } from '../shared/chains'
 import { getEvmSimulationEndpoint } from './evm-simulation-config'
-import { getEvmGasPrice } from './evm-rpc'
+import { prepareRestEvmTransaction, restEvmHardwareMessage } from './rest-evm-transaction'
 import { addContractFacts } from './contract-facts'
 import { versionCompare, HIVE_OPERATIONS_MIN_FIRMWARE, firmwareSupportsHiveOperations } from '../shared/firmware-versions'
 import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
@@ -163,13 +163,13 @@ export interface RestApiCallbacks {
    *  clients never see assets the connected device's firmware can't sign. */
   getDeviceSwapAssets?: () => Promise<import('../shared/types').SwapAsset[]>
   resolveSwapAsset?: (key: string) => Promise<import('../shared/types').SwapAsset | null>
-  /** Push a swap-cmd to the WebView (used by /api/v2/swap/{open,set,requote,close}) */
+  /** Push a swap-cmd to the WebView (used by /api/v2/swap/{open,set,requote,advance,close}) */
   sendSwapCmd?: (cmd: import('../shared/types').SwapUiCommand) => void
   /** Headless swap quote (BEX swap epic) — same engine as the dialog, no GUI.
    *  Wraps getSwapQuote + reserve/net-amount re-quote. Used by POST /api/v2/swap/quote. */
   getSwapQuoteHeadless?: (params: import('../shared/types').SwapQuoteParams) => Promise<import('../shared/types').SwapQuote>
-  /** Headless swap execute — signs on the device, broadcasts, registers tracking.
-   *  Used by POST /api/v2/swap/execute. Device still gates the signature. */
+  /** After local approval of the quote, sign on the device, broadcast and track.
+   *  Used by POST /api/v2/swap/execute. */
   executeSwapHeadless?: (params: import('../shared/types').ExecuteSwapParams) => Promise<import('../shared/types').SwapResult>
   /** Demand-only provider status refresh for a previously scoped swap. */
   refreshSwapStatus?: (txid: string, scope: { deviceId: string; walletId: string }, rescan: boolean) => Promise<import('../shared/types').PendingSwap | null>
@@ -207,8 +207,6 @@ export interface RestApiCallbacks {
   getPioneer?: () => Promise<any>
   /** Returns the active Pioneer API base URL */
   getPioneerApiBase?: () => string
-  /** Set Pioneer API base URL (empty string = reset to default) */
-  setPioneerApiBase?: (url: string) => Promise<any>
 }
 
 /** A Host header naming this machine's loopback, with an optional port (the API listens on loopback only). */
@@ -1408,7 +1406,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       let deviceWorkStarted = false
       let leaseWallet: unknown
       let leaseEpoch: number | undefined
-      const assertSession = () => {
+      const assertSession = (expectedWallet?: unknown) => {
+        if (expectedWallet && expectedWallet !== engine.wallet) throw new WalletSessionChangedError()
         if (req.signal.aborted) throw new HttpError(499, 'Device request cancelled')
         if (sessionEpoch !== callbacks?.getSessionEpoch?.()) throw new WalletSessionChangedError()
       }
@@ -1761,6 +1760,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       // actual handler completes (success or failure), not when the user clicks approve.
       let activeSigningId: string | undefined
       let activeSigningInfo: SigningRequestInfo | undefined
+      let preparedEvm: Awaited<ReturnType<typeof prepareRestEvmTransaction>> | undefined
       let activeAllowBlindSigning = false
       // Certified envelope found for this request's raw_tx before approval.
       let activeSolanaCertified: { rawTx: string; proof: CertifiedSolanaProof } | undefined
@@ -1941,6 +1941,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
         }
 
+        let validatedUtxoRequest: ReturnType<typeof S.UtxoSignTransactionRequest.parse> | undefined
         let validatedSwapPreview: import('../shared/types').ExecuteSwapParams | undefined
         if (method === 'POST' && path === '/api/v2/swap/execute') {
           auth.requireAuth(req)
@@ -1959,6 +1960,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (validatedSwapPreview.fromChainId === 'zcash') {
             return json({ error: 'Zcash swap signing over REST is not supported. Use KeepKey Vault Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
           }
+          if (!callbacks.onSigningRequest) return json({ error: 'Local swap review unavailable' }, 503)
+          if (!validatedSwapPreview.toCaip?.trim() || !validatedSwapPreview.toChainId?.trim() || !validatedSwapPreview.toAddressOverride?.trim()) {
+            return json({ error: 'The quote is missing the payout asset, network, or recipient. Get a new quote.' }, 409)
+          }
         }
 
         // Zcash over REST signs only a Nu7 transparent plan, through the same
@@ -1975,6 +1980,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             try { validateZcashTransparentPlan(reqBody) }
             catch (error: any) { return json({ error: error?.message || 'Invalid Zcash Nu7 plan' }, 400) }
           }
+        }
+
+        if (method === 'POST' && (path === '/eth/sign-transaction' || path === '/utxo/sign-transaction') && !callbacks?.onSigningRequest) {
+          auth.requireAuth(req)
+          return json({ error: 'Local signing review unavailable' }, 503)
         }
 
         // Hive message and operation signing need firmware 7.17.0; older
@@ -2072,6 +2082,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             }
             const parsed = S.UtxoSignTransactionRequest.safeParse(probeCheckBody)
             if (!parsed.success) return json({ error: validationErrorMessage(parsed.error) }, 400)
+            validatedUtxoRequest = parsed.data
           }
 
           // Zcash shielded sends: the feature flag, firmware and body checks the
@@ -2096,6 +2107,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
           const gateWallet = await requireWallet(engine)
 
+          if (path === '/eth/sign-transaction') {
+            const body = await parseRequest(req.clone(), S.EthSignTransactionRequest)
+            preparedEvm = await prepareRestEvmTransaction(body, gateWallet, from => findEthAddressNList(gateWallet, auth, from))
+          }
+
           // The signing key of a message or amino request must be this wallet's
           // (cached, or one of its first 5 accounts) before the card opens, not
           // found missing after the user approved.
@@ -2117,7 +2133,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // Try to extract useful details from the body without consuming it
           // (we'll parse body again in the handler below — Bun caches it)
           try {
-            const preview = validatedSwapPreview ?? await req.clone().json() as any
+            const preview = preparedEvm?.preview ?? validatedSwapPreview ?? validatedUtxoRequest ?? await req.clone().json() as any
             signingInfo.chain = path.split('/')[1] // e.g. "eth", "cosmos"
             signingInfo.rawRequestBody = preview    // full payload for UI transparency
 
@@ -2369,6 +2385,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // not just an opaque transfer. Contract/memo routes retain their
               // conservative blind-sign prediction until the tx is built.
               signingInfo.chain = (preview.fromChainId || preview.fromCaip || '').toString().split('/')[0]
+              signingInfo.from = preview.fromAddressOverride
+              signingInfo.swapOutput = {
+                asset: preview.toCaip,
+                network: CHAINS.find(chain => chain.id === preview.toChainId)?.coin || preview.toChainId,
+                recipient: preview.toAddressOverride,
+              }
               signingInfo.to = preview.router || preview.inboundAddress
               signingInfo.value = `${preview.amount} (${preview.fromCaip})`
               const nativeEvmDeposit = /^eip155:\d+\/slip44:60$/.test(preview.fromCaip)
@@ -2412,12 +2434,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // natively or a 7.16 KeepKey-certified schema covers. Shared with
               // POST /clearsign/report so both surfaces judge the same bytes alike.
               await prepareEvmTxSigningInfo(signingInfo, preview, engine.getDeviceState().firmwareVersion, engine.getDeviceState().capabilities)
-              // Card only: never part of the /clearsign/report a caller reads.
-              // `from` is the signing key unless the caller also sent a path
-              // that this computer has not matched to it.
+              // REST EVM transactions have already verified the address on the device.
+              // Other previews may only associate an account with a known path.
               const nList = preview.addressNList || preview.address_n_list
               let account: string | undefined = String(preview.from || '')
-              if (nList) try { if (JSON.stringify(auth.getAccount(account).addressNList) !== JSON.stringify(nList)) account = undefined } catch { account = undefined }
+              if (!preparedEvm && nList) try { if (JSON.stringify(auth.getAccount(account).addressNList) !== JSON.stringify(nList)) account = undefined } catch { account = undefined }
               // The ERC-7730 description reads @.from and "(this wallet)" off the matched key only.
               if (signingInfo.erc7730Description && account !== signingInfo.from) {
                 const described = describeErc7730Call(signingInfo.erc7730!.definitions[0].envelope, {
@@ -2428,21 +2449,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 else delete signingInfo.erc7730Description
               }
               const contractFacts = addContractFacts(signingInfo, engine.isPassphraseWallet ? undefined : engine.getDeviceState().deviceId, account)
-              if (path === '/eth/sign-transaction' && /^0x[0-9a-fA-F]{40}$/.test(String(preview.from || ''))) {
-                const chainIdNum = typeof signingInfo.chainId === 'string'
-                  ? (signingInfo.chainId.startsWith('0x') ? parseInt(signingInfo.chainId, 16) : parseInt(signingInfo.chainId, 10))
-                  : Number(signingInfo.chainId || 1)
+              if (preparedEvm) {
+                const tx = preparedEvm.tx
+                const chainIdNum = tx.chainId
                 const simulation = await simulateEvmEffects({
-                  chainId: chainIdNum,
-                  from: preview.from,
-                  to: preview.to,
-                  data: preview.data || '0x',
-                  value: preview.value || '0x0',
-                  gas: preview.gas || preview.gasLimit,
-                  gasPrice: preview.gasPrice || preview.gas_price,
-                  maxFeePerGas: preview.maxFeePerGas || preview.max_fee_per_gas,
-                  maxPriorityFeePerGas: preview.maxPriorityFeePerGas || preview.max_priority_fee_per_gas,
-                  nonce: preview.nonce,
+                  chainId: tx.chainId, from: tx.from, to: tx.to, data: tx.data, value: tx.value,
+                  gas: tx.gasLimit, gasPrice: tx.gasPrice, maxFeePerGas: tx.maxFeePerGas,
+                  maxPriorityFeePerGas: tx.maxPriorityFeePerGas, nonce: tx.nonce,
                 }, getEvmSimulationEndpoint(chainIdNum))
                 const universalRouterFindings = await uniswapReportFindingsWithState(
                   preview.data, chainIdNum, preview.to, preview.from, getEvmSimulationEndpoint(chainIdNum),
@@ -2461,7 +2474,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               await contractFacts
             }
           } catch (e: any) {
-            if (e instanceof HttpError) throw e
+            if (e instanceof HttpError || preparedEvm || validatedUtxoRequest || validatedSwapPreview) throw e
             console.warn('[REST] Signing preview extraction failed:', e?.message || e)
           }
 
@@ -2502,7 +2515,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // Name the runtime provider the sign handler will ask, on the card,
           // before approval: its description is fetched only after approval,
           // and the handler attaches one only from the key named here.
-          if (path === '/eth/sign-transaction') await nameProviderOnCard(signingInfo, probeCheckBody?.txMetadata)
+          if (preparedEvm) {
+            await nameProviderOnCard(signingInfo, preparedEvm.preview.txMetadata)
+            assertSession(preparedEvm.wallet)
+          }
 
           // Track before waiting so rejection, timeout, or a malformed approval
           // decision still dismisses the Vault overlay in the request finally.
@@ -3194,69 +3210,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
         if (path === '/eth/sign-transaction' && method === 'POST') {
           auth.requireAuth(req)
+          if (!preparedEvm || !activeSigningInfo) throw new HttpError(503, 'Local signing review unavailable')
+          const prepared = preparedEvm
           const wallet = await requireWallet(engine)
-          const body = await parseRequest(req, S.EthSignTransactionRequest)
-
-          // Resolve addressNList from body or by scanning
-          let addressNList = body.addressNList || body.address_n_list
-          if (!addressNList && body.from) {
-            addressNList = await findEthAddressNList(wallet, auth, body.from)
-          }
-
-          // chainId: default to 1 if 0 or missing, strict validation
-          let chainId = body.chainId ?? body.chain_id ?? 1
-          if (typeof chainId === 'string') {
-            // Reject strings that aren't pure integers (e.g. "1abc", "1.5", "")
-            if (chainId.startsWith('0x')) {
-              if (!/^0x[0-9a-fA-F]+$/.test(chainId)) throw new HttpError(400, `Invalid chainId: ${chainId}`)
-              chainId = parseInt(chainId, 16)
-            } else {
-              if (!/^[0-9]+$/.test(chainId)) throw new HttpError(400, `Invalid chainId: ${chainId}`)
-              chainId = parseInt(chainId, 10)
-            }
-          }
-          if (typeof chainId !== 'number' || !Number.isInteger(chainId) || chainId < 0 || chainId > 4294967295) {
-            throw new HttpError(400, `Invalid chainId: ${body.chainId ?? body.chain_id}`)
-          }
-          if (chainId === 0) chainId = 1
-
-          const msg: any = {
-            addressNList,
-            to: body.to,
-            value: body.value || '0x0',
-            data: body.data || '0x',
-            nonce: body.nonce || '0x0',
-            gasLimit: evmQuantity(body.gas || body.gasLimit || '0x5208'),
-            chainId,
-          }
-
-          // EIP-1559 fields
-          if (body.maxFeePerGas || body.max_fee_per_gas) {
-            msg.maxFeePerGas = evmQuantity(body.maxFeePerGas || body.max_fee_per_gas)
-            // Canonical RLP requires a zero priority fee to be the EMPTY string, not
-            // a 0x00 byte. hdwallet does not strip the EIP-1559 fee fields, so a
-            // literal '0x0' reaches the device as [0x00], which the firmware hashes
-            // non-canonically → the tx recovers to the wrong signer and is
-            // unbroadcastable (see keepkey-firmware eip1559-zero-priority fix). Send
-            // empty for a zero/absent priority fee.
-            msg.maxPriorityFeePerGas = evmPriorityFee(body.maxPriorityFeePerGas || body.max_priority_fee_per_gas)
-          } else if (body.gasPrice || body.gas_price) {
-            msg.gasPrice = evmQuantity(body.gasPrice || body.gas_price)
-          } else {
-            // No fee: dapps leave it to the wallet. Pioneer's gas price for this
-            // chain, or fail; never sign a made-up or zero fee.
-            let wei: bigint | undefined
-            try { wei = await getEvmGasPrice(`eip155:${chainId}`) } catch (e: any) {
-              console.warn(`[REST] gas price lookup failed for chain ${chainId}:`, e?.message || e)
-            }
-            if (!wei || wei <= 0n) throw new HttpError(502, `The request has no fee and the gas price for chain ${chainId} is unavailable. Nothing was signed; try again.`)
-            msg.gasPrice = `0x${wei.toString(16)}`
-          }
-
-          // A caller's ERC-7730 catalog is never sent: it may be runtime tier,
-          // which the device gates on AdvancedMode. Desktop sends only the
-          // ClearSign service definition it checked before approval.
-          if (body.erc7730) console.warn('[REST] caller-supplied ERC-7730 catalog ignored; only ClearSign service definitions are sent')
+          if (prepared.wallet !== wallet) throw new WalletSessionChangedError()
+          const { chainId } = prepared.tx
+          const body = prepared.preview
+          const msg: any = restEvmHardwareMessage(prepared.tx)
 
           // ── EVM Clear-Signing: attach signed metadata blob for device OLED ──
           // Priority: 1) caller provides txMetadata in request body (test fixtures)
@@ -3384,6 +3344,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // don't show the contract as recipient or 0x0/hex-wei as amount.
             const { evmConfirmDetails } = await import('./emulator-confirm-details')
             const result = await signWithErc7730Fallback(msg, (m: any) => emuWrap(() => {
+              assertSession(prepared.wallet)
               clearSignSentToDevice = true
               signedMsg = m
               return wallet.ethSignTx(m)
@@ -3393,6 +3354,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // ask again with the card for the blind call it now is, whatever
               // AdvancedMode (the card offers to turn it on when it is off or
               // unknown), and report and record that one.
+              assertSession(prepared.wallet)
               const again = withoutErc7730Description(activeSigningInfo!, reason)
               if (activeSigningId) callbacks?.onSigningDismissed?.(activeSigningId)
               activeSigningId = again.id
@@ -3637,22 +3599,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // ── UTXO SIGNING (1 endpoint) ────────────────────────────────
         if (path === '/utxo/sign-transaction' && method === 'POST') {
           auth.requireAuth(req)
+          if (!validatedUtxoRequest || !activeSigningInfo) throw new HttpError(503, 'Local signing review unavailable')
+          const body = validatedUtxoRequest
           const wallet = await requireWallet(engine)
-          const body = await parseRequest(req, S.UtxoSignTransactionRequest)
           if(hasMultisigSigningData(body) && !btcMultisigEnabled(getSetting)) {
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'policy-blocked', 'btc-multisig-disabled')
             throw new HttpError(403,BTC_MULTISIG_DISABLED)
           }
-          const coin = body.coin || 'Bitcoin'
-
-          // BCH: prepend bitcoincash: prefix to output addresses
-          if (coin === 'BitcoinCash' && body.outputs) {
-            for (const out of body.outputs) {
-              if (typeof out.address === 'string' && out.address && !out.address.startsWith('bitcoincash:')) {
-                out.address = 'bitcoincash:' + out.address
-              }
-            }
-          }
+          const { coin } = body
 
           // Segwit multisig (p2wsh, p2sh-p2wsh) reaches the device as p2wpkh /
           // p2sh-p2wpkh with its multisig object; the schema required one.
@@ -4473,12 +4427,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
         if (path === '/api/pioneer/url' && method === 'POST') {
           auth.requireAuth(req)
-          const body = await req.json().catch(() => ({})) as any
-          const url = (body.url ?? '').trim()
-          if (url && !/^https?:\/\//i.test(url)) return json({ error: 'URL must start with http:// or https://' }, 400)
-          await callbacks.setPioneerApiBase?.(url)
-          const newBase = callbacks.getPioneerApiBase?.() ?? 'unknown'
-          return json({ url: newBase, is_default: newBase === DEFAULT_PIONEER_API_BASE })
+          return json({ error: 'Change the Pioneer server in KeepKey Desktop Settings.' }, 403)
         }
 
         // token visibility overrides. Useful for diagnosing balance/spam issues

@@ -115,6 +115,10 @@ try {
   results['incomplete-zcash'] = await request('incomplete-zcash', { coin: 'Zcash' })
   results.unauthenticated = await request('unauthenticated', zcash, { authenticated: false })
   results.bitcoin = await request('bitcoin', { coin: 'Bitcoin', inputs, outputs }, { allowDevice: true })
+  results['bitcoin-review-unavailable'] = await request('bitcoin-review-unavailable', { coin: 'Bitcoin', inputs, outputs }, { approval: false })
+  results['evm-review-unavailable'] = await request('evm-review-unavailable', {
+    to: '0x1111111111111111111111111111111111111111', addressNList: [0x8000002c, 0x8000003c, 0x80000000, 0, 0], gasPrice: '1',
+  }, { path: '/eth/sign-transaction', approval: false })
   results['bitcoin-default'] = await request('bitcoin-default', { inputs, outputs }, { allowDevice: true })
   for (const [name, options] of Object.entries({ 'swap-zcash-locked': {}, 'swap-zcash-unlocked': { locked: false },
     'swap-zcash-no-device': { wallet: false }, 'swap-zcash-no-approval-callback': { approval: false },

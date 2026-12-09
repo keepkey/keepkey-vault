@@ -32,7 +32,7 @@ const quote = async () => {
  await expect.poll(async () => !!(await state())?.previewBuild?.unsignedTx).toBe(true)
 }
 const openOtherReceiptDuringExecution = async () => {
- await load({ retained: true, scenario: 'execute-stall' }); await quote(); await command({ kind: 'confirm' })
+ await load({ retained: true, scenario: 'execute-stall' }); await quote(); await dialog().locator('button.kk-pf-go').click()
  await expect.poll(async () => (await rpc('testState')).pendingExecution).toBe(true)
  await close().click(); await expect(dialog()).toHaveCount(0)
  await expect.poll(async () => (await state())?.phase).toBe('closed')
@@ -72,7 +72,7 @@ try {
   await page.locator('#qa-higher-overlay').evaluate(el => el.remove())
  })
  await check('pending-execution-close-retains-backend-receipt-and-event', async () => {
-  await load({ scenario: 'execute-stall' }); await quote(); await command({ kind: 'confirm' })
+  await load({ scenario: 'execute-stall' }); await quote(); await dialog().locator('button.kk-pf-go').click()
   await expect.poll(async () => (await rpc('testState')).pendingExecution).toBe(true)
   await expect.poll(async () => (await state())?.phase).toBe('signing')
   await close().click(); await expect(dialog()).toHaveCount(0)
@@ -86,7 +86,7 @@ try {
   assert.equal(saved.calls.some(c => /SignTx|broadcastTx|wipeDevice|loadDevice/.test(c.method)), false)
  })
  await check('retained-pending-execution-reopens-submitted-receipt', async () => {
-  await load({ retained: true, scenario: 'execute-stall' }); await quote(); await command({ kind: 'confirm' })
+  await load({ retained: true, scenario: 'execute-stall' }); await quote(); await dialog().locator('button.kk-pf-go').click()
   await expect.poll(async () => (await rpc('testState')).pendingExecution).toBe(true)
   await close().click(); await expect(dialog()).toHaveCount(0)
   await expect.poll(async () => (await state())?.phase).toBe('closed')

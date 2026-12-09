@@ -110,13 +110,13 @@ O1** below.
 |---|---|---|
 | `/api/v2/sweep/execute` | `rest-sweep.ts:88` | inline `onSigningRequest` before `btcSignTx` — verify the `SigningRequestInfo` carries real outputs (to-address + amount), not an empty stub |
 
-### D. Swap — remote-control + headless (mechanisms 2/none)
-On **develop** these are the two known gaps; PR #266 fixes them — confirm state:
-| Route | Handler | Develop behavior | PR #266 |
-|---|---|---|---|
-| `/api/v2/swap/execute` | `rest-swap.ts:73` → `headlessExecuteSwap` (`index.ts`) | **headless device sign, no vault review** | drives SwapDialog review, blocks on on-screen approval |
-| `/api/v2/swap/confirm` | `rest-swap.ts:118` → `swap-cmd:'confirm'` → `SwapDialog` `handleExecuteSwap()` | **programmatic "click Approve"** — signs with no human gesture | route 403'd + dialog ignores programmatic confirm |
-| `/api/v2/swap/{open,set,advance,requote,close}` | `rest-swap.ts` | navigation only — **verify none can trigger a sign** | unchanged |
+### D. Swap review
+
+| Route | Current Vault behavior |
+|---|---|
+| `POST /api/v2/swap/execute` | Vault's local signing card shows the output asset, network and final recipient from the validated quote. Local approval precedes hardware signing. |
+| `POST /api/v2/swap/confirm` | Returns HTTP 403. The user confirms in the local swap review. |
+| `POST /api/v2/swap/{open,set,advance,requote,close}` | Clients can prepare a quote, open its review or dismiss the dialog. |
 
 ### E. Broadcast-only (no signing — confirm they never sign)
 | Route | Handler | Note |
@@ -188,7 +188,7 @@ each adversarial case → verdict (gated / **hole**) → fix.
 - `…/src/bun/rest-api.ts` — `SIGNING_ROUTES:1038`, `requiredSigningFields:1072`,
   central gate `:1481`, overlay preview decoders `:1530-1640`, tx-sign handlers
   `:1953-2370`, message-sign handlers `:2379-2475`, zcash broadcast `:3640`
-- `…/src/bun/rest-swap.ts` — swap routes incl. `/execute:73`, `/confirm:118`
+- `…/src/bun/rest-swap.ts` — swap routes, quote preparation and the local confirmation requirement
 - `…/src/bun/rest-sweep.ts` — `/sweep/execute:88` + inline approval gate
 - `…/src/bun/rest-pioneer.ts` — `/tx/broadcast:91`
 - `…/src/bun/index.ts` — `onSigningRequest:1074` (overlay bridge), swap dialog
@@ -196,6 +196,6 @@ each adversarial case → verdict (gated / **hole**) → fix.
 - `…/src/bun/auth.ts` — `requestSigningApproval` (the blocking approval promise)
 - `…/src/bun/schemas.ts` — `show_display` defs (`:33,175,209,228`)
 - `…/src/shared/types.ts` — `SigningRequestInfo:506`
-- `…/src/mainview/components/SwapDialog.tsx` — `swap-cmd` handler (`confirm`/`advance`)
+- `…/src/mainview/components/SwapDialog.tsx` — `swap-cmd` handler for preparation and the local review button
 - Signing-approval overlay component (frontend) — listens for `signing-request`;
   locate via `grep -rn "signing-request" src/mainview`

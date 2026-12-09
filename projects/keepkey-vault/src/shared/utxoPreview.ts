@@ -1,3 +1,7 @@
+import { classifyUtxoOutput } from './utxoOutput'
+import { CHAINS } from './chains'
+import { pathToString } from '../mainview/lib/bip44'
+
 /** English UI text with {{placeholders}}; the UI shows uiText(text, values). */
 export interface UiMessage { text: string; values?: Record<string, string | number> }
 
@@ -19,7 +23,8 @@ function sats(value: unknown): bigint | undefined {
   const raw = String(value)
   return /^\d+$/.test(raw) ? BigInt(raw) : undefined
 }
-function display(value: bigint, unit: 'BTC'|'LTC'): string {
+function display(value: bigint, unit?: string): string {
+  if (!unit) return `${value} base units`
   return `${value / 100000000n}.${(value % 100000000n).toString().padStart(8, '0')} ${unit}`
 }
 function memoText(value: unknown): string | undefined {
@@ -36,15 +41,9 @@ function minimum(raw: string, asset: string): string {
   return `${units / 100000000n}.${(units % 100000000n).toString().padStart(8, '0')} ${asset}`
 }
 
-/**
- * Change is only change when the KeepKey derives its address (addressNList)
- * and `isChange` is set: hdwallet signs anything else, `addressType: 'change'`
- * included, as a payment to `address`. Such an output may pay anyone, so it is
- * reviewed as a send.
- */
+/** A valid change output carries the KeepKey's derivation path. */
 export function isVerifiedChange(output: any): boolean {
-  return output?.isChange === true
-    && Array.isArray(output?.addressNList) && output.addressNList.length > 0
+  return !!output && classifyUtxoOutput(output).kind === 'change'
 }
 function claimsChange(output: any): boolean {
   return !!(output?.isChange || output?.addressType === 'change')
@@ -53,8 +52,10 @@ function claimsChange(output: any): boolean {
 export function utxoPreview(payload: unknown): UtxoPreview | undefined {
   if (!payload || typeof payload !== 'object') return undefined
   const tx = payload as Record<string, any>
-  if (!['Bitcoin','Litecoin'].includes(tx.coin) || !Array.isArray(tx.inputs) || !Array.isArray(tx.outputs)) return undefined
-  const unit: 'BTC'|'LTC' = tx.coin === 'Litecoin' ? 'LTC' : 'BTC'
+  if (!Array.isArray(tx.inputs) || !Array.isArray(tx.outputs)) return undefined
+  if (tx.coin != null && typeof tx.coin !== 'string') return undefined
+  const coin = tx.coin || 'Bitcoin'
+  const unit = CHAINS.find(chain => chain.chainFamily === 'utxo' && chain.coin === coin)?.symbol
   const sends: UtxoPreview['sends'] = []
   const change: string[] = []
   let totalOut = 0n
@@ -66,22 +67,24 @@ export function utxoPreview(payload: unknown): UtxoPreview | undefined {
     const amount = sats(output?.amount)
     if (amount === undefined) amountsComplete = false
     else totalOut += amount
-    if (output?.opReturnData !== undefined) {
+    const classification = classifyUtxoOutput(output ?? {}).kind
+    if (classification === 'memo') {
       memoPresent = true
       memo = memoText(output.opReturnData)
-    } else if (isVerifiedChange(output)) {
-      change.push(amount === undefined ? `Unknown ${unit} amount` : display(amount,unit))
+    } else if (classification === 'change') {
+      change.push(amount === undefined ? `Unknown ${unit || coin} amount` : display(amount,unit))
     } else {
       const unverified = claimsChange(output)
       if (unverified) unverifiedChange++
-      sends.push({ address: typeof output?.address === 'string' ? output.address : 'Address not supplied',
-        amount: amount === undefined ? `Unknown ${unit} amount` : display(amount,unit), ...(unverified ? { unverified } : {}) })
+      const address = classification === 'transfer' ? pathToString(output.addressNList) : output?.address
+      sends.push({ address: typeof address === 'string' ? address : 'Address not supplied',
+        amount: amount === undefined ? `Unknown ${unit || coin} amount` : display(amount,unit), ...(unverified ? { unverified } : {}) })
     }
   }
   const inputs = tx.inputs.map((input: any) => sats(input?.amount))
   const fee = amountsComplete && inputs.every((value: bigint | undefined) => value !== undefined)
     ? inputs.reduce((sum: bigint, value: bigint | undefined) => sum + value!, 0n) - totalOut : undefined
-  const preview: UtxoPreview = { coin: tx.coin, sends, change,
+  const preview: UtxoPreview = { coin, sends, change,
     fee: fee !== undefined && fee >= 0n ? display(fee,unit) : undefined, memo, warnings: [] }
   if (memo) {
     const parts = memo.split(':')
@@ -89,7 +92,7 @@ export function utxoPreview(payload: unknown): UtxoPreview | undefined {
     if (match && parts[2] && parts[3]) {
       preview.swap = { asset: parts[1], destination: parts[2], minimum: minimum(parts[3], match[2]),
         affiliate: parts[5] && /^\d+$/.test(parts[5]) ? `${(Number(parts[5]) / 100).toFixed(2)}%` : undefined }
-      preview.warnings.push({ text: 'Swap terms come from the signed memo. The {{unit}} vault address and output outcome are not independently verified here.', values: { unit } })
+      preview.warnings.push({ text: 'Swap terms come from the signed memo. The {{unit}} vault address and output outcome are not independently verified here.', values: { unit: unit || coin } })
     }
   }
   if (memoPresent && !memo) preview.warnings.push({ text: 'OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.' })

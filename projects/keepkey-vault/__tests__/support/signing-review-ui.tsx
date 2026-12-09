@@ -66,6 +66,30 @@ await click('Simple')
 expect(container.textContent).toContain('cannot sign this request')
 expect([...container.querySelectorAll('button')].some(node => /Update firmware|Cannot sign|Firmware update/i.test(node.textContent || '') && node.disabled)).toBe(true)
 expect(approved).toBe(0)
+// The payout belongs on the visible approval even when the user chose Simple.
+await render(<SigningApproval key="swap" request={{ ...base, method: '/api/v2/swap/execute', to: 'router-address',
+  swapOutput: { asset: 'example-asset', network: 'Example network', recipient: 'complete-payout-address' } }} phase="approve" {...callbacks} />)
+const payout = container.querySelector('section[aria-label="You receive"]')
+expect(payout?.textContent).toContain('example-asset')
+expect(payout?.textContent).toContain('Example network')
+expect(payout?.textContent).toContain('complete-payout-address')
+expect(approved).toBe(0)
+// The Simple review must show each address and its amount without opening raw details.
+await render(<SigningApproval key="utxo" request={{ id: 'utxo-review', appName: 'Example app',
+  method: '/utxo/sign-transaction', firmwareVersion: '7.14.2', rawRequestBody: {
+    coin: 'Bitcoin', inputs: [{ amount: '5000' }], outputs: [
+      { address: 'first-payment-address', amount: '1000', opReturnData: null },
+      { amount: '0', opReturnData: btoa('invoice 42') },
+      { address: 'second-payment-address', amount: '2000' },
+    ],
+  } }} phase="approve" {...callbacks} />)
+const utxoFacts = Array.from(container.querySelectorAll('.kk-pf-facts dd'), field => field.textContent)
+for (const [address, amount] of [['first-payment-address', '0.00001000 BTC'], ['second-payment-address', '0.00002000 BTC']]) {
+  const addressIndex = utxoFacts.indexOf(address)
+  expect(addressIndex).toBeGreaterThanOrEqual(0)
+  expect(utxoFacts[addressIndex + 1]).toBe(amount)
+}
+expect(utxoFacts).toContain('invoice 42')
 // Physical signing never polls a display RPC; Cancel still reaches the owner.
 calls.length = 0
 await render(<SigningApproval startExpanded key="physical" request={{ ...base, deviceReview: { emulator: false, deviceId: 'physical' } }} phase="device-confirm" {...callbacks} />)

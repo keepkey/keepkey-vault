@@ -16,7 +16,7 @@ const { startRestApi } = await import('../src/bun/rest-api')
 db.initDb()
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
 
-async function exercise(change: Record<string, unknown>, options: { max?: boolean; approve?: boolean; expireWhileApproving?: boolean } = {}) {
+async function exercise(change: Record<string, unknown>, options: { max?: boolean; approve?: boolean; expireWhileApproving?: boolean; localReviewUnavailable?: boolean } = {}) {
   let time = 1_000_000, epoch = 7
   const leases = createSwapQuoteLeases(() => time)
   const request = { fromCaip: 'eip155:1/slip44:60', toCaip: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
@@ -34,13 +34,13 @@ async function exercise(change: Record<string, unknown>, options: { max?: boolea
     memo: quote.memo, inboundAddress: quote.inboundAddress, expectedOutput: quote.expectedOutput,
     integration: quote.integration, swapper: quote.swapper, relayTx: quote.relayTx, ...change }
   const engine: any = Object.assign(new EventEmitter(), { isEmulator: false, isPassphraseWallet: false,
-    getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.17.0', deviceId: 'swap-test' }), wallet: {},
+    getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.14.2', deviceId: 'swap-test' }), wallet: {},
     getCachedFeaturesSnapshot: () => undefined })
   const cards: any[] = [], signatures: string[] = []
   const auth: any = { requireAuth: () => ({ name: 'test' }), extractBearerToken: () => 'test', validate: () => true }
   const server = startRestApi(engine, auth, 0, {
     onApiLog: () => {}, onPairRequest: () => {}, getVersion: () => 'test', getSessionEpoch: () => epoch,
-    onSigningRequest: async (card: any) => { cards.push(card); if (options.expireWhileApproving) time += 60_000; return { approved: !!options.approve } },
+    onSigningRequest: options.localReviewUnavailable ? undefined : async (card: any) => { cards.push(card); if (options.expireWhileApproving) time += 60_000; return { approved: !!options.approve } },
     validateSwapExecutionHeadless: (params: ExecuteSwapParams) => { const lease = leases.claim(params, epoch); lease.finish(false); return lease.params },
     executeSwapHeadless: async (params: ExecuteSwapParams) => {
       const lease = leases.claim(params, epoch)
@@ -67,6 +67,20 @@ test('valid native deposit still needs human approval, without a false AdvancedM
   expect(result.status).toBe(403)
   expect(result.cards).toHaveLength(1)
   expect(result.cards[0].needsBlindSigning).toBeUndefined()
+  expect(result.signatures).toEqual([])
+})
+test('headless review identifies the leased payout separately from the router', async () => {
+  const result = await exercise({})
+  expect(result.cards[0].swapOutput).toEqual({
+    asset: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501', network: 'Solana', recipient: 'SolRecipient',
+  })
+  expect(result.cards[0].to).toBe('0xDeposit')
+  expect(result.signatures).toEqual([])
+})
+test('headless execution requires the local signing review to be available', async () => {
+  const result = await exercise({}, { localReviewUnavailable: true })
+  expect(result.status).toBe(503)
+  expect(result.cards).toEqual([])
   expect(result.signatures).toEqual([])
 })
 test('MAX approval shows the exact net amount that will be sent', async () => {

@@ -8,7 +8,8 @@
  *   - POST /open     → pop the dialog with optional seed fields
  *   - POST /set      → change a field while the dialog is open
  *   - POST /requote  → force a re-quote with current inputs
- *   - POST /advance / /confirm / /close
+ *   - POST /advance  → show the quote for local review
+ *   - POST /close    → dismiss the dialog
  *
  * 2. Headless (BEX swap epic) — the caller composes its OWN swap UI and uses
  *    vault only for the engine + the device signature:
@@ -16,9 +17,8 @@
  *   - POST /quote    → SwapQuote (no GUI; wraps getSwapQuote + reserve re-quote)
  *   - POST /execute  → SwapResult{txid} (signs on the device, then trackSwap)
  *
- * Headless = "no vault GUI in the loop," NOT "no device confirmation": /execute
- * still signs on the physical KeepKey (firmware shows details; user presses the
- * button). All endpoints require bearer-token auth.
+ * The REST signing gate reviews the validated headless quote in Vault before
+ * /execute can request a device signature. All endpoints require bearer-token auth.
  */
 import type { AuthStore } from './auth'
 import type { RestApiCallbacks } from './rest-api'
@@ -125,11 +125,7 @@ export async function handleSwapRoute(
 
     if (path === '/api/v2/swap/confirm' && method === 'POST') {
       auth.requireAuth(req)
-      if (!callbacks?.sendSwapCmd) return json({ error: 'Swap UI bridge not wired' }, 503)
-      // Equivalent to clicking "Confirm Swap" / "Approve & Swap" — kicks off
-      // executeSwap. The physical device button press still applies.
-      callbacks.sendSwapCmd({ kind: 'confirm' } as SwapUiCommand)
-      return json({ data: { ok: true } })
+      return json({ error: 'Review the recipient and confirm the swap in KeepKey Vault.' }, 403)
     }
 
     if (path === '/api/v2/swap/close' && method === 'POST') {

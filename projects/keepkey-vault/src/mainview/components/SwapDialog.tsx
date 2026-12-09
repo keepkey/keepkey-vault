@@ -2208,8 +2208,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
   const auditPayloadReady = !!previewBuild?.unsignedTx
   const previewBalanceBlocked = !!previewBuild?.balance && !previewBuild.balance.sufficient
+  const outputAssetIdentified = !!(toAsset?.caip?.trim() && toAsset.symbol?.trim() && toNetwork?.name?.trim())
   const reviewConfirmLocked =
     phase === 'review' && (
+      !toAddress ||
+      !outputAssetIdentified ||
       networkMismatch ||
       riskLocked ||
       relayRecipientMismatch ||
@@ -2221,7 +2224,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       previewBalanceBlocked
     )
   const reviewConfirmLockLabel =
-    networkMismatch ? uiText("The asset and network do not match. Select the asset again.") :
+    !toAddress && toAsset ? t("resolvingReceiveAddress", "Preparing your {{symbol}} receive address…", { symbol: toAsset.symbol }) :
+    networkMismatch || !outputAssetIdentified ? uiText("The asset and network do not match. Select the asset again.") :
     swapRisk.blocked ? "Route exceeds cost limit" :
     riskLocked ? "Review and acknowledge trade cost" :
     relayRecipientMismatch ? t("relayRecipientMismatchButton", "Relay order pays another address") :
@@ -2354,29 +2358,27 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
   // ── Execute swap ──────────────────────────────────────────────────
   const handleExecuteSwap = useCallback(async () => {
-    if (!quote || !fromAsset || !toAsset) return
+    if (phase !== 'review' || !quote || !fromAsset || !toAsset || !toAddress || !outputAssetIdentified) return
     if (networkMismatch) { setError(uiText("The asset and network do not match. Select the asset again.")); return }
     const generation = executionUiGeneration.current
     if (riskLocked) { setError(swapRisk.blocked ? 'This route exceeds the 5% cost limit for trades of $1,000 or more.' : 'Review and acknowledge the trade cost before signing.'); return }
     if (relayRecipientMismatch) { setError(t("relayRecipientMismatch", "Relay's order does not pay the recipient shown. Do not proceed — get a new quote.")); return }
     if (slippageLocked) { setError(t("highSlippageConfirmRequired", "Confirm the high slippage tolerance before signing.")); return }
-    if (phase === 'review') {
-      if (previewLoading) {
-        setError(t("payloadStillBuilding", "Transaction payload is still building. Review it before confirming."))
-        return
-      }
-      if (previewError) {
-        setError(t("payloadBuildFailed", "Transaction payload is not available: {{error}}", { error: describeBalanceError(previewError, t, getNumberLocale()) || previewError }))
-        return
-      }
-      if (!previewBuild?.unsignedTx) {
-        setError(t("payloadRequired", "Transaction payload is required before confirming."))
-        return
-      }
-      if (previewBuild.balance && !previewBuild.balance.sufficient) {
-        setError(t("insufficientBalanceButton", "Insufficient balance"))
-        return
-      }
+    if (previewLoading) {
+      setError(t("payloadStillBuilding", "Transaction payload is still building. Review it before confirming."))
+      return
+    }
+    if (previewError) {
+      setError(t("payloadBuildFailed", "Transaction payload is not available: {{error}}", { error: describeBalanceError(previewError, t, getNumberLocale()) || previewError }))
+      return
+    }
+    if (!previewBuild?.unsignedTx) {
+      setError(t("payloadRequired", "Transaction payload is required before confirming."))
+      return
+    }
+    if (previewBuild.balance && !previewBuild.balance.sufficient) {
+      setError(t("insufficientBalanceButton", "Insufficient balance"))
+      return
     }
     const isErc20 = fromAsset.chainFamily === 'evm' && !!fromAsset.contractAddress
 
@@ -2569,7 +2571,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Require a fresh quote and review before another execute request.
       setQuoteFetchedAt(0)
     }
-  }, [quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, slippageBps, balances, phase, previewLoading, previewError, previewBuild, useCustomAddress, networkMismatch, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
+  }, [quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, slippageBps, balances, phase, previewLoading, previewError, previewBuild, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
 
   // ── Reset ─────────────────────────────────────────────────────────
   const reset = useCallback(() => {
@@ -2763,20 +2765,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         if (quote && fromAsset && toAsset) setPhase('review')
         return
       }
-      if (cmd.kind === 'confirm') {
-        // Click "Confirm Swap" — kicks off executeSwap. The TxReview gate
-        // and the physical device button press still happen normally.
-        // Mirror the on-screen button's preflight gate: refuse to advance
-        // unless the preview build succeeded and balance is sufficient,
-        // so REST callers can't bypass the UI's "preview failed" lock and
-        // sign a tx the chain will reject.
-        const insufficientBalance = !!(previewBuild?.balance && !previewBuild.balance.sufficient)
-        const previewBlocked = previewLoading || !!previewError || !previewBuild?.unsignedTx || insufficientBalance
-        if (phase === 'review' && quote && fromAsset && toAsset && !previewBlocked) {
-          handleExecuteSwap()
-        }
-        return
-      }
+      if (cmd.kind !== 'open' && cmd.kind !== 'set') return
       // Both 'open' and 'set' carry the same partial-update fields below.
       if (!['fromAsset', 'toAsset', 'amount', 'isMax', 'inputMode', 'useCustomAddress', 'customToAddress', 'slippageBps']
         .some(key => Object.prototype.hasOwnProperty.call(cmd, key))) return
@@ -2807,7 +2796,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       if ('slippageBps' in fields && fields.slippageBps !== undefined) setSlippageBps(fields.slippageBps)
     }
     return onRpcMessage('swap-cmd', apply)
-  }, [open, assets, handleClose, handleBackToInput, setSlippageBps, phase, quote, fromAsset, toAsset, handleExecuteSwap, findAssetByKey, previewBuild, previewError, previewLoading])
+  }, [open, handleClose, handleBackToInput, setSlippageBps, phase, quote, fromAsset, toAsset, findAssetByKey])
 
   // Drain any seed keys that arrived before the asset list finished loading.
   // Without this, REST `/swap/open` silently lost fromAsset/toAsset on first
@@ -4175,7 +4164,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         <small><span data-trade-from-network>{fromNetwork?.name}</span>{swapRisk.inputUsd !== undefined && fmt(swapRisk.inputUsd) && <>{' · '}<span data-trade-input-fiat>{fmt(swapRisk.inputUsd)}</span></>}</small>
                       </div>
                       <div>
-                        <b>{formatBalance(quote.expectedOutput)} {toAsset.symbol}</b>
+                        <b data-trade-output>{formatBalance(quote.expectedOutput)} {toAsset.symbol}</b>
                         <small><span data-trade-to-network>{toNetwork?.name}</span>{swapRisk.expectedUsd !== undefined && fmt(swapRisk.expectedUsd) && <>{' · '}<span data-trade-output-fiat>{fmt(swapRisk.expectedUsd)}</span></>}</small>
                       </div>
                     </div>

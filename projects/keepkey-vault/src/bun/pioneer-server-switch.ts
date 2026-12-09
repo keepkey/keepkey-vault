@@ -1,3 +1,5 @@
+import { normalizePioneerServer } from '../shared/pioneer-server'
+
 type Dependencies = {
   defaultBase: string
   getBase: () => string
@@ -14,9 +16,7 @@ export function createPioneerServerSwitch(deps: Dependencies) {
   let changing = false
   return async (value: string): Promise<void> => {
     const trimmed = value.trim()
-    if (trimmed && !/^https?:\/\//i.test(trimmed)) throw new Error('URL must start with http:// or https://')
-    if (trimmed) { try { new URL(trimmed) } catch { throw new Error('A valid API server URL is required') } }
-    const url = trimmed.replace(/\/+$/, '')
+    const url = trimmed ? normalizePioneerServer(trimmed) : ''
     const selected = url === deps.defaultBase ? '' : url
     const next = selected || deps.defaultBase
     if (changing) throw new Error('A server change is already in progress. Try again shortly.')
