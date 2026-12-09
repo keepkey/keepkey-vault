@@ -123,7 +123,7 @@ The build tree has paths >260 chars (deep `node_modules`). Inno Setup silently s
 `ISCC` produces `release-windows\KeepKey-Vault-<version>-win-x64-setup.exe`, then `signtool` signs the installer itself. The WebView2 bootstrapper is bundled into the installer and runs at install time (required on Windows 10).
 
 ### 12. Checksums (lines ~661-680)
-Writes `release-windows\SHA256SUMS-windows.txt` covering every Windows artifact in the output directory. The CI draft-release job owns the combined `SHA256SUMS.txt`, so the Windows checksum file is platform-scoped to avoid clobbering it during manual upload.
+Writes `release-windows\SHA256SUMS-windows.txt` covering every Windows artifact in the output directory. The CI draft-release job owns the combined `SHA256SUMS.txt`, so the Windows checksum file is platform-scoped to avoid clobbering it during manual upload. After the installer is on the release, `make release-sums` (`scripts/release-sums.sh`) rebuilds `SHA256SUMS.txt` and every per-platform file, `SHA256SUMS-windows.txt` included, from the bytes the release serves. The published Windows file then lists only the installer `.exe`, without the BOM, and if the installer's bytes on the release no longer match the hash in the uploaded `SHA256SUMS-windows.txt`, the script stops with a `CHANGED` line and uploads nothing.
 
 ---
 
@@ -318,7 +318,7 @@ Before tagging and uploading:
 - [ ] **No-window privacy:** repeat the recovery test with networking disabled. The same support message and clipboard report must work; confirm the wrapper makes no telemetry request and sends no report automatically.
 - [ ] **Non-AVX (if hardware available):** app launches past the splash on a no-AVX CPU (Gemini Lake N5030/N4020) instead of `0xC000001D`
 - [ ] Compare `SHA256SUMS-windows.txt` against the installer EXE hash
-- [ ] Upload the signed single installer EXE and `SHA256SUMS-windows.txt` to the GitHub release
+- [ ] Upload the signed single installer EXE and `SHA256SUMS-windows.txt` to the GitHub release, then run `make release-sums` (add `ALLOW_PUBLISHED=1` if the release is already published) and confirm it finishes without a `CHANGED` line. A `CHANGED` line for the installer means the release does not serve the bytes this machine signed: find out why before anything else, and use `ACCEPT_CHANGED=windows` only for a deliberate rebuild
 - [ ] Run the installed app, pair a real device, confirm `vault-backend.log` has the expected boot lines
 - [ ] Add an emulator without dropping a DLL; confirm it boots and reports firmware 7.17.0
 - [ ] With an **initialized Windows emulator**, run the 64 KB Randomness Audit; progress must reach 100%, the report must render, and the emulator poll thread must remain responsive. Run it twice and confirm the two sample SHA-256 values differ. A frozen audit or transport timeout blocks release.

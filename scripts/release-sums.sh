@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Regenerate a release's checksum files from the bytes it actually serves:
-# SHA256SUMS.txt (every shippable file) and SHA256SUMS-macos.txt (macOS only).
-# Checks every line against GitHub's own asset digest, then uploads both.
+# SHA256SUMS.txt (every shippable file) and one SHA256SUMS-<platform>.txt per
+# platform that has files (macos, linux-x64, windows). Checks every line
+# against GitHub's own asset digest, uploads them, and deletes any other
+# SHA256SUMS-*.txt on the release, so no checksum file can outlive the bytes
+# it describes (v1.7.6's -linux-x64 file listed a Linux build that had been
+# replaced).
 #
 # CI's SHA256SUMS.txt is written before the Intel bundle is re-signed, so its
 # x64 line is always stale; v1.6.3, v1.6.5 and v1.6.6 shipped that way.
@@ -11,7 +15,11 @@
 # It uploads only into a draft. The one published-release use, adding the
 # Windows installer's line after publishing, needs ALLOW_PUBLISHED=1.
 #
-# usage: [DRY_RUN=1] [ALLOW_PUBLISHED=1] scripts/release-sums.sh <tag> [owner/repo]
+# A changed hash in an existing per-platform file stops the run. Run DRY_RUN
+# first, then set ACCEPT_CHANGED to the platforms whose files were rebuilt on
+# purpose (e.g. ACCEPT_CHANGED=linux-x64); any other change still stops it.
+#
+# usage: [DRY_RUN=1] [ALLOW_PUBLISHED=1] [ACCEPT_CHANGED="<platform> ..."] scripts/release-sums.sh <tag> [owner/repo]
 set -euo pipefail
 TAG=$1
 REPO=${2:-keepkey/keepkey-vault}
@@ -44,7 +52,37 @@ for name in $NAMES; do
   done
 done
 (cd "$WORK/files" && shasum -a 256 $NAMES > ../SHA256SUMS.txt)
-grep -E '\.dmg$|stable-macos-' "$WORK/SHA256SUMS.txt" > "$WORK/SHA256SUMS-macos.txt"
+
+# Every shippable file belongs to exactly one platform file. A name no pattern
+# knows stops the run, so a new platform cannot ship without its checksums.
+PLATFORMS="macos linux-x64 windows"
+platform_pattern() {
+  case $1 in
+    macos) echo '\.dmg$|^stable-macos-' ;;
+    linux-x64) echo '(x86_64|x64)\.AppImage$|_amd64\.deb$|^linux-x64-|^stable-linux-x64-' ;;
+    windows) echo '\.exe$|^stable-win-' ;;
+  esac
+}
+for name in $NAMES; do
+  owners=0
+  for p in $PLATFORMS; do
+    printf '%s\n' "$name" | grep -qE "$(platform_pattern "$p")" && owners=$((owners + 1))
+  done
+  test "$owners" = 1 || { echo "ERROR: $name matches $owners platform checksum files; update platform_pattern in $0"; exit 1; }
+done
+UPLOAD=("$WORK/SHA256SUMS.txt")
+for p in $PLATFORMS; do
+  RE=$(platform_pattern "$p") awk '$2 ~ ENVIRON["RE"]' "$WORK/SHA256SUMS.txt" > "$WORK/SHA256SUMS-$p.txt"
+  if [ -s "$WORK/SHA256SUMS-$p.txt" ]; then
+    UPLOAD+=("$WORK/SHA256SUMS-$p.txt")
+  else
+    rm "$WORK/SHA256SUMS-$p.txt"
+  fi
+done
+# Per-platform files already on the release that this run did not rebuild.
+STALE=$(awk '$2 ~ /^SHA256SUMS-.*\.txt$/ {print $2}' "$WORK/digests" | while read -r f; do
+  test -f "$WORK/$f" || echo "$f"
+done)
 
 # The downloaded bytes must hash to GitHub's digest before anything is published.
 bad=0
@@ -53,6 +91,44 @@ while read -r hash name; do
 done < "$WORK/SHA256SUMS.txt"
 test "$bad" = 0 || { echo "ERROR: downloaded bytes do not match GitHub's asset digests; nothing uploaded"; exit 1; }
 
-if [ -n "${DRY_RUN:-}" ]; then cat "$WORK/SHA256SUMS.txt"; echo "DRY_RUN: verified, nothing uploaded"; exit 0; fi
-gh release upload "$TAG" --repo "$REPO" --clobber "$WORK/SHA256SUMS.txt" "$WORK/SHA256SUMS-macos.txt"
-echo "SHA256SUMS.txt ($(wc -l < "$WORK/SHA256SUMS.txt" | tr -d ' ') files) and SHA256SUMS-macos.txt uploaded to $TAG; all match GitHub's digests"
+# An existing per-platform file is a record made where the bytes were built
+# (the Windows one comes from the signing machine). If a file it lists now
+# hashes differently, the bytes on the release changed: say so, and replace the
+# record only when ACCEPT_CHANGED names that platform (a deliberate rebuild).
+# A file that is simply no longer listed is reported but does not stop the run.
+changed=0
+for p in $PLATFORMS; do
+  f=SHA256SUMS-$p.txt
+  test -f "$WORK/$f" && awk -v f="$f" '$2 == f { found = 1 } END { exit !found }' "$WORK/digests" || continue
+  gh release download "$TAG" --repo "$REPO" --pattern "$f" --dir "$WORK/old" --clobber
+  LC_ALL=C awk -v f="$f" 'NR == FNR { now[$2] = $1; next }
+    # Windows writes a BOM and CRLF. A line starts with its hash, so drop
+    # whatever precedes the first hex digit (the BOM, as bytes or as a character).
+    { sub(/^[^0-9a-fA-F]+/, ""); sub(/\r$/, "") }
+    NF == 0 { next }
+    !($2 in now) { print "DROPPED " f ": " $2 " is no longer listed"; next }
+    now[$2] != $1 { print "CHANGED " f ": " $2 " now hashes to " now[$2] " (was " $1 ")" }' \
+    "$WORK/$f" "$WORK/old/$f" > "$WORK/report-$p"
+  cat "$WORK/report-$p"
+  if grep -q '^CHANGED ' "$WORK/report-$p"; then
+    case " ${ACCEPT_CHANGED:-} " in
+      *" $p "*) echo "ACCEPTED: $f changes (ACCEPT_CHANGED)" ;;
+      *) changed="$changed $p" ;;
+    esac
+  fi
+done
+if [ "$changed" != 0 ] && [ -z "${DRY_RUN:-}" ]; then
+  echo "ERROR: the release's bytes no longer match its per-platform checksum files (CHANGED above); nothing uploaded."
+  echo "If those platforms were rebuilt on purpose, run: ACCEPT_CHANGED=\"${changed#0 }\" make release-sums VERSION=${TAG#v}"
+  exit 1
+fi
+
+if [ -n "${DRY_RUN:-}" ]; then
+  for f in "${UPLOAD[@]}"; do echo "== $(basename "$f")"; cat "$f"; done
+  for f in $STALE; do echo "== would delete $f"; done
+  echo "DRY_RUN: verified, nothing uploaded"
+  exit 0
+fi
+gh release upload "$TAG" --repo "$REPO" --clobber "${UPLOAD[@]}"
+for f in $STALE; do gh release delete-asset "$TAG" "$f" --repo "$REPO" --yes; done
+echo "Uploaded to $TAG: $(for f in "${UPLOAD[@]}"; do basename "$f"; done | tr '\n' ' ')($(wc -l < "$WORK/SHA256SUMS.txt" | tr -d ' ') files, all match GitHub's digests)${STALE:+; deleted: $STALE}"
