@@ -85,3 +85,16 @@ certificates already cover (see Open question 3).
 The Universal Router (`0xcAF2…7c67` on Base, Uniswap's own UR on each chain) still needs the F5-family decoder above, because the swap is packed in `commands`/`inputs`.
 
 **Test.** Emulator: transfer GOLD on Base to an address; expect the screens above and no blind-sign prompt. Negative: nonzero value, 69-byte calldata, a `Transfer` selector on a non-token contract (must still show the generic screens, which is the accepted risk).
+
+### F10 revision (12-09, after the vault-v11-agent-1 review)
+- **Status: HOLD until the alpha GOLD test.** Alpha 8dab94c51 may already sign standard token calls on any token through the per-transaction
+  "NOT VERIFIED" review (capability 33, unverified-tx-confirm). If its screens already show token + recipient + amount, F10 shrinks to "improve those
+  screens": no new definition class, no flash cost. Test: GOLD transfer on Base (`0x2218b3908b2f33b75241397a26fb27383cd8b35c`) on the flashed alpha unit; record
+  the exact screens. NOT YET RUN: the owner's unit was on a non-alpha build when the Ledger photos were taken, and this session cannot see the device screen.
+- **Trust label (replaces the "certified blank-address definition" ask).** A signed blank-address definition would carry "KeepKey verified" for any look-alike
+  contract implementing `transfer(address,uint256)`. Instead: native decode labelled "token not verified"; upgrade to "Desktop checked" only when Desktop
+  confirms a real token; "KeepKey verified" stays for certified contracts and registry hits. The Safe risk decision does not extend to a badge on any contract.
+- **Flash.** The "few hundred bytes" figure is unmeasured and wrong to rely on: RC19 has 497 B free and today's alpha changes were about 2.3 KB.
+- **Added negative tests.** value > 0 (reject); `transferFrom` with from = a Safe (the queued "your <token>" wording); raw units must always have Desktop's decimals row beside them.
+- **Ledger evidence for "blind-signs it".** `docs/LEDGER-COMPARISON-20261209.md` (commit cba58e653) and the six owner photos `/Users/highlander/Downloads/IMG_1910.jpg`..`IMG_1915.jpg`:
+  GOLD transfer shows "Blind signing ahead", To = token contract, no recipient, no amount, only a hash. Same for the Aerodrome swap.
