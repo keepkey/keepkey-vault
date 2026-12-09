@@ -308,7 +308,7 @@ export async function buildTx(
           ? tokenMaxSpendableAmount(params.tokenBalance, tokenDecimals)
           : params.amount
         if (params.isMax && (!sendAmount || parseFloat(sendAmount) <= 0)) {
-          throw new Error('Token balance is zero — cannot send max')
+          throw new Error(balanceErrorMessage('tokenBalanceZeroMax'))
         }
         const tokenAmountBase = decimalToBaseUnitsStrict(sendAmount, tokenDecimals).toString()
 
@@ -431,7 +431,7 @@ export async function buildTx(
         const tronAddressHashHex = (address: string): string => {
           const decoded = base58.default.decode(address)
           if (decoded.length !== 25 || decoded[0] !== 0x41) {
-            throw new Error(`Invalid TRON address: ${address}`)
+            throw new Error(balanceErrorMessage('invalidTronAddress', { address }))
           }
           return Buffer.from(decoded.slice(1, 21)).toString('hex')
         }
@@ -461,10 +461,10 @@ export async function buildTx(
               throw new Error(`Cannot fetch TRC-20 balance for max send: ${e.message}`)
             }
           }
-          if (tokenAmountBase <= 0n) throw new Error('Token balance is zero — cannot send max')
+          if (tokenAmountBase <= 0n) throw new Error(balanceErrorMessage('tokenBalanceZeroMax'))
         } else {
           tokenAmountBase = decimalToBaseUnitsStrict(params.amount, tokenDecimals)
-          if (tokenAmountBase <= 0n) throw new Error('Amount must be greater than zero')
+          if (tokenAmountBase <= 0n) throw new Error(balanceErrorMessage('amountNotPositive'))
         }
 
         const recipientHashHex = tronAddressHashHex(params.to)
@@ -590,8 +590,8 @@ export async function buildTx(
             return spendableSun
           })()
         : decimalToBaseUnitsStrict(params.amount, 6)
-      if (sunAmountBig <= 0n) throw new Error('Amount must be greater than zero')
-      if (sunAmountBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('TRX amount too large')
+      if (sunAmountBig <= 0n) throw new Error(balanceErrorMessage('amountNotPositive'))
+      if (sunAmountBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(balanceErrorMessage('trxAmountTooLarge'))
       // Keep as Number — TronGrid expects integer, and TRX max supply (99B) fits safely in Number.
       const sunAmount = Number(sunAmountBig)
 
@@ -613,13 +613,16 @@ export async function buildTx(
         tronGridTx = await resp.json() as any
         if (tronGridTx?.Error) {
           if (tronGridTx.Error.includes('no OwnerAccount')) {
-            throw new Error(`Account ${params.fromAddress} is not activated on the Tron network. Send TRX to this address first to activate it.`)
+            throw new Error(balanceErrorMessage('tronNotActivated', { address: params.fromAddress }))
           }
           throw new Error(tronGridTx.Error)
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
         if (!tronGridTx?.raw_data_hex) throw new Error('TronGrid did not return raw_data_hex')
       } catch (e: any) {
+        // Our own "not activated" message goes out as is, so the send form can translate it;
+        // anything the server said keeps the prefix and is never read as one of ours.
+        if (e?.message === balanceErrorMessage('tronNotActivated', { address: params.fromAddress })) throw e
         throw new Error(`Tron tx build failed: ${e.message}`)
       }
 

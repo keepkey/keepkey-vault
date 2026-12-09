@@ -13,6 +13,7 @@
 
 import { createHash } from "crypto"
 import { assertAccountIndex, hardenedAccount } from "../../shared/bip32-account"
+import { balanceErrorMessage } from "../../shared/send-balance-errors"
 
 const H = 0x80000000
 const CHARSET = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
@@ -69,7 +70,7 @@ export function decodeTexAddress(addr: string, network: "main" | "test" = "main"
 		data.push(v)
 	}
 	if (data.length < 6) throw new Error("TEX address is too short")
-	if (polymod([...hrpExpand(hrp), ...data]) !== BECH32M_CONST) throw new Error("TEX address checksum is invalid (bech32m)")
+	if (polymod([...hrpExpand(hrp), ...data]) !== BECH32M_CONST) throw new Error(balanceErrorMessage('texChecksum'))
 	// 5-bit groups → bytes, no padding allowed.
 	let acc = 0
 	let bits = 0
@@ -173,10 +174,7 @@ export function reserveEphemeral(
 	const used = state.records.filter(r => r.status !== "reserved").map(r => r.index)
 	const lastUsed = used.length ? Math.max(...used) : -1
 	if (state.nextIndex > lastUsed + EPHEMERAL_GAP_LIMIT) {
-		throw new Error(
-			`${EPHEMERAL_GAP_LIMIT} one-time addresses were reserved without being funded. ` +
-			`Complete or return a pending TEX payment before starting another.`
-		)
+		throw new Error(balanceErrorMessage('texGapLimit', { count: EPHEMERAL_GAP_LIMIT }))
 	}
 	const record: TexRecord = {
 		index: state.nextIndex,
@@ -205,7 +203,7 @@ export function pendingTexRecords(state: TexState): TexRecord[] {
 export function texPayout(record: Pick<TexRecord, "funding">): { value: number; fee: number } {
 	const total = record.funding.reduce((s, f) => s + f.value, 0)
 	const fee = texStep2Fee(record.funding.length)
-	if (total <= fee) throw new Error("One-time address holds less than the step-2 fee")
+	if (total <= fee) throw new Error(balanceErrorMessage('texBelowStep2Fee'))
 	return { value: total - fee, fee }
 }
 

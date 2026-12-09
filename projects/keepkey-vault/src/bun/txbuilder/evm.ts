@@ -20,7 +20,7 @@ const TAG = '[txbuilder:evm]'
 /** String-based decimal→BigInt to avoid floating-point precision loss */
 export function parseUnits(amount: string, decimals: number): bigint {
   const [whole = '0', frac = ''] = amount.split('.')
-  if (frac.length > decimals) throw new Error(`Too many decimal places: max ${decimals}`)
+  if (frac.length > decimals) throw new Error(balanceErrorMessage('tooManyDecimals', { decimals }))
   const padded = (frac + '0'.repeat(decimals)).slice(0, decimals)
   return BigInt(whole + padded)
 }
@@ -155,8 +155,8 @@ export async function buildEvmTx(
   // refuses the untrimmed string at signing ("invalid hexadecimal string").
   // Build exactly the address that was validated, and refuse anything else here.
   const to = String(params.to ?? '').trim()
-  if (!/^0x[0-9a-fA-F]{40}$/.test(to)) throw new Error('Enter a full 0x recipient address (40 hex characters). ENS names are not supported yet.')
-  if (!isEvmAddress(to)) throw new Error('Recipient checksum mismatch — the address may contain a typo. Copy it again from the source.')
+  if (!/^0x[0-9a-fA-F]{40}$/.test(to)) throw new Error(balanceErrorMessage('evmRecipientIncomplete'))
+  if (!isEvmAddress(to)) throw new Error(balanceErrorMessage('evmRecipientChecksum'))
   const amountNum = parseFloat(params.amount)
   const chainId = parseInt(chain.chainId || '1', 10)
   const isErc20 = !!(caip && caip.includes('erc20'))
@@ -306,7 +306,7 @@ export async function buildEvmTx(
   if (isErc20) {
     const contractAddress = extractContractFromCaip(caip!)
     if (to.toLowerCase() === contractAddress.toLowerCase()) {
-      throw new Error('Recipient is the token contract itself, not a wallet — tokens sent there are lost. Use the recipient\'s wallet address.')
+      throw new Error(balanceErrorMessage('recipientIsTokenContract'))
     }
 
     // Use frontend-provided decimals when available, otherwise fetch from API
@@ -350,9 +350,9 @@ export async function buildEvmTx(
     const available = decimalToBaseUnitsStrict(tokBalStr, tokenDecimals) // fetched: truncate extra decimals
     if (isMax) {
       amountBaseUnits = tokenMaxSpendableBaseUnits(tokBalStr, tokenDecimals) ?? 0n
-      if (amountBaseUnits <= 0n) throw new Error('Token balance is zero')
+      if (amountBaseUnits <= 0n) throw new Error(balanceErrorMessage('tokenBalanceZero'))
     } else {
-      if (isNaN(amountNum) || amountNum <= 0) throw new Error('Invalid token amount')
+      if (isNaN(amountNum) || amountNum <= 0) throw new Error(balanceErrorMessage('invalidTokenAmount'))
       amountBaseUnits = parseUnits(String(params.amount), tokenDecimals)
       if (amountBaseUnits > available) throw new Error(balanceErrorMessage('tokenAmount', { available: tokBalStr, requested: params.amount }))
     }

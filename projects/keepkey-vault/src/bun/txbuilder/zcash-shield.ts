@@ -15,6 +15,7 @@ import { initializeOrchardFromDevice } from "./zcash-shielded"
 import { summarizeZcashMaturity, filterSpendableZcashUtxos, zcashUtxoValueZat, ZCASH_MIN_CONFIRMATIONS } from "../../shared/zcash-maturity"
 import { ZCASH_NU7_MIN_FIRMWARE } from '../../shared/zcash-nu7'
 import { maxShieldable, planShieldBatches } from "./zcash-batching"
+import { balanceErrorMessage } from "../../shared/send-balance-errors"
 
 /** Compute P2PKH scriptPubKey from compressed pubkey hex: OP_DUP OP_HASH160 <20> <HASH160> OP_EQUALVERIFY OP_CHECKSIG */
 async function p2pkhScriptPubKey(pubkeyHex: string): Promise<string> {
@@ -171,7 +172,7 @@ export async function shieldZec(
 	opts?: { signWrap?: import("./zcash-shielded").DeviceSignWrap; onProgress?: TxProgressFn; onBroadcast?: (txid: string, amountZat: number) => void },
 ): Promise<{ txid: string; txids: string[] }> {
 	if (shieldInProgress) {
-		throw new Error("A shield transaction is already in progress")
+		throw new Error(balanceErrorMessage('zcashShieldBusy'))
 	}
 	shieldInProgress = true
 	beginZcashSend()
@@ -219,7 +220,7 @@ async function _shieldZecInner(
 		console.error("[zcash-shield] btcGetAddress failed:", e.message)
 	}
 	if (!transparentAddress) {
-		throw new Error("Failed to get transparent ZEC address from device — ensure device is unlocked")
+		throw new Error(balanceErrorMessage('zcashDeviceAddressFailed'))
 	}
 
 	// Get compressed public key for scriptSig construction
@@ -305,7 +306,7 @@ async function _shieldZecInner(
 	}
 
 	if (utxos.length === 0) {
-		throw new Error("No transparent UTXOs found for shielding")
+		throw new Error(balanceErrorMessage('zcashNoTransparentFunds'))
 	}
 
 	// Min-confirmations gate (matches the Orchard 10-conf rule in the sidecar).
@@ -332,10 +333,7 @@ async function _shieldZecInner(
 		return true
 	})
 	if (filtered.length === 0 && utxos.length > 0) {
-		throw new Error(
-			`All ${utxos.length} transparent UTXOs are within ${MIN_CONFIRMATIONS} confirmations of the chain tip. ` +
-			`Wait a few minutes and retry.`
-		)
+		throw new Error(balanceErrorMessage('zcashUtxosUnconfirmed', { count: utxos.length, confirmations: MIN_CONFIRMATIONS }))
 	}
 	if (filtered.length < utxos.length) {
 		const filteredOut = utxos.length - filtered.length
@@ -372,10 +370,7 @@ async function _shieldZecInner(
 			opts?.onBroadcast?.(txid, batch.amount)
 		} catch (e: any) {
 			if (txids.length === 0) throw e
-			throw new Error(
-				`Shielded ${txids.length} of ${batches.length} transactions (${txids.join(", ")}); ` +
-				`transaction ${i + 1} failed: ${e?.message ?? e}. Shield the rest again.`
-			)
+			throw new Error(balanceErrorMessage('zcashShieldPartial', { done: txids.length, total: batches.length, txids: txids.join(", "), failed: i + 1, reason: String(e?.message ?? e) }))
 		}
 	}
 	return { txid: txids[txids.length - 1], txids }
@@ -434,11 +429,7 @@ export async function signAndBroadcastShield(
 	} catch (e: any) {
 		console.error("[zcash-shield] zcashSignPczt threw:", typeof e, JSON.stringify(e), e?.message)
 		if (String(e?.message ?? e ?? "").includes("Unknown message") && hasTransparentInputs) {
-			throw new Error(
-				"Shielding requires firmware with transparent input signing support (ZcashTransparentInput). " +
-				"Your firmware does not implement this message type yet. " +
-				`Vault requires firmware >= ${ZCASH_NU7_MIN_FIRMWARE} for Zcash; physical-device shielding is not yet qualified.`
-			)
+			throw new Error(balanceErrorMessage('zcashShieldFirmware', { version: ZCASH_NU7_MIN_FIRMWARE }))
 		}
 		throw e
 	}
