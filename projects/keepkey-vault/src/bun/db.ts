@@ -4,6 +4,7 @@
  * All functions are defensive — if the DB is null or throws, they return
  * null / no-op and log a warning. The app never crashes from cache failure.
  */
+import { parseDashboardTile, MAX_TILES, type DashboardTile } from '../shared/dashboard-tiles'
 import { Database } from 'bun:sqlite'
 import { migratePublicKeyCache } from './public-key-cache-migration'
 import { DEFAULT_PIONEER_API_BASE, resolvePioneerApiBase } from '../shared/pioneer-server'
@@ -204,6 +205,21 @@ export function initDb() {
       CREATE TABLE IF NOT EXISTS token_names (
         caip       TEXT PRIMARY KEY,
         symbol     TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    `)
+
+    // Dashboard tiles are shared by every wallet: no device or wallet scope on purpose.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS dashboard_tiles (
+        id         TEXT PRIMARY KEY,
+        position   INTEGER NOT NULL,
+        w          INTEGER NOT NULL,
+        h          INTEGER NOT NULL,
+        label      TEXT NOT NULL DEFAULT '',
+        notes      TEXT NOT NULL DEFAULT '',
+        links      TEXT NOT NULL DEFAULT '[]',
+        config     TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       )
     `)
@@ -1185,6 +1201,37 @@ export function getAllTokenNames(): Map<string, string> {
     console.warn('[db] getAllTokenNames failed:', e.message)
   }
   return map
+}
+
+// ── Dashboard tiles (shared across wallets) ─────────────────────────
+export function listDashboardTiles(): DashboardTile[] {
+  try {
+    if (!db) return []
+    const tiles: DashboardTile[] = []
+    for (const r of db.query('SELECT * FROM dashboard_tiles ORDER BY position, id').all() as any[]) {
+      // Rows are re-validated on the way out: a damaged row is skipped, never shown or sent to an agent.
+      const parsed = parseDashboardTile({ id: r.id, position: r.position, w: r.w, h: r.h, label: r.label, notes: r.notes, links: JSON.parse(r.links), config: JSON.parse(r.config) })
+      if (parsed.ok) tiles.push(parsed.tile)
+    }
+    return tiles
+  } catch (e: any) {
+    console.warn('[db] listDashboardTiles failed:', e.message)
+    return []
+  }
+}
+
+/** Creates or replaces one tile; the caller has already validated it with parseDashboardTile. */
+export function saveDashboardTile(tile: DashboardTile): void {
+  if (!db) throw new Error('Database not ready')
+  const exists = db.query('SELECT 1 FROM dashboard_tiles WHERE id = ?').get(tile.id)
+  if (!exists && (db.query('SELECT COUNT(*) AS n FROM dashboard_tiles').get() as { n: number }).n >= MAX_TILES) throw new Error(`At most ${MAX_TILES} tiles`)
+  db.run('INSERT OR REPLACE INTO dashboard_tiles (id, position, w, h, label, notes, links, config, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [tile.id, tile.position, tile.w, tile.h, tile.label, tile.notes, JSON.stringify(tile.links), JSON.stringify(tile.config), Date.now()])
+}
+
+export function deleteDashboardTile(id: string): void {
+  if (!db) throw new Error('Database not ready')
+  db.run('DELETE FROM dashboard_tiles WHERE id = ?', [id])
 }
 
 /** Empty symbol removes the user's name. */
