@@ -7,8 +7,9 @@
  * Pattern mirrors BtcAccountManager: EventEmitter, init coalescing, settings persistence.
  */
 import { EventEmitter } from 'events'
-import { getSetting, setSetting, saveEvmOwnerBalance, loadEvmOwnerBalances, getCustomTokens } from './db'
+import { getSetting, setSetting, saveEvmOwnerBalance, loadEvmOwnerBalances, getCustomTokens, saveLocalTokenBalance, cachedChainRowsForAddress } from './db'
 import { withLocalTokens, savedCustomCaips } from '../shared/local-tokens'
+import { normalizeAssetCaip } from '../shared/balance-reconciliation'
 import { evmAddressPath } from '../shared/chains'
 import { isAccountIndex } from '../shared/bip32-account'
 import { OwnerBalanceWatermarks, resetOwnerChainBalances } from '../shared/evm-owner-balance'
@@ -192,6 +193,9 @@ export class EvmAddressManager extends EventEmitter {
         if (!this.balanceWatermarks.accept(address, chainId, balance)) return
         // Saved custom tokens are local: stamp what the gateway returned, keep what it left out.
         const saved = savedCustomCaips(getCustomTokens())
+        if (saved.size && (!this.canPersist || this.canPersist())) {
+          for (const token of balance.tokens ?? []) if (saved.has(normalizeAssetCaip(token.caip))) saveLocalTokenBalance(address, chainId, token, balance.updatedAt ?? Date.now())
+        }
         if (saved.size) balance = { ...balance, tokens: withLocalTokens(a.chainBalances?.[chainId]?.tokens, balance.tokens, saved, balance.updatedAt ?? Date.now()) }
         a.chainBalances = {
           ...(a.chainBalances || {}),
@@ -337,6 +341,10 @@ export class EvmAddressManager extends EventEmitter {
     if (!this.canPersist || this.canPersist()) {
       for (const { chainId, balance } of loadEvmOwnerBalances(address)) {
         if (balance?.updatedAt) chainBalances[chainId] = { ...balance, syncState: 'stale', confirmedAssetCaips: [] }
+      }
+      // Nothing stored for this owner yet: seed from the chain-level cached row for this address.
+      for (const { chainId, row } of cachedChainRowsForAddress(address)) {
+        if (!chainBalances[chainId] && row.updatedAt) chainBalances[chainId] = { ...row, syncState: 'stale', confirmedAssetCaips: [] }
       }
     }
     const entry: EvmTrackedAddress = { addressIndex: index, address, balanceUsd: 0, chainBalances }

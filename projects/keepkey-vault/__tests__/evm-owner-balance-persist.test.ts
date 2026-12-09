@@ -41,3 +41,21 @@ test('a passphrase session neither reads nor writes stored balances', async () =
   m.setAddressChainBalance('0xowner0', 'eip155:1', real)
   expect(db.loadEvmOwnerBalances('0xowner0')).toEqual([])
 })
+
+test('a saved custom token is stored locally per owner, survives the gateway omitting it, and goes when the token is removed', () => {
+  const GOLD = '0x2218b3908b2f33b75241397a26fb27383cd8b35c'
+  db.addCustomToken({ chainId: 'base', contractAddress: GOLD, symbol: 'GOLD', name: 'Gold', decimals: 18, networkId: 'eip155:8453' })
+  const gold: any = { caip: `eip155:8453/erc20:${GOLD}`, symbol: 'GOLD', name: 'Gold', balance: '1.29', balanceUsd: 1.5, priceUsd: 1, contractAddress: GOLD, networkId: 'eip155:8453' }
+  const m = new EvmAddressManager()
+  return m.initialize(wallet).then(async () => {
+    await m.addIndex(wallet, 1)
+    m.setAddressChainBalance('0xowner1', 'base', { chainId: 'base', symbol: 'ETH', balance: '0.1', balanceUsd: 200, nativeBalanceUsd: 200, syncState: 'confirmed', updatedAt: 1_800_000_000_000, tokens: [gold] })
+    // later the gateway omits it
+    m.setAddressChainBalance('0xowner1', 'base', { chainId: 'base', symbol: 'ETH', balance: '0.1', balanceUsd: 200, nativeBalanceUsd: 200, syncState: 'confirmed', updatedAt: 1_800_000_100_000, tokens: [] })
+    const rows = db.loadLocalTokenBalances('0xowner1', 'base')
+    expect(rows.map(t => t.symbol)).toEqual(['GOLD'])
+    expect(rows[0]).toMatchObject({ balance: '1.29', local: true, localUpdatedAt: 1_800_000_000_000 })
+    db.removeCustomToken('base', GOLD)
+    expect(db.loadLocalTokenBalances('0xowner1', 'base')).toEqual([])
+  })
+})

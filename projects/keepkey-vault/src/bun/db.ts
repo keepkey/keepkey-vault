@@ -99,6 +99,18 @@ export function initDb() {
       )
     `)
     migratePublicKeyCache(db, 'balances')
+    // Custom-token balances are local data: one row per owner, chain and contract, written whenever the gateway
+    // returns the token, read by the token list whatever the gateway says later.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS local_token_balances (
+        owner      TEXT NOT NULL,
+        chain_id   TEXT NOT NULL,
+        contract   TEXT NOT NULL,
+        token_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (owner, chain_id, contract)
+      )
+    `)
     // One row per EVM owner address and chain: the page shows the last stored figure for every tracked address.
     db.exec(`
       CREATE TABLE IF NOT EXISTS evm_owner_balances (
@@ -1107,6 +1119,33 @@ export function loadEvmOwnerBalances(address: string): Array<{ chainId: string; 
   try {
     const rows = db?.query('SELECT chain_id, balance_json FROM evm_owner_balances WHERE address = ?').all(address.toLowerCase()) as Array<{ chain_id: string; balance_json: string }> | undefined
     return (rows ?? []).flatMap(r => { try { return [{ chainId: r.chain_id, balance: JSON.parse(r.balance_json) }] } catch { return [] } })
+  } catch { return [] }
+}
+
+export function saveLocalTokenBalance(owner: string, chainId: string, token: TokenBalance, updatedAt: number): void {
+  const contract = (token.contractAddress || token.caip.split('erc20:')[1] || '').toLowerCase()
+  if (!contract) return
+  try { db?.query('INSERT INTO local_token_balances (owner, chain_id, contract, token_json, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner, chain_id, contract) DO UPDATE SET token_json = excluded.token_json, updated_at = excluded.updated_at WHERE excluded.updated_at >= updated_at').run(owner.toLowerCase(), chainId, contract, JSON.stringify({ ...token, local: true, localUpdatedAt: updatedAt }), updatedAt) } catch (e) { console.warn('[db] saveLocalTokenBalance failed:', e) }
+}
+/** Stored local balances for saved custom tokens only: removing a custom token removes it from the list. */
+export function loadLocalTokenBalances(owner: string, chainId: string): TokenBalance[] {
+  try {
+    const saved = new Set(getCustomTokens().filter(t => t.chainId === chainId).map(t => t.contractAddress.toLowerCase()))
+    const rows = db?.query('SELECT contract, token_json FROM local_token_balances WHERE owner = ? AND chain_id = ?').all(owner.toLowerCase(), chainId) as Array<{ contract: string; token_json: string }> | undefined
+    return (rows ?? []).filter(r => saved.has(r.contract)).flatMap(r => { try { return [JSON.parse(r.token_json) as TokenBalance] } catch { return [] } })
+  } catch { return [] }
+}
+/** The chain-level cached row for an address, as a stale per-owner entry (seed for owners with nothing stored). */
+export function cachedChainRowsForAddress(address: string): Array<{ chainId: string; row: any }> {
+  try {
+    const rows = db?.query('SELECT chain_id, symbol, balance, balance_usd, tokens_json, updated_at FROM balances WHERE lower(address) = ? ORDER BY updated_at DESC').all(address.toLowerCase()) as any[] | undefined
+    const seen = new Set<string>()
+    return (rows ?? []).filter(r => !seen.has(r.chain_id) && seen.add(r.chain_id)).flatMap(r => {
+      let tokens: TokenBalance[] = []
+      try { tokens = r.tokens_json ? JSON.parse(r.tokens_json) : [] } catch { /* skip tokens */ }
+      const tokenUsd = tokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0)
+      return [{ chainId: r.chain_id as string, row: { chainId: r.chain_id, symbol: r.symbol, balance: r.balance, balanceUsd: r.balance_usd, nativeBalanceUsd: Math.max(0, r.balance_usd - tokenUsd), tokens, updatedAt: r.updated_at } }]
+    })
   } catch { return [] }
 }
 

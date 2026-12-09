@@ -689,7 +689,22 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	// ── Token spam filter ──────────────────────────────────────────────
 	// The private pool is a balance selector on Zcash's account, not another
 	// token detail page. Preserve existing dashboard deep links to that pool.
-	const tokens = useMemo(() => (activeBalance?.tokens || []).filter(token => chain.id !== 'zcash' || token.type !== 'shielded'), [activeBalance?.tokens, chain.id])
+	// Custom tokens are local data: their stored balance shows whatever the gateway returned last, with its own time.
+	const localOwner = isEvm && !watchOnly ? selectedEvmAddress?.address : undefined
+	const [localTokens, setLocalTokens] = useState<TokenBalance[]>([])
+	useEffect(() => {
+		if (!localOwner) { setLocalTokens([]); return }
+		let alive = true
+		rpcRequest<TokenBalance[]>("getLocalTokens", { chainId: chain.id, owner: localOwner }, 10000)
+			.then(rows => { if (alive) setLocalTokens(rows) }).catch(() => { if (alive) setLocalTokens([]) })
+		return () => { alive = false }
+	}, [localOwner, chain.id, refreshNonce, activeBalance?.updatedAt, activeBalance?.tokens?.length])
+	const tokens = useMemo(() => {
+		const live = (activeBalance?.tokens || []).filter(token => chain.id !== 'zcash' || token.type !== 'shielded')
+		const have = new Set(live.map(token => token.caip.toLowerCase()))
+		return [...live.map(token => (localTokens.find(l => l.caip.toLowerCase() === token.caip.toLowerCase())?.local ? { ...token, local: true, localUpdatedAt: token.localUpdatedAt ?? localTokens.find(l => l.caip.toLowerCase() === token.caip.toLowerCase())?.localUpdatedAt } : token)),
+			...localTokens.filter(l => !have.has(l.caip.toLowerCase()))]
+	}, [activeBalance?.tokens, chain.id, localTokens])
 	const [visibilityMap, setVisibilityMap] = useState<Record<string, TokenVisibilityStatus>>({})
 	const [showHidden, setShowHidden] = useState(false)
 
