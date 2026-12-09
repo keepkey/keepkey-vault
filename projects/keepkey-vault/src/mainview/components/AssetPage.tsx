@@ -696,7 +696,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		if (!localOwner) { setLocalTokens([]); return }
 		let alive = true
 		rpcRequest<TokenBalance[]>("getLocalTokens", { chainId: chain.id, owner: localOwner }, 10000)
-			.then(rows => { if (alive) setLocalTokens(rows) }).catch(() => { if (alive) setLocalTokens([]) })
+			.then(rows => { if (alive) setLocalTokens(Array.isArray(rows) ? rows : []) }).catch(() => { if (alive) setLocalTokens([]) })
 		return () => { alive = false }
 	}, [localOwner, chain.id, refreshNonce, activeBalance?.updatedAt, activeBalance?.tokens?.length])
 	const tokens = useMemo(() => {
