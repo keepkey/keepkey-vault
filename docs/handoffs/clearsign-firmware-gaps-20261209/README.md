@@ -51,3 +51,37 @@ expressive enough that a signed definition is all a new program needs.
 - Not covered by batch 7: its Aerodrome leaf is the classic Router `0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43` (`swapExactTokensForTokens`), which Aerodrome's own UI does not use for ETH swaps.
 - A signed definition cannot describe this call: the swap lives inside `bytes commands` + `bytes[] inputs`. Needs a native decoder (F5 family) for the Velodrome layout: WRAP_ETH 0x0b, V2_SWAP_EXACT_IN 0x08 with input (recipient, amountIn, amountOutMin, bytes path, payerIsUser, isUni), path = token(20) | stable flag(1) | token(20). Desktop already reads this shape (partial card, unverified); fixture `__tests__/fixtures/aerodrome-ur-swap.hex` in the Vault repo.
 - Firmware size: the decoder must be address-pinned per router and only ship if it fits; F5 already "does not fit" on RC19.
+
+## F10: generic ERC-20 definition at any token address (added 12-09, owner decision)
+Owner: sign per CONTRACT (the DEX router), never per token. Every ERC-20 on Aerodrome and Uniswap must get at least who/what.
+
+**Problem.** `entry_is_for()` in `lib/firmware/signed_metadata.c` does an exact `memcmp` of the definition's contract address against `msg->to`
+(then selector, then chain id). Host code cannot change that, so each token needs its own signed entry. Measured on 12-09: the gateway
+serves 297 Base transfer entries (299-token Pioneer snapshot); the owner's GOLD (`0x2218b3908b2f33b75241397a26fb27383cd8b35c`) has none, so a
+plain transfer goes to the device blind. The Ledger Flex also blind-signs it (To = token contract, no recipient, no amount), so this is the
+chance to beat it.
+
+**Ask.** A blank-address ("any contract") definition class limited to three ERC-20 shapes: `transfer(address,uint256)` 0xa9059cbb (68 B),
+`approve(address,uint256)` 0x095ea7b3 (68 B), `transferFrom(address,address,uint256)` 0x23b872dd (100 B). Same idea as the Safe generic
+definitions already decided for alpha (see `feedback-safe-any-address-clearsign`). Check first whether alpha's blank-address Safe code can be reused.
+
+**Device screen (no symbol, no decimals; the device cannot query the chain).**
+1. Action: "Token transfer" / "Token approval".
+2. Token: the full contract address (`msg->to`), paged, NEVER ellipsized.
+3. Recipient (or Spender; From for transferFrom): full address.
+4. Amount: raw integer units, labelled "units" so nobody reads it as whole tokens. Approve with max uint256 shown as "Unlimited".
+Desktop shows symbol and decimals read from the chain on its own card, marked as read by Desktop, not by the device.
+
+**Safety constraints.**
+- Value must be zero (an ERC-20 call with ETH attached is not this shape); reject otherwise.
+- Calldata length exactly 68 / 100; no trailing bytes.
+- Not for contracts where the same selector means something else: the device cannot know. Risk accepted by the owner (look-alike contract), as for Safes.
+- Desktop does the web checks (is it a real token, is the recipient new) and shows "token not reviewed" when it is not in the registry.
+
+**Flash.** RC18 had 1,249 B free; F10 likely needs a few hundred bytes of code and no per-token data. Candidate trade: the native decoders that signed
+certificates already cover (see Open question 3).
+
+**What does NOT need firmware.** Signing the router contracts themselves: classic Aerodrome Router, Uniswap V2/V3 routers (per-contract entries).
+The Universal Router (`0xcAF2…7c67` on Base, Uniswap's own UR on each chain) still needs the F5-family decoder above, because the swap is packed in `commands`/`inputs`.
+
+**Test.** Emulator: transfer GOLD on Base to an address; expect the screens above and no blind-sign prompt. Negative: nonzero value, 69-byte calldata, a `Transfer` selector on a non-token contract (must still show the generic screens, which is the accepted risk).
