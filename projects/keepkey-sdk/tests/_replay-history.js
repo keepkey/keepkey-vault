@@ -23,10 +23,14 @@ async function main() {
   const f = await sdk.system.info.getFeatures()
   const device = { firmware: `${f.major_version}.${f.minor_version}.${f.patch_version}`, revision: f.revision, capabilities: f.capabilities, policies: f.policies }
   console.log(`emulator ${device.firmware} revision ${device.revision} capabilities ${device.capabilities}`)
-  // The version string does not change between alpha builds; pin the revision.
-  const want = process.env.KEEPKEY_EXPECT_REVISION
-  if (want && !Buffer.from(String(device.revision), 'base64').toString().startsWith(want) && !String(device.revision).startsWith(want)) {
-    throw new Error(`emulator revision ${device.revision} is not ${want}`)
+  // The emulator reports no git revision, so the library under test is pinned by
+  // hash: KEEPKEY_EXPECT_LIBRARY_SHA256 is checked against the file Desktop loaded.
+  const lib = process.env.KEEPKEY_EMULATOR_LIB
+  if (lib) {
+    device.librarySha256 = require('crypto').createHash('sha256').update(fs.readFileSync(lib)).digest('hex')
+    console.log(`library ${lib} sha256 ${device.librarySha256}`)
+    const want = process.env.KEEPKEY_EXPECT_LIBRARY_SHA256
+    if (want && device.librarySha256 !== want) throw new Error(`library sha256 ${device.librarySha256} is not ${want}`)
   }
   if ((f.policies || []).some((p) => p.policy_name === 'AdvancedMode' && p.enabled)) throw new Error('AdvancedMode is on; real users have it off')
   const { address } = await sdk.address.ethGetAddress({ address_n: ETH_PATH })
