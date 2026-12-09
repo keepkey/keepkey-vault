@@ -22,6 +22,7 @@ import { addSeaportCreatorFee } from './seaport-creator-fee'
 import { addSeaportItemContracts } from './seaport-item-contracts'
 import { buildSolanaMessageDecodedInfo } from './solana-message-preview'
 import { ethMessagePreview } from './eth-message-preview'
+import { validateSolanaV1SigningRequest } from './solana-signing'
 import { buildSolanaDecodedInfo } from './solana-clearsign'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { applySolanaSigningGates, solanaSigningVerdict } from './solana-consent'
@@ -88,6 +89,7 @@ async function attachSolanaTransactionPreview(
     signingInfo.solanaDecoded = await buildSolanaDecodedInfo(
       transactionBase64,
       createRpcAltFetcher(endpoint || DEFAULT_SOLANA_RPC_ENDPOINT),
+      firmwareVersion,
     )
   } catch (e: any) {
     signingInfo.solanaDecodeError = `${e?.name || 'Error'}: ${e?.message || String(e)}`
@@ -798,6 +800,9 @@ export class WalletConnectManager {
   ): Promise<any> {
     if (!SUPPORTED_SOLANA_CHAINS.includes(chainId)) {
       throw new Error(`Unsupported solana chain: ${chainId}`)
+    }
+    if (method === 'solana_signTransaction' || method === 'solana_signAndSendTransaction') {
+      validateSolanaV1SigningRequest(Buffer.from(params.transaction, 'base64'))
     }
     const account = await this.callbacks.getSolanaAccountInfo(chainId)
     if (!account) throw new Error('Solana account not available')

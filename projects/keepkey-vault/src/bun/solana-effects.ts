@@ -106,7 +106,7 @@ export function normalizeSolanaSimulation(
   const messageBytes = solanaMessageSlice(raw, tx)
   const message = parseSolanaMessage(messageBytes)
   const staticAddresses = message.staticAccounts.map((key) => bs58.encode(key))
-  const loaded = [...(value.loadedAddresses?.writable || []), ...(value.loadedAddresses?.readonly || [])]
+  const loaded = message.version === 'v1' ? [] : [...(value.loadedAddresses?.writable || []), ...(value.loadedAddresses?.readonly || [])]
   const addresses = [...staticAddresses, ...loaded]
   const ownerIndex = addresses.indexOf(owner)
   const assetChanges: EffectAssetChange[] = []

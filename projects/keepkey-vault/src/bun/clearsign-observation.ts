@@ -24,6 +24,7 @@ import type {
   SigningRequestInfo,
 } from '../shared/types'
 import type { EffectReport } from '../shared/transaction-effects'
+import { supportsSolanaV1 } from './solana-certified-policy'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
 import { tronShownNatively } from './tron-preview'
 
@@ -391,6 +392,31 @@ export function observeMalformedSolanaTransaction(rawTxBase64: string): ClearSig
     definitionResolution: 'invalid-request',
     exposureClass: 'not-evaluated',
   }
+}
+
+export function observeRestSolanaSigningPreview(
+  rawTxBase64: string, info: SigningRequestInfo,
+): ClearSignObservationDraft {
+  const report = info.clearSignReport
+  let draft: ClearSignObservationDraft
+  try {
+    draft = observeSolanaTransaction({
+      rawTxBase64,
+      source: report?.descriptor.source,
+      hostDecoded: Boolean(info.solanaDecoded),
+      simulated: report?.simulation.status === 'success',
+      simulationStatus: report?.simulation.status,
+      exposureClass: classifyEffectExposure(report?.simulation),
+      definitionResolution: report?.descriptor.resolution,
+    })
+  } catch {
+    draft = observeMalformedSolanaTransaction(rawTxBase64)
+  }
+  // The RC15 service-certified verdict predicts review. Count it once the device accepts the proof.
+  if (report && !(supportsSolanaV1(info.firmwareVersion) && report.descriptor.source === 'certified')) {
+    draft.protectionLevel = report.protectionLevel
+  }
+  return draft
 }
 
 export interface SigningRequestObservationInput {

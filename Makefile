@@ -464,7 +464,12 @@ test-monero:
 test-i18n:
 	cd $(PROJECT_DIR) && bun scripts/check-i18n.ts && bun test __tests__/i18n-safety.test.ts __tests__/report-fonts.test.ts
 
-test-unit:
+.PHONY: test-solana-v1
+test-solana-v1:
+	cd $(PROJECT_DIR) && bun test __tests__/solana-v1.test.ts __tests__/solana-rc15-replay.test.ts
+
+test-unit: test-solana-v1
+	cd $(PROJECT_DIR) && bun test __tests__/solana-signing.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/monero-stream-signer.test.ts __tests__/monero-core-verifier-artifact.test.ts __tests__/platform-policy.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-zcash-admission.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-hive-sign-operations.test.ts
