@@ -472,14 +472,14 @@ test('RC15 malformed transactions show refusal without a blind-sign warning', ()
   const info: SigningRequestInfo = { id: 'malformed', method: '/solana/sign-transaction', appName: 'Vault', chain: 'solana' }
   const malformed = 'AA=='
   applySolanaSigningGates(info, malformed, '7.16.0')
-  expect(assessSigningRisk(info)?.reasons.some(({ text }) => text.includes('You would be signing blind.'))).toBe(true)
+  expect(assessSigningRisk(info)?.reasons.some(({ text }) => text.includes('Nobody can check it for you.'))).toBe(true)
 
   applySolanaSigningGates(info, malformed, '7.17.0')
   expect(info).toMatchObject({ firmwareCannotSign: true, requiresAdvancedMode: false, requiresBlindSigningConsent: false })
   const risk = assessSigningRisk(info)!
   expect(risk.headline).toContain('cannot sign this')
   expect(risk.reasons.some(({ text }) => text.includes('will refuse this transaction'))).toBe(true)
-  expect(risk.reasons.some(({ text }) => text.includes('signing blind'))).toBe(false)
+  expect(risk.reasons.some(({ text }) => text.includes('Nobody can check it'))).toBe(false)
 })
 
 test('RC15 native coverage follows the firmware verdict for the submitted bytes and schema', async () => {
