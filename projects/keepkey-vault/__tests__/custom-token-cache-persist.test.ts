@@ -36,3 +36,13 @@ test('an unsaved token alone changes nothing', () => {
   db.setCachedBalances(device, [{ ...stored, syncState: 'stale', tokens: [usdc, { ...usdc, caip: 'eip155:8453/erc20:0x00000000000000000000000000000000000000bb', symbol: 'X' }] }], new Set())
   expect(JSON.stringify(read())).toBe(before)
 })
+
+test('a CONFIRMED read that omits the saved token keeps it, stamped local with the earlier time', () => {
+  const t0 = Date.now() + 10_000, t1 = t0 + 10_000 // later than the rows written above
+  db.setCachedBalances(device, [{ ...stored, tokens: [usdc, gold], updatedAt: t0 }], new Set(['base']), t0)
+  db.setCachedBalances(device, [{ ...stored, tokens: [usdc], updatedAt: t1 }], new Set(['base']), t1)
+  const goldRow = read().tokens!.find(t => t.symbol === 'GOLD')!
+  expect(goldRow.balance).toBe('1.2899')
+  expect(goldRow.local).toBe(true)
+  expect(goldRow.localUpdatedAt).toBe(t0)
+})

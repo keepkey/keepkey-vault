@@ -748,6 +748,10 @@ export interface TokenBalance {
   illiquid?: boolean
   indicativePriceUsd?: number
   indicativeValueUsd?: number
+  /** A custom token the user added: its balance is kept locally and survives the gateway omitting it. */
+  local?: boolean
+  /** When the gateway last confirmed this local balance (unix ms). */
+  localUpdatedAt?: number
 }
 
 export interface ChainBalance {

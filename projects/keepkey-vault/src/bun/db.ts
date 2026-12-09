@@ -26,6 +26,7 @@ import { configureClearSignArtifactSnapshots } from './clearsign-artifact-resolv
 import { configureClearSignProviders, ensureClearSignProviderTable, listClearSignProviders } from './clearsign-providers'
 import { oldestBalanceUpdatedAt } from '../shared/balance-cache-policy'
 import { mergeTrustedBalanceSnapshot, normalizeAssetCaip } from '../shared/balance-reconciliation'
+import { withLocalTokens, savedCustomCaips } from '../shared/local-tokens'
 import { isEnsName, type ResolvedEnsContact } from '../shared/ens'
 
 const SCHEMA_VERSION = '10'
@@ -886,7 +887,12 @@ export function setCachedBalances(deviceId: string, balances: ChainBalance[], co
        WHERE excluded.updated_at >= balances.updated_at`
     )
     const tx = db.transaction(() => {
-      for (const b of balances) {
+      for (let b of balances) {
+        const stored = db!.query('SELECT tokens_json FROM balances WHERE device_id = ? AND chain_id = ?').get(deviceId, b.chainId) as { tokens_json: string | null } | null
+        let previousTokens: TokenBalance[] = []
+        try { previousTokens = stored?.tokens_json ? JSON.parse(stored.tokens_json) : [] } catch { /* corrupt, start clean */ }
+        const savedTokens = savedCustomCaips(getCustomTokens())
+        if (savedTokens.size) b = { ...b, tokens: withLocalTokens(previousTokens, b.tokens, savedTokens, b.updatedAt ?? readStartedAt) }
         const tokensJson = b.tokens && b.tokens.length > 0 ? JSON.stringify(b.tokens) : null
         const defiJson = b.defiPositions && b.defiPositions.length > 0 ? JSON.stringify(b.defiPositions) : null
         const confirmed = confirmedChainIds?.has(b.chainId) === true

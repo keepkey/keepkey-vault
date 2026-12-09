@@ -1022,6 +1022,12 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 									{fmtCompact(illiquidValue(tok)!)}<IlliquidMark />
 								</Text>
 							)}
+							{tok.local && (
+								<Text fontSize="9px" fontFamily="mono" color="kk.textMuted" lineHeight="1.2"
+									title={uiText("A custom token you added. Its balance is kept on this computer, whatever the server returns.")}>
+									{uiText("Local")}{tok.localUpdatedAt ? ` · ${uiText("last updated {{time}}", { time: new Date(tok.localUpdatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" }) })}` : ''}
+								</Text>
+							)}
 						</Box>
 						{spamResult?.isSpam && !isUserSafe && (
 							<IconButton
