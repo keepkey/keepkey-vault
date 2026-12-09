@@ -26,7 +26,7 @@ const safeTx = (to: string, data: string, operation: string): SigningRequestInfo
       .map(([label, raw]) => ({ label, raw, value: raw, format: 'raw' as const })),
   },
 })
-const text = (s: ReturnType<typeof approvalSummary>) => JSON.stringify(s)
+const text = (s: unknown) => JSON.stringify(s)
 const badges = (s: NonNullable<ReturnType<typeof approvalSummary>>) => [s.what.badge, s.atStake.badge, s.who.badge]
 const sum = (r: SigningRequestInfo) => approvalSummary(r)!
 
