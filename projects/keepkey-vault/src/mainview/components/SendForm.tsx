@@ -96,11 +96,24 @@ interface SendFormProps {
 	evmAddressIndex?: number      // EVM multi-address: derivation index for buildTx
 }
 
-export function SendForm({ chain, address, balance, balanceLoading = false, token, onClearToken, xpubOverride, scriptTypeOverride, evmAddressIndex }: SendFormProps) {
+export function SendForm({ chain, address, balance: balanceProp, balanceLoading = false, token, onClearToken, xpubOverride, scriptTypeOverride, evmAddressIndex }: SendFormProps) {
   const uiText = useUiTranslation()
 
 	const { t, i18n } = useTranslation("send")
 	const { fmt, fmtCompact, locale } = useFiat()
+	// The page shows the stored balance, always. When the live entry is missing or degraded, read the database row
+	// (it has its own timestamp, so it is never a placeholder zero) and mark it as last-known, not verified.
+	const [stored, setStored] = useState<ChainBalance | null>(null)
+	const liveUnusable = isBalanceUnverified(balanceProp, chain.caip)
+	useEffect(() => {
+		if (!liveUnusable || (evmAddressIndex ?? 0) !== 0) { setStored(null); return }
+		let alive = true
+		rpcRequest<{ balances: ChainBalance[] } | null>("getCachedBalances", undefined, 10000)
+			.then(r => { if (alive) setStored(r?.balances.find(b => b.chainId === chain.id && b.updatedAt) ?? null) })
+			.catch(() => { if (alive) setStored(null) })
+		return () => { alive = false }
+	}, [liveUnusable, chain.id, evmAddressIndex])
+	const balance = liveUnusable && stored ? { ...stored, syncState: 'stale' as const } : balanceProp
 	const [recipientState, setRecipientState] = useState({ value: '', revision: 0 })
 	const recipient = recipientState.value
 	// A fresh edit or scan retires old confirmations, even when it returns to an
@@ -734,6 +747,11 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 					)}
 				</Flex>
 			</Flex>
+			{!isTokenSend && !activeAssetUnverified && balance?.updatedAt ? (
+				<Text fontSize="9px" fontFamily="mono" color="kk.textMuted" textAlign="center" mt="-1">
+					{uiText("Last updated {{time}}", { time: new Date(balance.updatedAt).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) })}
+				</Text>
+			) : null}
 			{/* Host readiness binds the current signer and Nu7 builder. */}
 			{chain.id === 'zcash' && !zcashSupport.available && (zcashSupport.pending || zcashSupport.reason) && (
 				<Flex role="status" align="center" gap="2" px="3" py="2" borderRadius="10px" bg="var(--ink-2)">
