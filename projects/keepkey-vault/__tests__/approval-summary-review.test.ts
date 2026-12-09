@@ -34,3 +34,20 @@ test('a fake Safe warning is the notice and removes the device badge', () => {
   expect(s.notice).toBe('NOT a standard Safe')
   expect(s.what.badge).not.toBe('device')
 })
+
+test('an unidentified Universal-Router-shaped swap reads wrap + swap but stays unknown and blocks Enter', async () => {
+  const data = (await Bun.file(new URL('./fixtures/aerodrome-ur-swap.hex', import.meta.url)).text()).trim()
+  const s = req({ method: '/eth/sign-transaction', chainId: 8453, to: '0xcAF22ce31298CF2BF1D152862F80216478ad7c67', value: '0x38d7ea4c68000', data: data.startsWith('0x') ? data : `0x${data}` })
+  const text = JSON.stringify(s)
+  expect(text).toContain('Wraps')
+  expect(text).toContain('Swaps for at least')
+  expect(s.what.unknown).toBe(true)
+  expect(s.atStake.unknown).toBe(true)
+  expect(s.enterBlocked).toBe(true)
+})
+
+test('a router call with a command we do not read gets no partial card', () => {
+  const s = req({ method: '/eth/sign-transaction', chainId: 8453, to, value: '0x0', data: '0x3593564c' + '00'.repeat(64) })
+  expect(s.what.lines.length).toBe(1)
+  expect(JSON.stringify(s.what)).not.toContain('Looks like a swap')
+})

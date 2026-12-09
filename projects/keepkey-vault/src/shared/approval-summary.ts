@@ -74,6 +74,42 @@ function nameOf(req: SigningRequestInfo, address: string): string | undefined {
 /** Risk sentences that say what happens, for requests with no row builder. */
 const facts = (risk: RiskAssessment | null) => (risk?.reasons ?? []).filter((r) => !ABOUT_SCREENS.test(r.text)).map((r) => r.text)
 
+
+/** Best-effort read of a Universal-Router-shaped execute(commands, inputs, deadline) sent to a contract we have not
+ *  identified: WRAP_ETH (0x0b) and V2_SWAP_EXACT_IN (0x08) only. Returns what the bytes say, nothing about what the
+ *  contract does with them, so every row stays unknown. */
+function routerGuess(data: string, chainId: number | undefined): Partial3 | undefined {
+  const w = (o: number) => data.slice(10 + o * 2, 10 + o * 2 + 64)
+  const n = (o: number) => (/^[0-9a-f]{64}$/.test(w(o)) ? Number(BigInt(`0x${w(o)}`)) : -1)
+  const body = data.length - 10
+  const arr = (rel: number) => { // [count, offsets..., items] of a dynamic array, bounds-checked
+    if (rel < 0 || rel + 32 > body / 2) return undefined
+    const count = n(rel); return count >= 0 && count <= 16 ? { count, base: rel + 32 } : undefined
+  }
+  const cmdOff = n(0), inOff = n(32)
+  const cmdLen = n(cmdOff); if (cmdLen < 1 || cmdLen > 16 || cmdOff + 32 + cmdLen > body / 2) return undefined
+  const cmds = data.slice(10 + (cmdOff + 32) * 2, 10 + (cmdOff + 32 + cmdLen) * 2)
+  const inputs = arr(inOff); if (!inputs || inputs.count !== cmdLen) return undefined
+  const item = (i: number) => { // offsets are relative to the start of the array content
+    const at = inputs.base + n(inputs.base + 32 * i); const len = n(at); return len >= 0 && at + 32 + len <= body / 2 ? { at: at + 32, len } : undefined
+  }
+  const lines: ApprovalLine[] = []; const who: string[] = []
+  for (let i = 0; i < cmdLen; i++) {
+    const op = parseInt(cmds.slice(i * 2, i * 2 + 2), 16) & 0x3f; const it = item(i); if (!it) return undefined
+    if (op === 0x0b && it.len >= 64) lines.push(msg('Wraps {{amount}}', { amount: evmNativeValue(String(BigInt(`0x${w(it.at + 32)}`)), chainId) ?? '' }))
+    else if (op === 0x08 && it.len >= 160) {
+      const recipient = `0x${w(it.at).slice(24)}`; const min = BigInt(`0x${w(it.at + 64)}`)
+      const pathAt = it.at + n(it.at + 96); const pathLen = n(pathAt)
+      const out = pathLen >= 41 ? `0x${data.slice(10 + (pathAt + 32 + pathLen - 20) * 2, 10 + (pathAt + 32 + pathLen) * 2)}` : undefined
+      const t = out ? EVM_TOKENS[`${chainId}:${out}`] : undefined
+      lines.push(msg('Swaps for at least {{amount}}', { amount: t ? `${units(min.toString(), t.decimals)} ${t.symbol}` : `${min} base units of ${out ?? 'an unknown token'}` }))
+      who.push(recipient)
+    } else return undefined // anything else we do not read: say nothing rather than half of it
+  }
+  return lines.length ? { what: { lines: [msg('Looks like a swap. Read from the call data; the contract is not identified.')], unknown: true },
+    atStake: { lines: [...lines, STAKE_UNKNOWN], unknown: true }, who: { lines: [NOT_IDENTIFIED], unknown: true, addresses: who } } : undefined
+}
+
 function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3 {
   const chainId = evmSignedChainId(req.chainId)
   const to = req.to
@@ -167,6 +203,10 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
       atStake: lines.length ? stake(...lines) : { ...stake(STAKE_UNKNOWN), unknown: true },
       who: party(to, req.recognizedSpender),
     }
+  }
+  if (sel === '0x3593564c') {
+    const g = routerGuess(data, chainId)
+    if (g) { g.who.addresses = [to!, ...(g.who.addresses ?? [])]; return g }
   }
   return unknownAction(to, sends)
 }
