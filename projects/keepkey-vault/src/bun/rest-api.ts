@@ -2432,8 +2432,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               }
             } else {
               signingInfo.from = preview.from || preview.signerAddress
-              signingInfo.to = preview.to
-              signingInfo.value = preview.value
+              // Only fields the signer reads: elsewhere a top-level to/value is
+              // unsigned and an app could invent it.
+              if (path === '/xrp/sign-transaction') {
+                const drops = String(preview.payment?.amount ?? '')
+                signingInfo.to = preview.payment?.destination
+                signingInfo.value = /^\d+$/.test(drops) ? bnFormat(BigInt(drops), 6) : undefined
+              } else if (path.startsWith('/eth/')) {
+                signingInfo.to = preview.to
+                signingInfo.value = preview.value
+              }
               // Browser-extension callers send hex ("0x2105"); normalize EVM ids
               // once. Other routes keep their own id (e.g. "cosmoshub-4").
               const rawChainId = preview.chainId || preview.chain_id

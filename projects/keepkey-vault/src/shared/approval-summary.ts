@@ -132,6 +132,14 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
       who: { ...party(to), addresses: [to!, ...(addr(0) ? [addr(0)!] : [])] },
     }
   }
+  if (sel === '0x23b872dd' && data.length === 202 && addr(0) && addr(1) && num(2) !== undefined) {
+    // ERC-20 amount or NFT token ID: same selector, so an unlisted token shows the raw number.
+    return {
+      what: { lines: [msg('Send tokens')] },
+      atStake: stake(amount(num(2)!)),
+      who: { ...party(addr(1), nameOf(req, addr(1)!)), addresses: [addr(1)!, addr(0)!] },
+    }
+  }
   const field = (n: string) => req.calldataDecoded?.fields.find((f) => f.name === n)?.value
   if (field('Action')?.startsWith('Swap ') && field('Input amount') && field('Minimum output')) {
     const recipient = field('Output destination') ?? field('Recipient')
@@ -155,7 +163,8 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
   if (req.certifiedEvmSchema || req.deviceClearSigns || (risk && risk.tier !== 'red')) {
     return {
       what: { lines: [req.calldataDecoded?.method && req.calldataDecoded.source !== 'none' ? `${req.calldataDecoded.dappName}: ${req.calldataDecoded.method}` : msg('Contract call')] },
-      atStake: stake(...lines),
+      // Nothing stated is unknown, never a calm empty row.
+      atStake: lines.length ? stake(...lines) : { ...stake(STAKE_UNKNOWN), unknown: true },
       who: party(to, req.recognizedSpender),
     }
   }
@@ -234,7 +243,7 @@ function solana(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3 
   return {
     what: {
       lines: [...read.map((i) => `${i.programName}: ${i.instructionName}`),
-        ...(unread.length ? [read.length ? msg('Plus {{n}} actions we cannot read', { n: unread.length }) : WHAT_UNKNOWN] : [])],
+        ...(unread.length || !steps.length ? [read.length ? msg('Plus {{n}} actions we cannot read', { n: unread.length }) : WHAT_UNKNOWN] : [])],
       unknown: unread.length > 0 || steps.length === 0,
     },
     atStake: {
@@ -313,9 +322,18 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   else if (req.method === '/eth/sign-typed-data') rows = typedData(req, risk)
   else if (req.method === '/eth/sign-transaction') rows = evmTransaction(req, risk)
   else if (req.method === '/tron/sign-transaction') rows = tron(req, risk)
-  else {
-    rows = cosmos(req) ?? (req.to && req.value && /sign-transaction|sign-transfer/.test(req.method)
-      ? { what: { lines: [msg('Send')] }, atStake: { lines: [`${req.value} ${signingNetworkName(req) ?? ''}`.trim()] }, who: party(req.to) }
+  else if (req.swapOutput && req.value) {
+    const { asset, network, recipient } = req.swapOutput
+    rows = {
+      what: { lines: [msg('Swap')] },
+      atStake: { lines: [req.value, `→ ${asset} (${network})`] },
+      who: { lines: [NOT_IDENTIFIED], addresses: [recipient, ...(req.to ? [req.to] : [])] },
+    }
+  } else {
+    // Previews Desktop builds itself already carry their units.
+    const ownPreview = /sweep\/execute|monero\/send|zcash\/shielded/.test(req.method)
+    rows = cosmos(req) ?? (req.value && (ownPreview || (req.to && /sign-transaction|sign-transfer/.test(req.method)))
+      ? { what: { lines: [msg('Send')] }, atStake: { lines: [ownPreview ? req.value : `${req.value} ${signingNetworkName(req) ?? ''}`.trim()] }, who: party(req.to) }
       : unknownAction(req.to))
   }
 
@@ -324,7 +342,7 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   const gated = req.firmwareCannotSign || req.unverifiedOnDevice || req.needsBlindSigning
     || req.requiresAdvancedMode || req.requiresBlindSigningConsent
   const utxoShown = !!utxo && utxo.sends.length > 0 && utxo.sends.every((s) => !s.unverified)
-  const shown = !gated && !!req.firmwareVersion && (utxoShown || !!risk?.shownOnDevice)
+  const shown = !gated && !req.safeProxyWarnings?.length && !!req.firmwareVersion && (utxoShown || !!risk?.shownOnDevice)
   const row = (r: Partial3['what'], isWho = false): ApprovalRow => ({
     lines: r.lines, addresses: r.addresses ?? [], ...(r.unknown ? { unknown: true } : {}),
     badge: r.unknown ? 'none' : isWho ? r.badge ?? 'none' : shown ? 'device' : 'desktop',
@@ -340,6 +358,7 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   const serious = risk?.reasons.find((r) => !r.danger && (r.level === 'high' || r.level === 'critical') && !SAID_BY_ROWS.test(r.text))
   const expired = !!risk?.reasons.some((r) => /\bEXPIRED\b/.test(r.text))
   const notice: ApprovalLine | null = req.firmwareCannotSign ? msg('This KeepKey firmware cannot sign this.')
+    : req.safeProxyWarnings?.length ? req.safeProxyWarnings[0]
     : serious ? serious.text
       : expired ? msg('This quote has expired.')
       : signingReviewGuide(req).warnings.some((w) => w.text.includes('hidden or direction-changing')) ? msg('Hidden characters change how this message reads.')

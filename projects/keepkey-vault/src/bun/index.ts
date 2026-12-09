@@ -1931,7 +1931,7 @@ function getOrCreateWcManager(): WalletConnectManager {
 			acquireWindowFocus()
 			try {
 				const decision = await requestSigningApprovalDecision(info.id)
-				return decision.approved && (!info.requiresBlindSigningConsent || decision.allowBlindSigning === true)
+				return decision.approved && (!info.requiresBlindSigningConsent || !!info.unverifiedOnDevice || decision.allowBlindSigning === true)
 			} finally {
 				releaseWindowFocus()
 			}
