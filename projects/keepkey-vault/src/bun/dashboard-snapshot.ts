@@ -19,3 +19,10 @@ export function dashboardSnapshot(tiles: DashboardTile[], cachedBalances: (devic
     return { ...tile, ...(name ? { name } : {}), value: { state: 'unavailable' as const } }
   })
 }
+
+export interface DashboardGroup { id: string; name: string; tiles: DashboardEntry[] }
+/** Every dashboard with its tiles, as the app and agents read them. */
+export function dashboardsSnapshot(dashboards: Array<{ id: string; name: string }>, tiles: DashboardTile[], cachedBalances: Parameters<typeof dashboardSnapshot>[1], nameOf?: Parameters<typeof dashboardSnapshot>[2]): DashboardGroup[] {
+  const entries = dashboardSnapshot(tiles, cachedBalances, nameOf)
+  return dashboards.map(d => ({ id: d.id, name: d.name, tiles: entries.filter(t => t.dashboardId === d.id) }))
+}

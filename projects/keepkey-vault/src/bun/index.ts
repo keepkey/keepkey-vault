@@ -1,5 +1,5 @@
-import { dashboardSnapshot } from './dashboard-snapshot'
-import { parseDashboardTile, parseDashboardImport, exportDashboard } from '../shared/dashboard-tiles'
+import { dashboardsSnapshot } from './dashboard-snapshot'
+import { parseDashboardTile, parseDashboardName, parseDashboardImport, exportDashboard } from '../shared/dashboard-tiles'
 import type { SyncProgress } from '../shared/sync-progress'
 import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
 import { probeNetworkReachability } from './network-probe'
@@ -366,7 +366,7 @@ import { withoutErc7730TypedDescription } from "./evm-presign-report"
 import { attachSafeMessagePreimage } from "./safe-message-preimage"
 import { initNftTables, readNfts, saveScan, addManualNft, removeManualNft, readImage, saveImage, gatewayScan, gatewayImage, parseNftId, nftKey, type NftCard } from "./nfts"
 import { NFT_ERRORS } from "../shared/nfts"
-import { savedDeviceLabel, listDashboardTiles, saveDashboardTile, deleteDashboardTile, initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
+import { listDashboards, createDashboard, renameDashboard, deleteDashboard, savedDeviceLabel, listDashboardTiles, saveDashboardTile, deleteDashboardTile, initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
 import { lookupEvmTx, recordSignedEvmTx, txDetails, walletBook } from "./signed-tx-review"
 import { getCentralAssetAuditHistory, getCentralClearSignStatus, getCentralContractAudit, submitCentralAssetReview, submitCentralContractReview } from './clearsign-central-client'
 import { buildCentralAssetReview, buildCentralContractReview } from './clearsign-central-review'
@@ -8541,7 +8541,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				dbRemoveTokenVisibility(caip)
 				try { rpc.send['token-visibility-changed']({ caip, status: null }) } catch { /* webview not ready */ }
 			},
-			getDashboard: async () => dashboardSnapshot(listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), dashboardNameOf),
+			getDashboard: async () => dashboardsSnapshot(listDashboards(), listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), dashboardNameOf),
 			getDashboardSources: async () => {
 				if (!engine.isPassphraseWallet) syncBitcoinVaultBook()
 				return {
@@ -8554,21 +8554,46 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!parsed.ok) throw new Error(parsed.error)
 				saveDashboardTile(parsed.tile)
 			},
-			exportDashboard: async (params) => exportDashboard(listDashboardTiles(), params?.includePrivate === true),
+			createDashboard: async (params) => {
+				const name = parseDashboardName(params?.name)
+				if (!name) throw new Error('Give the dashboard a name (up to 40 characters)')
+				const id = crypto.randomUUID().slice(0, 8)
+				createDashboard(id, name)
+				return { id }
+			},
+			renameDashboard: async (params) => {
+				const name = parseDashboardName(params?.name)
+				if (!name || typeof params?.id !== 'string') throw new Error('Give the dashboard a name (up to 40 characters)')
+				renameDashboard(params.id, name)
+			},
+			deleteDashboard: async (params) => { if (typeof params?.id !== 'string') throw new Error('id required'); deleteDashboard(params.id) },
+			exportDashboard: async (params) => {
+				const dashboard = listDashboards().find(d => d.id === params?.dashboardId)
+				if (!dashboard) throw new Error('That dashboard no longer exists')
+				return exportDashboard(listDashboardTiles().filter(t => t.dashboardId === dashboard.id), params?.includePrivate === true, dashboard.name)
+			},
+			exportDashboardTile: async (params) => {
+				const tile = listDashboardTiles().find(t => t.id === params?.id)
+				if (!tile) throw new Error('That tile no longer exists')
+				return exportDashboard([tile], true)
+			},
 			importDashboard: async (params) => {
 				if (typeof params?.json !== 'string' || params.json.length > 1_000_000) throw new Error('Paste a dashboard file')
-				const { tiles, skipped } = parseDashboardImport(params.json, () => crypto.randomUUID().slice(0, 8))
+				const { name, tiles, skipped } = parseDashboardImport(params.json, () => crypto.randomUUID().slice(0, 8))
+				if (!tiles.length && !name) return { added: 0, skipped, dashboardId: params.dashboardId }
+				let dashboardId = params.dashboardId
+				if (name) { dashboardId = crypto.randomUUID().slice(0, 8); createDashboard(dashboardId, name) }
+				else if (!listDashboards().some(d => d.id === dashboardId)) throw new Error('That dashboard no longer exists')
 				const devices = new Set(getAllDeviceSnapshots().map(d => d.deviceId))
 				const vaults = new Set(vaultAddressEntries().map(e => e.vault?.id))
-				const existing = listDashboardTiles().length
 				let added = 0
 				for (const tile of tiles) {
 					// A friend's KeepKey or vault does not exist here: say so instead of adding an empty tile.
 					if (tile.config.kind === 'keepkey' && !devices.has(tile.config.deviceId)) { skipped.push('A KeepKey tile was left out: that KeepKey is not saved on this computer'); continue }
 					if (tile.config.kind === 'vault' && !vaults.has(tile.config.vaultId)) { skipped.push('A vault tile was left out: that vault is not saved on this computer'); continue }
-					try { saveDashboardTile({ ...tile, position: existing + added }); added++ } catch (e: any) { skipped.push(e?.message || 'A tile could not be saved') }
+					try { saveDashboardTile({ ...tile, dashboardId, position: added }); added++ } catch (e: any) { skipped.push(e?.message || 'A tile could not be saved') }
 				}
-				return { added, skipped }
+				return { added, skipped, dashboardId }
 			},
 			deleteDashboardTile: async (params) => {
 				if (typeof params?.id !== 'string' || !params.id) throw new Error('id required')

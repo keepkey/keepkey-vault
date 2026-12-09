@@ -1,5 +1,5 @@
 import type { DashboardTile } from './dashboard-tiles'
-import type { DashboardEntry } from '../bun/dashboard-snapshot'
+import type { DashboardGroup } from '../bun/dashboard-snapshot'
 import type { SyncProgress } from './sync-progress'
 import type { NftView } from './nfts'
 import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBuild } from './types'
@@ -279,14 +279,20 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       /** The user's name for a token (shown in place of its symbol); empty removes it. */
       setTokenName: { params: { caip: string; symbol: string }; response: void }
       /** Shared dashboard grid (every wallet sees the same tiles). Each entry carries its last known value. */
-      getDashboard: { params: void; response: DashboardEntry[] }
+      getDashboard: { params: void; response: DashboardGroup[] }
       /** What a tile can point at: saved KeepKeys (label, last total) and saved vaults. */
       getDashboardSources: { params: void; response: { devices: Array<{ deviceId: string; label: string; totalUsd: number | null; updatedAt: number }>; vaults: Array<{ id: string; name: string; address: string; chainId: string }> } }
       saveDashboardTile: { params: DashboardTile; response: void }
       deleteDashboardTile: { params: { id: string }; response: void }
-      /** The dashboard as a shareable file. Accounts, KeepKeys and vaults are left out unless includePrivate. */
-      exportDashboard: { params: { includePrivate: boolean }; response: string }
-      importDashboard: { params: { json: string }; response: { added: number; skipped: string[] } }
+      createDashboard: { params: { name: string }; response: { id: string } }
+      renameDashboard: { params: { id: string; name: string }; response: void }
+      deleteDashboard: { params: { id: string }; response: void }
+      /** One dashboard as a shareable file. Accounts, KeepKeys and vaults are left out unless includePrivate. */
+      exportDashboard: { params: { dashboardId: string; includePrivate: boolean }; response: string }
+      /** One tile as a shareable file (the person asked for exactly this tile). */
+      exportDashboardTile: { params: { id: string }; response: string }
+      /** A file with a dashboard name becomes a new dashboard; a tile file is added to `dashboardId`. */
+      importDashboard: { params: { json: string; dashboardId: string }; response: { added: number; skipped: string[]; dashboardId: string } }
       removeTokenVisibility: { params: { caip: string }; response: void }
       getTokenVisibilityMap: { params: void; response: Record<string, TokenVisibilityStatus> }
 
