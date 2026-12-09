@@ -7,7 +7,7 @@
  * Pattern mirrors BtcAccountManager: EventEmitter, init coalescing, settings persistence.
  */
 import { EventEmitter } from 'events'
-import { getSetting, setSetting } from './db'
+import { getSetting, setSetting, saveEvmOwnerBalance, loadEvmOwnerBalances } from './db'
 import { evmAddressPath } from '../shared/chains'
 import { isAccountIndex } from '../shared/bip32-account'
 import { OwnerBalanceWatermarks, resetOwnerChainBalances } from '../shared/evm-owner-balance'
@@ -194,6 +194,7 @@ export class EvmAddressManager extends EventEmitter {
           [chainId]: balance,
         }
         this.recalculateBalanceUsd(a)
+        if (balance.syncState !== 'degraded' && balance.updatedAt && (!this.canPersist || this.canPersist())) saveEvmOwnerBalance(address, chainId, balance, balance.updatedAt)
         break
       }
     }
@@ -212,6 +213,12 @@ export class EvmAddressManager extends EventEmitter {
     for (const a of this.addresses) {
       this.balanceWatermarks.beginRead(a.address, chainId, readStartedAt)
       a.chainBalances = resetOwnerChainBalances(a.chainBalances, chainId, readStartedAt)
+      // A refresh that then fails must not leave the page with no number: fall back to the stored figure.
+      if (!this.canPersist || this.canPersist()) {
+        for (const { chainId: id, balance } of loadEvmOwnerBalances(a.address)) {
+          if ((chainId === undefined || id === chainId) && !a.chainBalances[id] && balance?.updatedAt) a.chainBalances[id] = { ...balance, syncState: 'stale', confirmedAssetCaips: [] }
+        }
+      }
       this.recalculateBalanceUsd(a)
     }
   }
@@ -320,7 +327,17 @@ export class EvmAddressManager extends EventEmitter {
     // Re-check after await
     if (this.addresses.some(a => a.addressIndex === index)) return
 
-    this.addresses.push({ addressIndex: index, address, balanceUsd: 0, chainBalances: {} })
+    // Last stored figures, marked stale: shown with their own timestamp until a live read confirms them. Passphrase
+    // wallets never read or write this (same gate as the saved indices).
+    const chainBalances: Record<string, EvmAddressChainBalance> = {}
+    if (!this.canPersist || this.canPersist()) {
+      for (const { chainId, balance } of loadEvmOwnerBalances(address)) {
+        if (balance?.updatedAt) chainBalances[chainId] = { ...balance, syncState: 'stale', confirmedAssetCaips: [] }
+      }
+    }
+    const entry: EvmTrackedAddress = { addressIndex: index, address, balanceUsd: 0, chainBalances }
+    this.recalculateBalanceUsd(entry)
+    this.addresses.push(entry)
     // Keep sorted by index
     this.addresses.sort((a, b) => a.addressIndex - b.addressIndex)
   }

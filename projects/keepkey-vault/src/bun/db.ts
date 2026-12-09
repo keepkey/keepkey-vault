@@ -96,6 +96,16 @@ export function initDb() {
       )
     `)
     migratePublicKeyCache(db, 'balances')
+    // One row per EVM owner address and chain: the page shows the last stored figure for every tracked address.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS evm_owner_balances (
+        address    TEXT NOT NULL,
+        chain_id   TEXT NOT NULL,
+        balance_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (address, chain_id)
+      )
+    `)
     // Set when the chain broadcasts or settles a swap after this row was cached;
     // cleared only by a confirmed write (audit v4 H3).
     try { db.exec('ALTER TABLE balances ADD COLUMN tx_after INTEGER') } catch { /* already exists */ }
@@ -1039,6 +1049,17 @@ export function removeCustomChainDb(chainId: number) {
 }
 
 // ── App Settings (key-value) ────────────────────────────────────────
+
+/** Last stored per-address EVM balance. Callers pass only a real observation (never a degraded placeholder). */
+export function saveEvmOwnerBalance(address: string, chainId: string, balance: unknown, updatedAt: number): void {
+  try { db?.query('INSERT INTO evm_owner_balances (address, chain_id, balance_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(address, chain_id) DO UPDATE SET balance_json = excluded.balance_json, updated_at = excluded.updated_at WHERE excluded.updated_at >= updated_at').run(address.toLowerCase(), chainId, JSON.stringify(balance), updatedAt) } catch (e) { console.warn('[db] saveEvmOwnerBalance failed:', e) }
+}
+export function loadEvmOwnerBalances(address: string): Array<{ chainId: string; balance: any }> {
+  try {
+    const rows = db?.query('SELECT chain_id, balance_json FROM evm_owner_balances WHERE address = ?').all(address.toLowerCase()) as Array<{ chain_id: string; balance_json: string }> | undefined
+    return (rows ?? []).flatMap(r => { try { return [{ chainId: r.chain_id, balance: JSON.parse(r.balance_json) }] } catch { return [] } })
+  } catch { return [] }
+}
 
 export function getSetting(key: string): string | null {
   try {
