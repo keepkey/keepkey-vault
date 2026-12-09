@@ -7,7 +7,8 @@
  * Pattern mirrors BtcAccountManager: EventEmitter, init coalescing, settings persistence.
  */
 import { EventEmitter } from 'events'
-import { getSetting, setSetting, saveEvmOwnerBalance, loadEvmOwnerBalances } from './db'
+import { getSetting, setSetting, saveEvmOwnerBalance, loadEvmOwnerBalances, getCustomTokens } from './db'
+import { withLocalTokens, savedCustomCaips } from '../shared/local-tokens'
 import { evmAddressPath } from '../shared/chains'
 import { isAccountIndex } from '../shared/bip32-account'
 import { OwnerBalanceWatermarks, resetOwnerChainBalances } from '../shared/evm-owner-balance'
@@ -189,6 +190,9 @@ export class EvmAddressManager extends EventEmitter {
     for (const a of this.addresses) {
       if (a.address.toLowerCase() === lower) {
         if (!this.balanceWatermarks.accept(address, chainId, balance)) return
+        // Saved custom tokens are local: stamp what the gateway returned, keep what it left out.
+        const saved = savedCustomCaips(getCustomTokens())
+        if (saved.size) balance = { ...balance, tokens: withLocalTokens(a.chainBalances?.[chainId]?.tokens, balance.tokens, saved, balance.updatedAt ?? Date.now()) }
         a.chainBalances = {
           ...(a.chainBalances || {}),
           [chainId]: balance,
