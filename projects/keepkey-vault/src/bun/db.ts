@@ -24,6 +24,7 @@ import type { VerifiedClearSignArtifact } from './clearsign-artifact-import'
 import { configureClearSignArtifactSnapshots } from './clearsign-artifact-resolver'
 import { configureClearSignProviders, ensureClearSignProviderTable, listClearSignProviders } from './clearsign-providers'
 import { oldestBalanceUpdatedAt } from '../shared/balance-cache-policy'
+import { mergeTrustedBalanceSnapshot, normalizeAssetCaip } from '../shared/balance-reconciliation'
 import { isEnsName, type ResolvedEnsContact } from '../shared/ens'
 
 const SCHEMA_VERSION = '10'
@@ -818,6 +819,24 @@ function balanceObservedAt(balance: ChainBalance, confirmed: boolean, readStarte
 // confirmedChainIds: chains where Pioneer returned a real response (even if balance=0).
 // Confirmed entries write unconditionally — a genuine zero overwrites a stale non-zero.
 // Unconfirmed entries (Pioneer failed/timed out for that chunk) keep the existing cached value.
+/** A read that is not a confirmed observation cannot replace a stored chain row, but the gateway reads saved custom
+ *  tokens straight from the chain. Merge just those tokens into the stored row, so a token the user added is not
+ *  forgotten at the next restart. */
+function keepSavedCustomTokens(deviceId: string, incoming: ChainBalance): void {
+  if (!db || !incoming.tokens?.length) return
+  const saved = new Set(getCustomTokens().map(t => normalizeAssetCaip(`${t.networkId}/erc20:${t.contractAddress}`)))
+  const mine = incoming.tokens.map(t => normalizeAssetCaip(t.caip)).filter(caip => saved.has(caip))
+  if (!mine.length) return
+  const row = db.query('SELECT symbol, balance, balance_usd, address, tokens_json, updated_at FROM balances WHERE device_id = ? AND chain_id = ?').get(deviceId, incoming.chainId) as any
+  if (!row) return
+  let tokens: TokenBalance[] = []
+  try { tokens = row.tokens_json ? JSON.parse(row.tokens_json) : [] } catch { return }
+  const existing: ChainBalance = { chainId: incoming.chainId, symbol: row.symbol, balance: row.balance, balanceUsd: row.balance_usd, address: row.address, tokens, updatedAt: row.updated_at }
+  const merged = mergeTrustedBalanceSnapshot(existing, { ...incoming, confirmedAssetCaips: mine }, false)
+  if (!merged || merged === existing) return
+  db.run('UPDATE balances SET tokens_json = ?, balance_usd = ? WHERE device_id = ? AND chain_id = ?', [JSON.stringify(merged.tokens ?? []), merged.balanceUsd, deviceId, incoming.chainId])
+}
+
 export function setCachedBalances(deviceId: string, balances: ChainBalance[], confirmedChainIds?: Set<string>, readStartedAt = Date.now()) {
   try {
     if (!db) return
@@ -854,6 +873,7 @@ export function setCachedBalances(deviceId: string, balances: ChainBalance[], co
           stmtForced.run(...args, observedAt)
         } else {
           stmtGuarded.run(...args)
+          keepSavedCustomTokens(deviceId, b)
         }
       }
     })
