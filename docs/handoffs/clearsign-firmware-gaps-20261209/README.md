@@ -45,3 +45,9 @@ expressive enough that a signed definition is all a new program needs.
   judge: `_judge.js`; output with all 31 EVM cases: `~/keepkey-audit-rigs/clearsign-history-runs/20261209-live-57c35e780/`.
 - Solana decode helper: `/private/tmp/claude-501/s/dec2.ts` (scratch; may be cleared).
 - Paperacid IDL: `~/keepkey-audit-rigs/issuer/batch7/solana/work/src-f812e9f33/projects/acidpump-er/paperacid/public/paperacid-mainnet.idl.json`.
+
+## Aerodrome Universal Router (added 12-09, from the owner's real GOLD swap)
+- Router `0xcAF22ce31298CF2BF1D152862F80216478ad7c67` (Base), selector `0x3593564c` `execute(bytes commands, bytes[] inputs, uint256 deadline)`. Verified source on Sourcify, Velodrome-family UniversalRouter. Official Aerodrome ownership NOT confirmed (web search found no listing; check Aerodrome's own contracts page or deployer `0xd750E4…`).
+- Not covered by batch 7: its Aerodrome leaf is the classic Router `0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43` (`swapExactTokensForTokens`), which Aerodrome's own UI does not use for ETH swaps.
+- A signed definition cannot describe this call: the swap lives inside `bytes commands` + `bytes[] inputs`. Needs a native decoder (F5 family) for the Velodrome layout: WRAP_ETH 0x0b, V2_SWAP_EXACT_IN 0x08 with input (recipient, amountIn, amountOutMin, bytes path, payerIsUser, isUni), path = token(20) | stable flag(1) | token(20). Desktop already reads this shape (partial card, unverified); fixture `__tests__/fixtures/aerodrome-ur-swap.hex` in the Vault repo.
+- Firmware size: the decoder must be address-pinned per router and only ship if it fits; F5 already "does not fit" on RC19.

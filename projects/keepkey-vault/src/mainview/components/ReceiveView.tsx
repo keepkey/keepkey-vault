@@ -1,4 +1,5 @@
 import { useUiTranslation } from "../i18n/ui"
+import { SecurityTips } from "./SecurityTips"
 import { useState, useCallback, useEffect, useRef } from "react"
 import { MAX_NEW_BTC_ADDRESSES } from "../lib/btc-receive"
 import { describeVerifyAddressError } from "../lib/verify-address-error"
@@ -551,6 +552,8 @@ export function ReceiveView({
 					</Box>}
 				</Flex>
 			</Flex>
+
+			<SecurityTips kind="receive" />
 
 			{pathDialogOpen && (
 				<PathEditDialog

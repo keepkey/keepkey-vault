@@ -16,6 +16,7 @@ import { AddressBookPicker } from "./AddressBookPicker"
 import { isTransparentZcashRecipient } from "../lib/zcash-send-recipients"
 import { AddressIdenticon } from "./AddressIdenticon"
 import { SaveRecipientDialog } from "./SaveRecipientDialog"
+import { SecurityTips } from "./SecurityTips"
 import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, watch } from "../../shared/docs-links"
 import { caipToNetworkId, isTokenCaip } from "../../shared/chains"
@@ -686,6 +687,7 @@ export function SendForm({ chain, address, balance, balanceLoading = false, toke
 				<DocsLink href={DOCS_LINKS.send} />
 				<DocsLink href={watch('course-05-send')} label={uiText("Watch video")} />
 			</Flex>
+			<SecurityTips kind="send" />
 			{/* Token badge — shown when sending a token */}
 			{isTokenSend && (
 				<Flex align="center" justify="space-between" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" px="3" py="2" borderRadius="999px">
