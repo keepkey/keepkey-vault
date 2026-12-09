@@ -32,7 +32,7 @@ describe('dashboard tiles', () => {
 
 import { exportDashboard, parseDashboardImport } from '../src/shared/dashboard-tiles'
 describe('sharing a dashboard', () => {
-  const tile = (id: string, config: any) => ({ id, position: 0, w: 1, h: 1, label: 'L', notes: 'n', links: [{ title: 'T', url: 'https://jup.ag', kind: 'trade' as const }], config })
+  const tile = (id: string, config: any) => ({ id, dashboardId: 'main', position: 0, w: 1, h: 1, label: 'L', notes: 'n', links: [{ title: 'T', url: 'https://jup.ag', kind: 'trade' as const }], config })
   const tiles = [tile('a', { kind: 'token', caip: 'c' }), tile('b', { kind: 'address', networkId: 'eip155:1', address: '0xabc' }), tile('c', { kind: 'keepkey', deviceId: 'SERIAL' })]
   test('a share leaves out accounts and devices unless asked, and carries no ids', () => {
     const shared = JSON.parse(exportDashboard(tiles as any, false))
@@ -48,6 +48,12 @@ describe('sharing a dashboard', () => {
     ] })
     const r = parseDashboardImport(text, () => `n${n++}`)
     expect(r.tiles.map(x => x.id)).toEqual(['n0']); expect(r.skipped).toHaveLength(2)
+  })
+  test('a whole-dashboard file names its dashboard, a tile file does not', () => {
+    expect(JSON.parse(exportDashboard(tiles as any, false, 'Trading')).dashboard).toBe('Trading')
+    expect(JSON.parse(exportDashboard([tiles[0]] as any, true)).dashboard).toBeUndefined()
+    expect(parseDashboardImport(exportDashboard(tiles as any, false, 'Trading'), () => 'n').name).toBe('Trading')
+    expect(parseDashboardImport(exportDashboard(tiles as any, false, 'x'.repeat(41)), () => 'n').name).toBeUndefined()
   })
   test('anything else is refused whole', () => {
     for (const bad of ['', 'nope', '{"format":"other","version":1,"tiles":[]}', '{"format":"keepkey-dashboard","version":2,"tiles":[]}']) expect(parseDashboardImport(bad, () => 'x').tiles).toEqual([])

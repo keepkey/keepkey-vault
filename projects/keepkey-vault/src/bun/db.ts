@@ -4,7 +4,7 @@
  * All functions are defensive — if the DB is null or throws, they return
  * null / no-op and log a warning. The app never crashes from cache failure.
  */
-import { parseDashboardTile, MAX_TILES, type DashboardTile } from '../shared/dashboard-tiles'
+import { parseDashboardTile, DEFAULT_DASHBOARD, MAX_DASHBOARDS, MAX_TILES, type DashboardTile } from '../shared/dashboard-tiles'
 import { Database } from 'bun:sqlite'
 import { migratePublicKeyCache } from './public-key-cache-migration'
 import { DEFAULT_PIONEER_API_BASE, resolvePioneerApiBase } from '../shared/pioneer-server'
@@ -223,6 +223,13 @@ export function initDb() {
         updated_at INTEGER NOT NULL
       )
     `)
+
+    // Several dashboards (tabs). Existing tiles belong to the default one.
+    db.exec(`CREATE TABLE IF NOT EXISTS dashboards (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL, updated_at INTEGER NOT NULL)`)
+    if (!(db.query('PRAGMA table_info(dashboard_tiles)').all() as Array<{ name: string }>).some(c => c.name === 'dashboard_id')) {
+      db.exec(`ALTER TABLE dashboard_tiles ADD COLUMN dashboard_id TEXT NOT NULL DEFAULT '${DEFAULT_DASHBOARD}'`)
+    }
+    db.run('INSERT OR IGNORE INTO dashboards (id, name, position, updated_at) VALUES (?, ?, 0, ?)', [DEFAULT_DASHBOARD, 'Main', Date.now()])
 
     db.exec(`
       CREATE TABLE IF NOT EXISTS api_log (
@@ -1199,13 +1206,37 @@ export function getAllTokenNames(): Map<string, string> {
 }
 
 // ── Dashboard tiles (shared across wallets) ─────────────────────────
+export function listDashboards(): Array<{ id: string; name: string; position: number }> {
+  try { return db ? db.query('SELECT id, name, position FROM dashboards ORDER BY position, id').all() as any[] : [] } catch { return [] }
+}
+
+export function createDashboard(id: string, name: string): void {
+  if (!db) throw new Error('Database not ready')
+  const all = listDashboards()
+  if (all.length >= MAX_DASHBOARDS) throw new Error(`At most ${MAX_DASHBOARDS} dashboards`)
+  db.run('INSERT INTO dashboards (id, name, position, updated_at) VALUES (?, ?, ?, ?)', [id, name, all.length, Date.now()])
+}
+
+export function renameDashboard(id: string, name: string): void {
+  if (!db) throw new Error('Database not ready')
+  db.run('UPDATE dashboards SET name = ?, updated_at = ? WHERE id = ?', [name, Date.now(), id])
+}
+
+/** Removes a dashboard and its tiles. The last dashboard cannot be removed. */
+export function deleteDashboard(id: string): void {
+  if (!db) throw new Error('Database not ready')
+  if (listDashboards().length <= 1) throw new Error('Keep at least one dashboard')
+  db.run('DELETE FROM dashboard_tiles WHERE dashboard_id = ?', [id])
+  db.run('DELETE FROM dashboards WHERE id = ?', [id])
+}
+
 export function listDashboardTiles(): DashboardTile[] {
   try {
     if (!db) return []
     const tiles: DashboardTile[] = []
     for (const r of db.query('SELECT * FROM dashboard_tiles ORDER BY position, id').all() as any[]) {
       // Rows are re-validated on the way out: a damaged row is skipped, never shown or sent to an agent.
-      const parsed = parseDashboardTile({ id: r.id, position: r.position, w: r.w, h: r.h, label: r.label, notes: r.notes, links: JSON.parse(r.links), config: JSON.parse(r.config) })
+      const parsed = parseDashboardTile({ id: r.id, dashboardId: r.dashboard_id, position: r.position, w: r.w, h: r.h, label: r.label, notes: r.notes, links: JSON.parse(r.links), config: JSON.parse(r.config) })
       if (parsed.ok) tiles.push(parsed.tile)
     }
     return tiles
@@ -1218,10 +1249,11 @@ export function listDashboardTiles(): DashboardTile[] {
 /** Creates or replaces one tile; the caller has already validated it with parseDashboardTile. */
 export function saveDashboardTile(tile: DashboardTile): void {
   if (!db) throw new Error('Database not ready')
+  if (!db.query('SELECT 1 FROM dashboards WHERE id = ?').get(tile.dashboardId)) throw new Error('That dashboard no longer exists')
   const exists = db.query('SELECT 1 FROM dashboard_tiles WHERE id = ?').get(tile.id)
-  if (!exists && (db.query('SELECT COUNT(*) AS n FROM dashboard_tiles').get() as { n: number }).n >= MAX_TILES) throw new Error(`At most ${MAX_TILES} tiles`)
-  db.run('INSERT OR REPLACE INTO dashboard_tiles (id, position, w, h, label, notes, links, config, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [tile.id, tile.position, tile.w, tile.h, tile.label, tile.notes, JSON.stringify(tile.links), JSON.stringify(tile.config), Date.now()])
+  if (!exists && (db.query('SELECT COUNT(*) AS n FROM dashboard_tiles WHERE dashboard_id = ?').get(tile.dashboardId) as { n: number }).n >= MAX_TILES) throw new Error(`At most ${MAX_TILES} tiles per dashboard`)
+  db.run('INSERT OR REPLACE INTO dashboard_tiles (id, dashboard_id, position, w, h, label, notes, links, config, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [tile.id, tile.dashboardId, tile.position, tile.w, tile.h, tile.label, tile.notes, JSON.stringify(tile.links), JSON.stringify(tile.config), Date.now()])
 }
 
 export function deleteDashboardTile(id: string): void {

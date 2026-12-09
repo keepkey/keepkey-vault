@@ -9,6 +9,8 @@ export type TileConfig =
   | { kind: 'vault'; vaultId: string }
 export interface DashboardTile {
   id: string
+  /** Which dashboard the tile is on. */
+  dashboardId: string
   /** Order in the grid, lowest first. */
   position: number
   /** Size in grid cells. */
@@ -21,7 +23,7 @@ export interface DashboardTile {
   config: TileConfig
 }
 
-export const MAX_TILES = 100, MAX_LINKS = 20, MAX_SIZE = 4, MAX_LABEL = 60, MAX_NOTES = 2000, MAX_REF = 200
+export const DEFAULT_DASHBOARD = 'main', MAX_DASHBOARDS = 20, MAX_NAME = 40, MAX_TILES = 100, MAX_LINKS = 20, MAX_SIZE = 4, MAX_LABEL = 60, MAX_NOTES = 2000, MAX_REF = 200
 
 const str = (v: unknown, max: number) => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f]/.test(v)
 const int = (v: unknown, min: number, max: number) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max
@@ -35,10 +37,17 @@ export function safeUrl(value: unknown): string | null {
   } catch { return null }
 }
 
+const idOk = (v: unknown): v is string => str(v, 64) && /^[A-Za-z0-9_-]+$/.test(v as string)
+export function parseDashboardName(v: unknown): string | null {
+  return typeof v === 'string' && v.trim().length > 0 && v.trim().length <= MAX_NAME && !/[\u0000-\u001f]/.test(v) ? v.trim() : null
+}
+
 export function parseDashboardTile(input: any): { ok: true; tile: DashboardTile } | { ok: false; error: string } {
   const fail = (error: string) => ({ ok: false as const, error })
   if (!input || typeof input !== 'object') return fail('tile must be an object')
-  if (!str(input.id, 64) || !/^[A-Za-z0-9_-]+$/.test(input.id)) return fail('id must be 1-64 letters, digits, - or _')
+  if (!idOk(input.id)) return fail('id must be 1-64 letters, digits, - or _')
+  const dashboardId = input.dashboardId ?? DEFAULT_DASHBOARD
+  if (!idOk(dashboardId)) return fail('dashboardId must be 1-64 letters, digits, - or _')
   if (!int(input.position, 0, 100000)) return fail('position must be a whole number')
   if (!int(input.w, 1, MAX_SIZE) || !int(input.h, 1, MAX_SIZE)) return fail(`w and h must be 1-${MAX_SIZE}`)
   const label = input.label ?? '', notes = input.notes ?? ''
@@ -61,7 +70,7 @@ export function parseDashboardTile(input: any): { ok: true; tile: DashboardTile 
   else if (c?.kind === 'keepkey' && str(c.deviceId, MAX_REF)) config = { kind: 'keepkey', deviceId: c.deviceId }
   else if (c?.kind === 'vault' && str(c.vaultId, MAX_REF)) config = { kind: 'vault', vaultId: c.vaultId }
   else return fail('config must be token (caip), address (networkId, address), keepkey (deviceId) or vault (vaultId)')
-  return { ok: true, tile: { id: input.id, position: input.position, w: input.w, h: input.h, label, notes, links, config } }
+  return { ok: true, tile: { id: input.id, dashboardId, position: input.position, w: input.w, h: input.h, label, notes, links, config } }
 }
 
 // ── Sharing ─────────────────────────────────────────────────────────
@@ -69,15 +78,16 @@ export const DASHBOARD_FORMAT = 'keepkey-dashboard'
 /** Token tiles carry nothing private. Address, KeepKey and vault tiles name the sender's own accounts and devices. */
 export const isPrivateTile = (tile: DashboardTile) => tile.config.kind !== 'token'
 
-export function exportDashboard(tiles: DashboardTile[], includePrivate: boolean): string {
+/** `name` marks a whole-dashboard file: importing it creates a dashboard of that name. A tile file has no name. */
+export function exportDashboard(tiles: DashboardTile[], includePrivate: boolean, name?: string): string {
   const shared = tiles.filter(tile => includePrivate || !isPrivateTile(tile))
     .map(({ position, w, h, label, notes, links, config }) => ({ position, w, h, label, notes, links, config }))
-  return JSON.stringify({ format: DASHBOARD_FORMAT, version: 1, tiles: shared }, null, 2)
+  return JSON.stringify({ format: DASHBOARD_FORMAT, version: 1, ...(name ? { dashboard: name } : {}), tiles: shared }, null, 2)
 }
 
 /** Reads a shared dashboard. Everything is re-validated as if typed by hand; a bad tile is skipped, never trusted.
  *  Ids are always new, so an import can never overwrite a tile the user already has. */
-export function parseDashboardImport(text: string, newId: () => string): { tiles: DashboardTile[]; skipped: string[] } {
+export function parseDashboardImport(text: string, newId: () => string): { name?: string; tiles: DashboardTile[]; skipped: string[] } {
   let data: any
   try { data = JSON.parse(text) } catch { return { tiles: [], skipped: ['Not a dashboard file'] } }
   if (data?.format !== DASHBOARD_FORMAT || data?.version !== 1 || !Array.isArray(data.tiles)) return { tiles: [], skipped: ['Not a KeepKey dashboard file'] }
@@ -87,5 +97,6 @@ export function parseDashboardImport(text: string, newId: () => string): { tiles
     if (parsed.ok) tiles.push(parsed.tile)
     else skipped.push(`Tile ${i + 1}: ${parsed.error}`)
   })
-  return { tiles, skipped }
+  const name = data.dashboard === undefined ? undefined : parseDashboardName(data.dashboard) ?? undefined
+  return { ...(name ? { name } : {}), tiles, skipped }
 }
