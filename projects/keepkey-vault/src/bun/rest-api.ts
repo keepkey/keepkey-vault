@@ -60,7 +60,7 @@ import { handleSwapRoute } from './rest-swap'
 import { handleSweepRoute } from './rest-sweep'
 import { isOfflineNetworkRoute } from './offline-policy'
 import { handleLedgerRoute } from './rest-ledger'
-import { listDashboardTiles, getSetting, findApiLogs, getApiLogById, getRecentActivityFromLog, getSwapHistory, getSwapHistoryByTxid, getSwapHistoryStats, getCachedBalances, getCachedPubkeys, getAllTokenVisibility, getTokensByVisibility, setTokenVisibility, removeTokenVisibility, insertClearSignEvent, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getLegacyClearSignRows, getClearSignAuditJobs, getClearSignAuditJob, getClearSignAuditEvidence, enqueueClearSignAuditDemand, saveClearSignPromotionBundle, addClearSignPromotionReview, getClearSignPromotion, revokeClearSignPromotion, saveVerifiedClearSignArtifact, getVerifiedClearSignArtifacts, revokeVerifiedClearSignArtifact } from './db'
+import { savedDeviceLabel, listDashboardTiles, getSetting, findApiLogs, getApiLogById, getRecentActivityFromLog, getSwapHistory, getSwapHistoryByTxid, getSwapHistoryStats, getCachedBalances, getCachedPubkeys, getAllTokenVisibility, getTokensByVisibility, setTokenVisibility, removeTokenVisibility, insertClearSignEvent, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getLegacyClearSignRows, getClearSignAuditJobs, getClearSignAuditJob, getClearSignAuditEvidence, enqueueClearSignAuditDemand, saveClearSignPromotionBundle, addClearSignPromotionReview, getClearSignPromotion, revokeClearSignPromotion, saveVerifiedClearSignArtifact, getVerifiedClearSignArtifacts, revokeVerifiedClearSignArtifact } from './db'
 import { dashboardSnapshot } from './dashboard-snapshot'
 import { detectSpamToken, categorizeTokens } from '../shared/spamFilter'
 import { rebuildActivityHistory, type ActivityHistoryRebuildOptions } from './activity-history'
@@ -5077,7 +5077,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // PRIVACY: a passphrase session never reads the standard wallet's cached totals.
         if (path === '/api/v1/dashboard' && method === 'GET') {
           auth.requireAuth(req)
-          return json({ tiles: dashboardSnapshot(listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId)) })
+          return json({ tiles: dashboardSnapshot(listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), tile => tile.config.kind === 'keepkey' && !engine.isPassphraseWallet ? savedDeviceLabel(tile.config.deviceId) : undefined) })
         }
 
         if (path === '/api/v1/swaps' && method === 'GET') {

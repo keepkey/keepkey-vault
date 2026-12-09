@@ -1234,6 +1234,11 @@ export function deleteDashboardTile(id: string): void {
   db.run('DELETE FROM dashboard_tiles WHERE id = ?', [id])
 }
 
+/** The saved label of a KeepKey, for naming its dashboard tile. */
+export function savedDeviceLabel(deviceId: string): string | undefined {
+  try { return getAllDeviceSnapshots().find(d => d.deviceId === deviceId)?.label || undefined } catch { return undefined }
+}
+
 /** Empty symbol removes the user's name. */
 export function setTokenName(caip: string, symbol: string) {
   try {

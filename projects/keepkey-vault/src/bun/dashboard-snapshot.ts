@@ -5,15 +5,17 @@ export type TileValue =
   | { state: 'cached'; usd: number; asOf: number }
   /** Nothing is known for this tile yet. Never a made-up number. */
   | { state: 'unavailable' }
-export type DashboardEntry = DashboardTile & { value: TileValue }
+/** `name` is the tile's own name (the KeepKey's or vault's label); `label` stays the user's header. */
+export type DashboardEntry = DashboardTile & { value: TileValue; name?: string }
 
 /** What the dashboard shows, and what agents read over REST. A KeepKey's total comes from its last known balances. */
-export function dashboardSnapshot(tiles: DashboardTile[], cachedBalances: (deviceId: string) => { balances: ChainBalance[]; updatedAt: number } | null): DashboardEntry[] {
+export function dashboardSnapshot(tiles: DashboardTile[], cachedBalances: (deviceId: string) => { balances: ChainBalance[]; updatedAt: number } | null, nameOf: (tile: DashboardTile) => string | undefined = () => undefined): DashboardEntry[] {
   return tiles.map(tile => {
+    const name = nameOf(tile)
     if (tile.config.kind === 'keepkey') {
       const cached = cachedBalances(tile.config.deviceId)
-      if (cached) return { ...tile, value: { state: 'cached' as const, usd: cached.balances.reduce((sum, row) => sum + (Number.isFinite(row.balanceUsd) ? row.balanceUsd : 0), 0), asOf: cached.updatedAt } }
+      if (cached) return { ...tile, ...(name ? { name } : {}), value: { state: 'cached' as const, usd: cached.balances.reduce((sum, row) => sum + (Number.isFinite(row.balanceUsd) ? row.balanceUsd : 0), 0), asOf: cached.updatedAt } }
     }
-    return { ...tile, value: { state: 'unavailable' as const } }
+    return { ...tile, ...(name ? { name } : {}), value: { state: 'unavailable' as const } }
   })
 }

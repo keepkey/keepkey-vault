@@ -43,6 +43,7 @@ import { OobSetupWizard } from "./components/OobSetupWizard"
 import { TopNav, SplashNav } from "./components/TopNav"
 import { WindowResizeHandles } from "./components/WindowResizeHandles"
 import type { NavTab } from "./components/TopNav"
+import { SharedDashboard } from "./components/SharedDashboard"
 import { Dashboard } from "./components/Dashboard"
 import { CommandPalette } from "./components/CommandPalette"
 import { useLatestBalances } from "./lib/commandBus"
@@ -877,16 +878,8 @@ function App() {
 
 	// ── Tab change handler ──────────────────────────────────────────
 	const handleTabChange = useCallback(async (tab: NavTab) => {
-		if (tab === "shapeshift") {
-			if (!restApiEnabled) {
-				setPendingAppUrl("https://app.shapeshift.com")
-				return
-			}
-			await launchApp("https://app.shapeshift.com")
-			return
-		}
 		setActiveTab(tab)
-	}, [restApiEnabled, launchApp])
+	}, [])
 
 	// ── Open app from AppStore ───────────────────────────────────────
 	const handleOpenApp = useCallback(async (url: string) => {
@@ -1372,6 +1365,7 @@ function App() {
 					</Flex>
 					{activeTab === "explore" && <AppStore onOpenApp={handleOpenApp} onOpenKeepKey={handleOpenKeepKey} />}
 					{activeTab === "addresses" && <AddressBookView />}
+					{activeTab === "dashboard" && <SharedDashboard />}
 					{activeTab === "multisig" && multisigEnabled && !splashBitcoinOnly && <SafeMultisigView key={`${deviceState.deviceId}:${deviceState.isHiddenWallet}`} />}
 				</Flex>
 			</Flex>

@@ -1,3 +1,5 @@
+import { dashboardSnapshot } from './dashboard-snapshot'
+import { parseDashboardTile } from '../shared/dashboard-tiles'
 import type { SyncProgress } from '../shared/sync-progress'
 import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
 import { probeNetworkReachability } from './network-probe'
@@ -364,7 +366,7 @@ import { withoutErc7730TypedDescription } from "./evm-presign-report"
 import { attachSafeMessagePreimage } from "./safe-message-preimage"
 import { initNftTables, readNfts, saveScan, addManualNft, removeManualNft, readImage, saveImage, gatewayScan, gatewayImage, parseNftId, nftKey, type NftCard } from "./nfts"
 import { NFT_ERRORS } from "../shared/nfts"
-import { initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
+import { savedDeviceLabel, listDashboardTiles, saveDashboardTile, deleteDashboardTile, initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
 import { lookupEvmTx, recordSignedEvmTx, txDetails, walletBook } from "./signed-tx-review"
 import { getCentralAssetAuditHistory, getCentralClearSignStatus, getCentralContractAudit, submitCentralAssetReview, submitCentralContractReview } from './clearsign-central-client'
 import { buildCentralAssetReview, buildCentralContractReview } from './clearsign-central-review'
@@ -4935,6 +4937,13 @@ function nftView(chainId?: string): { items: NftCard[]; scannedAt: number | null
 	return { items: stored.items.map(card => ({ ...card, name: names.get(nftKey(card.networkId, card.id)) ?? card.name })), scannedAt: stored.scannedAt, owner: ctx.owner }
 }
 
+/** A KeepKey or vault tile is named after the saved device label or vault name. */
+function dashboardNameOf(tile: { config: { kind: string; deviceId?: string; vaultId?: string } }): string | undefined {
+	if (tile.config.kind === 'keepkey' && !engine.isPassphraseWallet) return savedDeviceLabel(tile.config.deviceId!)
+	if (tile.config.kind === 'vault') return vaultAddressEntries().find(e => e.vault?.id === tile.config.vaultId)?.vault?.name
+	return undefined
+}
+
 const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 	maxRequestTime: 1_800_000, // 30 minutes — generous for device-interactive ops, but not infinite
 	handlers: {
@@ -8531,6 +8540,23 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!caip) throw new Error('caip required')
 				dbRemoveTokenVisibility(caip)
 				try { rpc.send['token-visibility-changed']({ caip, status: null }) } catch { /* webview not ready */ }
+			},
+			getDashboard: async () => dashboardSnapshot(listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), dashboardNameOf),
+			getDashboardSources: async () => {
+				if (!engine.isPassphraseWallet) syncBitcoinVaultBook()
+				return {
+					devices: engine.isPassphraseWallet ? [] : getAllDeviceSnapshots().map(d => ({ deviceId: d.deviceId, label: d.label, totalUsd: d.totalUsd, updatedAt: d.updatedAt })),
+					vaults: vaultAddressEntries().map(e => e.vault).filter((v): v is NonNullable<typeof v> => !!v).map(v => ({ id: v.id, name: v.name, address: v.address, chainId: v.chainId })),
+				}
+			},
+			saveDashboardTile: async (params) => {
+				const parsed = parseDashboardTile(params)
+				if (!parsed.ok) throw new Error(parsed.error)
+				saveDashboardTile(parsed.tile)
+			},
+			deleteDashboardTile: async (params) => {
+				if (typeof params?.id !== 'string' || !params.id) throw new Error('id required')
+				deleteDashboardTile(params.id)
 			},
 			setTokenName: async (params) => {
 				const caip = params.caip?.trim()

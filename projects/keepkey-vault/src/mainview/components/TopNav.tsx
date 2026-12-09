@@ -8,13 +8,12 @@ import { IS_WINDOWS, IS_MAC } from "../lib/platform"
 import { useWindowDrag } from "../hooks/useWindowDrag"
 import { rpcRequest } from "../lib/rpc"
 import kkIcon from "../assets/icon.png"
-import shapeshiftIcon from "../assets/apps/shapeshift.png"
 import { NAV_HEIGHT } from "../layout"
 import { WalletSelector } from "./WalletSelector"
 import { EmulatorBadge } from "./EmulatorIdentity"
 import { useBtcMultisigEnabled } from "../hooks/useBtcMultisigEnabled"
 
-export type NavTab = "vault" | "shapeshift" | "explore" | "addresses" | "multisig"
+export type NavTab = "vault" | "dashboard" | "explore" | "addresses" | "multisig"
 
 interface TopNavProps {
 	label?: string
@@ -234,9 +233,9 @@ export function TopNav({
 			),
 		},
 		{
-			id: "shapeshift",
-			label: t("shapeshift"),
-			icon: <Image src={shapeshiftIcon} alt={uiText("ShapeShift")} w="14px" h="14px" borderRadius="3px" />,
+			id: "dashboard",
+			label: "Dashboard",
+			icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>,
 		},
 		{
 			id: "multisig",
@@ -420,7 +419,7 @@ export function TopNav({
 				css={{ scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}
 				className="electrobun-webkit-app-region-no-drag"
 			>
-				{TAB_DEFS.filter((tab) => (!vaultView || tab.id === 'vault') && !(isBitcoinOnly && tab.id === "shapeshift") && !(tab.id === "multisig" && (isBitcoinOnly || watchOnly || !multisigEnabled))).map((tab) => {
+				{TAB_DEFS.filter((tab) => (!vaultView || tab.id === 'vault') && !(tab.id === "multisig" && (isBitcoinOnly || watchOnly || !multisigEnabled))).map((tab) => {
 					const isActive = activeTab === tab.id
 					const tabLabel = vaultView ? uiText("Vault") : tab.label
 					return (

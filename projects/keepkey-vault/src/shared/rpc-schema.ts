@@ -1,3 +1,5 @@
+import type { DashboardTile } from './dashboard-tiles'
+import type { DashboardEntry } from '../bun/dashboard-snapshot'
 import type { SyncProgress } from './sync-progress'
 import type { NftView } from './nfts'
 import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBuild } from './types'
@@ -276,6 +278,12 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       setTokenVisibility: { params: { caip: string; status: TokenVisibilityStatus }; response: void }
       /** The user's name for a token (shown in place of its symbol); empty removes it. */
       setTokenName: { params: { caip: string; symbol: string }; response: void }
+      /** Shared dashboard grid (every wallet sees the same tiles). Each entry carries its last known value. */
+      getDashboard: { params: void; response: DashboardEntry[] }
+      /** What a tile can point at: saved KeepKeys (label, last total) and saved vaults. */
+      getDashboardSources: { params: void; response: { devices: Array<{ deviceId: string; label: string; totalUsd: number | null; updatedAt: number }>; vaults: Array<{ id: string; name: string; address: string; chainId: string }> } }
+      saveDashboardTile: { params: DashboardTile; response: void }
+      deleteDashboardTile: { params: { id: string }; response: void }
       removeTokenVisibility: { params: { caip: string }; response: void }
       getTokenVisibilityMap: { params: void; response: Record<string, TokenVisibilityStatus> }
 
