@@ -87,7 +87,7 @@ describe('SafeMessage original from the Transaction Service', () => {
     const { risk } = await card(siweOdos, served(siweOdos), '7.14.2')
     expect(risk.tier).toBe('yellow')
     expect(text(risk)).toContain('cannot show this Safe Message on the device yet')
-    expect(text(risk)).not.toContain('You would be signing blind')
+    expect(text(risk)).not.toContain('Nobody can check it for you')
   })
 
   test('first signer: no copy on the service yet, red, and the card says why', async () => {

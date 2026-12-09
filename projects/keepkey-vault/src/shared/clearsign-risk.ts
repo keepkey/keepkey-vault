@@ -39,13 +39,18 @@ import { lookalikeOf } from './address-lookalike'
 import { decodeMultiSend, deviceWarnsSafeDelegatecall, eip55, safeContract } from './safe-tx'
 
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical'
-export interface RiskReason { level: RiskLevel; text: string }
+/** The cases that get the red strip on the approval card (owner, 2026-12-08). */
+export type DangerKind = 'unlimited' | 'approveAll' | 'safeChange' | 'delegatecall' | 'lookalike' | 'vault'
+export interface RiskReason { level: RiskLevel; text: string; danger?: DangerKind }
+type AddRisk = (level: RiskLevel, text: string, danger?: DangerKind) => void
 /** The one verdict the user sees (owner rule 2026-10-16): green = the KeepKey
  *  shows it (natively or from a certified description), yellow = this computer
  *  knows it but this KeepKey firmware cannot show it yet, red = unknown, or
  *  anything a normal app does not do. `level` stays the per-reason scale. */
 export type SigningTier = 'green' | 'yellow' | 'red'
-export interface RiskAssessment { level: RiskLevel; tier: SigningTier; headline: string; reasons: RiskReason[] }
+export interface RiskAssessment { level: RiskLevel; tier: SigningTier; headline: string; reasons: RiskReason[]
+  /** The device itself shows what this does (recognition 'shows'). */
+  shownOnDevice: boolean }
 
 const ORDER: RiskLevel[] = ['low', 'medium', 'high', 'critical']
 const TIER_HEADLINE: Record<SigningTier, string> = {
@@ -72,7 +77,7 @@ const firmwareName = (req: SigningRequestInfo) => req.firmwareVersion ? `KeepKey
 
 export const shortAddr = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a)
 
-function units(raw: string, decimals: number): string {
+export function units(raw: string, decimals: number): string {
   const v = BigInt(raw)
   const base = 10n ** BigInt(decimals)
   const frac = (v % base).toString().padStart(decimals, '0').replace(/0+$/, '')
@@ -271,7 +276,8 @@ function describeKnown(ix: SolanaTxDecodedInstruction, tokenAccounts: TokenAccou
     const dec = arg(ix, 'decimals')
     const howMuch = BigInt(raw) === U64_MAX ? 'ALL of' : dec ? `up to ${units(raw, Number(dec))} of` : 'some of'
     const who = acct(ix, 'delegate')
-    return { level: 'critical', text: `Lets ${who ? shortAddr(who) : 'another account'} spend ${howMuch} your tokens, now and later, without asking you again.` }
+    return { level: 'critical', text: `Lets ${who ? shortAddr(who) : 'another account'} spend ${howMuch} your tokens, now and later, without asking you again.`,
+      ...(BigInt(raw) === U64_MAX ? { danger: 'unlimited' as const } : {}) }
   }
   return null
 }
@@ -279,7 +285,7 @@ function describeKnown(ix: SolanaTxDecodedInstruction, tokenAccounts: TokenAccou
 /** A Jupiter v6 swap, from the amounts in its own instruction data
  *  (bun/solana-jupiter.ts). The device shows it as raw data, so this is the
  *  only place the amounts are read back to the user. */
-function jupiterSwap(ix: SolanaTxDecodedInstruction, d: SolanaTxDecodedInfo, req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void) {
+function jupiterSwap(ix: SolanaTxDecodedInstruction, d: SolanaTxDecodedInfo, req: SigningRequestInfo, add: AddRisk) {
   const a = (n: string) => { const v = arg(ix, n); return v === undefined ? undefined : BigInt(v) }
   const slip = a('slippageBps'), fee = a('platformFeeBps')
   const quotedOut = a('quotedOutAmount'), quotedIn = a('quotedInAmount')
@@ -329,7 +335,7 @@ function jupiterSwap(ix: SolanaTxDecodedInstruction, d: SolanaTxDecodedInfo, req
 
 // The reviewed token identities the certified entries use (Base USDC etc.),
 // plus the risk bar's own Ethereum stablecoins and its Arbitrum USDT wording.
-const EVM_TOKENS: Record<string, { symbol: string; decimals: number }> = {
+export const EVM_TOKENS: Record<string, { symbol: string; decimals: number }> = {
   ...REVIEWED_EVM_TOKENS,
   '1:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': { symbol: 'USDC', decimals: 6 },
   '1:0xdac17f958d2ee523a2206206994597c13d831ec7': { symbol: 'USDT', decimals: 6 },
@@ -341,7 +347,7 @@ const ALL_THRESHOLD = (1n << 160n) - 1n // uint160 max: Permit2's "unlimited"
 
 /** uint96 max: the largest "infinite" approval a real token uses (UNI, COMP).
  * At or above it an amount is not a bound, whatever the request calls it. */
-const BOUND_LIMIT = (1n << 96n) - 1n
+export const BOUND_LIMIT = (1n << 96n) - 1n
 
 /**
  * How loud a spend permission is. Danger is kept for what a normal dapp flow
@@ -378,25 +384,48 @@ type Recognition = 'shows' | 'unchecked' | 'known' | 'used' | 'unknown'
 
 /** An approval inside an embedded call, scored as the same approve sent on its
  *  own: spender, token and amount. The worst reason drives the verdict. */
-function innerApprovalRisk(req: SigningRequestInfo, approvals: NonNullable<SigningRequestInfo['innerApprovals']>, add: (l: RiskLevel, t: string) => void) {
+function innerApprovalRisk(req: SigningRequestInfo, approvals: NonNullable<SigningRequestInfo['innerApprovals']>, add: AddRisk) {
   for (const a of approvals) {
     evmTx({
       id: req.id, method: '/eth/sign-transaction', appName: req.appName, firmwareVersion: req.firmwareVersion,
       chainId: a.chainId, from: a.from, to: a.token, data: a.data, value: a.value,
       recognizedSpender: a.recognizedSpender, deviceClearSigns: a.deviceClearSigns,
-    }, (level, text) => add(level, `Inside this call: ${text}`))
+      unverifiedOnDevice: req.unverifiedOnDevice, firmwareCannotSign: req.firmwareCannotSign,
+    }, (level, text, danger) => add(level, `Inside this call: ${text}`, danger))
   }
+}
+
+const SAFE_EXEC = '0x6a761202' // execTransaction(to,value,data,operation,...)
+
+/** A Safe execTransaction sent from this account: its inner call is read by the
+ *  SafeTx rules for the warnings only. A delegatecall is always said. */
+function safeExec(req: SigningRequestInfo, safe: string, data: string, chainId: number, add: AddRisk): boolean {
+  const word = (i: number) => data.slice(10 + 64 * i, 74 + 64 * i)
+  if (data.length < 10 + 64 * 11 || !/^0{24}/.test(word(0)) || !/^0{63}[01]$/.test(word(3))) return false
+  const offset = Number(BigInt(`0x${word(2)}`)) * 2 + 10
+  const length = Number(BigInt(`0x${data.slice(offset, offset + 64) || '0'}`)) * 2
+  const inner = data.slice(offset + 64, offset + 64 + length)
+  if (inner.length !== length) return false
+  const to = `0x${word(0).slice(24)}`, operation = word(3).slice(-1)
+  add('high', `Runs a Safe transaction on ${safe} that calls ${to}. This computer cannot confirm what your KeepKey will show of it.`)
+  if (operation === '1') add('high', delegatecallLine(to), 'delegatecall')
+  const field = (label: string, raw: string) => ({ label, raw, value: raw })
+  safeTx({ ...req, safeCalls: undefined }, {
+    operationName: 'SafeTx', primaryType: 'SafeTx', isKnownType: true, domain: { chainId, verifyingContract: safe },
+    fields: [field('To', to), field('Value', BigInt(`0x${word(1)}`).toString()), field('Data', `0x${inner}`), field('Operation', operation)],
+  }, (level, text, danger) => { if (danger && !(danger === 'delegatecall' && operation === '1')) add(level, text, danger) })
+  return true
 }
 
 /** `notShown` says the device cannot show a protocol yet; a call inside a
  *  SafeTx passes its own (the card says that once for the whole SafeTx). */
-function evmTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void,
+function evmTx(req: SigningRequestInfo, add: AddRisk,
   notShown = (what: string) => notOnThisFirmware(what, req)): Recognition {
   const to = (req.to ?? '').toLowerCase()
   const chainId = evmChainId(req.chainId)
   const rawData = typeof req.data === 'string' && req.data !== '' ? req.data : '0x'
   if (!/^0x([0-9a-fA-F]{2})*$/.test(rawData)) {
-    add('high', 'This computer cannot read the call data. You would be signing blind.')
+    add('high', 'This computer cannot read the call data. Nobody can check it for you.')
     return 'unknown'
   }
   const data = rawData.toLowerCase()
@@ -449,7 +478,7 @@ function evmTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void,
     if (v === 0n) {
       add(token ? 'low' : 'medium', `Removes ${spender}'s permission to spend your ${token?.symbol ?? `token ${to}`}.`)
     } else if (canonicalUniswapSetup && v >= ALL_THRESHOLD) {
-      add('medium', 'Standard Uniswap setup: gives canonical Permit2 persistent access to your Arbitrum USDT. You can revoke this allowance later.')
+      add('medium', 'Standard Uniswap setup: gives canonical Permit2 persistent access to your Arbitrum USDT. You can revoke this allowance later.', 'unlimited')
     } else {
       const all = v >= ALL_THRESHOLD
       const scope = all ? `ALL of your ${token?.symbol ?? `token at ${to}`}` : `up to ${amount(v)}`
@@ -463,18 +492,18 @@ function evmTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void,
       const permit2Setup = known === 'Uniswap Permit2' && addrWord(0) === PERMIT2
       add(spendPermissionLevel(known, unbounded, permit2Setup), permit2Setup && all
         ? `Standard Permit2 setup: gives canonical Permit2 persistent access to your ${token?.symbol ?? `token at ${to}`}. You can revoke this allowance later.`
-        : text)
+        : text, v >= BOUND_LIMIT ? 'unlimited' : undefined)
     }
   } else if (sel === '0xa22cb465' && addrWord(0) && num(1) !== null && num(1) !== 0n && nftMarketplaceOperator(chainId, addrWord(0)!)) {
     // Approving a marketplace's own transfer operator is how listing on it is
     // set up: named, and not danger. Any other operator stays below.
     if (!req.deviceClearSigns) recognition = 'known'
     const market = nftMarketplaceOperator(chainId, addrWord(0)!)!
-    add(spendPermissionLevel(market, true, true), `Standard marketplace setup: lets ${market} (${addrWord(0)}) move ALL of your NFTs in collection ${to} when a listing you sign sells. You can revoke this later.${req.deviceClearSigns ? '' : ` ${notOnThisFirmware('NFT approvals', req)}`}`)
+    add(spendPermissionLevel(market, true, true), `Standard marketplace setup: lets ${market} (${addrWord(0)}) move ALL of your NFTs in collection ${to} when a listing you sign sells. You can revoke this later.${req.deviceClearSigns ? '' : ` ${notOnThisFirmware('NFT approvals', req)}`}`, 'approveAll')
   } else if (sel === '0xa22cb465' && addrWord(0) && num(1) !== null) {
     add(num(1) === 0n ? 'low' : 'critical', num(1) === 0n
       ? `Removes ${addrWord(0)}'s access to your NFTs in collection ${to}.`
-      : `Lets ${addrWord(0)} take ALL of your NFTs in collection ${to}, now and later, without asking you again.`)
+      : `Lets ${addrWord(0)} take ALL of your NFTs in collection ${to}, now and later, without asking you again.`, num(1) === 0n ? undefined : 'approveAll')
   } else if (sel === '0xa9059cbb' && data.length === 138 && addrWord(0) && num(1) !== null) {
     if (token) recognition = 'known'
     coinOnTokenCall()
@@ -528,6 +557,11 @@ function evmTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void,
     // No decoder here, but the device verifies the certified description and
     // shows the call from it, so this is not a blind signature.
     add('medium', `Your KeepKey shows this call to ${to} from a KeepKey-certified description.`)
+  } else if (sel === '0x42842e0e' && !sendsCoin && data.length === 202 && addrWord(0) && addrWord(1)) {
+    recognition = 'known'
+    add('medium', `Moves NFT ${num(2)} of collection ${to} from ${addrWord(0)} to ${addrWord(1)}, as this computer reads it. Check your KeepKey screen: some firmware shows this call only as raw data.`)
+  } else if (sel === SAFE_EXEC && safeExec(req, to, data, chainId, add)) {
+    // Read above; the device's own screens for it are not predicted here.
   } else if (!req.deviceClearSigns || KNOWN_SELECTORS.has(sel)) {
     // A known selector reaching here did not parse (dirty address word,
     // trailing bytes): the device may accept it by length alone.
@@ -535,7 +569,7 @@ function evmTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void,
     // this chain is a known pattern; a name the contract gives itself is not.
     const usedBefore = Boolean(req.priorUse) && native !== null && !sendsCoin && !KNOWN_SELECTORS.has(sel)
     if (usedBefore) recognition = 'used'
-    add(usedBefore ? 'medium' : 'high', `Your KeepKey cannot show what this call to ${to} does. You would be signing blind.`)
+    add(usedBefore ? 'medium' : 'high', `Your KeepKey cannot show what this call to ${to} does. Nobody can check it for you.`)
     if (req.contractName) {
       const { name, symbol } = req.contractName
       add('low', `This contract's token is named "${name}"${symbol !== name ? ` (${symbol})` : ''}. Not verified: any contract can use any name.`)
@@ -587,7 +621,7 @@ function thorDepositProtocol(req: SigningRequestInfo): 'THORChain' | 'Mayachain'
 /** The vault a router deposit pays, against the network's active vaults
  *  (bun/thor-vaults.ts). Advice: the device cannot check a vault. 7.16 labels
  *  every vault UNVERIFIED; 7.14 shows "Using Asgard vault", which is no check. */
-function thorVault(c: ThorVaultCheck | undefined, protocol: string, vault: string, router: string, fw: string | undefined, add: (l: RiskLevel, t: string) => void) {
+function thorVault(c: ThorVaultCheck | undefined, protocol: string, vault: string, router: string, fw: string | undefined, add: AddRisk) {
   const name = protocol === 'Mayachain' ? 'Maya' : protocol
   if (c?.status === 'current') {
     // The 7.15 builds disagree (release/7.15 "Using Asgard vault", 7.15-b6
@@ -602,7 +636,7 @@ function thorVault(c: ThorVaultCheck | undefined, protocol: string, vault: strin
   } else if (c?.status === 'not-current') {
     add('critical', c.currentRouter !== undefined
       ? `Calls router ${router}, but ${name}'s vault ${vault} uses router ${c.currentRouter || '(none)'} on ${c.chain}. A normal ${name} app does not do this.`
-      : `Pays vault ${vault}, which is NOT one of ${name}'s active ${c.chain} vaults. Funds sent to a wrong or retired vault can be lost. A normal ${name} app does not do this.`)
+      : `Pays vault ${vault}, which is NOT one of ${name}'s active ${c.chain} vaults. Funds sent to a wrong or retired vault can be lost. A normal ${name} app does not do this.`, 'vault')
   } else if (c) {
     add('medium', `This computer could not check vault ${vault} against ${name}'s active vaults${c.reason ? ` (${c.reason})` : ''}, and your KeepKey cannot check vaults itself.`)
   } else {
@@ -622,7 +656,7 @@ function thorPayout(req: SigningRequestInfo, dest: string | undefined, from: str
   return req.memoDestinationOwn === false ? 'not-own' : 'unknown'
 }
 
-function thorDestination(req: SigningRequestInfo, dest: string | undefined, chain: string | undefined, from: string | undefined, add: (l: RiskLevel, t: string) => void) {
+function thorDestination(req: SigningRequestInfo, dest: string | undefined, chain: string | undefined, from: string | undefined, add: AddRisk) {
   const payout = thorPayout(req, dest, from)
   dest = dest?.split('/')[0]
   const on = chain ? ` on ${chain}` : ''
@@ -642,7 +676,7 @@ function thorDepositShown(req: SigningRequestInfo): boolean {
 
 /** The memo's affiliate fee (`...:AFFILIATE:BPS`, or several as `A/B:BPS/BPS`).
  *  THORChain and Maya take it from the swap and pay it to the affiliates. */
-function thorAffiliate(memo: string, add: (l: RiskLevel, t: string) => void) {
+function thorAffiliate(memo: string, add: AddRisk) {
   const [, , , , who = '', bps = ''] = memo.split(':')
   if (!who && !bps) return
   const fees = bps.split('/')
@@ -667,7 +701,7 @@ function thorMemoLimit(raw: string): bigint | null {
 
 /** A native THORChain/Maya MsgDeposit. The device parses a swap memo and shows
  *  its terms, or shows the memo itself; there is no vault to check. */
-function nativeThorDeposit(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void): Recognition {
+function nativeThorDeposit(req: SigningRequestInfo, add: AddRisk): Recognition {
   const chain = req.method === '/thorchain/sign-amino-deposit' ? 'THORChain' : 'Maya'
   const p = cosmosDepositPreview(req.rawRequestBody, chain)
   if (!p) {
@@ -692,7 +726,7 @@ function nativeThorDeposit(req: SigningRequestInfo, add: (l: RiskLevel, t: strin
 
 /** A deposit to the Relay Depository. The calldata names what is sent and
  *  who is credited; where it arrives is Relay's off-chain order. */
-function relayDeposit(d: RelayDeposit, req: SigningRequestInfo, decodedSent: string | undefined, add: (l: RiskLevel, t: string) => void,
+function relayDeposit(d: RelayDeposit, req: SigningRequestInfo, decodedSent: string | undefined, add: AddRisk,
   notShown: (what: string) => string) {
   const sent = d.kind === 'native'
     ? (evmNativeValue(req.value ?? '0', d.chainId) ?? 'the coin sent with this call')
@@ -716,7 +750,7 @@ function relayDeposit(d: RelayDeposit, req: SigningRequestInfo, decodedSent: str
  *  Desktop decoded in full (bun/swap-decoders). Advice from this computer: the
  *  device shows raw data. A normal swap back to the signer is calm; output or
  *  leftovers going to anyone else is not normal. */
-function decodedSwap(req: SigningRequestInfo, field: (n: string) => string | undefined, add: (l: RiskLevel, t: string) => void,
+function decodedSwap(req: SigningRequestInfo, field: (n: string) => string | undefined, add: AddRisk,
   notShown = (what: string) => notOnThisFirmware(what, req)) {
   const from = (req.from ?? '').toLowerCase()
   const protocol = field('Protocol') ?? 'this protocol'
@@ -734,7 +768,7 @@ function decodedSwap(req: SigningRequestInfo, field: (n: string) => string | und
 
 /** A decoded swap (bun/swap-decoders) whose output or leftovers go to anyone
  *  but the signing account. */
-function swapDestinations(req: SigningRequestInfo, field: (n: string) => string | undefined, add: (l: RiskLevel, t: string) => void) {
+function swapDestinations(req: SigningRequestInfo, field: (n: string) => string | undefined, add: AddRisk) {
   const from = (req.from ?? '').toLowerCase()
   const dest = field('Output destination') ?? ''
   if (from && dest !== from) add('high', `The swap output goes to ${dest}, which is NOT the account signing this (${from}).`)
@@ -745,7 +779,7 @@ function swapDestinations(req: SigningRequestInfo, field: (n: string) => string 
 /** A depositV3 to a pinned Across SpokePool. Decoded here only: the device
  *  shows it as raw data and AdvancedMode still gates, but a known protocol is
  *  normal, so the line says so instead of "signing blind". */
-function acrossDeposit(d: AcrossDepositV3, req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void, notShown: (what: string) => string) {
+function acrossDeposit(d: AcrossDepositV3, req: SigningRequestInfo, add: AddRisk, notShown: (what: string) => string) {
   const v = acrossDepositView(d, { ...ACROSS_NAMED_TOKENS, ...EVM_TOKENS })
   const from = (req.from ?? '').toLowerCase()
   let value: bigint | null = null
@@ -790,7 +824,7 @@ const quoted = (text: string, max = 200) => `"${text.length > max ? text.slice(0
 /** A message the Safe signs as its own (EIP-1271), from a SafeMessage or an
  *  on-chain SignMessageLib call. Readable text (a sign-in) is normal; a hash
  *  can stand for any permit or order the app hashed in. True = unreadable. */
-function safeSignsMessage(safe: string, hex: string, add: (l: RiskLevel, t: string) => void): boolean {
+function safeSignsMessage(safe: string, hex: string, add: AddRisk): boolean {
   const text = printableUtf8(hex)
   if (text) {
     add('medium', `Your Safe (${safe}) signs this text as its own, so apps that check the Safe's signature accept it: ${quoted(text)}`)
@@ -804,7 +838,7 @@ function safeSignsMessage(safe: string, hex: string, add: (l: RiskLevel, t: stri
  *  of the text, or a typed document's EIP-712 hash); the gate attaches the
  *  original from Safe's Transaction Service only when it hashes to it.
  *  `hostRead` = described here, while the device shows only the hash. */
-function safeMessage(req: SigningRequestInfo, d: EIP712DecodedInfo, add: (l: RiskLevel, t: string) => void): TypedDoc {
+function safeMessage(req: SigningRequestInfo, d: EIP712DecodedInfo, add: AddRisk): TypedDoc {
   const safe = d.domain.verifyingContract || 'unknown Safe'
   const o = req.safeMessageOriginal
   const checked = "This computer read it from Safe's Transaction Service and checked that it matches what your KeepKey signs."
@@ -868,7 +902,7 @@ interface SafeCtx {
   safe: string
   known: { address: string; name: string }[]
   req: SigningRequestInfo
-  add: (l: RiskLevel, t: string) => void
+  add: AddRisk
   /** Set when a delegatecall to a pinned Safe contract is not Safe{Wallet}'s
    *  standard use of it: an unpinned target or handler argument, or a
    *  delegatecall inside a batch. */
@@ -884,7 +918,7 @@ const safeWho = (ctx: SafeCtx, a: string) => { const n = safeName(ctx, a); retur
 /** True when the address imitates one this computer knows (address poisoning). */
 function safePoisoned(ctx: SafeCtx, a: string, prefix: string): boolean {
   const twin = safeName(ctx, a) ? undefined : lookalikeOf(a, ctx.known)
-  if (twin) ctx.add('high', `${prefix}${a} looks like ${twin.name} (${twin.address}) but is a different address. Address-poisoning scams use look-alikes like this, so compare every character on your KeepKey.`)
+  if (twin) ctx.add('high', `${prefix}${a} looks like ${twin.name} (${twin.address}) but is a different address. Address-poisoning scams use look-alikes like this, so compare every character on your KeepKey.`, 'lookalike')
   return Boolean(twin)
 }
 
@@ -910,28 +944,28 @@ function safeSelfCall(ctx: SafeCtx, data: string, prefix: string): boolean {
   switch (sel) {
     case '0x0d582f13':
       if (!addr(0)) return false
-      add('medium', `${prefix}Adds ${safeWho(ctx, addr(0))} as an owner of your Safe, and the Safe then needs ${sigs(num(1))}.`)
+      add('medium', `${prefix}Adds ${safeWho(ctx, addr(0))} as an owner of your Safe, and the Safe then needs ${sigs(num(1))}.`, 'safeChange')
       safePoisoned(ctx, addr(0), prefix)
       return true
     case '0xf8dc5dd9':
       if (!addr(0) || !addr(1)) return false
-      add('medium', `${prefix}Removes owner ${safeWho(ctx, addr(1))} from your Safe, and the Safe then needs ${sigs(num(2))}.`)
+      add('medium', `${prefix}Removes owner ${safeWho(ctx, addr(1))} from your Safe, and the Safe then needs ${sigs(num(2))}.`, 'safeChange')
       return true
     case '0xe318b52b':
       if (!addr(0) || !addr(1) || !addr(2)) return false
-      add('medium', `${prefix}Replaces owner ${safeWho(ctx, addr(1))} of your Safe with ${safeWho(ctx, addr(2))}.`)
+      add('medium', `${prefix}Replaces owner ${safeWho(ctx, addr(1))} of your Safe with ${safeWho(ctx, addr(2))}.`, 'safeChange')
       safePoisoned(ctx, addr(2), prefix)
       return true
     case '0x694e80c3':
-      add('medium', `${prefix}Changes your Safe to need ${sigs(num(0))} for every transaction.`)
+      add('medium', `${prefix}Changes your Safe to need ${sigs(num(0))} for every transaction.`, 'safeChange')
       return true
     case '0x610b5925':
       if (!addr(0)) return false
-      add('medium', `${prefix}Enables ${safeWho(ctx, addr(0))} as a module of your Safe. A module can move funds and run calls from your Safe without owner signatures, until it is disabled.`)
+      add('medium', `${prefix}Enables ${safeWho(ctx, addr(0))} as a module of your Safe. A module can move funds and run calls from your Safe without owner signatures, until it is disabled.`, 'safeChange')
       return true
     case '0xe009cfde':
       if (!addr(0) || !addr(1)) return false
-      add('low', `${prefix}Disables module ${safeWho(ctx, addr(1))} on your Safe.`)
+      add('low', `${prefix}Disables module ${safeWho(ctx, addr(1))} on your Safe.`, 'safeChange')
       return true
     case '0xe19a9dd9':
     case '0xe068df37': {
@@ -939,7 +973,7 @@ function safeSelfCall(ctx: SafeCtx, data: string, prefix: string): boolean {
       const what = sel === '0xe19a9dd9' ? 'transaction guard' : 'module guard'
       add(addr(0) === ZERO_ADDRESS ? 'low' : 'medium', addr(0) === ZERO_ADDRESS
         ? `${prefix}Removes your Safe's ${what}.`
-        : `${prefix}Sets ${safeWho(ctx, addr(0))} as your Safe's ${what}. It checks every transaction ${sel === '0xe19a9dd9' ? 'your Safe runs' : 'a module runs from your Safe'} and can refuse them.`)
+        : `${prefix}Sets ${safeWho(ctx, addr(0))} as your Safe's ${what}. It checks every transaction ${sel === '0xe19a9dd9' ? 'your Safe runs' : 'a module runs from your Safe'} and can refuse them.`, 'safeChange')
       return true
     }
     case '0xf08a0323': {
@@ -956,7 +990,7 @@ function safeSelfCall(ctx: SafeCtx, data: string, prefix: string): boolean {
       if (singleton?.kind === 'singleton' || singleton?.kind === 'singleton-l2') {
         add('medium', `${prefix}Upgrades your Safe to the standard ${singleton.name} ${singleton.version} contract (${addr(0)}).`)
       } else {
-        add('critical', `${prefix}Replaces the code your Safe runs with ${addr(0)}, which is not a standard Safe contract. That code would control everything your Safe holds.`)
+        add('critical', `${prefix}Replaces the code your Safe runs with ${addr(0)}, which is not a standard Safe contract. That code would control everything your Safe holds.`, 'safeChange')
       }
       return true
     }
@@ -990,9 +1024,9 @@ function safeCall(ctx: SafeCtx, to: string, value: bigint, data: string, prefix:
     id: ctx.req.id, method: '/eth/sign-transaction', appName: ctx.req.appName, chainId: ctx.chainId,
     from: ctx.safe, to, data, value: value.toString(), calldataDecoded: preview?.calldataDecoded,
     recognizedSpender: preview?.recognizedSpender, recognizedRecipient: preview?.recognizedRecipient,
-  }, (level, text) => lines.push({ level, text }), () => '')
+  }, (level, text, danger) => lines.push({ level, text, danger }), () => '')
   if (recognition === 'known' || (KNOWN_SELECTORS.has(data.slice(0, 10)) && /^0x[0-9a-f]{8}0{24}[0-9a-f]{104}$/.test(data))) {
-    for (const l of lines) ctx.add(l.level, prefix + l.text.trimEnd())
+    for (const l of lines) ctx.add(l.level, prefix + l.text.trimEnd(), l.danger)
     if (data.startsWith('0xa9059cbb')) {
       const rcpt = `0x${data.slice(34, 74)}`
       if (!safePoisoned(ctx, rcpt, prefix) && safeName(ctx, rcpt)) ctx.add('low', `${prefix}${rcpt} is ${safeName(ctx, rcpt)}.`)
@@ -1027,7 +1061,7 @@ function safeDelegateCall(ctx: SafeCtx, to: string, data: string): Recognition |
     calls.forEach((c, i) => {
       const prefix = `Call ${i + 1} of ${calls.length}: `
       if (c.operation === 1) {
-        ctx.add('high', delegatecallLine(c.to, prefix))
+        ctx.add('high', delegatecallLine(c.to, prefix), 'delegatecall')
         ctx.offStandard = true
         decoded = false
       } else if (!safeCall(ctx, c.to, c.value, c.data, prefix, ctx.req.safeCalls?.[i])) decoded = false
@@ -1053,7 +1087,7 @@ function safeDelegateCall(ctx: SafeCtx, to: string, data: string): Recognition |
     const singleton = safeContract(ctx.chainId, target)
     if (singleton?.kind !== 'singleton-l2') {
       ctx.offStandard = true
-      ctx.add('critical', `Switches the code your Safe runs to ${target}, which is not a standard SafeL2 contract. That code would control everything your Safe holds.`)
+      ctx.add('critical', `Switches the code your Safe runs to ${target}, which is not a standard SafeL2 contract. That code would control everything your Safe holds.`, 'safeChange')
       return 'known'
     }
     ctx.add('medium', `Switches your Safe to the standard SafeL2 ${singleton.version} contract, through Safe's own ${pinned.name}.`)
@@ -1071,7 +1105,7 @@ function safeDelegateCall(ctx: SafeCtx, to: string, data: string): Recognition |
 
 /** A SafeTx, decoded here. 'shows' = the device shows all of it (a coin send,
  *  a rejection); 'known' = decoded here, the device shows the data as hex. */
-function safeTx(req: SigningRequestInfo, d: NonNullable<SigningRequestInfo['typedDataDecoded']>, add: (l: RiskLevel, t: string) => void, signerSafe = false): Recognition {
+function safeTx(req: SigningRequestInfo, d: NonNullable<SigningRequestInfo['typedDataDecoded']>, add: AddRisk, signerSafe = false): Recognition {
   const f = (label: string) => String(d.fields.find((x) => x.label === label)?.raw ?? '')
   const safe = (d.domain.verifyingContract ?? '').toLowerCase()
   const from = (req.from ?? '').toLowerCase()
@@ -1106,7 +1140,7 @@ function safeTx(req: SigningRequestInfo, d: NonNullable<SigningRequestInfo['type
       }
       return helper
     }
-    add('high', delegatecallLine(to))
+    add('high', delegatecallLine(to), 'delegatecall')
     return 'unknown'
   }
   // Safe{Wallet}'s "Reject": an empty transaction with the pending one's number.
@@ -1152,7 +1186,7 @@ interface TypedDoc { knownCalm: boolean; unverified: boolean; opaque: boolean; s
  *  item naming an ERC-20 moves "ID" units of it with transferFrom, and an
  *  ERC-20 item naming an NFT collection moves the NFT whose ID is the amount.
  *  Red when an item's type and its contract disagree; true then. */
-function seaportItemContracts(d: EIP712DecodedInfo, add: (l: RiskLevel, t: string) => void): boolean {
+function seaportItemContracts(d: EIP712DecodedInfo, add: AddRisk): boolean {
   let red = false
   let unchecked = false
   let decimalsOnly = false
@@ -1202,7 +1236,7 @@ function seaportItemContracts(d: EIP712DecodedInfo, add: (l: RiskLevel, t: strin
 
 /** `signerSafe`: the document is signed by this Safe (as req.from) through a
  *  SafeMessage, not by the KeepKey account itself. */
-function describeTypedDoc(req: SigningRequestInfo, d: EIP712DecodedInfo, add: (l: RiskLevel, t: string) => void, signerSafe = false): TypedDoc {
+function describeTypedDoc(req: SigningRequestInfo, d: EIP712DecodedInfo, add: AddRisk, signerSafe = false): TypedDoc {
   const f = (label: string) => d.fields.find((x) => x.label === label)
   const contract = d.domain.verifyingContract?.toLowerCase()
   // A known document whose spend line stays at "check before you sign":
@@ -1252,7 +1286,7 @@ function describeTypedDoc(req: SigningRequestInfo, d: EIP712DecodedInfo, add: (l
       && token === '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9'
     const identified = d.isKnownType && d.protocolIdentityVerified !== false
     if (officialArbitrumUniswap) {
-      add('medium', `Allows the official Uniswap Universal Router to spend ${all ? 'an unlimited amount of' : 'up to'} Arbitrum USDT through Permit2 until ${f('Expiration')?.value || 'the displayed expiration'}. Review the swap amount on the following transaction.`)
+      add('medium', `Allows the official Uniswap Universal Router to spend ${all ? 'an unlimited amount of' : 'up to'} Arbitrum USDT through Permit2 until ${f('Expiration')?.value || 'the displayed expiration'}. Review the swap amount on the following transaction.`, all ? 'unlimited' : undefined)
       knownCalm = true
     } else {
       // Name the tokens only when every unlimited entry has a name; one unnamed
@@ -1287,7 +1321,7 @@ function describeTypedDoc(req: SigningRequestInfo, d: EIP712DecodedInfo, add: (l
       const level = spendPermissionLevel(known, unbounded, routerPermit)
       add(level, once
         ? `Lets ${who} take ${howMuch}, once. This signature alone is enough; no transaction from you is needed.`
-        : `Lets ${who} spend ${howMuch}, now and later. This signature alone is enough; no transaction from you is needed.`)
+        : `Lets ${who} spend ${howMuch}, now and later. This signature alone is enough; no transaction from you is needed.`, all ? 'unlimited' : undefined)
       knownCalm = identified && ORDER.indexOf(level) <= ORDER.indexOf('medium')
     }
   } else if (d.operationName === 'CoW Protocol Order' && d.isKnownType) {
@@ -1356,10 +1390,10 @@ function describeTypedDoc(req: SigningRequestInfo, d: EIP712DecodedInfo, add: (l
   return { knownCalm, unverified, opaque, safeRecognition, hostRead }
 }
 
-function evmTypedData(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void): Recognition {
+function evmTypedData(req: SigningRequestInfo, add: AddRisk): Recognition {
   const d = req.typedDataDecoded
   if (!d) {
-    add('high', 'This computer could not read this signature request, and your KeepKey shows only a code (hash) for it. You would be signing blind.')
+    add('high', 'This computer could not read this signature request, and your KeepKey shows only a code (hash) for it. Nobody can check it for you.')
     return 'unknown'
   }
   const f = (label: string) => d.fields.find((x) => x.label === label)
@@ -1383,7 +1417,7 @@ function evmTypedData(req: SigningRequestInfo, add: (l: RiskLevel, t: string) =>
     // Before 7.15 the device shows a typed signature only as two hash codes.
     add('medium', `${firmwareName(req)} cannot show this ${d.operationName} on the device yet: it shows only the signature's hash codes and needs Advanced Mode to sign. Later firmware shows it. Check the details here.`)
   } else {
-    add('high', 'Your KeepKey can only show a code (hash) for this signature, not what it says. You would be signing blind.')
+    add('high', 'Your KeepKey can only show a code (hash) for this signature, not what it says. Nobody can check it for you.')
   }
   return opaque ? 'unknown' : structured ? ((safeRecognition === 'known' && !safeClearSign) || hostRead ? 'known' : unverified ? 'unchecked' : 'shows') : knownCalm ? 'known' : 'unknown'
 }
@@ -1394,7 +1428,7 @@ export function typedDataRecognition(req: SigningRequestInfo): Recognition {
   return evmTypedData(req, () => {})
 }
 
-function evmMessage(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void): Recognition {
+function evmMessage(req: SigningRequestInfo, add: AddRisk): Recognition {
   const m = req.ethMessageDecoded
   const raw = String(m?.messageRaw ?? req.data ?? '')
   if (/^0x[0-9a-fA-F]{64}$/.test(raw)) {
@@ -1437,7 +1471,7 @@ function tonTransferSizedMessage(req: SigningRequestInfo): boolean {
  *  and from 7.17 an approve of a table token, staking and votes
  *  (tronCallShown); everything else it shows as raw data, so this reads it
  *  (tronCall). */
-function tronTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void): Recognition {
+function tronTx(req: SigningRequestInfo, add: AddRisk): Recognition {
   const t = req.tronDecoded
   if (t) {
     const unverified = t.kind === 'TRC-20 transfer' && !/ USDT$/.test(t.amount)
@@ -1463,7 +1497,7 @@ function tronTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void)
     ? add('low', 'Your KeepKey shows this from the signed transaction; check it there.')
     : add('medium', notOnThisFirmware(what, req))
   if (!c) {
-    add('high', 'KeepKey cannot read this transaction at all. You would be signing blind.')
+    add('high', 'KeepKey cannot read this transaction at all. Nobody can check it for you.')
     return 'unknown'
   }
   switch (c.kind) {
@@ -1477,7 +1511,7 @@ function tronTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void)
         const level = spendPermissionLevel(c.spenderName, c.unlimited || !c.tokenSymbol, permit2Setup)
         add(level, permit2Setup && c.unlimited
           ? `Standard SunSwap setup: gives SunSwap Permit2 (${c.spender}) persistent access to your ${token}. You can revoke this allowance later.`
-          : `Lets ${who} spend ${c.unlimited ? `ALL of your ${token}` : `up to ${c.amount}`}, now and later, without asking you again.`)
+          : `Lets ${who} spend ${c.unlimited ? `ALL of your ${token}` : `up to ${c.amount}`}, now and later, without asking you again.`, c.unlimited ? 'unlimited' : undefined)
         // The USDT-TRC20 approval scam: a site asks for an unlimited approve
         // to its own address, then drains the wallet with transferFrom.
         if (level === 'critical') add('critical', `${c.spender} is not a contract KeepKey knows. Sites that steal ${token} ask for exactly this approval; whoever controls that address can take your ${token} at any time.`)
@@ -1517,7 +1551,7 @@ function tronTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void)
       if (c.contractName) {
         add('medium', `Calls the ${c.contractName} (${c.contract}), a swap contract SUN.io publishes. This computer cannot read the swap amounts, so check them in the app before you sign.`)
       } else {
-        add('high', `Your KeepKey cannot show what this call to ${c.contract} does. You would be signing blind.`)
+        add('high', `Your KeepKey cannot show what this call to ${c.contract} does. Nobody can check it for you.`)
       }
       if (c.callValue) add('medium', `Also sends ${c.callValue} to the contract.`)
       return 'unknown'
@@ -1531,7 +1565,7 @@ function tronTx(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void)
 const COSMOS_ON_DEVICE = new Set(['cosmos-sdk/MsgSend', 'cosmos-sdk/MsgDelegate', 'cosmos-sdk/MsgUndelegate',
   'cosmos-sdk/MsgBeginRedelegate', 'cosmos-sdk/MsgWithdrawDelegationReward', 'cosmos-sdk/MsgTransfer'])
 
-function cosmosAmino(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => void): Recognition {
+function cosmosAmino(req: SigningRequestInfo, add: AddRisk): Recognition {
   const body = req.rawRequestBody as { signerAddress?: string; signDoc?: { msgs?: unknown } } | undefined
   const msgs = Array.isArray(body?.signDoc?.msgs) ? body!.signDoc!.msgs as { type?: unknown; value?: any }[] : []
   if (msgs.length === 0) {
@@ -1587,7 +1621,7 @@ function cosmosAmino(req: SigningRequestInfo, add: (l: RiskLevel, t: string) => 
 /** null = no assessment for this request type yet (bar hidden). */
 export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | null {
   const reasons: RiskReason[] = []
-  const add = (level: RiskLevel, text: string) => reasons.push({ level, text })
+  const add: AddRisk = (level, text, danger) => reasons.push({ level, text, ...(danger ? { danger } : {}) })
   let recognition: Recognition = 'unknown'
 
   if (req.solanaMessageDecoded) {
@@ -1652,11 +1686,11 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
           : `this call's details`
         add('medium', canMoveFunds
           ? `Runs app code (${apps}) that is able to move your SOL or tokens. Your KeepKey shows ${what} from a KeepKey-certified description, so check the amounts on its screen.`
-          : `Runs app code (${apps}) that cannot move your SOL or tokens. Your KeepKey shows ${what} from a KeepKey-certified description. You only pay the network fee.`)
+          : `Runs app code (${apps}); no token program is passed to it. Your KeepKey shows ${what} from a KeepKey-certified description, so check its screen.`)
       } else if (canMoveFunds) {
         add('high', `Runs app code KeepKey cannot read (${apps}). That code is able to move your SOL or tokens, and nobody can show you how much before you sign.`)
       } else {
-        add('medium', `Runs app code KeepKey cannot read (${apps}), but it cannot move your SOL or tokens. You only pay the network fee.`)
+        add('medium', `Runs app code KeepKey cannot read (${apps}). No token program is passed to it, but nobody can say what it does with your account.`)
       }
     }
     if (d.altResolutionIncomplete) {
@@ -1732,7 +1766,7 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
   } else if (/^\/cosmos\/sign-amino/.test(req.method)) {
     recognition = cosmosAmino(req, add)
   } else if (req.solanaDecodeError || /^\/solana\/sign-(transaction|and-send)/.test(req.method)) {
-    add('high', 'KeepKey cannot read this transaction at all. You would be signing blind.')
+    add('high', 'KeepKey cannot read this transaction at all. Nobody can check it for you.')
   } else if (req.method === '/ton/sign-message' && tonTransferSizedMessage(req)) {
     add('high', 'This signature can authorize a TON transfer. A TON transaction is signed as 32 bytes like these, with the same key, so an app could use it to send TON from your wallet.')
   } else {
@@ -1763,5 +1797,5 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
     ? `${firmwareName(req)} cannot sign this${req.firmwareUpdateClearSigns ? '. Update your firmware' : ''}`
     : tier !== 'yellow' ? TIER_HEADLINE[tier]
     : recognition === 'used' ? USED_BEFORE_HEADLINE : recognition === 'unchecked' ? UNCHECKED_HEADLINE : TIER_HEADLINE[tier]
-  return { level, tier, headline, reasons }
+  return { level, tier, headline, reasons, shownOnDevice: recognition === 'shows' || recognition === 'unchecked' }
 }

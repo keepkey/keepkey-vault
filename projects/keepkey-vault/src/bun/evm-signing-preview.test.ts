@@ -760,7 +760,7 @@ describe('Uniswap V4 one-pool plan the device does not decode', () => {
     const ur20 = '0x66a9893cc07d91d95644aedd05d03f95e1dba8af'
     expect(rows(call.data, ur20)).toEqual({})
     const t = texts(await card(call.data, ur20))
-    expect(t).toContain(`high: Your KeepKey cannot show what this call to ${ur20} does. You would be signing blind.`)
+    expect(t).toContain(`high: Your KeepKey cannot show what this call to ${ur20} does. Nobody can check it for you.`)
     // TAKE_ALL (0x0f) turned into TAKE (0x0e): the recipient is no longer the signer.
     const take = call.data.replace('060c0f', '060c0e')
     expect(take).not.toBe(call.data)
