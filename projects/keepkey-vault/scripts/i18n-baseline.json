@@ -1511,7 +1511,9 @@
     "send:signingInvalidAddress": "f78df932d259c093006e428bd5da3cdd979a63b989eea6a43e2d7288ed8f426f",
     "send:ensNotSupported": "88738c2ed51bc0927e0186adfde4ed8bcc43c2aa9dccf5ed18bbc330ed07723c",
     "send:burnAddress": "4f9bdaa879b2757269f20cd1a585643dec28802b70abbc73f127fc46842c0cc1",
-    "send:contactIsOwnAddress": "18c1e161bac2c64120a91b979083bfe3760c17f3fa7e7626993ff3065348a38c"
+    "send:contactIsOwnAddress": "18c1e161bac2c64120a91b979083bfe3760c17f3fa7e7626993ff3065348a38c",
+    "asset:noPrice": "438bd865063e1c177a872abb6137270ea9efe7f333be99efd278f5cdafed0ba0",
+    "asset:reviewTokens": "d106b90df3e0010a71ca377787ba3bd0c214bbd9c01fdc7b8ad480ac3c45624c"
   },
   "rawUi": [
     "components/AddChainDialog.tsx:m72cefb6",
@@ -4254,6 +4256,8 @@
     "send:nameRegistrationUnsupported": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
     "send:nameInvalid": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
     "send:nameYearsInvalid": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
-    "send:registrationAmountZero": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi"
+    "send:registrationAmountZero": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "asset:noPrice": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi",
+    "asset:reviewTokens": "es,fr,de,ja,zh,ko,ru,it,pl,nl,th,tr,vi"
   }
 }

@@ -522,6 +522,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/hive-onboarding.test.ts __tests__/hive-sponsor-conflict.test.ts
 	cd $(PROJECT_DIR) && bun test src/shared/spamFilter.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/token-names.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/token-price-state.test.ts __tests__/token-price-state-ui.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/nfts.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/defi-mark-safe.test.ts
 	cd $(PROJECT_DIR) && bun run monero:test && bun test __tests__/monero-preview-gates.test.ts src/shared/monero-asset.test.ts && bun test __tests__/monero-asset-ui.test.ts

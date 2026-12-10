@@ -51,7 +51,8 @@ import { canHideNetwork, setNetworkHidden } from "../lib/network-visibility"
 import { DashboardLoading } from "./DashboardLoading"
 import { AssetIcon } from "./AssetIcon"
 import { categorizeTokens } from "../../shared/spamFilter"
-import { IlliquidMark, illiquidValue } from "./IlliquidMark"
+import { IlliquidMark, illiquidValue, NoPrice } from "./IlliquidMark"
+import { hasNoPrice } from "../../shared/price-state"
 import { useBtcAccounts } from "../hooks/useBtcAccounts"
 import { useEvmAddresses } from "../hooks/useEvmAddresses"
 import { useVaultPortfolios } from "../hooks/useVaultPortfolios"
@@ -611,7 +612,7 @@ function ChainTokenRow({ tok, chain, privateMode, onOpen }: {
 			</Box>
 			<Box textAlign="right" flexShrink={0} fontFamily="var(--font-mono)" style={{ fontVariantNumeric: 'tabular-nums' }}>
 				<Text fontSize="13px" fontWeight="500" color="var(--text-0)" lineHeight="1.25">
-					{privateMode ? '••••' : illiquidValue(tok) !== null ? <>{formatUsd(illiquidValue(tok)!)}<IlliquidMark /></> : formatUsd(tok.balanceUsd ?? 0)}
+					{privateMode ? '••••' : illiquidValue(tok) !== null ? <>≈ {formatUsd(illiquidValue(tok)!)}<IlliquidMark /></> : hasNoPrice(tok) ? <NoPrice /> : formatUsd(tok.balanceUsd ?? 0)}
 				</Text>
 				<Text fontSize="11px" color="var(--text-2)" lineHeight="1.3">
 					{privateMode ? '••••' : `${formatCompactBalance(tok.balance)} ${tok.symbol}`}
@@ -622,14 +623,17 @@ function ChainTokenRow({ tok, chain, privateMode, onOpen }: {
 }
 
 /** Chain-page token list: "TOKENS · N · $total" header, rows sorted by USD,
- *  and dust (< $0.01, priced) folded into a collapsible "Small balances". */
-function ChainTokenList({ tokens, chain, privateMode, onOpen }: {
+ *  and dust (< $0.01, priced) folded into a collapsible "Small balances".
+ *  Review rows (pool-priced, not in discovery) follow, outside the total. */
+export function ChainTokenList({ tokens, review = [], chain, privateMode, onOpen }: {
 	tokens: TokenBalance[]
+	review?: TokenBalance[]
 	chain: ChainDef
 	privateMode: boolean
 	onOpen: (tok: TokenBalance) => void
 }) {
 	const { t } = useTranslation("dashboard")
+	const { t: tAsset } = useTranslation("asset")
 	const [dustOpen, setDustOpen] = useState(false)
 	const byUsd = (a: TokenBalance, b: TokenBalance) => (b.balanceUsd ?? 0) - (a.balanceUsd ?? 0)
 	const { main, dust } = useMemo(() => {
@@ -670,6 +674,14 @@ function ChainTokenList({ tokens, chain, privateMode, onOpen }: {
 							<span>· {t("smallBalancesHint", { usd: '$0.01' })}</span>
 						</Box>
 						{dustOpen && dust.map(tok => <ChainTokenRow key={tok.caip} tok={tok} chain={chain} privateMode={privateMode} onOpen={onOpen} />)}
+					</>
+				)}
+				{review.length > 0 && (
+					<>
+						<Text fontSize="11px" fontFamily="var(--font-ui-sans)" color="orange.400" mt="1" px="2" py="1" borderTop="1px dashed var(--line-2)">
+							{tAsset("reviewTokens", { count: review.length })}
+						</Text>
+						{review.map(tok => <ChainTokenRow key={tok.caip} tok={tok} chain={chain} privateMode={privateMode} onOpen={onOpen} />)}
 					</>
 				)}
 			</Flex>
@@ -3489,7 +3501,10 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						const overrides = new Map(
 							Object.entries(visibilityMap).map(([k, v]) => [k.toLowerCase(), v] as const),
 						)
-						const cleanTokens = bal?.tokens ? categorizeTokens(bal.tokens, overrides).clean : []
+						const buckets = bal?.tokens ? categorizeTokens(bal.tokens, overrides) : undefined
+						// Listed: counted rows, then "≈ $X" and "No price" rows (balanceUsd 0, never counted).
+						const listedTokens = buckets ? [...buckets.clean, ...buckets.indicative, ...buckets.unpriced] : []
+						const reviewTokens = buckets?.review ?? []
 
 						return (
 							<>
@@ -3558,8 +3573,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								{/* Token list (only when the chain has clean tokens).
 								    maxH + overflowY="auto" keep the chart+actions pinned while
 								    the user scrolls through a long token list independently. */}
-								{cleanTokens.length > 0 && (
-									<ChainTokenList tokens={cleanTokens} chain={dchain} privateMode={privateModeEnabled}
+								{(listedTokens.length > 0 || reviewTokens.length > 0) && (
+									<ChainTokenList tokens={listedTokens} review={reviewTokens} chain={dchain} privateMode={privateModeEnabled}
 										onOpen={(tok) => openChainPage(dchain, undefined, tok)} />
 								)}
 

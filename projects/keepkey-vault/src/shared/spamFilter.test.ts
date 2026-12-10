@@ -67,3 +67,78 @@ describe('categorizeTokens', () => {
 		expect(clean).toHaveLength(0)
 	})
 })
+
+// CAIP price plan V2: buckets driven by the gateway's price state (synthetic rows).
+describe('categorizeTokens with price state', () => {
+	const NOT_LISTED = 'eip155:8453/erc20:0x1111111111111111111111111111111111111111'
+	const USDC = 'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
+	const DQS = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:2kma6VS71GtVthg7eg7nm1r3HCDLEeXWPtVWbsH5dyZg'
+	const bucketOf = (t: any, overrides?: Map<string, 'visible' | 'hidden'>) => {
+		const b = categorizeTokens([t], overrides) as Record<string, unknown[]>
+		return Object.keys(b).filter(k => b[k].length > 0)
+	}
+
+	it('shows HBD as unpriced, by its exact CAIP only', () => {
+		const hbd = { caip: 'hive:beeab0de/token:HBD', balance: '6.789', balanceUsd: 0, priceState: 'unpriced', priceSource: 'none' } as any
+		expect(detectSpamToken(hbd).isSpam).toBe(false)
+		expect(bucketOf(hbd)).toEqual(['unpriced'])
+		expect(detectSpamToken({ ...hbd, caip: 'hive:beeab0de/token:hbd' }).isSpam).toBe(true)
+		expect(detectSpamToken({ ...hbd, caip: 'hive:beeab0de/token:HBDX' }).isSpam).toBe(true)
+	})
+
+	it('a user-hidden HBD stays hidden', () => {
+		const hbd = { caip: 'hive:beeab0de/token:HBD', balance: '1', balanceUsd: 0, priceState: 'unpriced' } as any
+		expect(bucketOf(hbd, new Map([['hive:beeab0de/token:hbd', 'hidden' as const]]))).toEqual(['spam'])
+	})
+
+	it('legacy rows (no priceState) bucket exactly as before', () => {
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 1 })).toEqual(['clean'])
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0 })).toEqual(['zeroValue'])
+		expect(bucketOf({ caip: NOT_LISTED, balance: '1', balanceUsd: 50 })).toEqual(['spam'])
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0, illiquid: true, indicativeValueUsd: 5 })).toEqual(['clean'])
+	})
+
+	it('a Pioneer-fallback row buckets as legacy, whatever its source label', () => {
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 1, priceSource: 'pioneer-legacy' })).toEqual(['clean'])
+		expect(bucketOf({ caip: NOT_LISTED, balance: '1', balanceUsd: 50, priceSource: 'pioneer-legacy' })).toEqual(['spam'])
+	})
+
+	it('a pool-priced token outside discovery goes to review, outside totals', () => {
+		const pool = { caip: NOT_LISTED, balance: '100', balanceUsd: 250, priceState: 'priced', priceSource: 'jupiter' } as any
+		const r = detectSpamToken(pool)
+		expect([r.isSpam, r.level]).toEqual([true, 'possible'])
+		const { clean, review } = categorizeTokens([pool])
+		expect(review).toHaveLength(1)
+		expect(clean.reduce((s, t) => s + t.balanceUsd, 0)).toBe(0)
+		// A priced row with no source is not trusted either.
+		expect(bucketOf({ ...pool, priceSource: undefined })).toEqual(['review'])
+	})
+
+	it('an exact-contract listing outside discovery is clean', () => {
+		// The gateway's own names (sources.ts mappingSource, token-price.ts).
+		for (const priceSource of ['coingecko-mapping', 'coingecko-token-price']) {
+			expect(bucketOf({ caip: NOT_LISTED, balance: '1', balanceUsd: 3, priceState: 'priced', priceSource })).toEqual(['clean'])
+		}
+		// A name the gateway never sends is not trusted.
+		expect(bucketOf({ caip: NOT_LISTED, balance: '1', balanceUsd: 3, priceState: 'priced', priceSource: 'mapping' })).toEqual(['review'])
+	})
+
+	it('an indicative token is shown but stays suspect when not in discovery', () => {
+		const dqs = { caip: DQS, balance: '2099804', balanceUsd: 0, priceState: 'indicative', illiquid: true, indicativeValueUsd: 2_200_000 } as any
+		expect(bucketOf(dqs)).toEqual(['indicative'])
+		expect(detectSpamToken(dqs).level).toBe('possible')
+		expect(bucketOf({ ...dqs, caip: USDC })).toEqual(['indicative'])
+	})
+
+	it('unpriced, failed and priced-at-0 rows in discovery land apart', () => {
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0, priceState: 'unpriced' })).toEqual(['unpriced'])
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0, priceState: 'failed' })).toEqual(['unpriced'])
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0.99, priceState: 'failed' })).toEqual(['clean'])
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0, priceState: 'priced', priceSource: 'coingecko-mapping' })).toEqual(['zeroValue'])
+	})
+
+	it('unpriced and failed tokens outside discovery stay spam', () => {
+		expect(bucketOf({ caip: NOT_LISTED, balance: '1', balanceUsd: 0, priceState: 'unpriced' })).toEqual(['spam'])
+		expect(bucketOf({ caip: NOT_LISTED, balance: '1', balanceUsd: 4, priceState: 'failed' })).toEqual(['spam'])
+	})
+})

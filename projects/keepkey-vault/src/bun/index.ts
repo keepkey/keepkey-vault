@@ -9,6 +9,7 @@ import {readEvmConfirmationRows} from './evm-confirmation-watch'
 import { createWalletHistoryRefreshPolicy, paidProviderRefreshOptions, type ProviderRefreshReason } from '../shared/provider-refresh'
 import { oldestBalanceUpdatedAt } from '../shared/balance-cache-policy'
 import { portfolioObservedAt } from '../shared/balance-observation'
+import { tokenPriceFields } from '../shared/price-state'
 import { selectDesktopUpdateRelease } from '../shared/desktop-update-release'
 // ── File logger ──────────────────────────────────────────────────────────
 // NOTE: This logger captures runtime errors AFTER the module graph loads.
@@ -677,8 +678,6 @@ function parseTokenEntry(tok: any): TokenBalance {
 		symbol: tok.symbol || '???',
 		name: tok.name || tok.symbol || 'Unknown Token',
 		balance: String(tok.balance ?? '0'),
-		balanceUsd: Number(tok.valueUsd ?? 0),
-		priceUsd: Number(tok.priceUsd ?? 0),
 		caip,
 		contractAddress: contractMatch?.[2] || tok.contract || undefined,
 		networkId: tokNetworkId || caipPrefix,
@@ -686,7 +685,7 @@ function parseTokenEntry(tok: any): TokenBalance {
 		decimals: tok.decimals ?? tok.precision,
 		type: tok.type || 'token',
 		dataSource: tok.dataSource,
-		...(tok.illiquid === true ? { illiquid: true, indicativePriceUsd: Number(tok.indicativePriceUsd ?? 0), indicativeValueUsd: Number(tok.indicativeValueUsd ?? 0) } : {}),
+		...tokenPriceFields(tok),
 	})
 }
 

@@ -767,7 +767,19 @@ export interface TokenBalance {
   local?: boolean
   /** When the gateway last confirmed this local balance (unix ms). */
   localUpdatedAt?: number
+  /** Gateway price state. Absent = legacy row (bucketed by balanceUsd as before). */
+  priceState?: PriceState
+  /** Gateway price source; 'pioneer-legacy' when the server sent no priceState. */
+  priceSource?: string
+  priceReason?: string
+  liquidityUsd?: number
+  /** Token-2022 display extensions: the on-chain integer amount and the UI multiplier. */
+  rawAmount?: string
+  scaledUiMultiplier?: number
 }
+
+/** Only 'priced' is counted in totals; 'failed' may carry a stale priced value. */
+export type PriceState = 'priced' | 'indicative' | 'unpriced' | 'failed'
 
 export interface ChainBalance {
   chainId: string
