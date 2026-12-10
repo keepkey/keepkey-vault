@@ -105,13 +105,94 @@ describe('each of the 13 resolves to its signed entry', () => {
           chainId, contract, selector, expectedCalldataLength: 4 + 32 * spec.args.length,
         })
       }) as unknown as typeof fetch
-      const found = await resolveEvmSchema(chainId, contract, data, true, '7.17.0')
+      // Arbitrum WETH (a proxy) is measured against its pin; a plain contract never is.
+      let measured = 0
+      const measure = async () => { measured++; if (!spec.deployment) throw new Error('offline'); return spec.deployment }
+      expect(Boolean(spec.deployment)).toBe(chainId === 42161)
+      const found = spec.deployment
+        ? await findCertifiedEvmSchema(chainId, contract, data, measure)
+        : await resolveEvmSchema(chainId, contract, data, true, '7.17.0')
+      if (!spec.deployment) expect(await findCertifiedEvmSchema(chainId, contract, data, measure)).toMatchObject({ method: spec.method })
+      expect(measured).toBe(spec.deployment ? 1 : 0)
       expect(asked).toEqual({ chainId, contract, selector, calldataLength: data.length / 2 - 1 })
       expect(found).toMatchObject({ method: spec.method, signedPayload: `0x${entry.certified_payload_hex}`, source: 'certified-service' })
       // What the card reads from that envelope.
       const described = describeCertifiedEvmCall(found!.signedPayload, { to: contract, data, value: selector === DEPOSIT ? '0x2386f26fc10000' : '0x0', chainId })!
       expect(described.dappName).toBe(spec.intent!.title)
       expect(described.fields[0].value).toMatch(selector === DEPOSIT ? /^Wrap 0\.01 \S+ into W\S+, one for one$/ : /^Unwrap 0\.01 W\S+ back into \S+, one for one$/)
+    })
+  }
+})
+
+describe('Arbitrum WETH is an upgradeable proxy: its description holds only for the pinned implementation', () => {
+  const originalFetch = globalThis.fetch
+  afterAll(() => { globalThis.fetch = originalFetch })
+
+  const ARB_WETH = '0x82af49447d8a07e3bd95bd0d56f35241523fbab1'
+  const IMPLEMENTATION = '0x8b194beae1d3e0788a1a35173978001acdfba668'
+
+  test.skipIf(!existsSync(CHAIN_RAW))('the pin is the implementation the audit measured; no other entry is a proxy', () => {
+    const raw = JSON.parse(readFileSync(CHAIN_RAW, 'utf8')) as any[]
+    for (const [chainId, contract, selector] of EXPECTED) {
+      const onChain = raw.find((r) => r.chain === chainId && r.address === contract)
+      const pinned = findCertifiedEvmSchemaSpec(chainId, contract, calldataFor(selector))!.deployment
+      const implementation = onChain.eip1967_implementation.value
+      expect(onChain.eip1967_beacon.value).toBeNull()
+      expect(pinned?.find((item) => item.role === 'implementation')?.address ?? null).toBe(implementation)
+      if (pinned) expect(pinned.find((item) => item.role === 'contract')?.codeHash).toBe(`0x${onChain.code.keccak256}`)
+    }
+  })
+
+  for (const selector of [DEPOSIT, WITHDRAW]) {
+    const data = calldataFor(selector)
+    const spec = findCertifiedEvmSchemaSpec(42161, ARB_WETH, data)!
+    const entry = signed.find((e) => header(e.entry_hex).chainId === 42161 && header(e.entry_hex).selector === selector)!
+    const serve = () => {
+      let asked = 0
+      globalThis.fetch = (async () => {
+        asked++
+        return Response.json({ success: true, classification: 'VERIFIED', version: 3, entry: evmEntryId(spec), signedPayload: `0x${entry.certified_payload_hex}`,
+          keyId: 0x80, method: spec.method, chainId: 42161, contract: ARB_WETH, selector, expectedCalldataLength: spec.expectedCalldataLength })
+      }) as unknown as typeof fetch
+      return () => asked
+    }
+
+    test(`${spec.method}: the pinned implementation attaches, and a match is not re-measured within the window`, async () => {
+      const asked = serve()
+      let measured = 0
+      const measure = async () => { measured++; return spec.deployment }
+      for (let i = 0; i < 2; i++) {
+        expect(await findCertifiedEvmSchema(42161, ARB_WETH, data, measure))
+          .toMatchObject({ method: spec.method, signedPayload: `0x${entry.certified_payload_hex}` })
+      }
+      expect([measured, asked()]).toEqual([1, 2])
+    })
+
+    test(`${spec.method}: a different implementation, or a read that fails, attaches nothing`, async () => {
+      const contract = spec.deployment!.find((item) => item.role === 'contract')!
+      const implementation = spec.deployment!.find((item) => item.role === 'implementation')!
+      const upgraded = [contract, { role: 'implementation', address: `0x${'ab'.repeat(20)}`, codeHash: `0x${'cd'.repeat(32)}` }]
+      const sameAddressNewCode = [contract, { ...implementation, codeHash: `0x${'ef'.repeat(32)}` }]
+      // The slot read failed and implementation() reverted: only the proxy is measured.
+      const slotUnread = [contract]
+      const MEASURES: Array<[string, () => Promise<unknown>]> = [
+        ['upgraded', async () => upgraded],
+        ['same address, new code', async () => sameAddressNewCode],
+        ['slot unread', async () => slotUnread],
+        ['beacon added', async () => [...spec.deployment!, { role: 'beacon', address: `0x${'12'.repeat(20)}`, codeHash: `0x${'34'.repeat(32)}` }]],
+        ['RPC failure', async () => { throw new Error('RPC_-32000') }],
+      ]
+      for (const [, measure] of MEASURES) {
+        const asked = serve()
+        let measured = 0
+        const counted = async () => { measured++; return measure() }
+        // A change or failure is never remembered: each lookup measures again.
+        expect(await findCertifiedEvmSchema(42161, ARB_WETH, data, counted)).toBeUndefined()
+        expect(await findCertifiedEvmSchema(42161, ARB_WETH, data, counted)).toBeUndefined()
+        expect(measured).toBe(2)
+        expect(asked()).toBe(0)
+      }
+      expect(implementation.address).toBe(IMPLEMENTATION)
     })
   }
 })

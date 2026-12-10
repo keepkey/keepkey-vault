@@ -75,6 +75,10 @@ export interface EvmSchemaSpec {
   action?: string
   provenance?: Record<string, string>
   intent?: EvmIntent
+  /** An upgradeable proxy's audited deployment (contract + implementation).
+   * The signed description is attached only while the live deployment still
+   * matches it (clearsign-review deploymentMismatch). */
+  deployment?: Array<{ role: string; address: string; codeHash: string }>
 }
 
 /** Relay Depository: one CREATE2 address on every chain (checked on chain
@@ -214,14 +218,28 @@ const VENICE_PROVENANCE = {
   implementation: 'https://repo.sourcify.dev/contracts/full_match/8453/0xe37A7920dbc11253ac6d031C29f592f71B348DCA/',
 }
 
+/** Of the seven batch 10-A contracts only Arbitrum WETH is a proxy: an EIP-1967
+ * TransparentUpgradeableProxy whose implementation is aeWETH (Sourcify match).
+ * The others have no EIP-1967 implementation or beacon (clearsign-coverage-20261209
+ * chain-raw.json). Code hashes from that rig's onchain-evidence.json, re-measured
+ * 2026-12-10 with snapshotEvmIdentities. */
+const PINNED_FLAT_DEPLOYMENTS: Record<string, NonNullable<EvmSchemaSpec['deployment']>> = {
+  '42161:0x82af49447d8a07e3bd95bd0d56f35241523fbab1': [
+    { role: 'contract', address: '0x82af49447d8a07e3bd95bd0d56f35241523fbab1',
+      codeHash: '0x2d240bb4510ed1acfeaba905eb4bcc4524d63c8ae66e48fcccac55ea714db7a7' },
+    { role: 'implementation', address: '0x8b194beae1d3e0788a1a35173978001acdfba668',
+      codeHash: '0x0d1c20f9ed551efe8f402bc9aa1a9b5058f925ec615284c5b4a7a4623c3b2dcd' },
+  ],
+}
+
 /**
  * Flat 0x05 entries already signed by the issuer, read from their signed bytes
  * (certified-evm-flat-entries.json, entry_hex copied verbatim from the batch),
  * so the method, labels and template are exactly what the worker serves.
  * Batch 10-A: deposit() and withdraw(uint256) on the wrapped native token of
- * chains 10, 56, 137, 8453, 42161 (an upgradeable proxy) and 43114, and
- * withdraw(uint256) on Ethereum WETH, whose deposit() is an ERC-7730 program
- * (batch 4), not a flat entry.
+ * chains 10, 56, 137, 8453, 42161 (an upgradeable proxy, pinned above) and
+ * 43114, and withdraw(uint256) on Ethereum WETH, whose deposit() is an ERC-7730
+ * program (batch 4), not a flat entry.
  */
 function signedFlatEntries(): Record<string, EvmSchemaSpec> {
   return Object.fromEntries(signedFlatEvmEntries.entries.map(({ entry_hex: hex }): [string, EvmSchemaSpec] => {
@@ -239,6 +257,8 @@ function signedFlatEntries(): Record<string, EvmSchemaSpec> {
       action: schema.intent.title,
       provenance: { protocol: 'https://github.com/gnosis/canonical-weth' },
     }
+    const deployment = PINNED_FLAT_DEPLOYMENTS[`${spec.chainId}:${spec.contract}`]
+    if (deployment) spec.deployment = deployment
     return [`${spec.chainId}:${spec.contract}:${spec.selector}`, spec]
   }))
 }
