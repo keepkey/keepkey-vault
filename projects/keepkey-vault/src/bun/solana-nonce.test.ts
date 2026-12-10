@@ -124,17 +124,19 @@ describe('buildNonceSetupTx', () => {
     expect(msg.instructions[1].accountIndices).toEqual([1, 3, 4])
   })
 
-  it('refuses a rent figure outside [hint, 3x hint], accepts the bounds', async () => {
+  it('refuses a zero or above-ceiling rent figure, accepts the live mainnet rent and the bounds', async () => {
     const rentRpc = (rent: number): NonceRpc => rpcOf({
       getMinimumBalanceForRentExemption: rent, getBalance: { value: 100_000_000_000 },
       getLatestBlockhash: { value: { blockhash: BLOCKHASH } },
     })
-    for (const rent of [0, 1, Number(NONCE_RENT_LAMPORTS_HINT) - 1, Number(NONCE_RENT_LAMPORTS_MAX) + 1, 50_000_000_000]) {
+    for (const rent of [0, Number(NONCE_RENT_LAMPORTS_MAX) + 1, 50_000_000_000]) {
       const r = await buildNonceSetupTx(OWNER, '', rentRpc(rent))
       expect({ rent, sufficient: r.sufficient }).toEqual({ rent, sufficient: undefined })
       expect((r as any).unavailable).toMatch(/outside the expected range/)
     }
-    for (const rent of [Number(NONCE_RENT_LAMPORTS_HINT), Number(NONCE_RENT_LAMPORTS_MAX)]) {
+    // 535600 = mainnet getMinimumBalanceForRentExemption(80) on 12-10, after the
+    // rent cut; 1447680 = the pre-cut figure. Both must still set up.
+    for (const rent of [1, 535_600, Number(NONCE_RENT_LAMPORTS_HINT), 1_447_680, Number(NONCE_RENT_LAMPORTS_MAX)]) {
       expect((await buildNonceSetupTx(OWNER, '', rentRpc(rent))).sufficient).toBe(true)
     }
   })

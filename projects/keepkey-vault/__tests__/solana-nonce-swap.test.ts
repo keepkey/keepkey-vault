@@ -4,11 +4,13 @@ import bs58 from 'bs58'
 
 import { buildRelaySolanaSwapTx, buildRelaySolanaUnsignedTx, setupSolanaNonce } from '../src/bun/swap'
 import { deriveNonceAddress, NONCE_ACCOUNT_SPACE, SYSTEM_PROGRAM, RECENT_BLOCKHASHES_SYSVAR, type NonceRpc } from '../src/bun/solana-nonce'
-import type { AltAccountFetcher } from '../src/bun/solana-alt'
+import { parseAltAccountData, type AltAccountFetcher } from '../src/bun/solana-alt'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from '../src/bun/solana-certified-schema'
 import { parseSolanaTx, parseSolanaMessage, solanaMessageSlice } from '../src/bun/solana-tx'
 import { SOLANA_NONCE_SETUP_REQUIRED } from '../src/shared/types'
+import { SOLANA_SIGN_SECONDS } from '../src/shared/solana-sign-window'
 import relayFixture from './fixtures/solana/relay-deposit-native-no-alt.json'
+import relayAltFixture from './fixtures/solana/relay-deposit-native-alt.json'
 
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
@@ -199,11 +201,12 @@ describe('rewrite refusals that need the chain or the provider tx', () => {
     expect(built.release).toBeUndefined()
   })
 
-  test('a lookup table that loads the System program, the sysvar or the nonce account falls back: alt-conflict', async () => {
+  test('a lookup table that loads the System program writable, the sysvar or the nonce account falls back: alt-conflict', async () => {
     uncertifiedService()
     const nonceAddr = deriveNonceAddress(OWNER)
     for (const [name, hit] of [['system', SYSTEM_PROGRAM], ['sysvar', RECENT_BLOCKHASHES_SYSVAR], ['nonce', nonceAddr]]) {
       for (const slot of [0, 1]) { // writable index and readonly index
+        if (name === 'system' && slot === 1) continue // readonly System is rewritten: see the real Relay table below
         const addrs = [...harmless]; addrs[slot] = hit
         const built = await buildRelaySolanaSwapTx(altParams(), PATH, FW, ctxOf(readyRpc, { altFetcher: altOf(addrs) }))
         expect({ name, slot, raw: built.unsignedTx.rawTx }).toEqual({ name, slot, raw: altParams().relayTx.serializedTx })
@@ -236,6 +239,79 @@ describe('rewrite refusals that need the chain or the provider tx', () => {
   })
 })
 
+// REAL: a Relay depositNative tx and the whole lookup table it uses, pinned from
+// mainnet (fixture). Index 14 of that table is the System program, loaded readonly.
+describe('real Relay lookup table that loads the System program', () => {
+  const fx = relayAltFixture
+  const altRaw = fx.rawTxBase64
+  const altOwner = bs58.encode(messageOf(altRaw).staticAccounts[0])
+  const tableData = new Uint8Array(Buffer.from(fx.lookupTableAccount.dataBase64, 'base64'))
+  const relayTable: AltAccountFetcher = async (keys) => keys.map(() => ({ data: tableData, owner: fx.lookupTableAccount.owner }))
+  const altSwap = { ...params, relayTx: { serializedTx: altRaw } }
+  // 535600 = mainnet getMinimumBalanceForRentExemption(80) on 12-10.
+  const missingRpc = rpcOf({
+    getAccountInfo: { value: null }, getMinimumBalanceForRentExemption: 535600,
+    getBalance: { value: 5_000_000 }, getLatestBlockhash: { value: { blockhash: NONCE_VALUE } },
+  })
+  /** Every account each instruction touches, with lookup-table slots resolved. */
+  const touched = (b64: string) => {
+    const m = messageOf(b64)
+    const addrs = parseAltAccountData(tableData)
+    const keys = [
+      ...m.staticAccounts.map((a) => bs58.encode(a)),
+      ...m.altEntries.flatMap((e) => e.writableIndices.map((i) => addrs[i])),
+      ...m.altEntries.flatMap((e) => e.readonlyIndices.map((i) => addrs[i])),
+    ]
+    return { keys, ixs: m.instructions.map((ix) => [keys[ix.programIdIndex], ...ix.accountIndices.map((i) => keys[i])]) }
+  }
+
+  test('the table really carries the System program at a readonly index of this tx', () => {
+    expect(parseAltAccountData(tableData)[14]).toBe(SYSTEM_PROGRAM)
+    expect(messageOf(altRaw).altEntries[0].readonlyIndices).toContain(14)
+  })
+
+  test('the swap takes the nonce, and every old instruction resolves to the same accounts', async () => {
+    uncertifiedService()
+    const built = await buildRelaySolanaSwapTx(altSwap, PATH, FW,
+      ctxOf(rpcOf({ getAccountInfo: nonceAccountReply(altOwner) }), { owner: altOwner, altFetcher: relayTable }))
+    try {
+      expect(built.nonce).toEqual({ active: true })
+      const before = touched(altRaw), after = touched(built.unsignedTx.rawTx)
+      expect(after.ixs.slice(1)).toEqual(before.ixs)
+      expect(after.ixs[0]).toEqual([SYSTEM_PROGRAM, deriveNonceAddress(altOwner), RECENT_BLOCKHASHES_SYSVAR, altOwner])
+      // The runtime rejects a key loaded twice: System is now static only.
+      expect(after.keys.filter((k) => k === SYSTEM_PROGRAM)).toHaveLength(1)
+      expect(new Set(after.keys).size).toBe(after.keys.length)
+    } finally { built.release?.() }
+  })
+
+  test('with no nonce account yet, this tx asks for the one-time setup', async () => {
+    uncertifiedService()
+    const err: Error = await buildRelaySolanaSwapTx(altSwap, PATH, FW, ctxOf(missingRpc, { owner: altOwner, altFetcher: relayTable }))
+      .then(() => { throw new Error('should throw') }, (e) => e)
+    expect(err.message.startsWith(SOLANA_NONCE_SETUP_REQUIRED)).toBe(true)
+  })
+
+  test('setup is never asked for a tx the rewrite would refuse anyway', async () => {
+    uncertifiedService()
+    const ready = await buildRelaySolanaSwapTx(params, PATH, FW, ctxOf(readyRpc))
+    const alreadyDurable = ready.unsignedTx.rawTx
+    ready.release!()
+    const cases: Array<[string, any, object, RegExp]> = [
+      ['sysvar in a lookup table', altParams(), { altFetcher: altOf([harmless[0], RECENT_BLOCKHASHES_SYSVAR]) }, /alt-conflict/],
+      ['unreadable lookup table', altParams(), { altFetcher: async () => { throw new Error('rpc 429') } }, /alt-unresolved/],
+      ['already durable', { ...params, relayTx: { serializedTx: alreadyDurable } }, {}, /ALREADY_DURABLE/],
+      ['signer is not the fee payer', params, { owner: bs58.encode(Buffer.alloc(32, 4)) }, /AUTHORITY_MISMATCH/],
+    ]
+    for (const [name, p, extra, reason] of cases) {
+      const built = await buildRelaySolanaSwapTx(p, PATH, FW, ctxOf(missingRpc, extra))
+      expect({ name, raw: built.unsignedTx.rawTx }).toEqual({ name, raw: p.relayTx.serializedTx })
+      expect({ name, reason: built.nonce?.reason }).toEqual({ name, reason: expect.stringMatching(reason) })
+      expect(built.release).toBeUndefined()
+    }
+  })
+})
+
 // NOT a rendered test (the Solana swap review is not drivable in the existing
 // SwapDialog harness): it only pins that the three notes exist and use catalog keys.
 describe('SwapDialog nonce notes (structure only)', () => {
@@ -248,6 +324,27 @@ describe('SwapDialog nonce notes (structure only)', () => {
     expect(en.nonceNormalMode).toBe('Normal mode: {{reason}}')
     expect(en.nonceActiveNote).toMatch(/not sent stays valid until the nonce is used/)
     expect(en.nonceSetupMaxNote).toBeDefined()
+  })
+
+  // REAL: mainnet getRecentPerformanceSamples on 12-10 gave 276, 280 and 278 slots
+  // per 60 s, and a blockhash lives 150 blocks: about 32 s, not a minute.
+  test('normal-mode copy never promises longer than a blockhash lives', () => {
+    const windowSeconds = 150 * 60 / ((276 + 280 + 278) / 3)
+    expect(SOLANA_SIGN_SECONDS).toBeLessThanOrEqual(windowSeconds)
+    const ui = JSON.parse(readFileSync(new URL('../src/mainview/i18n/locales/en/ui.json', import.meta.url), 'utf8'))
+    const swapTs = readFileSync(new URL('../src/bun/swap.ts', import.meta.url), 'utf8')
+    const copy = [
+      en.nonceWindowNormal, en.nonceSigningBody,
+      ...Object.values(ui).filter((v: any) => /solana/i.test(v) && /expire/i.test(v)) as string[],
+      ...swapTs.match(/'The Solana transaction expired[^']*'|`The Solana transaction expired[^`]*`/g) ?? [],
+    ]
+    expect(copy.length).toBe(4)
+    for (const text of copy) {
+      expect({ text, minute: /minute/i.test(text) }).toEqual({ text, minute: false })
+      const secs = [...text.matchAll(/(\d+)\s*(?:s\b|second)/g)].map((m) => Number(m[1]))
+      for (const s of secs) expect({ text, s, ok: s <= windowSeconds }).toEqual({ text, s, ok: true })
+    }
+    expect(dialog).toContain('SOLANA_SIGN_SECONDS')
   })
 })
 

@@ -3051,7 +3051,7 @@
   "m9ec51b56": "This quote has expired.",
   "mc5c4f27a": "Finish confirming on your KeepKey",
   "mc31d9689": "Time is up: if it fails, get a new quote",
-  "mda6426a": "Solana swaps expire about a minute after signing starts.",
+  "meec00ec1": "Solana swaps expire about 30 seconds after signing starts.",
   "mc8875214": "A custom token you added. Its balance is kept on this computer, whatever the server returns.",
   "m28b223a8": "Local",
   "m5ffb1bc7": "last updated {{time}}",

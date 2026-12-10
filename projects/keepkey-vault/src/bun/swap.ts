@@ -14,6 +14,7 @@ import { CHAINS, supportedBtcScriptTypes, btcAccountPath, evmAddressPath } from 
 import type { ChainDef } from '../shared/chains'
 import type { SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, RuntimeProviderNamed, SolanaNonceInfo, SolanaNonceSetupResult } from '../shared/types'
 import { SOLANA_BLIND_SIGNING_REQUIRED, SOLANA_NONCE_SETUP_REQUIRED, evmAdvancedModeRequiredMessage } from '../shared/types'
+import { SOLANA_SIGN_SECONDS } from '../shared/solana-sign-window'
 import { toDeviceError, deviceErrorMessage } from '../shared/device-error'
 import { resolveEvmSchema } from './evm-schema-registry'
 import { resolveErc7730ForCall, signWithErc7730Fallback } from './erc7730-resolver'
@@ -1419,10 +1420,10 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     } catch (e: any) {
       console.error(`${TAG} BROADCAST FAILED: ${e.message}`)
       console.error(`${TAG}   signedTx keys: ${signedTx ? Object.keys(signedTx).join(', ') : 'null'}`)
-      // A Solana transaction is only valid for ~60 s after its blockhash was fetched (at quote time). Resending the same
+      // A Solana transaction is only valid for ~30 s after its blockhash was fetched (as signing starts). Resending the same
       // signed bytes can never succeed, and the network refused it before anything moved.
       if (fromChain.chainFamily === 'solana' && /blockhash not found/i.test(e.message || ''))
-        throw new Error('The Solana transaction expired before it was sent (a transaction is only valid for about a minute after the quote). Nothing was sent and no funds moved. Get a new quote and confirm it faster.')
+        throw new Error(`The Solana transaction expired before it was sent (a transaction is only valid for about ${SOLANA_SIGN_SECONDS} seconds after signing starts). Nothing was sent and no funds moved. Get a new quote and confirm it faster.`)
       throw e
     }
   }

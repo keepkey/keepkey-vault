@@ -267,9 +267,9 @@
 	"nonceSetupDeclined": "Recusado no dispositivo. Nada foi configurado.",
 	"nonceSetupFailed": "A configuração falhou. Nada foi alterado.",
 	"nonceSigningTitle": "Sem pressa: esta troca não vai expirar",
-	"nonceSigningBody": "O nonce durável está ativado, então o limite de ~60 segundos da Solana não se aplica. Revise com calma na sua KeepKey.",
+	"nonceSigningBody": "O nonce durável está ativado, então o limite de ~30 segundos da Solana não se aplica. Revise com calma na sua KeepKey.",
 	"nonceWindowLabel": "Janela de assinatura",
 	"nonceWindowActive": "Sem expiração (nonce durável)",
 	"nonceWindowSetup": "Sem expiração após uma configuração única",
-	"nonceWindowNormal": "~60 s (modo normal)"
+	"nonceWindowNormal": "~30 s (modo normal)"
 }

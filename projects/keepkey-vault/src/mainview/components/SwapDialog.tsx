@@ -27,6 +27,7 @@ import { isBurnAddress, sameAddress, validateAddress } from "../../shared/addres
 import { balanceUnverifiedReason, isBalanceUnverified } from "../../shared/balance-display-state"
 import { isDeviceBusyError, isLocalDeviceAccessError } from "../../shared/device-access-error"
 import { mergeTrustedBalanceSnapshot } from "../../shared/balance-reconciliation"
+import { SOLANA_SIGN_SECONDS } from "../../shared/solana-sign-window"
 import type { SwapAsset, SwapQuote, ChainBalance, CustomToken, SwapStatusUpdate, SwapTrackingStatus, PendingSwap, SwapUiState, SwapUiCommand, SwapHealth } from "../../shared/types"
 import { SOLANA_BLIND_SIGNING_REQUIRED, SOLANA_NONCE_SETUP_REQUIRED } from "../../shared/types"
 import { Z } from "../lib/z-index"
@@ -143,9 +144,8 @@ const NATIVE_TRON_FEE_RESERVE = 1.1
 // is left behind on a max swap.
 const NATIVE_SOLANA_FEE_RESERVE = 0.01
 
-/** A Solana transaction is only valid for about a minute after its blockhash is fetched (Desktop fetches it as signing starts).
+/** A Solana transaction is only valid for about 30 seconds after its blockhash is fetched (Desktop fetches it as signing starts).
  *  Counts down from mount, which is when signing starts; the bar turns amber, then red, as it runs out. */
-const SOLANA_SIGN_SECONDS = 60
 function SolanaSignCountdown() {
   const uiText = useUiTranslation()
   const [left, setLeft] = useState(SOLANA_SIGN_SECONDS)
@@ -154,7 +154,7 @@ function SolanaSignCountdown() {
     const timer = setInterval(() => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000))), 250)
     return () => clearInterval(timer)
   }, [])
-  const color = left > 30 ? 'var(--gold)' : left > 15 ? '#F5A33B' : '#E5484D'
+  const color = left > 15 ? 'var(--gold)' : left > 7 ? '#F5A33B' : '#E5484D'
   return (
     <div data-solana-countdown role="timer" aria-live="off" style={{ margin: '12px 0 4px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', color, fontWeight: 600, fontSize: 13 }}>
@@ -164,7 +164,7 @@ function SolanaSignCountdown() {
       <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.12)', marginTop: 6 }}>
         <div style={{ height: 4, borderRadius: 2, background: color, width: `${(left / SOLANA_SIGN_SECONDS) * 100}%`, transition: 'width 0.25s linear' }} />
       </div>
-      <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>{uiText('Solana swaps expire about a minute after signing starts.')}</div>
+      <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>{uiText('Solana swaps expire about 30 seconds after signing starts.')}</div>
     </div>
   )
 }
@@ -4029,7 +4029,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                           {t('nonceSigningTitle', 'No rush: this swap will not expire')}
                         </Text>
                         <Text fontSize="11px" color="kk.textSecondary" lineHeight="1.45" mt="1">
-                          {t('nonceSigningBody', 'Durable nonce is on, so the Solana ~60 second limit does not apply. Take your time reviewing on your KeepKey.')}
+                          {t('nonceSigningBody', 'Durable nonce is on, so the Solana ~30 second limit does not apply. Take your time reviewing on your KeepKey.')}
                         </Text>
                       </Box>
                     )}
@@ -4345,7 +4345,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                             ? t('nonceWindowActive', 'No expiry (durable nonce)')
                             : previewBuild.solanaNonce.setupRequired && solanaNonceMode !== 'off'
                               ? t('nonceWindowSetup', 'No expiry after a one-time setup')
-                              : t('nonceWindowNormal', '~60 s (normal mode)')}</dd></div>
+                              : t('nonceWindowNormal', '~30 s (normal mode)')}</dd></div>
                       )}
                       <div><dt>{t("route", "Route")}</dt><dd><ProviderBadge swapper={quote.swapper} integration={quote.integration} size={16} variant="row" /></dd></div>
                       {/* Where the output goes, in full, for every route (audit v4 H1). */}

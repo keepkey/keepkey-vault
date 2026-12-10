@@ -146,6 +146,44 @@ describe('prependAdvanceNonce (real Jupiter v0 swap)', () => {
   })
 })
 
+describe('prependAdvanceNonce (System loaded through a lookup table)', () => {
+  const ALT = k(0x55), PROG = k(0x70)
+  // SYNTHETIC: keys [P, D, PROG(ro)]; ALT writable [7] (expanded 3), readonly [9, 4]
+  // (expanded 4, 5). The caller resolved readonly slot 0 (index 9) to the System program.
+  const v0 = cat([0x80, 1, 0, 1, 3], k(1), k(2), PROG, k(9), [1, 2, 5, 0, 1, 3, 4, 5, 1, 7],
+    [1], ALT, [1, 7], [2, 9, 4])
+
+  test('byte-exact: the System slot is dropped and points at the static System key', () => {
+    const out = prependAdvanceNonce(wire(v0), { ...params, altSystemReadonly: [[0, 0]] })
+    const expected = cat(
+      [1], new Uint8Array(64),
+      [0x80, 1, 0, 3, 6], k(1), k(2), NONCE, PROG, SYSVAR, SYS, NV,
+      [2],
+      [5, 3, 2, 4, 0, 4, 4, 0, 0, 0], // AdvanceNonce: System is static key 5
+      [3, 5, 0, 1, 6, 5, 7, 1, 7], // ALT w7 -> 6, System -> 5, ALT r4 -> 7
+      [1], ALT, [1, 7], [1, 4],
+    )
+    expect(hex(out)).toBe(hex(expected))
+  })
+
+  test('an entry left with no slots is removed (the runtime rejects an empty one)', () => {
+    const ALT2 = k(0x56)
+    // keys [P, D, PROG(ro)]; ALT1 writable [7] (3); ALT2 readonly [0] (4) = System
+    const m = cat([0x80, 1, 0, 1, 3], k(1), k(2), PROG, k(9), [1, 2, 3, 0, 3, 4, 0],
+      [2], ALT, [1, 7], [0], ALT2, [0], [1, 0])
+    const after = msgOf(prependAdvanceNonce(m, { ...params, altSystemReadonly: [[1, 0]] }))
+    expect(after.altEntries.map((e) => hex(e.accountKey))).toEqual([hex(ALT)])
+    expect(after.instructions[1].accountIndices.map((i) => hex(after.staticAccounts[i] ?? new Uint8Array()))).toEqual([hex(P), '', hex(SYS)])
+    expect(after.instructions[1].accountIndices[1]).toBe(after.staticAccounts.length) // ALT1 w7 follows the static keys
+  })
+
+  test('a slot the message does not have is refused', () => {
+    for (const slot of [[0, 2], [1, 0]] as const) {
+      expect(() => prependAdvanceNonce(wire(v0), { ...params, altSystemReadonly: [slot] })).toThrow(/altSystemReadonly/)
+    }
+  })
+})
+
 describe('prependAdvanceNonce (rejections)', () => {
   const code = (fn: () => unknown) => {
     try { fn() } catch (e) {

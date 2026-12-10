@@ -193,7 +193,7 @@ test('setup: refuses when the live rent differs from the rent the user agreed to
 })
 
 test('setup: refuses a hostile rent figure and a missing consent', async () => {
-  for (const rent of [0, 1, 3 * 1_447_680 + 1, 10_000_000_000]) {
+  for (const rent of [0, 3 * 1_447_680 + 1, 10_000_000_000]) {
     await expect(setupSolanaNonce(ctx(), String(rent), setupRpcOf({ rent }))).rejects.toThrow(/outside the expected range/)
   }
   await expect(setupSolanaNonce(ctx(), undefined as any, setupRpcOf({ rent: 1_447_680 }))).rejects.toThrow(/agreed to/)
@@ -201,8 +201,9 @@ test('setup: refuses a hostile rent figure and a missing consent', async () => {
 })
 
 test('setup: the agreed rent is the rent in the signed transaction, then reads back ready', async () => {
-  const out = await setupSolanaNonce(ctx(), '1447680', setupRpcOf({ rent: 1_447_680 }))
-  expect(out).toEqual({ address: ADDRESS, txid: 'TXID', rentLamports: '1447680' })
+  // 535600 = mainnet getMinimumBalanceForRentExemption(80) on 12-10, after Solana cut rent.
+  const out = await setupSolanaNonce(ctx(), '535600', setupRpcOf({ rent: 535_600 }))
+  expect(out).toEqual({ address: ADDRESS, txid: 'TXID', rentLamports: '535600' })
   expect(signed).toHaveLength(1)
   const m = messageOf(signed[0].rawTx)
   expect(Buffer.from(m.instructions[0].data).readBigUInt64LE(4 + 32 + 8 + Buffer.byteLength('keepkey-durable-nonce'))).toBe(NONCE_RENT_LAMPORTS_HINT)

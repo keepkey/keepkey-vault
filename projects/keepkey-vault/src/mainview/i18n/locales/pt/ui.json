@@ -3097,7 +3097,7 @@
   "m858ecb3e": "Deixados de fora: {{items}}",
   "mc5c4f27a": "Termine de confirmar na sua KeepKey",
   "mc31d9689": "O tempo acabou: se falhar, peça uma nova cotação",
-  "mda6426a": "Swaps de Solana expiram cerca de um minuto depois que a assinatura começa.",
+  "meec00ec1": "Swaps de Solana expiram cerca de 30 segundos depois que a assinatura começa.",
   "mceb5806": "Converte {{amount}} na versão wrapped",
   "m95f68ae0": "Troca por pelo menos {{amount}}",
   "mc2b54f47": "Parece uma troca. Lido dos dados da chamada; o contrato não foi identificado.",

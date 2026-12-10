@@ -441,6 +441,11 @@ export interface PrependAdvanceNonceParams {
   nonceValue: Uint8Array | string
   /** Nonce authority; must be the message's single signer (fee payer). */
   authority: Uint8Array | string
+  /** Readonly lookup-table slots, as [altEntries index, position in its readonlyIndices],
+   *  that the caller resolved to the System program. AdvanceNonce needs System as a
+   *  static key and the runtime rejects a key loaded twice, so these slots are dropped
+   *  and their references point at the static System key instead. */
+  altSystemReadonly?: ReadonlyArray<readonly [number, number]>
 }
 
 function compactU16Bytes(value: number): number[] {
@@ -506,10 +511,11 @@ export function parseWireOrMessage(input: Uint8Array): ParsedSolanaMessage {
  * Static accounts are re-ordered per the Solana layout (nonce account is a
  * writable non-signer; the recent-blockhashes sysvar and System program are
  * readonly non-signers); every instruction index at or past the insertion
- * point is shifted. ALT entries are unchanged: ALT-resolved keys follow all
- * static keys, so only their indices shift. Callers must not pass a nonce
- * account that is also loaded through an ALT (not detectable without the
- * table contents; the runtime rejects the duplicate).
+ * point is shifted. ALT entries are unchanged except for the
+ * `altSystemReadonly` slots, which are dropped (an entry left empty goes too):
+ * ALT-resolved keys follow all static keys, so their indices shift. Callers
+ * must not pass a nonce account or sysvar that is also loaded through an ALT
+ * (not detectable without the table contents; the runtime rejects the duplicate).
  *
  * Throws {@link SolanaNonceRewriteError} for anything unsupported; callers
  * fall back to the original transaction.
@@ -568,16 +574,36 @@ export function prependAdvanceNonce(wireTxOrMessage: Uint8Array, params: Prepend
   if (systemOld === -1) appended.push(systemKey)
 
   const shiftStatic = insertNonce ? 1 : 0
-  const shiftAlt = shiftStatic + appended.length
-  const remap = (i: number) => (i >= S ? i + shiftAlt : i >= W ? i + shiftStatic : i)
-
   const newStatic = [...stat.slice(0, W), ...(insertNonce ? [nonceAccount] : []), ...stat.slice(W), ...appended]
-  const altCount = msg.altEntries.reduce((n, e) => n + e.writableIndices.length + e.readonlyIndices.length, 0)
+  const idxOf = (k: Uint8Array) => newStatic.findIndex(a => sameKey(a, k))
+
+  // Loaded (ALT) accounts follow the static keys: every writable slot, then every
+  // readonly slot, each in entry order. Drop the System slots; later ones move up.
+  const dropSlots = new Set((params.altSystemReadonly ?? []).map(([e, p]) => `${e}:${p}`))
+  const dropped: number[] = [] // offsets into the loaded accounts
+  let roOffset = msg.altEntries.reduce((n, e) => n + e.writableIndices.length, 0)
+  const altEntries = msg.altEntries.flatMap((e, ei) => {
+    const readonlyIndices = e.readonlyIndices.filter((_, p) => {
+      if (!dropSlots.delete(`${ei}:${p}`)) return true
+      dropped.push(roOffset + p)
+      return false
+    })
+    roOffset += e.readonlyIndices.length
+    return e.writableIndices.length || readonlyIndices.length ? [{ ...e, readonlyIndices }] : []
+  })
+  if (dropSlots.size) throw new SolanaNonceRewriteError('BAD_INPUT', 'altSystemReadonly names a slot the message does not have')
+  const remap = (i: number) => {
+    if (i < S) return i >= W ? i + shiftStatic : i
+    const off = i - S
+    if (dropped.includes(off)) return idxOf(systemKey)
+    return newStatic.length + off - dropped.filter(d => d < off).length
+  }
+
+  const altCount = altEntries.reduce((n, e) => n + e.writableIndices.length + e.readonlyIndices.length, 0)
   if (newStatic.length + altCount > 256) {
     throw new SolanaNonceRewriteError('TOO_MANY_ACCOUNTS', 'Transaction would exceed 256 accounts')
   }
 
-  const idxOf = (k: Uint8Array) => newStatic.findIndex(a => sameKey(a, k))
   const advance = {
     programIdIndex: idxOf(systemKey),
     accountIndices: [idxOf(nonceAccount), idxOf(sysvarKey), 0],
@@ -597,7 +623,7 @@ export function prependAdvanceNonce(wireTxOrMessage: Uint8Array, params: Prepend
       accountIndices: ix.accountIndices.map(remap),
       data: ix.data,
     }))],
-    altEntries: msg.altEntries,
+    altEntries,
   }
   const body = serializeSolanaMessage(rewritten)
   const out = new Uint8Array(1 + 64 + body.length)

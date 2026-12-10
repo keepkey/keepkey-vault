@@ -28,12 +28,15 @@ import { createRpcAltFetcher, resolveAlts, type AltAccountFetcher } from './sola
 /** Fixed seed: the address is a pure function of the owner. */
 export const NONCE_SEED = 'keepkey-durable-nonce'
 export const NONCE_ACCOUNT_SPACE = 80
-/** Rent-exempt minimum for 80 bytes on mainnet today; display hint only — the
- *  setup tx always uses the RPC's live getMinimumBalanceForRentExemption. */
-export const NONCE_RENT_LAMPORTS_HINT = 1_447_680n
-/** A rent figure outside [hint, 3x hint] is not believed: a hostile RPC could
- *  otherwise name any deposit and the setup tx would move it. */
-export const NONCE_RENT_LAMPORTS_MAX = NONCE_RENT_LAMPORTS_HINT * 3n
+/** Rent-exempt minimum for 80 bytes on mainnet (12-10: 535,600; it was
+ *  1,447,680 before Solana cut rent). Display hint only — the setup tx always
+ *  uses the RPC's live getMinimumBalanceForRentExemption. Never a floor: rent
+ *  is set by the network and has fallen, and a deposit too small to be
+ *  rent-exempt makes the whole setup tx fail on chain, so nothing moves. */
+export const NONCE_RENT_LAMPORTS_HINT = 535_600n
+/** A rent figure above this is not believed: a hostile RPC could otherwise
+ *  name any deposit and the setup tx would move it. 3x the pre-cut rent. */
+export const NONCE_RENT_LAMPORTS_MAX = 4_343_040n
 /** Base fee for a single-signature transaction. */
 const FEE_LAMPORTS = 5_000n
 
@@ -193,8 +196,8 @@ export async function buildNonceSetupTx(
   } catch (e) {
     return { sufficient: undefined, unavailable: `could not prepare nonce setup: ${errMsg(e)}` }
   }
-  if (rent < NONCE_RENT_LAMPORTS_HINT || rent > NONCE_RENT_LAMPORTS_MAX) {
-    return { sufficient: undefined, unavailable: `The RPC reported a nonce account deposit of ${rent} lamports, outside the expected range ${NONCE_RENT_LAMPORTS_HINT} to ${NONCE_RENT_LAMPORTS_MAX}. Nothing was prepared.` }
+  if (rent <= 0n || rent > NONCE_RENT_LAMPORTS_MAX) {
+    return { sufficient: undefined, unavailable: `The RPC reported a nonce account deposit of ${rent} lamports, outside the expected range 1 to ${NONCE_RENT_LAMPORTS_MAX}. Nothing was prepared.` }
   }
   if (consentedRentLamports !== undefined && rent !== consentedRentLamports) {
     return { sufficient: undefined, unavailable: `The deposit is now ${rent} lamports, not the ${consentedRentLamports} you agreed to. Nothing was signed; start the setup again to review the new amount.` }
@@ -347,7 +350,18 @@ export async function planNonceRewrite(
   const status = await getNonceStatus(owner, rpcEndpoint, rpc)
   if (status.status === 'unavailable') return fallback(status.reason)
   if (status.status === 'invalid') return fallback(status.reason)
+  // What a lookup table loads cannot be seen offline: read the tables, never
+  // rewrite blind. Checked before the setup offer, so no setup for a tx that cannot take the nonce.
+  const alt = await altConflict(rawTxBase64, status.address, altFetcher)
+  if (alt.reason) return fallback(alt.reason)
+  const rewrite = (nonceValue: string) => prependAdvanceNonce(new Uint8Array(Buffer.from(rawTxBase64, 'base64')), {
+    nonceAccount: status.address, nonceValue, authority: owner, altSystemReadonly: alt.systemReadonly,
+  })
+  const refusal = (e: unknown) => fallback(e instanceof SolanaNonceRewriteError ? `${e.message} (${e.code})` : errMsg(e))
   if (status.status === 'missing') {
+    // Never ask for the setup (a blind signature and a deposit) for a tx the
+    // rewrite would refuse anyway: dry-run it with a stand-in nonce value.
+    try { rewrite(status.address) } catch (e) { return refusal(e) }
     const setup = await buildNonceSetupTx(owner, rpcEndpoint, rpc)
     if (setup.sufficient === undefined) return fallback(setup.unavailable)
     if (!setup.sufficient) {
@@ -357,44 +371,42 @@ export async function planNonceRewrite(
   }
   const prior = ambiguous.get(status.address)
   if (prior && prior.usedNonceValue !== status.nonceValue) ambiguous.delete(status.address)
-  // The System program, the sysvar or the nonce account loaded through a lookup
-  // table cannot be seen offline: read the tables, never rewrite blind.
-  const altReason = await altConflict(rawTxBase64, status.address, altFetcher)
-  if (altReason) return fallback(altReason)
   const release = tryAcquireNonceLock(status.address)
   if (!release) return fallback('another swap is already using the nonce account')
   try {
-    const out = prependAdvanceNonce(new Uint8Array(Buffer.from(rawTxBase64, 'base64')), {
-      nonceAccount: status.address, nonceValue: status.nonceValue, authority: owner,
-    })
+    const out = rewrite(status.nonceValue)
     return { kind: 'rewritten', rawTx: Buffer.from(out).toString('base64'), address: status.address, nonceValue: status.nonceValue, release }
   } catch (e) {
     release()
-    if (e instanceof SolanaNonceRewriteError) return fallback(`${e.message} (${e.code})`)
-    return fallback(errMsg(e))
+    return refusal(e)
   }
 }
 
-/** A reason string when a lookup table could carry the System program, the
- *  recent-blockhashes sysvar or the nonce account (or cannot be read), else undefined. */
-async function altConflict(rawTxBase64: string, nonceAddress: string, fetcher: AltAccountFetcher): Promise<string | undefined> {
+/** `reason` when a lookup table could carry the recent-blockhashes sysvar, the nonce
+ *  account or a writable System program (or cannot be read). Readonly System slots
+ *  (Relay's table has one) come back in `systemReadonly` for the rewrite to drop. */
+async function altConflict(rawTxBase64: string, nonceAddress: string, fetcher: AltAccountFetcher): Promise<{ reason?: string; systemReadonly: Array<[number, number]> }> {
+  const systemReadonly: Array<[number, number]> = []
   let msg
-  try { msg = parseWireOrMessage(new Uint8Array(Buffer.from(rawTxBase64, 'base64'))) } catch { return undefined } // the rewrite reports PARSE
-  if (msg.altEntries.length === 0) return undefined
+  try { msg = parseWireOrMessage(new Uint8Array(Buffer.from(rawTxBase64, 'base64'))) } catch { return { systemReadonly } } // the rewrite reports PARSE
+  if (msg.altEntries.length === 0) return { systemReadonly }
   const tableKeys = msg.altEntries.map((e) => bs58.encode(e.accountKey))
   let tables: Map<string, string[]>
   try { tables = await resolveAlts(tableKeys, fetcher) } catch (e) {
-    return `alt-unresolved: lookup tables could not be read (${errMsg(e)})`
+    return { reason: `alt-unresolved: lookup tables could not be read (${errMsg(e)})`, systemReadonly }
   }
   const watched = new Set([SYSTEM_PROGRAM, RECENT_BLOCKHASHES_SYSVAR, nonceAddress])
-  for (const e of msg.altEntries) {
+  const conflict = { reason: 'alt-conflict: a lookup table loads an account the nonce rewrite also needs', systemReadonly }
+  for (const [ei, e] of msg.altEntries.entries()) {
     const addrs = tables.get(bs58.encode(e.accountKey))
-    if (!addrs) return 'alt-unresolved: a lookup table in this transaction could not be read'
-    for (const i of [...e.writableIndices, ...e.readonlyIndices]) {
-      const a = addrs[i]
-      if (a === undefined) return 'alt-unresolved: a lookup table index is out of range'
-      if (watched.has(a)) return 'alt-conflict: a lookup table loads an account the nonce rewrite also needs'
+    if (!addrs) return { reason: 'alt-unresolved: a lookup table in this transaction could not be read', systemReadonly }
+    const all = [...e.writableIndices, ...e.readonlyIndices]
+    if (all.some((i) => addrs[i] === undefined)) return { reason: 'alt-unresolved: a lookup table index is out of range', systemReadonly }
+    if (e.writableIndices.some((i) => watched.has(addrs[i]))) return conflict
+    for (const [p, i] of e.readonlyIndices.entries()) {
+      if (addrs[i] === SYSTEM_PROGRAM) systemReadonly.push([ei, p])
+      else if (watched.has(addrs[i])) return conflict
     }
   }
-  return undefined
+  return { systemReadonly }
 }

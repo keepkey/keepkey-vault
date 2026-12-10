@@ -267,9 +267,9 @@
 	"nonceSetupDeclined": "Declined on device. Nothing was set up.",
 	"nonceSetupFailed": "Setup failed. Nothing was changed.",
 	"nonceSigningTitle": "No rush: this swap will not expire",
-	"nonceSigningBody": "Durable nonce is on, so the Solana ~60 second limit does not apply. Take your time reviewing on your KeepKey.",
+	"nonceSigningBody": "Durable nonce is on, so the Solana ~30 second limit does not apply. Take your time reviewing on your KeepKey.",
 	"nonceWindowLabel": "Signing window",
 	"nonceWindowActive": "No expiry (durable nonce)",
 	"nonceWindowSetup": "No expiry after a one-time setup",
-	"nonceWindowNormal": "~60 s (normal mode)"
+	"nonceWindowNormal": "~30 s (normal mode)"
 }
