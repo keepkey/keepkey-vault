@@ -478,6 +478,8 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test src/bun/monero-stream-signer.test.ts __tests__/monero-core-verifier-artifact.test.ts __tests__/platform-policy.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-zcash-admission.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-hive-sign-operations.test.ts
+	# own process: mocks the pioneer and db modules
+	cd $(PROJECT_DIR) && bun test __tests__/pinned-proxy-pioneer-measure.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/hive-device-screens.test.ts __tests__/hive-mirror-wire.test.ts __tests__/signing-device-mirror-ui.test.ts __tests__/signing-console-fit-ui.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/broadcast-provider-error.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-nu7-admission.test.ts __tests__/zcash-nu7-binary.test.ts __tests__/zcash-tex-admission.test.ts

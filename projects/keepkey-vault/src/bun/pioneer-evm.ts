@@ -54,6 +54,9 @@ async function readRpc(pioneer: any, networkId: string, method: string, params: 
   return dataOf(await pioneer.EvmReadRpc({ networkId, method, params }), 'EvmReadRpc').data
 }
 
+/** PUSH1 0 CALLDATALOAD SLOAD PUSH1 0 MSTORE PUSH1 32 PUSH1 0 RETURN */
+const SLOT_READER = '0x6000355460005260206000f3'
+
 /** Only operations exposed by Pioneer's API are admitted. Unsupported methods
  * fail explicitly; quote/gas-limit fallback policy remains with the caller.
  */
@@ -128,6 +131,19 @@ export async function pioneerEvmRpc(pioneer: any, networkId: string, method: str
         return readRpc(pioneer, networkId, method, params)
       }
       return `0x${result.slice(2).padStart(64, '0')}`
+    }
+    case 'eth_getStorageAt': {
+      // Pioneer's EvmReadRpc refuses eth_getStorageAt, so read the slot with an
+      // eth_call that swaps the contract's code for SLOAD(calldata[0:32]): the
+      // storage stays the contract's own. A node that ignores the override runs
+      // the real code instead, which reverts or returns no word, and that read fails.
+      const [address, slot, block = 'latest'] = params
+      if (typeof address !== 'string' || !/^0x[0-9a-f]{40}$/i.test(address)) throw new Error('Invalid storage address')
+      if (typeof slot !== 'string' || !/^0x[0-9a-f]{64}$/i.test(slot)) throw new Error('Invalid storage slot')
+      const word = await readRpc(pioneer, networkId, 'eth_call',
+        [{ to: address, data: slot }, block, { [address]: { code: SLOT_READER } }])
+      if (typeof word !== 'string' || !/^0x[0-9a-f]{64}$/i.test(word)) throw new Error('Pioneer returned an invalid storage word')
+      return word
     }
     case 'eth_getCode':
     case 'eth_blockNumber':
