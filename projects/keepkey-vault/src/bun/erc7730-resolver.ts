@@ -29,7 +29,8 @@ import { DEFAULT_CLEARSIGN_SERVICE_URL } from './solana-certified-registry'
 import { firmwareClearSigns } from './calldata-decoder'
 import { utils as ethersUtils } from 'ethers'
 import { CAPABILITY_SAFE_TYPED_CALLS, ERC7730_ANY_ADDRESS, ERC7730_ANY_ADDRESS_SELECTORS, erc7730CalldataSkipReason, supportsErc7730EmbeddedCalls, supportsErc7730Transport, supportsErc7730TypedData } from '../shared/erc7730-support'
-import { deviceErrorMessage } from '../shared/device-error'
+import { deviceErrorMessage, deviceFailureCode } from '../shared/device-error'
+import { confirmsUnverifiedTx } from '../shared/unverified-tx'
 import { SAFE_TX_TYPEHASH } from './safe-core'
 import { erc7730EnvelopeSigner, isSafeRunSelector, planErc7730EmbeddedCalls, planErc7730TypedEmbeddedCalls } from './erc7730-describe'
 import type { Erc7730Catalog } from '../shared/types'
@@ -545,11 +546,26 @@ export const isSafeRefusal = (reason: string) => /Not the Safe's call|Safe call 
 /** Never asks for a policy change (owner rule). */
 export const SAFE_REFUSED_MESSAGE = 'Your KeepKey could not show this Safe transaction in full (its call or gas refund), so nothing was signed.'
 
+/** FailureType ActionCancelled and the PIN failures (types.proto): the user's
+ *  answer or the device's lock, never a refusal of a description. */
+const NEVER_A_REFUSAL_CODES = new Set([4, 5, 6, 7])
+
 /** The device (or hdwallet) refused the attached definition. A cancel is the user's answer, never a refusal. */
 export function isErc7730Refusal(error: unknown): boolean {
   const text = deviceErrorMessage(error)
-  return DEFINITION_REFUSAL.test(text) && !/cancel/i.test(text)
+  return DEFINITION_REFUSAL.test(text) && !/cancel/i.test(text) && !NEVER_A_REFUSAL_CODES.has(deviceFailureCode(error)!)
 }
+
+/** The device refused attached kind-1 signed metadata (a certified schema or
+ *  Uniswap entry, EthereumTxMetadata) as not describing this transaction:
+ *  Failure_Other from SignTx (alpha ethereum.c, at init and at the last chunk). */
+const CERTIFIED_METADATA_REFUSAL = /^Certified description invalid or not for this tx$/
+export function isCertifiedMetadataRefusal(error: unknown): boolean {
+  return CERTIFIED_METADATA_REFUSAL.test(deviceErrorMessage(error).trim()) && !NEVER_A_REFUSAL_CODES.has(deviceFailureCode(error)!)
+}
+
+/** Firmware without the per-transaction NOT VERIFIED review: nothing to fall back to. */
+export const CERTIFIED_METADATA_MISMATCH_MESSAGE = 'Your KeepKey did not sign: the certified description did not match this transaction.'
 
 /**
  * Sign with the attached definition; if the device refuses the definition,
@@ -558,6 +574,12 @@ export function isErc7730Refusal(error: unknown): boolean {
  * the normal gate for the plain call first, such as the blind-sign approval
  * card; it throws to stop. A definition with embedded calls (7.17+) goes with
  * a resolver for the definitions the device asks for while it signs.
+ *
+ * Attached kind-1 metadata (`txMetadata`) the device refuses as not for this
+ * transaction: on firmware with the per-transaction NOT VERIFIED review
+ * (`capabilities`, confirmsUnverifiedTx) the same transaction is signed once
+ * more with no description at all, and the device's own review is the gate
+ * (no `beforeFallback`, no second approval). Other firmware gets a plain error.
  */
 export async function signWithErc7730Fallback<M extends object, R>(
   msg: M,
@@ -565,16 +587,27 @@ export async function signWithErc7730Fallback<M extends object, R>(
   beforeFallback?: (plain: M, reason: string) => Promise<void> | void,
   tag = TAG,
   fetchImpl: typeof fetch = fetch,
+  capabilities?: readonly number[],
 ): Promise<R> {
   const catalog = (msg as { erc7730?: Erc7730Catalog }).erc7730
-  if (!catalog) return sign(msg)
-  const withInner = primaryHasEmbeddedCall(catalog) && !(catalog as any).resolveInner
+  const metadata = (msg as { txMetadata?: unknown }).txMetadata
+  if (!catalog && !metadata) return sign(msg)
+  const withInner = catalog && primaryHasEmbeddedCall(catalog) && !(catalog as any).resolveInner
     ? { ...msg, erc7730: { ...catalog, resolveInner: (chainId: number, contract: string, selector: string) => resolveErc7730InnerDefinition(chainId, contract, selector, fetchImpl) } }
     : msg
   try {
     return await sign(withInner)
   } catch (error) {
-    if (!isErc7730Refusal(error)) throw error
+    if (metadata && isCertifiedMetadataRefusal(error)) {
+      if (!confirmsUnverifiedTx(capabilities)) {
+        console.warn(`${tag} the device refused the certified description (${deviceErrorMessage(error)}); this firmware has no unverified review to fall back to`)
+        throw Object.assign(new Error(CERTIFIED_METADATA_MISMATCH_MESSAGE), { cause: error })
+      }
+      console.warn(`${tag} the device refused the certified description (${deviceErrorMessage(error)}); signing the same transaction once more without it, under the device's NOT VERIFIED review`)
+      const { txMetadata: _refused, erc7730: _none, ...bare } = msg as any
+      return sign(bare as M)
+    }
+    if (!catalog || !isErc7730Refusal(error)) throw error
     const reason = deviceErrorMessage(error)
     console.warn(`${tag} the device refused the ERC-7730 definition (${reason}); signing without it on the normal path`)
     const { erc7730: refused, ...plain } = msg as any

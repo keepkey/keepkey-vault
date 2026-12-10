@@ -6200,7 +6200,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						}, (_plain: any, reason: string) => {
 							if (observationId) refuseClearSignObservationDefinition(observationId)
 							if (isSafeRefusal(reason) && getAdvancedModeEnabled() !== true) throw new Error(SAFE_REFUSED_MESSAGE)
-						}, '[ethSignTx]')
+						}, '[ethSignTx]', undefined, engine.getDeviceState().capabilities)
 						// Only the device's "Contact verified" ack means it showed the label.
 						const signed = await signWithContactProofAck((engine.wallet as any)?.transport, () => engine.wallet!.ethSignTx(effectiveParams))
 						contactVerified = signed.contactVerified
@@ -6217,7 +6217,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					} else {
 						result = await sign()
 					}
-					if (payload) recordClearSignEvent({
+					// Not when the device refused the description and signed without it.
+					if (payload && signedParams?.txMetadata) recordClearSignEvent({
 						kind: 'transaction', outcome: 'signed', source: 'vault-rpc', chain: 'Ethereum',
 						format: contactProofAttached ? 'ADDRESS_BOOK_PROOF' : 'EVM_TX_METADATA',
 						label: !contactProofAttached ? 'EVM ClearSign transaction'

@@ -933,7 +933,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
         assertEvmSignable(approveTx)
         stage('approve-signing', swapSigningTx(approveTx))
         const signedApprove = await wrapSign(
-          () => protectSign(approveTx, 'approval', () => wallet.ethSignTx(approveTx)),
+          () => protectSign(approveTx, 'approval', () => signWithErc7730Fallback(approveTx, (tx: any) => wallet.ethSignTx(tx), undefined, TAG, undefined, ctx.getDeviceCapabilities?.())),
           { operation: 'erc20Approve', chain: fromChain.coin, to: approveTx.to, value: approveTx === result.approveTx ? params.amount : '0' },
         )
         swapLog(`${TAG} Device signed approveTx`)
@@ -965,7 +965,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
 
   // ── EVM chains: MUST use router contract depositWithExpiry() ──
   } else if (fromChain.chainFamily === 'evm') {
-    const result = await buildEvmSwapTx(params, fromChain, fromAddress, pioneer, getEvmRpcSource, isErc20Source, wallet, /* previewMode */ false, stage, wrapSign, ctx.protectSign, supportsCertifiedClearSign(ctx.getFirmwareVersion?.()), assertEvmSignable, ctx.getFirmwareVersion?.())
+    const result = await buildEvmSwapTx(params, fromChain, fromAddress, pioneer, getEvmRpcSource, isErc20Source, wallet, /* previewMode */ false, stage, wrapSign, ctx.protectSign, supportsCertifiedClearSign(ctx.getFirmwareVersion?.()), assertEvmSignable, ctx.getFirmwareVersion?.(), ctx.getDeviceCapabilities?.())
     unsignedTx = result.unsignedTx
     approvalTxid = result.approvalTxid
 
@@ -1311,16 +1311,19 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     swapper: params.swapper,
   } : undefined
   let clearSignSentToDevice = false
+  // What the device signed: without its description after a refusal of it.
+  let signedUnsignedTx: any = unsignedTx
   const signOnDevice = (tx: any) => wrapSign(
     () => {
       clearSignSentToDevice = true
+      signedUnsignedTx = tx
       return protectSign(tx, 'swap', () => txb.signTx(wallet, fromChain, tx))
     },
     { operation: 'swap', chain: fromChain.coin, to: params.inboundAddress, value: params.amount, memo: params.memo },
   )
   try {
     try {
-      signedTx = await signWithErc7730Fallback(unsignedTx, signOnDevice, stopSwapAfterErc7730Refusal(assertEvmSignable), TAG)
+      signedTx = await signWithErc7730Fallback(unsignedTx, signOnDevice, stopSwapAfterErc7730Refusal(assertEvmSignable), TAG, undefined, ctx.getDeviceCapabilities?.())
     } catch (e: any) {
       // The device refused the SCHEMA, not the transaction. Firmware validates
       // schema material BEFORE it draws any confirm screen (fsm_msg_solana.h),
@@ -1341,7 +1344,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
         throw e
       }
     }
-    if (clearSignMaterial) onClearSignEvent?.({
+    if (clearSignMaterial && (signedUnsignedTx?.schema || signedUnsignedTx?.txMetadata)) onClearSignEvent?.({
       outcome: 'signed', chain: fromChain.coin, ...clearSignMaterial,
       keyId: Number.isInteger(clearSignMaterial.keyId) ? clearSignMaterial.keyId : undefined,
       sentToDevice: clearSignSentToDevice, request: clearSignRequest,
@@ -2324,6 +2327,7 @@ async function buildEvmSwapTx(
   certifiedMetadataSupported = false,
   assertSignable: (tx: any) => void = () => {},
   firmwareVersion?: string,
+  capabilities?: readonly number[],
 ): Promise<{ unsignedTx: any; approvalTxid?: string; resetApproveTx?: any; approveTx?: any; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
   // Some protocols (e.g. Mayachain) only return `inboundAddress` and use it as the
   // router for EVM deposits. Accept either; throw only if both are missing.
@@ -2584,7 +2588,7 @@ async function buildEvmSwapTx(
       stage('approve-signing', swapSigningTx(approveTx))
       const signedApprove = await wrapSign(
         () => {
-          const signApproval = () => wallet.ethSignTx(approveTx)
+          const signApproval = () => signWithErc7730Fallback(approveTx, (tx: any) => wallet.ethSignTx(tx), undefined, TAG, undefined, capabilities)
           return protect
             ? protect({ chainFamily: 'evm', chainId: fromChain.chainId, from: fromAddress, tx: approveTx, kind: 'approval' }, signApproval)
             : signApproval()

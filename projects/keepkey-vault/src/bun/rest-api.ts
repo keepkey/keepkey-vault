@@ -3374,14 +3374,15 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'rejected')
                 throw new HttpError(403, 'Signing rejected by user')
               }
-            }, '[REST]')
+            }, '[REST]', undefined, engine.getDeviceState().capabilities)
             console.log('[REST] ethSignTx result:', JSON.stringify(result))
             // Keep what the card showed, by txid, for the history dialog.
             const reviewScope = engine.isPassphraseWallet ? null : getWalletDbScope()
             if (reviewScope && activeSigningInfo && (result as any)?.serialized) {
               recordSignedEvmTx(reviewScope, chainId, (result as any).serialized, activeSigningInfo, signedMsg)
             }
-            if (clearSignPayload) recordRestClearSignEvent({
+            // Not when the device refused the description and signed without it.
+            if (clearSignPayload && signedMsg.txMetadata) recordRestClearSignEvent({
               kind: 'transaction', outcome: 'signed', source: 'rest-api', chain: evmChainName,
               format: 'EVM_TX_METADATA', label: 'EVM ClearSign transaction', payload: clearSignPayload,
               keyId: Number.isInteger(clearSignRequest.keyId) ? clearSignRequest.keyId : undefined,

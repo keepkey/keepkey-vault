@@ -512,6 +512,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-swap.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-execute.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/btc-psbt/multisig-feature-rest.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-retry.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/passkeys.test.ts src/bun/passkeys-manage.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/pt-keepkey-gender.test.ts
 	cd $(PROJECT_DIR) && bun test src/shared/utxoPreview.test.ts

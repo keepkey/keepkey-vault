@@ -1388,7 +1388,7 @@ export class WalletConnectManager {
           if (observationId) this.callbacks.finalizeClearSignObservation(observationId, 'rejected')
           throw new Error('User rejected signing')
         }
-      }, '[WC]')
+      }, '[WC]', undefined, this.callbacks.getDeviceCapabilities?.())
       if (!result?.serialized) {
         throw new Error('Device did not return serialized transaction')
       }
@@ -1399,7 +1399,7 @@ export class WalletConnectManager {
       // from the mempool; see verifyEvmSigner in evm-rpc.ts.
       await verifyEvmSigner(result.serialized, from)
       this.callbacks.recordSignedTx?.(effectiveChainId, result.serialized, shown, signedMsg)
-      if (observationId && clearSignSchema) this.callbacks.authenticateClearSignObservation(
+      if (observationId && clearSignSchema && signedMsg.txMetadata) this.callbacks.authenticateClearSignObservation(
         observationId, clearSignSchema.keyId === 0x80 ? 'certified' : 'runtime', 1,
         clearSignSchema.source === 'promoted-local', clearSignSchema.bundleHash,
       )
