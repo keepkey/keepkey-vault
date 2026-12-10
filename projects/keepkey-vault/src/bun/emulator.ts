@@ -24,6 +24,8 @@ import {
   type EmulatorFlash, type EmulatorPairingStatus,
 } from './emulator-keychain'
 import { startEmulatorWatchdog, stopEmulatorWatchdog } from './emulator-watchdog'
+import { reviewedBundledEmulatorSourceSha256 } from './emulator-signed-provenance'
+import { certifiedEmulatorClearSignRoot } from '../shared/emulator-receipt'
 import type { EmulatorStatus, EmulatorProcessState } from '../shared/types'
 import { emulatorLibFilename, libraryReadsClearSignTestRoot, resolveEmulatorLibPath, selectedEmulatorLibrary, type SelectedEmulatorLibrary } from './emulator-library'
 
@@ -78,6 +80,10 @@ export function getLoadedEmulatorLibrary(): SelectedEmulatorLibrary | null { ret
 /** Digest of the bytes verified when this FFI instance was loaded. */
 let loadedLibrarySha256: string | null = null
 export function getLoadedEmulatorLibrarySha256(): string | null { return ffi ? loadedLibrarySha256 : null }
+
+/** The ClearSign root the loaded library's certified manifest declares, else null. */
+let declaredClearSignRoot: string | null = null
+export function emulatorDeclaredClearSignRoot(): string | null { return ffi ? declaredClearSignRoot : null }
 
 /** Whether the running emulator library reads a ClearSign test root. */
 export function emulatorReadsClearSignTestRoot(): boolean {
@@ -198,6 +204,7 @@ export function initEmulator(flashName = 'default'): EmulatorStatus {
     loadedDylibPath = dylibPath
     loadedLibrary = library
     readsTestRoot = libraryReadsClearSignTestRoot(dylibPath)
+    declaredClearSignRoot = certifiedEmulatorClearSignRoot(librarySha256, reviewedBundledEmulatorSourceSha256(dylibPath, librarySha256))
 
     // 3. Pass flash buffer to firmware
     const rc = ffi.symbols.kkemu_init(ptr(activeFlash.buffer), FLASH_SIZE)

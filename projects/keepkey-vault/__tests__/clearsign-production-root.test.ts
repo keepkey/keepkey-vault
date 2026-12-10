@@ -19,6 +19,9 @@ import { supportsCertifiedClearSign } from '../src/bun/solana-certified-policy'
 import { evmCallRequiresAdvancedMode } from '../src/bun/evm-signing-policy'
 import noAltFixture from './fixtures/solana/relay-deposit-native-no-alt.json'
 import { emulatorClearSignTestRoot, libraryReadsClearSignTestRoot } from '../src/bun/emulator-library'
+import { certifiedEmulatorClearSignRoot } from '../src/shared/emulator-receipt'
+import { CAPABILITY_ERC7730_RUNTIME_REVIEW, supportsErc7730Transport } from '../src/shared/erc7730-support'
+import emulatorManifest from '../emulator-bundle/manifest.json'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -102,8 +105,8 @@ describe('artifacts saved before the production root (v1.6.1 checked imports aga
   })
 })
 
-describe('the bundled emulator compiles in only the alpha root', () => {
-  test('it gets no certified description and the AdvancedMode gate stays, so it never refuses a claim', () => {
+describe('an emulator trusts the root its certified library declares', () => {
+  test('an emulator that declares no production root gets no certified description and the AdvancedMode gate stays, so it never refuses a claim', () => {
     const UR = '0x2d01411773c8c24805306e89a41f7855c3c4fe65'
     const envelope = Uint8Array.from(Buffer.concat([Buffer.from([3]), Buffer.alloc(139, 7), Buffer.from([2]),
       Buffer.from('0000a4b1', 'hex'), Buffer.from(UR.slice(2), 'hex'), Buffer.from('3593564c', 'hex'), Buffer.alloc(65)]))
@@ -117,13 +120,46 @@ describe('the bundled emulator compiles in only the alpha root', () => {
       expect(certifiedEnvelopeShown(envelope, 0x80, '7.17.0', tx)).toBe(false)
       expect(evmCallRequiresAdvancedMode(UR, tx.data, 42161, false, meta, undefined, '7.17.0')).toBe(true)
     } finally { configureProductionRootTrust(() => true) }
-    // Desktop registers the emulator as not trusting the production root,
-    // unless it was launched with a ClearSign TEST root its library reads.
+    // Desktop trusts an emulator with the production root only when its loaded
+    // library declares it, or with a ClearSign TEST root its library reads.
     const index = readFileSync(new URL('../src/bun/index.ts', import.meta.url), 'utf8')
-    expect(index).toContain('configureProductionRootTrust(\n\t() => !engine.isEmulator || (!!emulatorTestRoot && emulatorReadsClearSignTestRoot()),\n\t() => engine.isEmulator ? emulatorTestRoot : undefined,\n)')
+    expect(index).toContain('const emulatorOnTestRoot = () => !!emulatorTestRoot && emulatorReadsClearSignTestRoot()')
+    expect(index).toContain("configureProductionRootTrust(\n\t() => !engine.isEmulator || emulatorOnTestRoot() || emulatorDeclaredClearSignRoot() === 'production',\n\t() => engine.isEmulator && emulatorOnTestRoot() ? emulatorTestRoot : undefined,\n)")
     expect(index).toContain('const emulatorTestRoot = emulatorClearSignTestRoot(process.env, DEFAULT_CLEARSIGN_SERVICE_URL)')
     const emulator = readFileSync(new URL('../src/bun/emulator.ts', import.meta.url), 'utf8')
     expect(emulator).toContain('readsTestRoot = libraryReadsClearSignTestRoot(dylibPath)')
+    expect(emulator).toContain('declaredClearSignRoot = certifiedEmulatorClearSignRoot(librarySha256, reviewedBundledEmulatorSourceSha256(dylibPath, librarySha256))')
+  })
+
+  test('the declared root is the manifest\'s, and only for the certified library bytes', () => {
+    const CERTIFIED = 'a'.repeat(64), OTHER = 'b'.repeat(64)
+    const manifest = (clearSignRoot?: string) => ({ ...(clearSignRoot ? { clearSignRoot } : {}), files: { 'libkkemu.dylib': { sha256: CERTIFIED } } })
+    expect(certifiedEmulatorClearSignRoot(CERTIFIED, null, manifest('production'))).toBe('production')
+    // Re-signed macOS bytes, linked to the certified source by the sealed receipt.
+    expect(certifiedEmulatorClearSignRoot(OTHER, CERTIFIED, manifest('production'))).toBe('production')
+    // A development or imported build is not the certified library.
+    expect(certifiedEmulatorClearSignRoot(OTHER, null, manifest('production'))).toBeNull()
+    expect(certifiedEmulatorClearSignRoot(null, null, manifest('production'))).toBeNull()
+    // An artifact that declares the alpha or test root, or no root, is never production.
+    expect(certifiedEmulatorClearSignRoot(CERTIFIED, null, manifest('alpha'))).toBe('alpha')
+    expect(certifiedEmulatorClearSignRoot(CERTIFIED, null, manifest('test'))).toBe('test')
+    expect(certifiedEmulatorClearSignRoot(CERTIFIED, null, manifest())).toBeNull()
+    // The shipped bundle: both certified libraries declare the production root
+    // (their receipt qualified it; each compiles in 027c1fde..., not the alpha 02de9231...).
+    expect(Object.keys(emulatorManifest.files).sort()).toEqual(['libkkemu.dll', 'libkkemu.dylib'])
+    for (const file of Object.values(emulatorManifest.files)) expect(certifiedEmulatorClearSignRoot(file.sha256, null)).toBe('production')
+  })
+
+  test('ERC-7730 and certified descriptions follow the declared root both ways', () => {
+    try {
+      for (const [declared, trusted] of [['production', true], ['alpha', false], ['test', false], [null, false]] as const) {
+        // index.ts: an emulator (no TEST root) is trusted exactly when its library declares production.
+        configureProductionRootTrust(() => declared === 'production', () => undefined)
+        expect(supportsErc7730Transport('7.17.0', [CAPABILITY_ERC7730_RUNTIME_REVIEW])).toBe(trusted)
+        expect(supportsCertifiedClearSign('7.17.0')).toBe(trusted)
+        expect(deviceClearSignRoot()).toBe(trusted ? PRODUCTION_ROOT_PUBLIC_KEY : undefined)
+      }
+    } finally { configureProductionRootTrust(() => true) }
   })
 
   const KEY = '02ec4954d2a274a8e8f05823471464dde86b675fbc675ddbb672a28c6953d9ef76'

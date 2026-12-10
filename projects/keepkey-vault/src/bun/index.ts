@@ -395,7 +395,7 @@ import { addClearSignProvider, listClearSignProviders, removeClearSignProvider, 
 import { supportsCertifiedClearSign } from "./solana-certified-policy"
 import { configureProductionRootTrust } from "../shared/certified-evm-envelope"
 import { emulatorClearSignTestRoot } from "./emulator-library"
-import { emulatorReadsClearSignTestRoot, getLoadedEmulatorLibPath, getLoadedEmulatorLibrarySha256, getEmulatorInstance } from "./emulator"
+import { emulatorDeclaredClearSignRoot, emulatorReadsClearSignTestRoot, getLoadedEmulatorLibPath, getLoadedEmulatorLibrarySha256, getEmulatorInstance } from "./emulator"
 import { DEFAULT_CLEARSIGN_SERVICE_URL } from "./solana-certified-registry"
 import { createRpcAltFetcher } from "./solana-alt"
 import { createProviderKeySession } from "./clearsign-provider-session"
@@ -1092,15 +1092,19 @@ const perf = (label: string) => console.log(`[PERF] +${Date.now() - BOOT_START}m
 // ── Engine Controller (constructors are lightweight — no I/O) ────────
 const engine = new EngineController()
 setClearSignAuditGate(() => engine.isEmulator && !offlineMode && !engine.isPassphraseWallet)
-// The emulator library trusts only the alpha root: no certified descriptions,
-// unless it was started with a ClearSign TEST root (QA against the stock 7.16
-// emulator, with CLEARSIGN_SERVICE_URL serving test-root definitions). A real
-// device always trusts the production root.
+// An emulator trusts the root its library declares. The bundled certified
+// library's manifest names the root its receipt qualified (production since
+// 7.16); a library started with a ClearSign TEST root it reads (QA against the
+// stock 7.16 emulator, with CLEARSIGN_SERVICE_URL serving test-root
+// definitions) trusts that root instead. Any other library (a development or
+// imported build, or one declaring the alpha/test root) gets no certified
+// descriptions. A real device always trusts the production root.
 const emulatorTestRoot = emulatorClearSignTestRoot(process.env, DEFAULT_CLEARSIGN_SERVICE_URL)
 if (emulatorTestRoot) console.warn(`[clearsign] KK_CLEARSIGN_TEST_ROOT=${emulatorTestRoot}: an emulator library that reads it gets certified descriptions (TEST root)`)
+const emulatorOnTestRoot = () => !!emulatorTestRoot && emulatorReadsClearSignTestRoot()
 configureProductionRootTrust(
-	() => !engine.isEmulator || (!!emulatorTestRoot && emulatorReadsClearSignTestRoot()),
-	() => engine.isEmulator ? emulatorTestRoot : undefined,
+	() => !engine.isEmulator || emulatorOnTestRoot() || emulatorDeclaredClearSignRoot() === 'production',
+	() => engine.isEmulator && emulatorOnTestRoot() ? emulatorTestRoot : undefined,
 )
 // A hidden wallet's Zcash view key is never written to disk.
 setFvkDiskAllowed(() => !engine.isPassphraseWallet)

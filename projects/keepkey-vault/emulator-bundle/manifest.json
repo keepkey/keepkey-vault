@@ -1,5 +1,6 @@
 {
   "version": "7.17.0",
+  "clearSignRoot": "production",
   "source": {
     "repository": "BitHighlander/keepkey-vault",
     "runId": 46835258632,

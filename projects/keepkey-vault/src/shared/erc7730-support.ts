@@ -77,7 +77,7 @@ export function supportsErc7730Transport(firmwareVersion: string | undefined, ca
   return ERC7730_TRANSPORT_SUPPORTED
     && !!firmwareVersion && versionCompare(firmwareVersion, ERC7730_MIN_FW) >= 0
     && Array.isArray(capabilities) && capabilities.includes(CAPABILITY_ERC7730_RUNTIME_REVIEW)
-    // The bundled emulator trusts only the alpha root (see certified-evm-envelope).
+    // An emulator only when its library declares the production root (see certified-evm-envelope).
     && deviceTrustsProductionRoot()
 }
 
