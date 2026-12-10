@@ -1449,7 +1449,7 @@ async function resolveRelayCertifiedProof(
   rawTx: string,
   firmwareVersion: string | undefined,
   signerAddress?: string,
-): Promise<Awaited<ReturnType<typeof findCertifiedSolanaProof>>> {
+): Promise<{ certifiedProof: Awaited<ReturnType<typeof findCertifiedSolanaProof>>; reviewedNatively: boolean }> {
   // A KeepKey-certified schema lets the device decode this instruction —
   // program, amount, destination — instead of showing a blind-sign prompt.
   // The root certificate authorizes firmware to trust the resolved LUT
@@ -1458,6 +1458,7 @@ async function resolveRelayCertifiedProof(
   // service outage or a route outside the reviewed catalog just drops
   // through to the opaque-consent path below.
   let certifiedProof: Awaited<ReturnType<typeof findCertifiedSolanaProof>>
+  let reviewedNatively = false
   const rc15 = supportsSolanaV1(firmwareVersion)
   if (rc15) {
     const refusal = solanaFirmwareCannotSign(rawTx, firmwareVersion)
@@ -1471,6 +1472,7 @@ async function resolveRelayCertifiedProof(
   } else if (rc15 &&
     !requiresSolanaBlindSigningConsent(undefined, false, firmwareVersion, rawTx)) {
     console.info(`${TAG} Solana transaction is reviewed natively`)
+    reviewedNatively = true
   } else if (supportsCertifiedClearSign(firmwareVersion) &&
     (Buffer.from(rawTx, 'base64')[0] !== SOLANA_V1_PREFIX || supportsSolanaV1(firmwareVersion))) {
     const catalogKey = isTokenCaip(params.fromCaip) ? 'relayDepositToken' : 'relayDepositNative'
@@ -1489,7 +1491,7 @@ async function resolveRelayCertifiedProof(
   } else {
     console.info(`${TAG} certified Solana ClearSign unsupported by firmware ${firmwareVersion || 'unknown'}; using the existing consent flow`)
   }
-  return certifiedProof
+  return { certifiedProof, reviewedNatively }
 }
 
 /** The Relay Solana prebuilt transaction as the device signs it. Exported for tests. */
@@ -1522,14 +1524,14 @@ export interface SolanaNonceContext {
  * (simulation, decode, consent, signing), so all of them see the final tx.
  * `release` frees the one-in-flight nonce lock; call it after broadcast.
  *
- * Nonce is decided FIRST. A rewritten tx's recentBlockhash IS the nonce
- * value and is never refreshed afterwards (that would break it). When no
- * nonce applies (certified route, mode 'off', no nonce context, any
- * fallback) and `signing.freshBlockhashEndpoint` is set, the blockhash is
- * refreshed here, still before simulation, decode, consent and signing.
+ * When `signing.freshBlockhashEndpoint` is set, the blockhash is refreshed
+ * FIRST, before the certified lookup (the LUT proof binds the whole message,
+ * blockhash included) and before simulation, decode, consent and signing.
+ * A nonce rewrite then replaces that blockhash with the nonce value, which
+ * is never refreshed afterwards (that would break it). Only opaque txs get
+ * a nonce: not certified routes, not txs the firmware reviews natively.
  *
- * Throws SOLANA_NONCE_SETUP_REQUIRED (before anything is fetched for
- * signing or signed) when the wallet has no nonce account yet and mode is
+ * Throws SOLANA_NONCE_SETUP_REQUIRED (before anything is signed) when the wallet has no nonce account yet and mode is
  * not 'off'.
  */
 export async function buildRelaySolanaSwapTx(
@@ -1540,13 +1542,13 @@ export async function buildRelaySolanaSwapTx(
   signing: { signerAddress?: string; freshBlockhashEndpoint?: string } = {},
 ): Promise<{ unsignedTx: any; nonce?: SolanaNonceInfo; release?: () => void; nonceHold?: { address: string; nonceValue: string }; setupRequired?: { address: string; rentLamports: string; feeLamports: string } }> {
   const quotedTx = String(params.relayTx?.serializedTx || '')
-  const fresh = async (tx: string) => signing.freshBlockhashEndpoint ? withFreshBlockhash(tx, signing.freshBlockhashEndpoint) : tx
-  // No nonce can apply: refresh before the certified lookup, as before nonce existed.
-  // Otherwise the refresh waits for the nonce decision below. Either order matches the
-  // same proof: it binds the schema, LUT accounts and instructions, never the blockhash.
-  const nonceMayApply = !!nonceCtx && nonceCtx.mode !== 'off'
-  const rawTx = nonceMayApply ? quotedTx : await fresh(quotedTx)
-  const certifiedProof = await resolveRelayCertifiedProof(params, rawTx, firmwareVersion, signing.signerAddress)
+  // Refresh BEFORE the certified lookup, always. The LUT proof signs
+  // sha256(message bytes), recentBlockhash included, and firmware recomputes
+  // it over the bytes it signs: a refresh after the lookup breaks the proof.
+  // A durable-nonce rewrite below replaces this blockhash with the nonce
+  // value, and a provider tx that already uses a nonce is never refreshed.
+  const rawTx = signing.freshBlockhashEndpoint ? await withFreshBlockhash(quotedTx, signing.freshBlockhashEndpoint) : quotedTx
+  const { certifiedProof, reviewedNatively } = await resolveRelayCertifiedProof(params, rawTx, firmwareVersion, signing.signerAddress)
   if (certifiedProof) {
     console.info(`${TAG} certified Solana ClearSign proof attached (${certifiedProof.lutProof?.accounts.length || 0} LUT accounts)`)
   }
@@ -1560,17 +1562,19 @@ export async function buildRelaySolanaSwapTx(
     swapLog(`${TAG} obsolete Solana swap metadata withheld: 7.16 requires a LUT account attestation`)
   }
   // DURABLE NONCE is for opaque swaps only. A certified route never gets
-  // AdvanceNonce (only the fresh blockhash below): firmware 7.17 RC18 schema_applies rejects
+  // AdvanceNonce (only the fresh blockhash above): firmware 7.17 RC18 schema_applies rejects
   // an AdvanceNonce companion instruction, so a rewritten certified tx would
   // lose clear-signing. Firmware follow-up (RC19+): accept AdvanceNonce with
   // authority == signer as an inert companion; see
   // docs/handoffs/solana-durable-nonce-20261209/README.md.
+  // A tx the firmware reviews natively is not opaque either: it keeps its
+  // bytes, so the device review and the host checks see the same tx.
   let finalRawTx = rawTx
   let nonce: SolanaNonceInfo | undefined
   let release: (() => void) | undefined
   let nonceHold: { address: string; nonceValue: string } | undefined
   let setupRequired: { address: string; rentLamports: string; feeLamports: string } | undefined
-  if (nonceCtx && !certifiedProof) {
+  if (nonceCtx && !certifiedProof && !reviewedNatively) {
     const plan = await planNonceRewrite(rawTx, nonceCtx.owner, nonceCtx.endpoint, nonceCtx.mode, nonceCtx.rpc, nonceCtx.altFetcher)
     if (plan.kind === 'rewritten') {
       finalRawTx = plan.rawTx
@@ -1589,7 +1593,6 @@ export async function buildRelaySolanaSwapTx(
       console.info(`${TAG} ${plan.reason}`)
     }
   }
-  if (nonceMayApply && !nonce?.active) finalRawTx = await fresh(rawTx)
   return {
     unsignedTx: {
       addressNList,

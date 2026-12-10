@@ -89,13 +89,14 @@ export function solanaMessageSlice(fullTx: Uint8Array, parsed: ParsedSolanaTx): 
 
 /** The same transaction with its recent blockhash replaced, for a message that only the wallet signs (one required
  * signature). A co-signed message, or one that does not parse, returns null: another signer's signature would no longer
- * match. Every other byte is untouched, so the instructions the device reviews are identical. */
+ * match. A durable-nonce message also returns null: its blockhash is the nonce value. Every other byte is untouched, so
+ * the instructions the device reviews are identical. */
 export function replaceSolanaBlockhash(fullTx: Uint8Array, blockhash: Uint8Array): Uint8Array | null {
   if (blockhash.length !== 32) return null
   try {
     const message = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
     const parsed = parseSolanaMessage(message)
-    if (parsed.header.numRequiredSignatures !== 1) return null
+    if (parsed.header.numRequiredSignatures !== 1 || startsWithAdvanceNonce(parsed)) return null
     const offset = parsed.recentBlockhash.byteOffset - fullTx.byteOffset
     if (offset < 0 || offset + 32 > fullTx.length) return null
     const copy = Uint8Array.from(fullTx)
@@ -418,6 +419,15 @@ export const SOLANA_MAX_TX_BYTES = 1232
 const SYSTEM_PROGRAM = '11111111111111111111111111111111'
 const RECENT_BLOCKHASHES_SYSVAR = 'SysvarRecentB1ockHashes11111111111111111111'
 
+/** True when instruction 0 is System AdvanceNonce: the message is a durable-nonce tx and its
+ *  recentBlockhash is the nonce value, which must never be replaced. */
+export function startsWithAdvanceNonce(msg: ParsedSolanaMessage): boolean {
+  const first = msg.instructions[0]
+  const program = first && msg.staticAccounts[first.programIdIndex]
+  return !!program && bs58.encode(program) === SYSTEM_PROGRAM
+    && first.data.length >= 4 && Buffer.from(first.data).readUInt32LE(0) === 4
+}
+
 export class SolanaNonceRewriteError extends Error {
   constructor(public readonly code: string, message: string) {
     super(message)
@@ -530,9 +540,7 @@ export function prependAdvanceNonce(wireTxOrMessage: Uint8Array, params: Prepend
 
   // A provider tx that already starts with System AdvanceNonce is a durable-nonce
   // tx: prepending a second one would make the runtime reject it.
-  const first = msg.instructions[0]
-  if (first && stat[first.programIdIndex] && sameKey(stat[first.programIdIndex], bs58.decode(SYSTEM_PROGRAM))
-    && first.data.length >= 4 && Buffer.from(first.data).readUInt32LE(0) === 4) {
+  if (startsWithAdvanceNonce(msg)) {
     throw new SolanaNonceRewriteError('ALREADY_DURABLE', 'The provider transaction already uses a durable nonce')
   }
 

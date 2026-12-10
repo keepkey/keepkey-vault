@@ -55,7 +55,13 @@ nonce-signed swap stays valid until the nonce is used.
 
 - Setup rent: the RPC value must be in [1,447,680 ; 3x that] lamports, and must equal the rent the
   consent card showed (`setupSolanaNonce(ctx, rentLamports)`); otherwise nothing is signed.
-- A provider tx whose instruction 0 is already System AdvanceNonce is not rewritten (`ALREADY_DURABLE`).
+- A provider tx whose instruction 0 is already System AdvanceNonce is not rewritten (`ALREADY_DURABLE`),
+  and its blockhash (the provider's nonce value) is never refreshed (`replaceSolanaBlockhash` refuses).
+- Order with the fresh blockhash (integrated branch): refresh first, then the certified lookup, then the
+  nonce decision. The LUT proof signs sha256(message), blockhash included, so the proof must be fetched
+  over the refreshed bytes. A nonce rewrite then overwrites that blockhash with the nonce value.
+- Only opaque txs get a nonce: not certified routes, and not txs 7.17 firmware reviews natively
+  (a native tx near the RC15 limits of 24 instructions / 64 static accounts would turn opaque).
 - Lookup tables are read (same RPC) before a rewrite: if a table loads the System program, the
   recent-blockhashes sysvar or the nonce account, or a table cannot be read, the provider tx is kept
   (`alt-conflict` / `alt-unresolved`).

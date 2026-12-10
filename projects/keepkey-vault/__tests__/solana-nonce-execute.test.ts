@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import bs58 from 'bs58'
+import { createHash } from 'node:crypto'
 import { CHAINS } from '../src/shared/chains'
 
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/private/tmp/vault-solana-nonce-test' } }))
@@ -33,8 +34,9 @@ const {
   deriveNonceAddress, isNonceLocked, nonceSettled, getAmbiguousNonceTx, NONCE_ACCOUNT_SPACE, SYSTEM_PROGRAM,
   NONCE_RENT_LAMPORTS_HINT,
 } = await import('../src/bun/solana-nonce')
-const { parseSolanaTx, parseSolanaMessage, solanaMessageSlice } = await import('../src/bun/solana-tx')
+const { parseSolanaTx, parseSolanaMessage, solanaMessageSlice, prependAdvanceNonce } = await import('../src/bun/solana-tx')
 const relayFixture = (await import('./fixtures/solana/relay-deposit-native-no-alt.json')).default
+const relayAltFixture = (await import('./fixtures/solana/relay-deposit-native-alt.json')).default
 const { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } = await import('../src/bun/solana-certified-schema')
 
 const rawTx = relayFixture.rawTxBase64
@@ -213,14 +215,19 @@ test('setup: a lamport-only account at the derived address does not block setup'
 })
 
 // ── Durable nonce + fresh blockhash (combination rule) ──
-// Nonce is decided first. Nonce bytes are never refreshed (the blockhash IS the
-// nonce value); every other path refreshes the blockhash before the device.
+// The blockhash is refreshed first, before the certified lookup: the LUT proof
+// signs sha256(message), blockhash included. A nonce rewrite then overwrites the
+// blockhash with the nonce value; a provider nonce tx is never refreshed.
 const FRESH = bs58.encode(Buffer.alloc(32, 7))
 let blockhashFetches = 0
 let order: string[] = []
-/** SYNTHETIC: the RPC answers getLatestBlockhash; the ClearSign service answers certified or 422. */
-function fetchOf(o: { certified: boolean }) {
-  blockhashFetches = 0; order = []
+/** The transactions the ClearSign service was asked to certify (its proofs bind these bytes). */
+let certifiedTxs: string[] = []
+/** SYNTHETIC: the RPC answers getLatestBlockhash; the ClearSign service answers certified or 422.
+ *  `lutKeys` adds a lookup-table proof with that many accounts (the real service signs it over
+ *  sha256 of the message it was sent, blockhash included). */
+function fetchOf(o: { certified: boolean; lutKeys?: number }) {
+  blockhashFetches = 0; order = []; certifiedTxs = []
   globalThis.fetch = (async (_url: any, init: any) => {
     const body = JSON.parse(String(init?.body || '{}'))
     if (body.method === 'getLatestBlockhash') {
@@ -228,27 +235,37 @@ function fetchOf(o: { certified: boolean }) {
       return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { context: { slot: 1 }, value: { blockhash: FRESH, lastValidBlockHeight: 100 } } }))
     }
     order.push('certify')
+    certifiedTxs.push(body.rawTx)
     if (!o.certified) return new Response(JSON.stringify({ error: 'no match' }), { status: 422 })
     const payload = serializeSolanaSchema(CERTIFIED_SOLANA_CATALOG.relayDepositNative).toString('hex')
     return new Response(JSON.stringify({
       classification: 'VERIFIED',
       schema: { payload: `0x${payload}`, signature: `0x${'22'.repeat(64)}`, signerKeyId: 0x80 },
       certificate: `0x${'33'.repeat(139)}`,
+      ...(o.lutKeys ? { lutProof: {
+        accounts: Array.from({ length: o.lutKeys }, (_, i) => Buffer.alloc(32, 0x60 + i).toString('base64')),
+        signature: '44'.repeat(64), signerKeyId: 0x80,
+      } } : {}),
     }), { status: 200 })
   }) as unknown as typeof fetch
+}
+const messageHash = (b64: string) => {
+  const wire = Buffer.from(b64, 'base64')
+  return createHash('sha256').update(solanaMessageSlice(wire, parseSolanaTx(wire))).digest('hex')
 }
 const sameInstructions = (a: string, b: string) =>
   expect(messageOf(a).instructions.map(ix => [ix.programIdIndex, ix.accountIndices, [...ix.data]]))
     .toEqual(messageOf(b).instructions.map(ix => [ix.programIdIndex, ix.accountIndices, [...ix.data]]))
 
-test('combination (a): nonce active -> signed bytes carry the nonce value and AdvanceNonce first; no fresh blockhash is fetched', async () => {
+test('combination (a): nonce active -> signed bytes carry the nonce value and AdvanceNonce first, never the fresh blockhash', async () => {
   fetchOf({ certified: false })
   const result = await executeSwap(params(), ctx())
   expect(result.solanaNonce).toEqual({ active: true })
   expect(signed).toHaveLength(1)
   expect(firstIxIsAdvanceNonce(signed[0].rawTx)).toBe(true)
+  // The refresh runs first (consented blind sign: no certified lookup); the rewrite overwrites it with the nonce value.
+  expect(order).toEqual(['blockhash'])
   expect(bs58.encode(messageOf(signed[0].rawTx).recentBlockhash)).toBe(NONCE_1)
-  expect(blockhashFetches).toBe(0)
   onchainNonce = NONCE_2
 })
 
@@ -284,13 +301,71 @@ test('combination (c): certified route -> nonce never applied, fresh blockhash a
   expect(blockhashFetches).toBe(1)
 })
 
-test('combination (d): nonce setup required -> no fresh blockhash fetched, nothing signed or broadcast', async () => {
+test('combination (d): nonce setup required -> nothing signed or broadcast', async () => {
   fetchOf({ certified: false })
   const setup = ctx({ solanaNonceDeps: { ...deps(), rpc: setupRpcOf({ rent: 1_447_680 }) } })
   await expect(executeSwap(params(), setup)).rejects.toThrow(/SOLANA_NONCE_SETUP_REQUIRED/)
-  expect(blockhashFetches).toBe(0)
   expect(signed).toHaveLength(0)
   expect(broadcasts).toHaveLength(0)
+  expect(isNonceLocked(ADDRESS)).toBe(false)
+})
+
+test('combination (e): certified lookup-table route in the default mode -> the proof was fetched over the exact bytes the device signs', async () => {
+  // Real Relay depositNative v0 tx with one lookup table (three LUT indices -> three proof accounts).
+  fetchOf({ certified: true, lutKeys: 3 })
+  const altTx = relayAltFixture.rawTxBase64
+  const altOwner = bs58.encode(messageOf(altTx).staticAccounts[0])
+  const result = await executeSwap(
+    params({ allowSolanaBlindSigning: false, fromAddressOverride: altOwner, relayTx: { serializedTx: altTx } }),
+    ctx({ wallet: { solanaGetAddress: async () => ({ address: altOwner }) } }),
+  )
+  expect(result.solanaNonce).toBeUndefined()
+  expect(signed).toHaveLength(1)
+  expect(signed[0].lutProof?.accounts).toHaveLength(3)
+  expect(bs58.encode(messageOf(signed[0].rawTx).recentBlockhash)).toBe(FRESH)
+  // The LUT proof signs sha256(message); firmware recomputes it over the signed bytes.
+  expect(certifiedTxs).toHaveLength(1)
+  expect(messageHash(signed[0].rawTx)).toBe(messageHash(certifiedTxs[0]))
+  expect(order).toEqual(['blockhash', 'certify'])
+  expect(asked).toEqual([])
+})
+
+test('combination (f): a provider tx that already uses a durable nonce keeps its nonce value in every mode', async () => {
+  const PROVIDER_NONCE = bs58.encode(Buffer.alloc(32, 0x31))
+  const durable = Buffer.from(prependAdvanceNonce(Buffer.from(rawTx, 'base64'), {
+    nonceAccount: bs58.encode(Buffer.alloc(32, 0x32)), nonceValue: PROVIDER_NONCE, authority: OWNER,
+  })).toString('base64')
+  for (const mode of [undefined, 'auto', 'off'] as const) {
+    signed.length = 0
+    fetchOf({ certified: false })
+    const result = await executeSwap(params({ solanaNonceMode: mode, relayTx: { serializedTx: durable } }), ctx())
+    expect(result.solanaNonce?.active).toBe(false)
+    if (mode !== 'off') expect(result.solanaNonce?.reason).toContain('ALREADY_DURABLE')
+    expect(signed).toHaveLength(1)
+    expect(signed[0].rawTx).toBe(durable)
+    expect(bs58.encode(messageOf(signed[0].rawTx).recentBlockhash)).toBe(PROVIDER_NONCE)
+    expect(isNonceLocked(ADDRESS)).toBe(false)
+  }
+})
+
+test('combination (g): a tx 7.17 firmware reviews natively gets no nonce and no setup prompt', async () => {
+  // Plain System transfer from the wallet: RC15 decodes it, so it is not opaque.
+  const transferData = Buffer.alloc(12); transferData.writeUInt32LE(2, 0); transferData.writeBigUInt64LE(1_000_000n, 4)
+  const message = Buffer.concat([
+    Buffer.from([1, 0, 1, 3]), bs58.decode(OWNER), Buffer.alloc(32, 0x44), bs58.decode(SYSTEM_PROGRAM),
+    Buffer.alloc(32, 0x55), Buffer.from([1, 2, 2, 0, 1, transferData.length]), transferData,
+  ])
+  const transfer = Buffer.concat([Buffer.from([1]), Buffer.alloc(64), message]).toString('base64')
+  fetchOf({ certified: false })
+  // No nonce account: a nonce attempt would throw SOLANA_NONCE_SETUP_REQUIRED.
+  const setup = ctx({ getFirmwareVersion: () => '7.17.0', solanaNonceDeps: { ...deps(), rpc: setupRpcOf({ rent: 1_447_680 }) } })
+  const result = await executeSwap(params({ allowSolanaBlindSigning: false, relayTx: { serializedTx: transfer } }), setup)
+  expect(result.solanaNonce).toBeUndefined()
+  expect(signed).toHaveLength(1)
+  expect(firstIxIsAdvanceNonce(signed[0].rawTx)).toBe(false)
+  expect(messageOf(signed[0].rawTx).instructions).toHaveLength(1)
+  expect(bs58.encode(messageOf(signed[0].rawTx).recentBlockhash)).toBe(FRESH)
+  expect(certifiedTxs).toEqual([])
   expect(isNonceLocked(ADDRESS)).toBe(false)
 })
 

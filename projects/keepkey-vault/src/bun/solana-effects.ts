@@ -3,7 +3,7 @@ import bs58 from 'bs58'
 
 import type { EffectAssetChange, EffectAuthorityChange, EffectCodeIdentity, EffectReport } from '../shared/transaction-effects'
 import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
-import { parseSolanaMessage, parseSolanaTx, replaceSolanaBlockhash, solanaMessageSlice } from './solana-tx'
+import { parseSolanaMessage, parseSolanaTx, replaceSolanaBlockhash, solanaMessageSlice, startsWithAdvanceNonce } from './solana-tx'
 
 interface SolanaTokenBalance {
   accountIndex: number
@@ -197,8 +197,8 @@ export function normalizeSolanaSimulation(
 }
 
 /** The transaction (base64) with a blockhash fetched now, so its ~60 s lifetime starts when the device starts signing, not at
- * quote time. Unchanged when the message has more than one required signer or the fetch fails (the original stays valid
- * until it expires). */
+ * quote time. Unchanged when the message has more than one required signer, already uses a durable nonce, or the fetch
+ * fails (the original stays valid until it expires). */
 export async function withFreshBlockhash(rawTxBase64: string, endpoint = DEFAULT_SOLANA_RPC_ENDPOINT): Promise<string> {
   try {
     const result = await rpc(endpoint, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
@@ -206,7 +206,12 @@ export async function withFreshBlockhash(rawTxBase64: string, endpoint = DEFAULT
     const fresh = replaceSolanaBlockhash(original, bs58.decode(result.value.blockhash))
     if (!fresh) {
       let why = 'unparseable message'
-      try { why = `${parseSolanaMessage(solanaMessageSlice(original, parseSolanaTx(original))).header.numRequiredSignatures} required signatures (only a single-signer message can be refreshed)` } catch { /* keep the generic reason */ }
+      try {
+        const message = parseSolanaMessage(solanaMessageSlice(original, parseSolanaTx(original)))
+        why = startsWithAdvanceNonce(message)
+          ? 'durable-nonce transaction (its blockhash is the nonce value)'
+          : `${message.header.numRequiredSignatures} required signatures (only a single-signer message can be refreshed)`
+      } catch { /* keep the generic reason */ }
       console.warn(`[solana] blockhash NOT refreshed, keeping the quoted one: ${why}`)
       return rawTxBase64
     }

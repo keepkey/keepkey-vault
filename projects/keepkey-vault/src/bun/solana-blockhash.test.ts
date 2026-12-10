@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { parseSolanaMessage, parseSolanaTx, replaceSolanaBlockhash, solanaMessageSlice } from './solana-tx'
+import { parseSolanaMessage, parseSolanaTx, prependAdvanceNonce, replaceSolanaBlockhash, solanaMessageSlice } from './solana-tx'
 
 const key = (n: number) => new Uint8Array(32).fill(n)
 /** Legacy tx: `signers` required signatures, one transfer-like instruction. */
@@ -25,6 +25,13 @@ describe('replaceSolanaBlockhash', () => {
     expect(replaceSolanaBlockhash(legacyTx(2, key(9)), key(7))).toBeNull()
     expect(replaceSolanaBlockhash(legacyTx(1, key(9)), new Uint8Array(31))).toBeNull()
     expect(replaceSolanaBlockhash(Uint8Array.from([1, 2, 3]), key(7))).toBeNull()
+  })
+  test('a durable-nonce message is refused: its blockhash is the nonce value', () => {
+    const nonce = key(9)
+    const durable = prependAdvanceNonce(legacyTx(1, key(8)), { nonceAccount: key(5), nonceValue: nonce, authority: key(1) })
+    expect(replaceSolanaBlockhash(durable, key(7))).toBeNull()
+    // CONTROL: the same instructions without AdvanceNonce first are refreshed.
+    expect(replaceSolanaBlockhash(legacyTx(1, key(8)), key(7))).not.toBeNull()
   })
 })
 
