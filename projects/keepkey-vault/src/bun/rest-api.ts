@@ -3359,16 +3359,20 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               return wallet.ethSignTx(m)
             }, evmConfirmDetails('ethSignTx', evmChainName, m)), async (_plain: any, reason: string) => {
               // The device refused the definition. The user approved a card
-              // that said the device shows the call; it now signs blind. Always
-              // ask again with the card for the blind call it now is, whatever
-              // AdvancedMode (the card offers to turn it on when it is off or
-              // unknown), and report and record that one.
+              // that said the device shows the call; it now signs blind. Report
+              // and record the blind call it now is. Firmware with the NOT
+              // VERIFIED review signs the same tx after its own warning, which
+              // is the gate (as for a refused certified description): no second
+              // card. Other firmware: ask again with the card for the blind
+              // call, whatever AdvancedMode (the card offers to turn it on when
+              // it is off or unknown).
               assertSession(prepared.wallet)
-              const again = withoutErc7730Description(activeSigningInfo!, reason)
-              if (activeSigningId) callbacks?.onSigningDismissed?.(activeSigningId)
-              activeSigningId = again.id
+              const again = withoutErc7730Description(activeSigningInfo!, reason, engine.getDeviceState().capabilities)
               activeSigningInfo = again
               if (activeClearSignObservationId) refuseClearSignObservationDefinition(activeClearSignObservationId, again.clearSignReport?.protectionLevel)
+              if (again.unverifiedOnDevice) return
+              if (activeSigningId) callbacks?.onSigningDismissed?.(activeSigningId)
+              activeSigningId = again.id
               const decision = await callbacks!.onSigningRequest(again, req.signal)
               if (!decision.approved) {
                 if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'rejected')

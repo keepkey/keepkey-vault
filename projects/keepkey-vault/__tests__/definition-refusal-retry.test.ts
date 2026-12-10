@@ -19,6 +19,9 @@ import vectors from './fixtures/definition-refusal-retry.json'
 import typedFixture from '../src/bun/erc7730-typed-data.fixtures.json'
 import batch5 from './fixtures/clearsign-batch5-test/real-legs.json'
 import { trustTestRoot } from './support/clearsign-test-root'
+import * as core from '@keepkey/hdwallet-core'
+import { KeepKeyHDWallet, Transport } from '@keepkey/hdwallet-keepkey'
+import * as Messages from '@keepkey/device-protocol/lib/messages_pb'
 
 // The REST server's engine-controller import needs these outside the app bundle.
 mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: class {} }))
@@ -190,6 +193,118 @@ describe('never retried', () => {
           .rejects.toBe(thrown)
         expect(d.sent).toHaveLength(1)
       }
+    })
+  }
+})
+
+/**
+ * What Desktop really catches: the pinned hdwallet's ethSignTx against a
+ * scripted device that answers EthereumSignTx with Failure(code, text). Its
+ * transport turns ActionCancelled into core.ActionCancelled ("Action
+ * cancelled"); ethSignTx rethrows any other Failure as new Error(text), with
+ * no code, so only the text can tell a PIN failure from a refusal.
+ */
+async function hdwalletFailure(code: number, text: string): Promise<unknown> {
+  let pending: number[] = []
+  const outbox: Uint8Array[] = []
+  const failureFrame = () => {
+    const f = new Messages.Failure()
+    f.setCode(code as any)
+    f.setMessage(text)
+    const body = f.serializeBinary()
+    const first = new Uint8Array(64)
+    first.set([0x3f, 0x23, 0x23])
+    new DataView(first.buffer).setUint16(3, Messages.MessageType.MESSAGETYPE_FAILURE)
+    new DataView(first.buffer).setUint32(5, body.length)
+    first.set(body.slice(0, 55), 9)
+    const out = [first]
+    for (let i = 55; i < body.length; i += 63) {
+      const next = new Uint8Array(64)
+      next[0] = 0x3f
+      next.set(body.slice(i, i + 63), 1)
+      out.push(next)
+    }
+    return out
+  }
+  const transport = new Transport(new core.Keyring(), {
+    isOpened: async () => true,
+    getDeviceID: async () => 'scripted-failure',
+    connect: async () => undefined,
+    disconnect: async () => undefined,
+    writeChunk: async (chunk: Uint8Array) => {
+      pending.push(...Array.from(chunk.slice(1)))
+      const length = new DataView(Uint8Array.from(pending.slice(0, 8)).buffer).getUint32(4)
+      if (pending.length < 8 + length) return
+      pending = []
+      outbox.push(...failureFrame())
+    },
+    readChunk: async () => {
+      const next = outbox.shift()
+      if (!next) throw new Error('host read with nothing queued')
+      return next
+    },
+  } as any)
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    await new KeepKeyHDWallet(transport).ethSignTx(asMsg(vectors.wethWithdraw) as any)
+  } catch (e) {
+    return e
+  } finally {
+    console.error = quiet
+  }
+  throw new Error('the scripted device signed')
+}
+
+describe('the real hdwallet error shape (no failure code reaches Desktop)', () => {
+  test('ActionCancelled is core.ActionCancelled; every other Failure is new Error(text)', async () => {
+    const cancelled = await hdwalletFailure(4, 'ERC-7730 definition does not match transaction')
+    expect(cancelled).toBeInstanceOf(core.ActionCancelled)
+    expect((cancelled as Error).message).toBe('Action cancelled')
+    const flat = await hdwalletFailure(9, FLAT)
+    expect(flat).toBeInstanceOf(Error)
+    expect((flat as Error).message).toBe(FLAT)
+    expect((flat as any).code).toBeUndefined()
+    expect((flat as any).message.code).toBeUndefined()
+  })
+
+  // Firmware strings: pin_sm.c (PinCancelled 6, PinInvalid 7), ethereum.c and
+  // fsm_msg_ethereum.h ActionCancelled "Signing cancelled by user".
+  const NOT_REFUSALS: Array<[number, string]> = [
+    [4, 'Signing cancelled by user'],
+    [4, 'ERC-7730 definition does not match transaction'],
+    [6, 'PIN Cancelled'],
+    [6, 'PIN must be at least 1 digit consisting of numbers from 1 to 9'],
+    [7, 'Invalid PIN'],
+    [3, 'Data arrived in a shape the device will not sign'],
+  ]
+  for (const [code, text] of NOT_REFUSALS) {
+    test(`never retried: Failure ${code} "${text}"`, async () => {
+      const thrown = await hdwalletFailure(code, text)
+      expect(isErc7730Refusal(thrown)).toBe(false)
+      expect(isCertifiedMetadataRefusal(thrown)).toBe(false)
+      for (const attached of [{ txMetadata: CERTIFIED }, { erc7730: CATALOG }]) {
+        const d = device(thrown)
+        await expect(signWithErc7730Fallback({ ...asMsg(vectors.wethWithdraw), ...attached }, d.sign, () => { throw new Error('gate ran') }, '[test]', undefined, CAPS_UNVERIFIED))
+          .rejects.toBe(thrown)
+        expect(d.sent).toHaveLength(1)
+      }
+    })
+  }
+
+  test('with the code gone, a PIN or cancel text is never a refusal, whatever else it says', () => {
+    for (const text of ['Invalid PIN for ERC-7730 definition', 'PIN Cancelled (ERC-7730)', 'ERC-7730 review cancelled']) {
+      expect(isErc7730Refusal(new Error(text))).toBe(false)
+    }
+  })
+
+  for (const [code, text, refused] of [[9, FLAT, 'txMetadata'], [3, 'Invalid ERC-7730 execution program', 'erc7730']] as const) {
+    test(`retried once without the description: Failure ${code} "${text}"`, async () => {
+      const thrown = await hdwalletFailure(code, text)
+      const msg = { ...asMsg(vectors.wethWithdraw), ...(refused === 'txMetadata' ? { txMetadata: CERTIFIED } : { erc7730: CATALOG }) }
+      const d = device(thrown)
+      expect(await signWithErc7730Fallback(msg, d.sign, undefined, '[test]', undefined, CAPS_UNVERIFIED)).toEqual({ serialized: '0xf8' })
+      expect(d.sent[1]).toEqual(asMsg(vectors.wethWithdraw))
     })
   }
 })

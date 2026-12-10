@@ -549,11 +549,19 @@ export const SAFE_REFUSED_MESSAGE = 'Your KeepKey could not show this Safe trans
 /** FailureType ActionCancelled and the PIN failures (types.proto): the user's
  *  answer or the device's lock, never a refusal of a description. */
 const NEVER_A_REFUSAL_CODES = new Set([4, 5, 6, 7])
+/** The same, by text. hdwallet's ethSignTx rethrows a device Failure as
+ *  `new Error(text)` with no code, and its transport turns every
+ *  ActionCancelled into core.ActionCancelled ("Action cancelled"). Firmware
+ *  PIN failures read "PIN Cancelled", "Invalid PIN", "PIN must be ..." (pin_sm.c). */
+const NEVER_A_REFUSAL_TEXT = /cancel|\bPIN\b/i
+
+function neverARefusal(error: unknown): boolean {
+  return NEVER_A_REFUSAL_TEXT.test(deviceErrorMessage(error)) || NEVER_A_REFUSAL_CODES.has(deviceFailureCode(error)!)
+}
 
 /** The device (or hdwallet) refused the attached definition. A cancel is the user's answer, never a refusal. */
 export function isErc7730Refusal(error: unknown): boolean {
-  const text = deviceErrorMessage(error)
-  return DEFINITION_REFUSAL.test(text) && !/cancel/i.test(text) && !NEVER_A_REFUSAL_CODES.has(deviceFailureCode(error)!)
+  return DEFINITION_REFUSAL.test(deviceErrorMessage(error)) && !neverARefusal(error)
 }
 
 /** The device refused attached kind-1 signed metadata (a certified schema or
@@ -561,7 +569,7 @@ export function isErc7730Refusal(error: unknown): boolean {
  *  Failure_Other from SignTx (alpha ethereum.c, at init and at the last chunk). */
 const CERTIFIED_METADATA_REFUSAL = /^Certified description invalid or not for this tx$/
 export function isCertifiedMetadataRefusal(error: unknown): boolean {
-  return CERTIFIED_METADATA_REFUSAL.test(deviceErrorMessage(error).trim()) && !NEVER_A_REFUSAL_CODES.has(deviceFailureCode(error)!)
+  return CERTIFIED_METADATA_REFUSAL.test(deviceErrorMessage(error).trim()) && !neverARefusal(error)
 }
 
 /** Firmware without the per-transaction NOT VERIFIED review: nothing to fall back to. */
@@ -572,7 +580,10 @@ export const CERTIFIED_METADATA_MISMATCH_MESSAGE = 'Your KeepKey did not sign: t
  * sign again without it on the normal path (owner rule: a transaction that
  * signs today is never rejected for its description). `beforeFallback` runs
  * the normal gate for the plain call first, such as the blind-sign approval
- * card; it throws to stop. A definition with embedded calls (7.17+) goes with
+ * card; it throws to stop. On firmware with the NOT VERIFIED review that gate
+ * is the device's own warning: callers report the blind call and ask nothing
+ * (withoutErc7730Description, unverifiedOnDevice), and nothing here or there
+ * changes AdvancedMode. A definition with embedded calls (7.17+) goes with
  * a resolver for the definitions the device asks for while it signs.
  *
  * Attached kind-1 metadata (`txMetadata`) the device refuses as not for this

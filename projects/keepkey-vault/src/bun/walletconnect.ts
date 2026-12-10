@@ -1376,12 +1376,16 @@ export class WalletConnectManager {
         return this.callbacks.ethSignTx(m)
       }, async (_plain: any, reason: string) => {
         // The device refused the definition. The user approved a card that
-        // said the device shows the call; it now signs blind. Always ask again
-        // with the card for the blind call it now is, whatever AdvancedMode
-        // (the card offers to turn it on when it is off).
-        const again = withoutErc7730Description(signingInfo, reason)
+        // said the device shows the call; it now signs blind. Firmware with
+        // the NOT VERIFIED review signs the same tx after its own warning,
+        // which is the gate (as for a refused certified description): no
+        // second card. Other firmware: ask again with the card for the blind
+        // call it now is, whatever AdvancedMode (the card offers to turn it on
+        // when it is off).
+        const again = withoutErc7730Description(signingInfo, reason, this.callbacks.getDeviceCapabilities?.())
         shown = again
         if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId)
+        if (again.unverifiedOnDevice) return
         this.callbacks.dismissSigning(cardId)
         cardId = again.id
         if (!await this.requestSigningApproval(again)) {

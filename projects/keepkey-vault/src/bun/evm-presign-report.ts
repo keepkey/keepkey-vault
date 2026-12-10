@@ -161,20 +161,26 @@ const DERIVED_REPORT_CODES = new Set(['ASSETS_LEAVE_WALLET', 'AUTHORITY_GRANTED'
  * The overlay info once the device has refused its ERC-7730 definition. The
  * call is signed without it, so the card reads as the blind call it now is and
  * asks for the normal blind-sign / AdvancedMode handling (a new card id).
+ * Firmware with the per-transaction NOT VERIFIED review (`capabilities`,
+ * capability 33) signs it after that warning instead: `unverifiedOnDevice`,
+ * never AdvancedMode, and a refused Safe call is not "will not sign".
  */
-export function withoutErc7730Description(info: SigningRequestInfo, reason = ''): SigningRequestInfo {
+export function withoutErc7730Description(info: SigningRequestInfo, reason = '', capabilities?: readonly number[]): SigningRequestInfo {
   const { erc7730: _refused, erc7730Description: _shown, ...rest } = info
   const next: SigningRequestInfo = { ...rest, id: `${info.id}:without-erc7730`, needsBlindSigning: true }
   const safe = isSafeRefusal(reason)
   // A refused Safe transaction is never answered with "turn on Advanced Mode":
   // with it off, the card only says the KeepKey will not sign this.
   if (safe && info.advancedModeEnabled !== true) next.firmwareCannotSign = true
+  markUnverifiedTx(next, capabilities)
   const report = info.clearSignReport
   if (report) next.clearSignReport = reportWithoutDescription(report, hostEvidenceLevel(report.simulation, false, next), {
     source: 'none', authenticated: false, label: reviewedEvmDecodeLabel(next),
   }, {
     code: 'ERC7730_DEFINITION_REFUSED',
-    message: safe ? SAFE_REFUSED_MESSAGE : 'Your KeepKey could not show this call from its ClearSign description. It shows raw data instead.',
+    message: next.unverifiedOnDevice
+      ? 'Not verified: your KeepKey could not show this call from its ClearSign description. It warns you on its screen before signing.'
+      : safe ? SAFE_REFUSED_MESSAGE : 'Your KeepKey could not show this call from its ClearSign description. It shows raw data instead.',
     severity: 'danger',
   })
   return next

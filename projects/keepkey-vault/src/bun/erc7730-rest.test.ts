@@ -63,13 +63,13 @@ const latestObservation = () => db.getDb()!.query(
 const latestReview = () => (db.getDb()!.query(`SELECT review_json FROM signed_tx_review ORDER BY rowid DESC LIMIT 1`).get() as { review_json: string } | null)
 const reviewOfLastSign = () => db.getSignedTxReview(`eip155:${tx.chainId}`, utils.keccak256('0xf8'), 'erc7730-rest-test', `erc7730-rest-test:${FROM}`)
 
-async function restSign(opts: { advancedMode?: boolean; declineSecondCard?: boolean; accept?: boolean; passphrase?: boolean }) {
+async function restSign(opts: { advancedMode?: boolean; declineSecondCard?: boolean; accept?: boolean; passphrase?: boolean; capabilities?: number[] }) {
   const sent: any[] = []
   const cards: any[] = []
   let atDevice: ReturnType<typeof latestObservation> | undefined
   const engine: any = Object.assign(new EventEmitter(), {
     isEmulator: false, isPassphraseWallet: opts.passphrase === true, currentSeedEthAddress: FROM,
-    getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.16.0', capabilities: [1, 4], deviceId: 'erc7730-rest-test' }),
+    getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.16.0', capabilities: opts.capabilities ?? [1, 4], deviceId: 'erc7730-rest-test' }),
     getCachedFeaturesSnapshot: () => undefined,
     wallet: {
       ethGetAddress: async () => FROM,
@@ -118,6 +118,7 @@ describe('REST: the device refuses the ERC-7730 definition', () => {
       expect(r.cards[1].erc7730).toBeUndefined()
       expect(r.cards[1].needsBlindSigning).toBe(true)
       expect(r.cards[1].advancedModeEnabled).toBe(advancedMode)
+      expect(r.cards[1].unverifiedOnDevice).toBeFalsy()
       // The response reports what was signed: not the approved P4 description.
       expect(r.status).toBe(200)
       expect(r.body.clearSignReport.protectionLevel).not.toBe('P4')
@@ -126,6 +127,29 @@ describe('REST: the device refuses the ERC-7730 definition', () => {
       expect(r.observation).toMatchObject({ definition_source: 'none', outcome: 'signed' })
       expect(r.observation.protection_level).not.toBe('P4')
       // History keeps the card for the blind call it became.
+      expect(reviewOfLastSign()?.signedHow).toBe('blind')
+    }, 30_000)
+  }
+
+  // Capability 33 (CAPABILITY_UNVERIFIED_TX_CONFIRM): the device signs the call
+  // after its own NOT VERIFIED warning, so the same approved tx goes once more
+  // without the definition, as for a refused certified description.
+  for (const advancedMode of [true, false, undefined]) {
+    test(`NOT VERIFIED firmware, AdvancedMode ${advancedMode ?? 'unknown'}: no second card, never AdvancedMode, reported as not verified`, async () => {
+      const r = await restSign({ advancedMode, capabilities: [1, 4, 33] })
+      expect(r.sent.map((m) => Boolean(m.erc7730))).toEqual([true, false])
+      const { erc7730: _d, ...fields } = r.sent[0]
+      expect(r.sent[1]).toEqual(fields)
+      expect(r.cards.length).toBe(1)
+      expect(r.status).toBe(200)
+      const report = r.body.clearSignReport
+      expect(report.protectionLevel).not.toBe('P4')
+      expect(report.descriptor.source).toBe('none')
+      const refused = report.limitations.find((l: any) => l.code === 'ERC7730_DEFINITION_REFUSED')
+      expect(refused.message).toMatch(/^Not verified/)
+      expect(JSON.stringify(report)).not.toMatch(/advanced mode/i)
+      expect(r.observation).toMatchObject({ definition_source: 'none', outcome: 'signed' })
+      expect(r.observation.protection_level).not.toBe('P4')
       expect(reviewOfLastSign()?.signedHow).toBe('blind')
     }, 30_000)
   }
@@ -155,5 +179,67 @@ describe('REST: the device refuses the ERC-7730 definition', () => {
     const r = await restSign({ advancedMode: false, accept: true, passphrase: true })
     expect(r.status).toBe(200)
     expect(latestReview()).toBeNull()
+  }, 30_000)
+})
+
+describe('WalletConnect: the device refuses the ERC-7730 definition', () => {
+  async function wcSign(capabilities: number[]) {
+    const { WalletConnectManager } = await import('./walletconnect')
+    const { Wallet } = await import('ethers')
+    // A throwaway key stands in for the device so the signer check passes; nothing is broadcast.
+    const key = new Wallet('0x' + '22'.repeat(32))
+    const sent: any[] = []
+    const cards: any[] = []
+    const recorded: any[] = []
+    const refused: unknown[] = []
+    const manager: any = new WalletConnectManager({
+      getEvmAddressInfo: () => ({ address: key.address, addressIndex: 0 }),
+      getFirmwareVersion: () => '7.16.0',
+      getDeviceCapabilities: () => capabilities,
+      getAdvancedModeEnabled: () => false,
+      getEvmSimulationEndpoint: () => 'http://127.0.0.1:9/',
+      recordClearSignObservation: () => 'observation',
+      authenticateClearSignObservation: () => {},
+      finalizeClearSignObservation: () => {},
+      refuseClearSignObservationDefinition: (id: unknown) => { refused.push(id) },
+      recordSignedTx: (_chainId: number, _serialized: string, shown: any) => { recorded.push(shown) },
+      requestSigningApproval: async (info: any) => { cards.push(structuredClone(info)); return true },
+      ethSignTx: async (m: any) => {
+        sent.push(structuredClone(m))
+        if (m.erc7730) throw failure('Value too long to clear-sign')
+        return { serialized: await key.signTransaction({ chainId: m.chainId, nonce: Number(m.nonce), gasLimit: m.gasLimit, gasPrice: m.gasPrice, to: m.to, value: m.value, data: m.data }) }
+      },
+      dismissSigning: () => {},
+      log: () => {},
+    } as any)
+    await manager.signTransaction({
+      from: key.address, to: tx.to, data: tx.data, value: tx.value,
+      chainId: `0x${tx.chainId.toString(16)}`, nonce: '0x0', gas: '0x30000', gasPrice: '0x1',
+    }, BODY.addressNList, 'test-dapp', tx.chainId, false)
+    return { sent, cards, recorded, refused }
+  }
+
+  test('NOT VERIFIED firmware: the same tx once more, no second card, recorded as not verified', async () => {
+    const r = await wcSign([1, 4, 33])
+    expect(r.sent.map((m) => Boolean(m.erc7730))).toEqual([true, false])
+    const { erc7730: _d, ...fields } = r.sent[0]
+    expect(r.sent[1]).toEqual(fields)
+    expect(r.cards).toHaveLength(1)
+    expect(r.cards[0].erc7730).toBeDefined()
+    expect(r.refused).toEqual(['observation'])
+    const shown = r.recorded[0]
+    expect(shown.erc7730).toBeUndefined()
+    expect(shown.unverifiedOnDevice).toBe(true)
+    expect(shown.clearSignReport.protectionLevel).not.toBe('P4')
+    expect(JSON.stringify(shown.clearSignReport)).not.toMatch(/advanced mode/i)
+  }, 30_000)
+
+  test('older firmware: unchanged, the blind card again before the retry', async () => {
+    const r = await wcSign([1, 4])
+    expect(r.sent.map((m) => Boolean(m.erc7730))).toEqual([true, false])
+    expect(r.cards).toHaveLength(2)
+    expect(r.cards[1].erc7730).toBeUndefined()
+    expect(r.cards[1].needsBlindSigning).toBe(true)
+    expect(r.cards[1].unverifiedOnDevice).toBeFalsy()
   }, 30_000)
 })

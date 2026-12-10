@@ -101,6 +101,18 @@ describe('Safe refusals', () => {
       expect(withoutErc7730Description({ ...info, advancedModeEnabled: true }, reason).firmwareCannotSign).toBeUndefined()
     }
   })
+
+  it('NOT VERIFIED firmware (capability 33) signs it after its warning: not "will not sign", never AdvancedMode', () => {
+    const info = { id: '1', method: '/eth/sign-transaction', appName: 'x', chainId: 1, to: tx.to, data: tx.data, firmwareVersion: '7.17.0' } as SigningRequestInfo
+    for (const reason of ['Safe call or refund not shown', "Not the Safe's call", 'Value too long to clear-sign']) {
+      for (const advancedModeEnabled of [false, true, undefined]) {
+        const again = withoutErc7730Description({ ...info, advancedModeEnabled }, reason, [1, 4, 33])
+        expect(again.firmwareCannotSign).toBeUndefined()
+        expect(again.unverifiedOnDevice).toBe(true)
+        expect(assessSigningRisk(again)!.reasons.map((r) => r.text).join(' ')).not.toMatch(/advanced mode/i)
+      }
+    }
+  })
 })
 
 describe('top-level approvals', () => {
