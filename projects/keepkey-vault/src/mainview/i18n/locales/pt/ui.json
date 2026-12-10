@@ -3097,5 +3097,15 @@
   "m858ecb3e": "Deixados de fora: {{items}}",
   "mc5c4f27a": "Termine de confirmar na sua KeepKey",
   "mc31d9689": "O tempo acabou: se falhar, peça uma nova cotação",
-  "mda6426a": "Swaps de Solana expiram cerca de um minuto depois que a assinatura começa."
+  "mda6426a": "Swaps de Solana expiram cerca de um minuto depois que a assinatura começa.",
+  "mceb5806": "Converte {{amount}} na versão wrapped",
+  "m95f68ae0": "Troca por pelo menos {{amount}}",
+  "mc2b54f47": "Parece uma troca. Lido dos dados da chamada; o contrato não foi identificado.",
+  "m74ebc9f6": "Como enviar com segurança",
+  "m81364fe0": "Vai receber um valor alto?",
+  "m71e6cff1": "Confira se o endereço do destinatário corresponde à rede selecionada.",
+  "m14952c79": "Revise os detalhes da transação na tela da sua KeepKey antes de aprovar.",
+  "m519343d": "Na dúvida, envie primeiro um valor pequeno.",
+  "m44f32685": "Para um valor alto, toque em Mostrar no dispositivo e confirme o endereço na tela da sua KeepKey antes de compartilhá-lo.",
+  "m9518fb32": "Compartilhe este endereço só com a pessoa ou o serviço que vai pagar você."
 }

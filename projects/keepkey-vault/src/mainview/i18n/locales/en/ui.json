@@ -3097,5 +3097,15 @@
   "mfbb354c7": "Paste a shared dashboard or tile",
   "m93858e94": "Added {{count}} tile.",
   "m779b6647": "Added {{count}} tiles.",
-  "m858ecb3e": "Left out: {{items}}"
+  "m858ecb3e": "Left out: {{items}}",
+  "mceb5806": "Wraps {{amount}}",
+  "m95f68ae0": "Swaps for at least {{amount}}",
+  "mc2b54f47": "Looks like a swap. Read from the call data; the contract is not identified.",
+  "m74ebc9f6": "How to send securely",
+  "m81364fe0": "Receiving a large amount?",
+  "m71e6cff1": "Check that the recipient address matches the selected network.",
+  "m14952c79": "Review the transaction details on your KeepKey screen before you approve.",
+  "m519343d": "If in doubt, send a small amount first.",
+  "m44f32685": "For a large amount, press Show on device and confirm the address on your KeepKey screen before sharing it.",
+  "m9518fb32": "Share this address only with the person or service that is paying you."
 }
