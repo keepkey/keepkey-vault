@@ -943,6 +943,9 @@ export const SwapExecuteHeadlessRequest = z.object({
   integration: z.string().optional(),
   swapper: z.string().optional(),
   tokenDecimals: z.number().optional(),
+  // Durable nonce for opaque Solana swaps. REST defaults to 'off' (see rest-swap.ts):
+  // the one-time setup needs on-screen consent that a headless caller cannot give.
+  solanaNonceMode: z.enum(['auto', 'off']).optional(),
 }).passthrough()
 
 // ── Swap UI control (REST → SwapDialog) ────────────────────────────────
