@@ -32,7 +32,11 @@ const srOnly = { position: "absolute", width: 1, height: 1, overflow: "hidden", 
 
 /** CAIP helpers: the chain a tile lives on, and the plain address inside an id. */
 const tokenChain = (caip: string) => findChainByNetwork(caipToNetworkId(caip), caip)
-const tokenAddress = (caip: string) => { const asset = caip.split("/")[1] || "", i = asset.indexOf(":"); return i < 0 ? "" : asset.slice(i + 1) }
+/** Only contract and mint namespaces carry an address; slip44:60 or denom:uatom are not one. */
+const ADDRESS_NAMESPACES = new Set(["erc20", "erc721", "erc1155", "token", "spl", "trc20"])
+const tokenAddress = (caip: string) => { const asset = caip.split("/")[1] || "", i = asset.indexOf(":"); return i > 0 && ADDRESS_NAMESPACES.has(asset.slice(0, i)) ? asset.slice(i + 1) : "" }
+/** The icon lookup ends in btoa, which throws on non-Latin-1 text; a typed or imported id must never crash the board. */
+const iconCaip = (caip?: string) => caip && /^[\x21-\x7e]+$/.test(caip) ? caip : undefined
 const vaultChain = (id: string) => findChainByNetwork(id.split(":").slice(0, 2).join(":"), undefined)
 const vaultAddress = (id: string) => id.startsWith("eip155:") ? id.split(":").slice(2).join(":") : ""
 const hostOf = (url: string) => { try { return new URL(url).hostname } catch { return url } }
@@ -58,7 +62,7 @@ export function SharedDashboard() {
 			const [list, src] = await Promise.all([rpcRequest<DashboardGroup[]>("getDashboard", undefined, 8000), rpcRequest<Sources>("getDashboardSources", undefined, 8000)])
 			setGroups(list); setSources(src); setError("")
 		} catch (e: any) { fail(e, uiText("Could not load the dashboard")) }
-	}, [])
+	}, [uiText])
 	useEffect(() => { void load() }, [load])
 
 	const active = groups.find(g => g.id === activeId) || groups[0]
@@ -156,8 +160,17 @@ export function SharedDashboard() {
 								"&:hover, &:focus-within": { borderColor: `color-mix(in srgb, ${accent} ${selected ? 70 : 55}%, var(--line))` },
 								"&:hover .tile-tools, &:focus-within .tile-tools": { opacity: 1 },
 								"& button:focus-visible, & a:focus-visible": { outline: `2px solid ${accent}`, outlineOffset: "2px" },
-								"& .kk-logo": { display: "none" },
-								"@container (max-width: 259px)": { "& .kk-device": { display: "none" }, "& .kk-logo": { display: "flex" }, "& .kk-money": { maxWidth: "100%" } },
+								"@container (max-width: 259px)": { "& .kk-device": { display: "none" }, "& .kk-money": { maxWidth: "100%" } },
+								// A tile too narrow for the toolbar beside its name shows a small ⋯ pill; the actions open
+								// when the pointer reaches the pill or the keyboard reaches an action, so the name stays readable.
+								"& .tile-more": { display: "none" },
+								"@container (max-width: 439px)": {
+									"& .tile-more": { display: "flex" },
+									"& .tile-tools": { right: "6px", maxWidth: "calc(100% - 12px)", flexWrap: "wrap", justifyContent: "flex-end" },
+									"& .tile-tools > [aria-hidden=true]:not(.tile-more)": { display: "none" },
+									"& .tile-tools button": { minWidth: "24px", width: "24px" },
+									"& .tile-tools:not(:hover):not(:focus-within) > :not(.tile-more)": { position: "absolute", clipPath: "inset(50%)", pointerEvents: "none" },
+								},
 								"@media (prefers-reduced-motion: reduce)": { transition: "none", "& .tile-tools": { transition: "none" } },
 							}}
 							style={{ gridColumn: `span ${Math.min(t.w, columns)}`, gridRow: `span ${t.h}` }}>
@@ -173,6 +186,7 @@ export function SharedDashboard() {
 								<ToolRule />
 								<Button {...tool} _hover={{ color: "var(--rose)", bg: "var(--ink-3)" }} onClick={() => remove(t.id)} title={uiText("Remove")} aria-label={uiText("Remove")}><Icon name="close" size={14} aria-hidden="true" /></Button>
 								<span aria-live="polite" style={srOnly}>{copied === t.id ? uiText("Copied") : ""}</span>
+								<Box className="tile-more" aria-hidden="true" w="26px" h="26px" alignItems="center" justifyContent="center" color="var(--text-2)"><MoreIcon /></Box>
 							</Flex>
 							<TileFace tile={t} price={t.config.kind === "token" ? prices[t.config.caip] : undefined} onOpen={open} />
 						</Box>
@@ -190,6 +204,10 @@ function ToolRule() {
 
 function ResizeIcon({ tall = false }: { tall?: boolean }) {
 	return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={tall ? { transform: "rotate(90deg)" } : undefined}><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" /></svg>
+}
+
+function MoreIcon() {
+	return <svg width={14} height={14} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
 }
 
 /** The vault's mark: the in-app multisig shield on a violet plate, with the chain it lives on. */
@@ -211,7 +229,7 @@ function ChainBadge({ caip, name, size = 18 }: { caip: string; name?: string; si
 function CoinMark({ caip, alt, size, ring, chainCaip, chainName }: { caip: string; alt: string; size: number; ring: string; chainCaip?: string; chainName?: string }) {
 	return (
 		<Box position="relative" flexShrink={0}>
-			<AssetIcon caip={caip} alt={alt} size={size} ring={ring} />
+			<AssetIcon caip={iconCaip(caip)} alt={alt} size={size} ring={ring} />
 			{chainCaip && chainCaip !== caip && <ChainBadge caip={chainCaip} name={chainName} size={size >= 48 ? 22 : 16} />}
 		</Box>
 	)
@@ -277,6 +295,8 @@ type Face = {
 function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: number; onOpen: (url: string) => void }) {
 	const uiText = useUiTranslation()
 	const c = tile.config, v = tile.value, accent = ACCENT[c.kind], tall = tile.h >= 2
+	// Same mark size across a row: 36 like a 1-row coin, 44 once the tile is wider or taller.
+	const markSize = tall || tile.w >= 2 ? 44 : 36
 	const big = (child: ReactNode, cls?: string) => <Text className={cls} fontFamily={MONO} fontWeight="500" fontSize="clamp(24px, 10cqi, 36px)" letterSpacing="-0.04em" lineHeight="1" color="var(--text-0)" whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis" css={{ fontVariantNumeric: "tabular-nums" }}>{child}</Text>
 	const quiet = (text: string) => <Text fontFamily={SANS} fontSize="13px" color="var(--text-2)">{text}</Text>
 	let face: Face
@@ -295,7 +315,7 @@ function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: numbe
 		const name = tile.name && tile.name !== tile.label ? tile.name : undefined
 		const cached = v.state === "cached"
 		face = {
-			object: <Box className={tall ? "kk-logo" : undefined}><LogoTile src={kkIcon} alt="" size={28} /></Box>,
+			object: <LogoTile src={kkIcon} alt="" size={markSize} />,
 			title: tile.label || tile.name || "KeepKey",
 			subline: tile.label ? name : undefined,
 			main: cached
@@ -303,31 +323,32 @@ function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: numbe
 					{big(<Money usd={v.usd} />)}
 					<Text mt="6px" fontFamily={MONO} fontSize="11px" color="var(--text-2)" title={new Date(v.asOf).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" })}>{uiText("Updated {{time}}", { time: relativeTime(v.asOf, i18n.resolvedLanguage) })}</Text>
 				</Box>
-				: <Box className="kk-money" maxW={tall && tile.w < 2 ? "calc(100% - 150px)" : undefined}>{quiet(uiText("No saved balance for this KeepKey"))}</Box>,
-			// The device itself only where it is big enough to read; small tiles carry the logo.
-			device: tall && (
-				<Box className="kk-device" position="absolute" right={tile.w >= 2 ? "28px" : "8px"} bottom={tile.w >= 2 ? "28px" : "18px"} pointerEvents="none" opacity={cached ? 1 : 0.5}>
-					{cached && <Box position="absolute" inset="-40px" css={{ background: `radial-gradient(closest-side, color-mix(in srgb, ${accent} 16%, transparent), transparent)` }} />}
+				: quiet(uiText("No saved balance for this KeepKey")),
+			// The device itself only where it is big enough to read and there is a balance to stand behind.
+			// Straight on: at this size the turned pose showed the side face as a bright seam.
+			device: tall && cached && (
+				<Box className="kk-device" position="absolute" right={tile.w >= 2 ? "28px" : "8px"} bottom={tile.w >= 2 ? "28px" : "18px"} pointerEvents="none" css={{ "& .kk-sd-stage": { transform: "none !important" } }}>
+					<Box position="absolute" inset="-40px" css={{ background: `radial-gradient(closest-side, color-mix(in srgb, ${accent} 16%, transparent), transparent)` }} />
 					<SpinningDevice motion="still" scale={tile.w >= 2 ? 0.56 : 0.34} screen={<OledText kicker="KEEPKEY" headline={tile.name} />} showWordmark={false} />
 				</Box>
 			),
-			pool: tall ? undefined : "30px 30px",
+			pool: tall && cached ? undefined : `${16 + markSize / 2}px ${16 + markSize / 2}px`,
 		}
 	} else if (c.kind === "vault") {
 		const chain = vaultChain(c.vaultId), address = vaultAddress(c.vaultId)
 		face = {
-			object: <VaultMark chainCaip={chain?.caip} chainName={chain?.coin} />,
+			object: <VaultMark chainCaip={chain?.caip} chainName={chain?.coin} size={markSize} />,
 			title: tile.label || tile.name || uiText("Vault"),
 			subline: c.vaultId.startsWith("eip155:") && chain ? uiText("Safe on {{chain}}", { chain: chain.coin }) : c.vaultId.includes(":policy:") ? uiText("Bitcoin multisig") : uiText("Shared vault"),
 			sublineTitle: c.vaultId,
 			address: address ? { value: address, label: uiText("Copy address"), onFace: true } : undefined,
-			pool: "38px 38px",
+			pool: `${16 + markSize / 2}px ${16 + markSize / 2}px`,
 		}
 	} else {
 		const chain = findChainByNetwork(c.networkId, undefined)
 		const where = chain ? uiText("Address on {{chain}}", { chain: chain.coin }) : uiText("Address")
 		face = {
-			object: <AssetIcon caip={chain?.caip || c.networkId} alt={chain?.coin || "?"} size={36} ring={`color-mix(in srgb, ${accent} 45%, transparent)`} />,
+			object: <AssetIcon caip={iconCaip(chain?.caip || c.networkId)} alt={chain?.coin || "?"} size={36} ring={`color-mix(in srgb, ${accent} 45%, transparent)`} />,
 			title: tile.label || where,
 			subline: tile.label ? where : undefined,
 			sublineTitle: c.networkId,
@@ -351,7 +372,7 @@ function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: numbe
 			{face.main && <Box position="relative" mt={tall ? "6px" : "2px"}>{face.main}</Box>}
 			{face.address?.onFace && (
 				<Flex position="relative" align="flex-start" gap="4px" minW="0">
-					<Box minW="0" flex="1" overflow="hidden" css={{ display: "-webkit-box", WebkitLineClamp: tall ? 3 : 2, WebkitBoxOrient: "vertical" }}><AddressGroups value={face.address.value} /></Box>
+					<Box minW="0" flex="0 1 auto" overflow="hidden" css={{ display: "-webkit-box", WebkitLineClamp: tall ? 3 : 2, WebkitBoxOrient: "vertical" }}><AddressGroups value={face.address.value} /></Box>
 					<CopyButton value={face.address.value} label={face.address.label} />
 				</Flex>
 			)}
