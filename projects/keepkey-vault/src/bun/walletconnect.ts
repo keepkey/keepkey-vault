@@ -11,13 +11,13 @@ import { buildApprovedNamespaces, getSdkError } from '@walletconnect/utils'
 import { formatJsonRpcResult, formatJsonRpcError } from '@walletconnect/jsonrpc-utils'
 import type { SessionTypes, SignClientTypes } from '@walletconnect/types'
 import bs58 from 'bs58'
-import type { ClearSignObservationDraft, ClearSignObservationOutcome, Erc7730Catalog, SigningRequestInfo, WcSessionInfo } from '../shared/types'
+import type { ClearSignObservationDraft, ClearSignObservationOutcome, ClearSignProtectionLevel, Erc7730Catalog, SigningRequestInfo, WcSessionInfo } from '../shared/types'
 import { evmAddressPath } from './evm-addresses'
 import { verifyEvmSigner } from './evm-rpc'
 import { assertEvmFeeCapCoversBaseFee } from '../shared/evmFeePreview'
 import { applyEvmTxPreview, attachErc7730Definition, attachErc7730TypedDefinition, applyTypedDataSigningGate, evmPriorityFee, recognizedTypedDataSpender } from './evm-signing-preview'
 import { signWithErc7730Fallback } from './erc7730-resolver'
-import { buildTypedDataReport, evmSigningVerdict, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
+import { buildTypedDataReport, evmSigningVerdict, withoutCertifiedDescription, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
 import { addSeaportCreatorFee } from './seaport-creator-fee'
 import { addSeaportItemContracts } from './seaport-item-contracts'
 import { buildSolanaMessageDecodedInfo } from './solana-message-preview'
@@ -227,8 +227,8 @@ export interface WcCallbacks {
   recordClearSignObservation: (draft: ClearSignObservationDraft) => string | undefined
   authenticateClearSignObservation: (id: string, source: 'runtime' | 'certified' | 'erc7730', authenticatedComponentCount?: number, codeIdentityBound?: boolean, promotionBundleHash?: string) => void
   finalizeClearSignObservation: (id: string, outcome: Exclude<ClearSignObservationOutcome, 'pending'>, errorClass?: string) => void
-  /** The device refused the observation's ERC-7730 definition; the call signs without it. */
-  refuseClearSignObservationDefinition?: (id: string) => void
+  /** The device refused the observation's description; the call signs without it, at the level given. */
+  refuseClearSignObservationDefinition?: (id: string, protectionLevel?: ClearSignProtectionLevel) => void
   /** Keep what the card showed for this signed transaction (signed-tx-review). */
   recordSignedTx?: (chainId: number, serialized: string, shown: SigningRequestInfo, signedMsg: any) => void
   /** Add this computer's records of the called contract to the card (contract-facts). */
@@ -1391,6 +1391,12 @@ export class WalletConnectManager {
       }, '[WC]', undefined, this.callbacks.getDeviceCapabilities?.())
       if (!result?.serialized) {
         throw new Error('Device did not return serialized transaction')
+      }
+      // The device refused the certified description and signed the same tx
+      // without it: record that, not the card's certified description.
+      if (msg.txMetadata && !signedMsg.txMetadata) {
+        shown = withoutCertifiedDescription(signingInfo, { firmwareVersion: this.callbacks.getFirmwareVersion(), capabilities: this.callbacks.getDeviceCapabilities?.() })
+        if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId, shown.clearSignReport?.protectionLevel)
       }
 
       // Verify before the bytes leave the vault — whether we broadcast them or

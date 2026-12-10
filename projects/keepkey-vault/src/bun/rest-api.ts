@@ -24,7 +24,7 @@ import { decodeEIP712 } from './eip712-decoder'
 import { addSeaportCreatorFee } from './seaport-creator-fee'
 import { addSeaportItemContracts } from './seaport-item-contracts'
 import { attachErc7730TypedDefinition, normalizeEvmChainId, recognizedTypedDataSpender, applyTypedDataSigningGate } from './evm-signing-preview'
-import { buildEvmReportForTx, buildTypedDataReport, evmSigningVerdict, prepareEvmTxSigningInfo, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
+import { buildEvmReportForTx, buildTypedDataReport, evmSigningVerdict, prepareEvmTxSigningInfo, withoutCertifiedDescription, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
 import { describeErc7730Call } from './erc7730-describe'
 import { signWithErc7730Fallback } from './erc7730-resolver'
 import { signTypedDataWithFeatures } from './typed-data-sign'
@@ -3376,6 +3376,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               }
             }, '[REST]', undefined, engine.getDeviceState().capabilities)
             console.log('[REST] ethSignTx result:', JSON.stringify(result))
+            // The device refused the certified description and signed the same
+            // tx without it: report and record that, not the card's P4.
+            if (msg.txMetadata && !signedMsg.txMetadata && activeSigningInfo) {
+              activeSigningInfo = withoutCertifiedDescription(activeSigningInfo, engine.getDeviceState())
+              if (activeClearSignObservationId) refuseClearSignObservationDefinition(activeClearSignObservationId, activeSigningInfo.clearSignReport?.protectionLevel)
+            }
             // Keep what the card showed, by txid, for the history dialog.
             const reviewScope = engine.isPassphraseWallet ? null : getWalletDbScope()
             if (reviewScope && activeSigningInfo && (result as any)?.serialized) {

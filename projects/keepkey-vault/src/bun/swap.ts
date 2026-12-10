@@ -933,7 +933,9 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
         assertEvmSignable(approveTx)
         stage('approve-signing', swapSigningTx(approveTx))
         const signedApprove = await wrapSign(
-          () => protectSign(approveTx, 'approval', () => signWithErc7730Fallback(approveTx, (tx: any) => wallet.ethSignTx(tx), undefined, TAG, undefined, ctx.getDeviceCapabilities?.())),
+          // Each device attempt is judged by the tx it sends: a retry without a
+          // refused description is never recorded as shown with it.
+          () => signWithErc7730Fallback(approveTx, (tx: any) => protectSign(tx, 'approval', () => wallet.ethSignTx(tx)), undefined, TAG, undefined, ctx.getDeviceCapabilities?.()),
           { operation: 'erc20Approve', chain: fromChain.coin, to: approveTx.to, value: approveTx === result.approveTx ? params.amount : '0' },
         )
         swapLog(`${TAG} Device signed approveTx`)
@@ -2588,10 +2590,12 @@ async function buildEvmSwapTx(
       stage('approve-signing', swapSigningTx(approveTx))
       const signedApprove = await wrapSign(
         () => {
-          const signApproval = () => signWithErc7730Fallback(approveTx, (tx: any) => wallet.ethSignTx(tx), undefined, TAG, undefined, capabilities)
-          return protect
-            ? protect({ chainFamily: 'evm', chainId: fromChain.chainId, from: fromAddress, tx: approveTx, kind: 'approval' }, signApproval)
-            : signApproval()
+          // Each device attempt is judged by the tx it sends: a retry without a
+          // refused description is never recorded as shown with it.
+          const signApproval = (tx: any) => protect
+            ? protect({ chainFamily: 'evm', chainId: fromChain.chainId, from: fromAddress, tx, kind: 'approval' }, () => wallet.ethSignTx(tx))
+            : wallet.ethSignTx(tx)
+          return signWithErc7730Fallback(approveTx, signApproval, undefined, TAG, undefined, capabilities)
         },
         { operation: 'erc20Approve', chain: fromChain.coin, to: tokenContract, value: approveTx === pendingApproveTx ? params.amount : '0' },
       )

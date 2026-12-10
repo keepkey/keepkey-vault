@@ -1881,7 +1881,7 @@ function getOrCreateWcManager(): WalletConnectManager {
 		authenticateClearSignObservation: (id, source, authenticatedComponentCount, codeIdentityBound, promotionBundleHash) => {
 			authenticateClearSignObservation(id, source, authenticatedComponentCount, codeIdentityBound, promotionBundleHash)
 		},
-		refuseClearSignObservationDefinition: (id) => refuseClearSignObservationDefinition(id),
+		refuseClearSignObservationDefinition: (id, protectionLevel) => refuseClearSignObservationDefinition(id, protectionLevel),
 		solanaSignTransactionRaw: async ({ addressNList, signerAddress, transactionBase64 }) => {
 			if (isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)) throw new Error('WalletConnect is not available on bitcoin-only firmware')
 			if (!engine.wallet) throw new Error('Device disconnected')

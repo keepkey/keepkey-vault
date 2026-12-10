@@ -14,8 +14,11 @@ import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { utils, Wallet } from 'ethers'
 import vectors from './fixtures/definition-refusal-retry.json'
 import typedFixture from '../src/bun/erc7730-typed-data.fixtures.json'
+import batch5 from './fixtures/clearsign-batch5-test/real-legs.json'
+import { trustTestRoot } from './support/clearsign-test-root'
 
 // The REST server's engine-controller import needs these outside the app bundle.
 mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: class {} }))
@@ -29,6 +32,7 @@ const {
 } = await import('../src/bun/erc7730-resolver')
 const { erc7730CalldataSkipReason, supportsErc7730EmbeddedCalls, supportsErc7730TypedData } = await import('../src/shared/erc7730-support')
 const { startRestApi } = await import('../src/bun/rest-api')
+const { signedTxReview } = await import('../src/bun/signed-tx-review')
 
 const CAPS_UNVERIFIED = [1, 4, 33]
 const CAPS_OLD = [1, 4]
@@ -233,7 +237,7 @@ beforeAll(() => {
 })
 afterAll(() => { globalThis.fetch = originalFetch; db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
 
-async function restSign(capabilities: number[]) {
+async function restSign(capabilities: number[], body: Record<string, unknown> = BODY) {
   const sent: any[] = []
   const cards: any[] = []
   const engine: any = Object.assign(new EventEmitter(), {
@@ -258,7 +262,7 @@ async function restSign(capabilities: number[]) {
   } as any, '127.0.0.1')
   try {
     const res = await originalFetch(`http://127.0.0.1:${server.port}/eth/sign-transaction`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test' }, body: JSON.stringify(BODY),
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test' }, body: JSON.stringify(body),
     })
     return { status: res.status, body: await res.json() as any, sent, cards }
   } finally {
@@ -283,5 +287,91 @@ describe('REST /eth/sign-transaction', () => {
     expect(JSON.stringify(r.body)).toContain('the certified description did not match this transaction')
     expect(r.sent).toHaveLength(1)
     expect(r.cards).toHaveLength(1)
+  }, 30_000)
+})
+
+// A certified kind-1 description the card showed at P4 (OpolisPay payPayroll,
+// batch 5 TEST service answer under its TEST root), refused by the device.
+describe('a refused certified description is not reported or recorded as shown', () => {
+  const leg = batch5.legs.L01
+  let restoreRoot = () => {}
+  let restFetch: typeof fetch
+  beforeAll(() => {
+    restoreRoot = trustTestRoot(batch5.testRootPublicKey)
+    restFetch = globalThis.fetch
+    globalThis.fetch = (async (url: any, init?: any) => {
+      const u = String(url)
+      if (u.startsWith('http://127.0.0.1:')) return originalFetch(url, init)
+      if (u.endsWith('/v1/evm/schema')) return Response.json(leg.service)
+      return Response.json({ classification: 'OPAQUE', code: 'NOT_IN_SIGNED_CATALOG' }, { status: 422 })
+    }) as unknown as typeof fetch
+    db.setSetting('evm_simulation_rpc_urls', JSON.stringify({ [String(leg.tx.chainId)]: 'http://127.0.0.1:9/' }))
+  })
+  afterAll(() => { globalThis.fetch = restFetch; restoreRoot() })
+
+  test('REST, capability-33 firmware: the response report and the history say it was signed without the description', async () => {
+    const r = await restSign(CAPS_UNVERIFIED, {
+      addressNList: PATH, from: FROM, to: leg.tx.to, data: leg.tx.data, value: leg.tx.value,
+      chainId: leg.tx.chainId, nonce: '0x7', gas: '0x7a120', gasPrice: '0x1',
+    })
+    expect(r.status).toBe(200)
+    // The card was built on the certified description; the device refused it.
+    expect(r.sent.map((m) => Boolean(m.txMetadata))).toEqual([true, false])
+    const report = r.body.clearSignReport
+    expect(report.protectionLevel).not.toBe('P4')
+    expect(report.descriptor).toMatchObject({ source: 'none', authenticated: false })
+    expect(report.limitations.map((l: any) => l.code)).toContain('CERTIFIED_DESCRIPTION_REFUSED')
+    // The history record for this txid: not the certified (or native) card.
+    const review = db.getSignedTxReview(`eip155:${leg.tx.chainId}`, utils.keccak256('0xf8'), 'definition-refusal-test', `definition-refusal-test:${FROM}`)
+    expect(review?.signedHow).toBe('blind')
+    // Nor the coverage record.
+    const observation = db.getDb()!.query(`SELECT protection_level, definition_source, outcome FROM clearsign_observations ORDER BY created_at DESC LIMIT 1`).get() as any
+    expect(observation).toMatchObject({ definition_source: 'none', outcome: 'signed' })
+    expect(observation.protection_level).not.toBe('P4')
+  }, 30_000)
+
+  test('WalletConnect, capability-33 firmware: the history and the observation say it was signed without the description', async () => {
+    const { WalletConnectManager } = await import('../src/bun/walletconnect')
+    // A throwaway key stands in for the device so the signer check passes; nothing is broadcast.
+    const key = new Wallet('0x' + '22'.repeat(32))
+    const sent: any[] = []
+    const recorded: any[] = []
+    const refused: unknown[][] = []
+    const authenticated: unknown[] = []
+    const manager: any = new WalletConnectManager({
+      getEvmAddressInfo: () => ({ address: key.address, addressIndex: 0 }),
+      getFirmwareVersion: () => '7.16.0',
+      getDeviceCapabilities: () => CAPS_UNVERIFIED,
+      getAdvancedModeEnabled: () => false,
+      getEvmSimulationEndpoint: () => 'http://127.0.0.1:9/',
+      recordClearSignObservation: () => 'observation',
+      authenticateClearSignObservation: (...a: unknown[]) => { authenticated.push(a) },
+      finalizeClearSignObservation: () => {},
+      refuseClearSignObservationDefinition: (...a: unknown[]) => { refused.push(a) },
+      recordSignedTx: (_chainId: number, _serialized: string, shown: any, signedMsg: any) => { recorded.push({ shown, signedMsg }) },
+      requestSigningApproval: async () => true,
+      ethSignTx: async (m: any) => {
+        sent.push(structuredClone(m))
+        if (m.txMetadata) throw failure(9, FLAT)
+        return { serialized: await key.signTransaction({ chainId: m.chainId, nonce: Number(m.nonce), gasLimit: m.gasLimit, gasPrice: m.gasPrice, to: m.to, value: m.value, data: m.data }) }
+      },
+      dismissSigning: () => {},
+      log: () => {},
+    } as any)
+    const serialized = await manager.signTransaction({
+      from: key.address, to: leg.tx.to, data: leg.tx.data, value: leg.tx.value,
+      chainId: `0x${leg.tx.chainId.toString(16)}`, nonce: '0x7', gas: '0x7a120', gasPrice: '0x1',
+    }, PATH, 'test-dapp', leg.tx.chainId, false)
+    expect(typeof serialized).toBe('string')
+    expect(sent.map((m) => Boolean(m.txMetadata))).toEqual([true, false])
+    expect(recorded).toHaveLength(1)
+    const { shown, signedMsg } = recorded[0]
+    expect(signedMsg.txMetadata).toBeUndefined()
+    expect(shown.certifiedEvmSchema).toBeUndefined()
+    expect(shown.clearSignReport.protectionLevel).not.toBe('P4')
+    expect(shown.clearSignReport.descriptor).toMatchObject({ source: 'none', authenticated: false })
+    expect(signedTxReview(shown, signedMsg).signedHow).toBe('blind')
+    expect(authenticated).toEqual([])
+    expect(refused).toEqual([['observation', shown.clearSignReport.protectionLevel]])
   }, 30_000)
 })

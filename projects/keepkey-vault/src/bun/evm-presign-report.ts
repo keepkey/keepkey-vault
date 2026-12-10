@@ -170,24 +170,63 @@ export function withoutErc7730Description(info: SigningRequestInfo, reason = '')
   // with it off, the card only says the KeepKey will not sign this.
   if (safe && info.advancedModeEnabled !== true) next.firmwareCannotSign = true
   const report = info.clearSignReport
+  if (report) next.clearSignReport = reportWithoutDescription(report, hostEvidenceLevel(report.simulation, false, next), {
+    source: 'none', authenticated: false, label: reviewedEvmDecodeLabel(next),
+  }, {
+    code: 'ERC7730_DEFINITION_REFUSED',
+    message: safe ? SAFE_REFUSED_MESSAGE : 'Your KeepKey could not show this call from its ClearSign description. It shows raw data instead.',
+    severity: 'danger',
+  })
+  return next
+}
+
+/**
+ * The overlay info once the device has refused the attached certified (kind-1)
+ * description and signed the same call once more without it, under its own
+ * NOT VERIFIED review (capability 33). No new card: the response report and
+ * the history record say what the device did, not what the card expected.
+ * `deviceClearSigns` is judged again without the description (the preview
+ * sets it for a call the description covered).
+ */
+export function withoutCertifiedDescription(
+  info: SigningRequestInfo, device: { firmwareVersion?: string; capabilities?: readonly number[] },
+): SigningRequestInfo {
+  const { certifiedEvmSchema: _refused, erc7730: _none, erc7730Description: _unshown, ...rest } = info
+  const next: SigningRequestInfo = { ...rest }
+  if (info.calldataDecoded) {
+    const { signedInsightBlob: _blob, insightKeyId: _key, ...decoded } = info.calldataDecoded
+    next.calldataDecoded = decoded
+  }
+  next.deviceClearSigns = firmwareClearSigns(info.to, info.data, Number(info.chainId), device.firmwareVersion, info.value, device.capabilities)
+  next.needsBlindSigning = !next.deviceClearSigns && !isPlainEvmTransfer(next)
+  next.unverifiedOnDevice = next.needsBlindSigning
+  const report = info.clearSignReport
   if (report) {
-    const sim = report.simulation
-    const fromSimulation = new Set<unknown>([...sim.warnings, ...sim.unknowns])
-    const keep = (f: EffectFinding) => !fromSimulation.has(f) && !DERIVED_REPORT_CODES.has(f.code)
-    next.clearSignReport = buildClearSignReport({
-      requestedLevel: hostEvidenceLevel(sim, false, next),
-      descriptor: { source: 'none', authenticated: false, label: reviewedEvmDecodeLabel(next), resolution: report.descriptor.resolution },
-      simulation: sim,
-      hostFindings: report.findings.filter(keep),
-      hostLimitations: [...report.limitations.filter(keep), {
-        code: 'ERC7730_DEFINITION_REFUSED',
-        message: safe ? SAFE_REFUSED_MESSAGE : 'Your KeepKey could not show this call from its ClearSign description. It shows raw data instead.',
-        severity: 'danger',
-      }],
-      rating: report.rating,
+    const verdict = evmSigningVerdict(next, {}, report.simulation, false)
+    next.clearSignReport = reportWithoutDescription(report, verdict.requestedLevel, verdict.descriptor, {
+      code: 'CERTIFIED_DESCRIPTION_REFUSED',
+      message: 'The certified description did not match this transaction, so your KeepKey signed it without it.',
+      severity: 'danger',
     })
   }
   return next
+}
+
+/** `report` rebuilt for the call signed without its refused description. */
+function reportWithoutDescription(
+  report: ClearSignReport, requestedLevel: ClearSignProtectionLevel, descriptor: ClearSignDescriptorEvidence, refused: EffectFinding,
+): ClearSignReport {
+  const sim = report.simulation
+  const fromSimulation = new Set<unknown>([...sim.warnings, ...sim.unknowns])
+  const keep = (f: EffectFinding) => !fromSimulation.has(f) && !DERIVED_REPORT_CODES.has(f.code)
+  return buildClearSignReport({
+    requestedLevel,
+    descriptor: { ...descriptor, resolution: report.descriptor.resolution },
+    simulation: sim,
+    hostFindings: report.findings.filter(keep),
+    hostLimitations: [...report.limitations.filter(keep), refused],
+    rating: report.rating,
+  })
 }
 
 export function withoutErc7730TypedDescription(info: SigningRequestInfo): SigningRequestInfo {

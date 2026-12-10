@@ -1794,15 +1794,16 @@ export function finalizeClearSignObservation(
   }
 }
 
-/** The device refused the observation's ERC-7730 definition and the call is
- *  signed without it: no description any more, at the host level given. */
+/** The device refused the observation's description (an ERC-7730 definition
+ *  or kind-1 metadata) and the call is signed without it: no description any
+ *  more, at the host level given. */
 export function refuseClearSignObservationDefinition(id: string, protectionLevel?: ClearSignProtectionLevel): void {
   try {
     if (!db) return
     db.run(
       `UPDATE clearsign_observations
           SET definition_source = 'none', protection_level = COALESCE(?, protection_level)
-        WHERE id = ? AND outcome = 'pending' AND definition_source = 'erc7730'`,
+        WHERE id = ? AND outcome = 'pending' AND definition_source IN ('erc7730', 'certified', 'runtime')`,
       [protectionLevel ?? null, id],
     )
   } catch (e: any) {
