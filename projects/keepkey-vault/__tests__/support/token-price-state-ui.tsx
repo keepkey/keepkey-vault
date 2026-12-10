@@ -43,7 +43,7 @@ const { ChainTokenList } = await import('../../src/mainview/components/Dashboard
 const solana = CHAINS.find(chain => chain.id === 'solana')!
 const SOL = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:'
 const tokens = [
-  { symbol: 'USDC', name: 'USD Coin', balance: '10', balanceUsd: 10, priceUsd: 1, caip: SOL + 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', priceState: 'priced', priceSource: 'mapping' },
+  { symbol: 'USDC', name: 'USD Coin', balance: '10', balanceUsd: 10, priceUsd: 1, caip: SOL + 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', priceState: 'priced', priceSource: 'coingecko-mapping' },
   { symbol: 'THINX', name: 'Thin', balance: '5', balanceUsd: 0, priceUsd: 0, caip: SOL + '2kma6VS71GtVthg7eg7nm1r3HCDLEeXWPtVWbsH5dyZg', priceState: 'indicative', priceSource: 'jupiter', illiquid: true, indicativePriceUsd: 246.8, indicativeValueUsd: 1234 },
   { symbol: 'USDT', name: 'Tether', balance: '3', balanceUsd: 0, priceUsd: 0, caip: SOL + 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', priceState: 'unpriced', priceSource: 'none' },
   { symbol: 'POOLX', name: 'Pool token', balance: '100', balanceUsd: 250, priceUsd: 2.5, caip: SOL + '1111111111111111111111111111111111111111111', priceState: 'priced', priceSource: 'jupiter' },
@@ -64,6 +64,9 @@ try {
     noPrice: /USDT.*No price/.test(text()),
     review: /Needs review, not counted \(1\).*POOLX/.test(text()),
     listedCount: text().includes('Tokens · 3'),
+    // A suspect indicative row (not in discovery) must still offer Hide.
+    indicativeHide: [...container.querySelectorAll('.v3-glass-row')].filter(row => row.textContent?.includes('THINX'))
+      .some(row => row.querySelector('[aria-label="Hide token"]')),
   }
   const { clean, indicative, unpriced, review } = categorizeTokens(tokens as any)
   await act(async () => root.render(<ChakraProvider value={defaultSystem}>

@@ -1783,7 +1783,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						</Flex>
 
 						<VStack gap="0" align="stretch">
-							{listedTokens.map((tok) => renderTokenRow(tok, { showSpamBadge: true }))}
+							{listedTokens.map((tok) => renderTokenRow(tok, { showSpamBadge: true, showActions: true }))}
 						</VStack>
 
 						{reviewTokens.length > 0 && (

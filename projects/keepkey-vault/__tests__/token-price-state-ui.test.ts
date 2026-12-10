@@ -9,7 +9,7 @@ test('token rows show their price state, and only priced value is counted', () =
   if (run.exitCode) throw new Error(run.stderr.toString() || run.stdout.toString())
   expect(JSON.parse(run.stdout.toString().trim().split('\n').at(-1)!)).toEqual({
     // 280 from the server minus the 250 review row: native 20 + USDC 10.
-    assetPage: { headerUsd: [30], indicative: true, noPrice: true, review: true, listedCount: true },
+    assetPage: { headerUsd: [30], indicative: true, noPrice: true, review: true, listedCount: true, indicativeHide: true },
     dashboardList: { header: true, indicative: true, noPrice: true, review: true },
   })
 }, 65000)
