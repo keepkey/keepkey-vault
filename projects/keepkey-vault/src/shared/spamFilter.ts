@@ -20,8 +20,9 @@ const LEDGER_TOKENS = new Set(['hive:beeab0de/token:HBD'])
 
 // A priced token outside discovery is only trusted when the price came from an
 // exact-contract listing. Any other priced source (pools, aggregators) goes to
-// review, outside totals (D13). Names follow the gateway's priceSource contract.
-const TRUSTED_PRICE_SOURCES = new Set(['mapping', 'coingecko-token-price'])
+// review, outside totals (D13). Names are the gateway's priceSource values
+// (gateway container/src/pricing/sources.ts and token-price.ts).
+const TRUSTED_PRICE_SOURCES = new Set(['coingecko-mapping', 'coingecko-token-price'])
 
 export type SpamLevel = 'confirmed' | 'possible' | null
 

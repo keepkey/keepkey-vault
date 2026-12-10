@@ -20,8 +20,8 @@ const USDC = 'eip155:1/erc20:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48'
 
 describe('tokenPriceFields', () => {
 	test('a priced row keeps its value and carries state, source and liquidity', () => {
-		expect(tokenPriceFields({ caip: USDC, valueUsd: 12.5, priceUsd: 1, priceState: 'priced', priceSource: 'mapping', liquidityUsd: 1_000_000 }))
-			.toEqual({ balanceUsd: 12.5, priceUsd: 1, priceState: 'priced', priceSource: 'mapping', liquidityUsd: 1_000_000 })
+		expect(tokenPriceFields({ caip: USDC, valueUsd: 12.5, priceUsd: 1, priceState: 'priced', priceSource: 'coingecko-mapping', liquidityUsd: 1_000_000 }))
+			.toEqual({ balanceUsd: 12.5, priceUsd: 1, priceState: 'priced', priceSource: 'coingecko-mapping', liquidityUsd: 1_000_000 })
 	})
 
 	test('an indicative row is never counted, even if the server sent a value', () => {
@@ -51,7 +51,7 @@ describe('tokenPriceFields', () => {
 	})
 
 	test('an unknown state is legacy, and a server source cannot ride on it', () => {
-		const f = tokenPriceFields({ valueUsd: 5, priceState: 'estimated', priceSource: 'mapping' })
+		const f = tokenPriceFields({ valueUsd: 5, priceState: 'estimated', priceSource: 'coingecko-mapping' })
 		expect(f.priceState).toBeUndefined()
 		expect(f.priceSource).toBe('pioneer-legacy')
 		expect(f.balanceUsd).toBe(5)

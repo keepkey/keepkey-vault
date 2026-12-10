@@ -115,9 +115,12 @@ describe('categorizeTokens with price state', () => {
 	})
 
 	it('an exact-contract listing outside discovery is clean', () => {
-		for (const priceSource of ['mapping', 'coingecko-token-price']) {
+		// The gateway's own names (sources.ts mappingSource, token-price.ts).
+		for (const priceSource of ['coingecko-mapping', 'coingecko-token-price']) {
 			expect(bucketOf({ caip: NOT_LISTED, balance: '1', balanceUsd: 3, priceState: 'priced', priceSource })).toEqual(['clean'])
 		}
+		// A name the gateway never sends is not trusted.
+		expect(bucketOf({ caip: NOT_LISTED, balance: '1', balanceUsd: 3, priceState: 'priced', priceSource: 'mapping' })).toEqual(['review'])
 	})
 
 	it('an indicative token is shown but stays suspect when not in discovery', () => {
@@ -131,7 +134,7 @@ describe('categorizeTokens with price state', () => {
 		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0, priceState: 'unpriced' })).toEqual(['unpriced'])
 		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0, priceState: 'failed' })).toEqual(['unpriced'])
 		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0.99, priceState: 'failed' })).toEqual(['clean'])
-		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0, priceState: 'priced', priceSource: 'mapping' })).toEqual(['zeroValue'])
+		expect(bucketOf({ caip: USDC, balance: '1', balanceUsd: 0, priceState: 'priced', priceSource: 'coingecko-mapping' })).toEqual(['zeroValue'])
 	})
 
 	it('unpriced and failed tokens outside discovery stay spam', () => {
