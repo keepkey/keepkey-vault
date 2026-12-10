@@ -313,7 +313,8 @@ describe('swap.ts: a Relay certified proof is attached only when the device will
     expect(attached).toBeGreaterThan(guard)
     // The check uses the swap's own signing address, and only when the device derived it.
     expect(swap).toContain('certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof, { firmwareVersion, signerAddress })')
-    expect(swap).toContain('buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), derivedFromAddress)')
+    expect(swap).toContain('{ signerAddress: derivedFromAddress, freshBlockhashEndpoint:')
+    expect(swap).toContain('resolveRelayCertifiedProof(params, rawTx, firmwareVersion, signing.signerAddress)')
   })
 
   test('a consented retry carries no schema or certificate, so a refused proof cannot loop', async () => {

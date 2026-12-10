@@ -10209,6 +10209,25 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			executeSwap: (params) => headlessExecuteSwap(params, (stage, tx) => {
 				try { rpc.send["swap-substage"]({ stage, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
 			}),
+			// One-time durable-nonce account for opaque Solana swaps. The UI shows
+			// the rent and gets consent first; the device still signs (blind).
+			setupSolanaNonce: async (params) => {
+				requireOnline('Solana nonce setup')
+				const wallet = engine.wallet
+				if (!wallet) throw new Error('No device connected')
+				const { setupSolanaNonce, NOOP_PUSH_SUBSTAGE } = await import('./swap')
+				return engine.withDeviceOperation(() => setupSolanaNonce({
+					wallet: wallet as any,
+					getAllChains,
+					getEvmRpcSource,
+					getBtcXpub: () => undefined,
+					getAllBtcXpubs: () => [],
+					wrapSign: (fn, details) => engine.isEmulator ? emuSigningOp(fn, details) : fn(),
+					pushSubStage: NOOP_PUSH_SUBSTAGE,
+					getFirmwareVersion: () => engine.getDeviceState().firmwareVersion,
+					getSolanaRpcEndpoint: () => getSetting('solana_rpc_endpoint') || undefined,
+				}, params.rentLamports), { unlock: true, rejectIfBusy: true, origin: 'desktop' })
+			},
 			getPendingSwaps: async () => {
 				// Hidden sessions DO get pending swaps: the tracker holds them in RAM
 				// (registerSwap with skipPersist → noPersistSwaps), so this exposes only
@@ -10250,6 +10269,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					isAdvancedModeEnabled: getAdvancedModeEnabled,
 					getFirmwareVersion: () => engine.getDeviceState().firmwareVersion,
 					getDeviceCapabilities: () => engine.getDeviceState().capabilities,
+					getSolanaRpcEndpoint: () => getSetting('solana_rpc_endpoint') || undefined,
 				}).catch((error: any) => {
 					console.error(`[swap] preview failed (${params.fromChainId}): ${deviceErrorMessage(error)}`)
 					throw error

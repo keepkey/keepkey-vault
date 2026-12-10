@@ -5,6 +5,21 @@
 // instead of a generic error.
 export const SOLANA_BLIND_SIGNING_REQUIRED = 'SOLANA_BLIND_SIGNING_REQUIRED'
 
+// Thrown by executeSwap BEFORE anything is signed when an opaque Solana swap
+// could use the durable nonce but the wallet has no nonce account yet. The
+// message carries JSON (address, rentLamports, feeLamports) after the token.
+// The UI shows the one-time setup consent card; setup never runs silently.
+export const SOLANA_NONCE_SETUP_REQUIRED = 'SOLANA_NONCE_SETUP_REQUIRED'
+
+/** How the Solana swap tx was prepared: nonce active, or the provider tx with a plain reason. */
+export interface SolanaNonceInfo {
+  active: boolean
+  /** Plain-language reason the provider's original tx was kept (inactive only). */
+  reason?: string
+  /** Inactive only because the one-time setup has not been done yet (the consent card follows). */
+  setupRequired?: boolean
+}
+
 // EVM sibling of the above. The device will not blind-sign a contract call it
 // cannot decode unless AdvancedMode is on, and relay/aggregator routes are not
 // in its clear-sign allowlist.
@@ -2432,6 +2447,9 @@ export interface ExecuteSwapParams {
    *  fallback. It does not change the device's AdvancedMode policy, which is
    *  session state on 7.15+ (disarmed on lock or unplug). */
   allowSolanaBlindSigning?: boolean
+  /** Opaque Solana swaps use the wallet's durable nonce by default ('auto').
+   *  'off' is the user's "use normal mode instead": the provider tx is kept. */
+  solanaNonceMode?: 'auto' | 'off'
   /** The ClearSign provider the swap preview card named (null: it named
    *  none). A description is attached only from that provider, key and slot.
    *  Absent for callers with no card. */
@@ -2480,6 +2498,16 @@ export interface SwapResult {
   fromAmountBaseUnits?: string
   fromAddress?: string
   toAddress?: string
+  /** Solana swaps only: whether the durable nonce was used. */
+  solanaNonce?: SolanaNonceInfo
+}
+
+/** Result of the one-time Solana durable-nonce account setup. */
+export interface SolanaNonceSetupResult {
+  address: string
+  /** Absent when the account already existed and no transaction was needed. */
+  txid?: string
+  rentLamports?: string
 }
 
 /** Exact execution context retained for receipt matching and retry/resume. */

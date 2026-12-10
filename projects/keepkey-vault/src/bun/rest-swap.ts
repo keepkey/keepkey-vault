@@ -84,7 +84,9 @@ export async function handleSwapRoute(
       const body = await parseRequest(req, S.SwapExecuteHeadlessRequest)
       // Device-interactive: signs on the physical KeepKey, then broadcasts. The
       // caller should use a long (≈5 min) client timeout; no shorter server cap.
-      const result = await callbacks.executeSwapHeadless(body as any)
+      // Headless callers cannot see the one-time nonce-setup consent card, so
+      // the durable nonce is opt-in here ('auto'); the default keeps the provider tx.
+      const result = await callbacks.executeSwapHeadless({ solanaNonceMode: 'off', ...body } as any)
       return json({ data: result })
     }
 

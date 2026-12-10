@@ -1,4 +1,5 @@
 import type { SolanaV1Config } from '../shared/types'
+import bs58 from 'bs58'
 
 /**
  * Legacy/v0 wire transactions prefix the message with a signature count and
@@ -409,4 +410,193 @@ export function parseSolanaMessage(bytes: Uint8Array, strictCompactU16 = false):
   }
 
   return { version, header, staticAccounts, recentBlockhash, instructions, altEntries }
+}
+
+// ── Durable-nonce rewrite ─────────────────────────────────────────────
+
+export const SOLANA_MAX_TX_BYTES = 1232
+const SYSTEM_PROGRAM = '11111111111111111111111111111111'
+const RECENT_BLOCKHASHES_SYSVAR = 'SysvarRecentB1ockHashes11111111111111111111'
+
+export class SolanaNonceRewriteError extends Error {
+  constructor(public readonly code: string, message: string) {
+    super(message)
+    this.name = 'SolanaNonceRewriteError'
+  }
+}
+
+export interface PrependAdvanceNonceParams {
+  nonceAccount: Uint8Array | string
+  /** Current nonce value (the durable blockhash), 32 bytes or base58. */
+  nonceValue: Uint8Array | string
+  /** Nonce authority; must be the message's single signer (fee payer). */
+  authority: Uint8Array | string
+}
+
+function compactU16Bytes(value: number): number[] {
+  const out: number[] = []
+  do {
+    let byte = value & 0x7f
+    value >>= 7
+    if (value) byte |= 0x80
+    out.push(byte)
+  } while (value)
+  return out
+}
+
+function key32(v: Uint8Array | string, what: string): Uint8Array {
+  const bytes = typeof v === 'string' ? bs58.decode(v) : v
+  if (bytes.length !== 32) throw new SolanaNonceRewriteError('BAD_INPUT', `${what} must be 32 bytes`)
+  return bytes
+}
+
+const sameKey = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
+
+/** Serialize a parsed message back to message bytes (inverse of parseSolanaMessage). */
+export function serializeSolanaMessage(m: ParsedSolanaMessage): Uint8Array {
+  const out: number[] = []
+  const push = (b: ArrayLike<number>) => { for (let i = 0; i < b.length; i++) out.push(b[i]) }
+  if (m.version === 'v0') out.push(0x80)
+  out.push(m.header.numRequiredSignatures, m.header.numReadonlySignedAccounts, m.header.numReadonlyUnsignedAccounts)
+  push(compactU16Bytes(m.staticAccounts.length))
+  for (const k of m.staticAccounts) push(k)
+  push(m.recentBlockhash)
+  push(compactU16Bytes(m.instructions.length))
+  for (const ix of m.instructions) {
+    out.push(ix.programIdIndex)
+    push(compactU16Bytes(ix.accountIndices.length)); push(ix.accountIndices)
+    push(compactU16Bytes(ix.data.length)); push(ix.data)
+  }
+  if (m.version === 'v0') {
+    push(compactU16Bytes(m.altEntries.length))
+    for (const e of m.altEntries) {
+      push(e.accountKey)
+      push(compactU16Bytes(e.writableIndices.length)); push(e.writableIndices)
+      push(compactU16Bytes(e.readonlyIndices.length)); push(e.readonlyIndices)
+    }
+  }
+  return Uint8Array.from(out)
+}
+
+export function parseWireOrMessage(input: Uint8Array): ParsedSolanaMessage {
+  // A v0 message starts with 0x80, which is never a valid wire tx first byte.
+  // A legacy message and a wire tx can both start with 0x01: try wire first.
+  try {
+    return parseSolanaMessage(solanaMessageSlice(input, parseSolanaTx(input)))
+  } catch (wireErr) {
+    try { return parseSolanaMessage(input) } catch { throw wireErr }
+  }
+}
+
+/**
+ * Rewrite a single-signer Solana transaction to use a durable nonce: the
+ * nonce value becomes the recentBlockhash and SystemProgram.AdvanceNonce
+ * becomes instruction 0. Returns an unsigned wire tx (one zeroed signature).
+ *
+ * Static accounts are re-ordered per the Solana layout (nonce account is a
+ * writable non-signer; the recent-blockhashes sysvar and System program are
+ * readonly non-signers); every instruction index at or past the insertion
+ * point is shifted. ALT entries are unchanged: ALT-resolved keys follow all
+ * static keys, so only their indices shift. Callers must not pass a nonce
+ * account that is also loaded through an ALT (not detectable without the
+ * table contents; the runtime rejects the duplicate).
+ *
+ * Throws {@link SolanaNonceRewriteError} for anything unsupported; callers
+ * fall back to the original transaction.
+ */
+export function prependAdvanceNonce(wireTxOrMessage: Uint8Array, params: PrependAdvanceNonceParams): Uint8Array {
+  const nonceAccount = key32(params.nonceAccount, 'nonceAccount')
+  const nonceValue = key32(params.nonceValue, 'nonceValue')
+  const authority = key32(params.authority, 'authority')
+
+  let msg: ParsedSolanaMessage
+  try { msg = parseWireOrMessage(wireTxOrMessage) } catch (e: any) {
+    throw new SolanaNonceRewriteError('PARSE', `Cannot parse transaction: ${e?.message || e}`)
+  }
+  // serializeSolanaMessage writes legacy/v0 only; a SIMD-0385 v1 message keeps the provider tx.
+  if (msg.version === 'v1') {
+    throw new SolanaNonceRewriteError('UNSUPPORTED_VERSION', 'Durable nonce is not supported for Solana v1 messages')
+  }
+  const { header, staticAccounts: stat } = msg
+  if (header.numRequiredSignatures !== 1 || header.numReadonlySignedAccounts !== 0) {
+    throw new SolanaNonceRewriteError('MULTI_SIGNER', 'Durable nonce needs a single writable signer')
+  }
+  if (!sameKey(stat[0], authority)) {
+    throw new SolanaNonceRewriteError('AUTHORITY_MISMATCH', 'Nonce authority is not the transaction signer')
+  }
+  if (sameKey(nonceAccount, authority)) {
+    throw new SolanaNonceRewriteError('BAD_INPUT', 'Nonce account cannot be the signer')
+  }
+
+  // A provider tx that already starts with System AdvanceNonce is a durable-nonce
+  // tx: prepending a second one would make the runtime reject it.
+  const first = msg.instructions[0]
+  if (first && stat[first.programIdIndex] && sameKey(stat[first.programIdIndex], bs58.decode(SYSTEM_PROGRAM))
+    && first.data.length >= 4 && Buffer.from(first.data).readUInt32LE(0) === 4) {
+    throw new SolanaNonceRewriteError('ALREADY_DURABLE', 'The provider transaction already uses a durable nonce')
+  }
+
+  const S = stat.length
+  const W = S - header.numReadonlyUnsignedAccounts // first readonly non-signer index
+  const find = (k: Uint8Array) => stat.findIndex(a => sameKey(a, k))
+  const isWritableNonSigner = (i: number) => i >= header.numRequiredSignatures && i < W
+
+  // Nonce account: reuse only if already a writable non-signer.
+  const nonceOld = find(nonceAccount)
+  if (nonceOld !== -1 && !isWritableNonSigner(nonceOld)) {
+    throw new SolanaNonceRewriteError('NONCE_ACCOUNT_CONFLICT', 'Nonce account already present with the wrong role')
+  }
+  const sysvarKey = bs58.decode(RECENT_BLOCKHASHES_SYSVAR)
+  const sysvarOld = find(sysvarKey)
+  if (sysvarOld !== -1 && sysvarOld < W) {
+    throw new SolanaNonceRewriteError('SYSVAR_WRITABLE', 'Recent-blockhashes sysvar is writable in this transaction')
+  }
+  const systemKey = bs58.decode(SYSTEM_PROGRAM)
+  const systemOld = find(systemKey)
+
+  const insertNonce = nonceOld === -1
+  const appended: Uint8Array[] = []
+  if (sysvarOld === -1) appended.push(sysvarKey)
+  if (systemOld === -1) appended.push(systemKey)
+
+  const shiftStatic = insertNonce ? 1 : 0
+  const shiftAlt = shiftStatic + appended.length
+  const remap = (i: number) => (i >= S ? i + shiftAlt : i >= W ? i + shiftStatic : i)
+
+  const newStatic = [...stat.slice(0, W), ...(insertNonce ? [nonceAccount] : []), ...stat.slice(W), ...appended]
+  const altCount = msg.altEntries.reduce((n, e) => n + e.writableIndices.length + e.readonlyIndices.length, 0)
+  if (newStatic.length + altCount > 256) {
+    throw new SolanaNonceRewriteError('TOO_MANY_ACCOUNTS', 'Transaction would exceed 256 accounts')
+  }
+
+  const idxOf = (k: Uint8Array) => newStatic.findIndex(a => sameKey(a, k))
+  const advance = {
+    programIdIndex: idxOf(systemKey),
+    accountIndices: [idxOf(nonceAccount), idxOf(sysvarKey), 0],
+    data: Uint8Array.from([4, 0, 0, 0]),
+  }
+  const rewritten: ParsedSolanaMessage = {
+    version: msg.version,
+    header: {
+      numRequiredSignatures: 1,
+      numReadonlySignedAccounts: 0,
+      numReadonlyUnsignedAccounts: header.numReadonlyUnsignedAccounts + appended.length,
+    },
+    staticAccounts: newStatic,
+    recentBlockhash: nonceValue,
+    instructions: [advance, ...msg.instructions.map(ix => ({
+      programIdIndex: remap(ix.programIdIndex),
+      accountIndices: ix.accountIndices.map(remap),
+      data: ix.data,
+    }))],
+    altEntries: msg.altEntries,
+  }
+  const body = serializeSolanaMessage(rewritten)
+  const out = new Uint8Array(1 + 64 + body.length)
+  out[0] = 1
+  out.set(body, 65)
+  if (out.length > SOLANA_MAX_TX_BYTES) {
+    throw new SolanaNonceRewriteError('TOO_LARGE', `Rewritten transaction is ${out.length} bytes (max ${SOLANA_MAX_TX_BYTES})`)
+  }
+  return out
 }
