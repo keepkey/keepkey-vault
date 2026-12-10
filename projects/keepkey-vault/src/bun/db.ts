@@ -54,6 +54,7 @@ export function getLegacyClearSignRows(from: number, to: number): Array<{
 // ── Lifecycle ──────────────────────────────────────────────────────────
 
 export function initDb() {
+  tokenInfoCache = null
   // Strip BOM from version.json — PowerShell 5's -Encoding UTF8 writes a BOM (EF BB BF)
   // that breaks JSON.parse() in Electrobun's getVersionInfo(), preventing Utils.paths.userData
   // from resolving. Without this fix, SQLite never initializes on Windows.
@@ -221,6 +222,18 @@ export function initDb() {
       CREATE TABLE IF NOT EXISTS token_visibility (
         caip       TEXT PRIMARY KEY,
         status     TEXT NOT NULL CHECK(status IN ('visible', 'hidden')),
+        updated_at INTEGER NOT NULL
+      )
+    `)
+
+    // Real name, symbol, decimals and icon of tokens the user marked safe, kept from the last gateway answer that had them.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS token_meta (
+        caip       TEXT PRIMARY KEY,
+        symbol     TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        decimals   INTEGER,
+        icon       TEXT,
         updated_at INTEGER NOT NULL
       )
     `)
@@ -1263,6 +1276,7 @@ export function setTokenVisibility(caip: string, status: TokenVisibilityStatus) 
       'INSERT OR REPLACE INTO token_visibility (caip, status, updated_at) VALUES (?, ?, ?)',
       [caip.toLowerCase(), status, Date.now()]
     )
+    tokenInfoCache = null
   } catch (e: any) {
     console.warn('[db] setTokenVisibility failed:', e.message)
   }
@@ -1273,6 +1287,7 @@ export function removeTokenVisibility(caip: string) {
   try {
     if (!db) return
     db.run('DELETE FROM token_visibility WHERE caip = ?', [caip.toLowerCase()])
+    tokenInfoCache = null
   } catch (e: any) {
     console.warn('[db] removeTokenVisibility failed:', e.message)
   }
@@ -1363,10 +1378,57 @@ export function setTokenName(caip: string, symbol: string) {
   }
 }
 
-/** The user's name for a token replaces the provider's symbol. */
-export function withTokenName<T extends { caip?: string; symbol: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
+// ── Real token info kept for tokens the user marked safe ──────────────
+// An unlisted token starts as SCAM with whatever the gateway says (often just the first letters of the mint). Once the user
+// marks it safe, the gateway's real name/symbol/decimals/icon are saved here whenever they arrive, and filled back in when a
+// later answer is generic or the gateway drops the token. Additive: only 'visible' tokens, nothing the gateway sent is replaced
+// by something worse.
+type TokenInfo = { symbol: string; name: string; decimals?: number; icon?: string }
+let tokenInfoCache: { visible: Set<string>; meta: Map<string, TokenInfo> } | null = null
+function tokenInfo() {
+  if (tokenInfoCache) return tokenInfoCache
+  const cache = { visible: new Set<string>(), meta: new Map<string, TokenInfo>() }
+  try {
+    if (!db) return cache // not cached: the database is not open yet
+    for (const r of db.query("SELECT caip FROM token_visibility WHERE status = 'visible'").all() as Array<{ caip: string }>) cache.visible.add(r.caip)
+    for (const r of db.query('SELECT caip, symbol, name, decimals, icon FROM token_meta').all() as Array<{ caip: string; symbol: string; name: string; decimals: number | null; icon: string | null }>) {
+      cache.meta.set(r.caip, { symbol: r.symbol, name: r.name, ...(r.decimals != null ? { decimals: r.decimals } : {}), ...(r.icon ? { icon: r.icon } : {}) })
+    }
+  } catch (e: any) { console.warn('[db] token info load failed:', e.message); return cache }
+  return tokenInfoCache = cache
+}
+/** True when the gateway gave no real identity: no symbol, or a placeholder, or just the start of the contract/mint. */
+function genericTokenInfo(token: { caip?: string; symbol: string; name: string }): boolean {
+  const id = (token.caip || '').split(':').pop() || ''
+  return !token.symbol || token.symbol === '???' || !token.name || token.name === 'Unknown Token' || token.name === 'Solana token'
+    || (id.length > 6 && token.symbol === id.slice(0, 6))
+}
+function applySavedTokenInfo<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, userNamed: boolean): T {
+  const key = token.caip?.toLowerCase()
+  if (!key) return token
+  const cache = tokenInfo()
+  if (!cache.visible.has(key)) return token
+  const saved = cache.meta.get(key)
+  if (!genericTokenInfo(token)) {
+    if (userNamed) return token
+    const next: TokenInfo = { symbol: token.symbol, name: token.name, decimals: token.decimals ?? saved?.decimals, icon: token.icon || saved?.icon }
+    if (!saved || saved.symbol !== next.symbol || saved.name !== next.name || saved.decimals !== next.decimals || saved.icon !== next.icon) {
+      try {
+        db?.run('INSERT OR REPLACE INTO token_meta (caip, symbol, name, decimals, icon, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [key, next.symbol, next.name, next.decimals ?? null, next.icon ?? null, Date.now()])
+        cache.meta.set(key, { symbol: next.symbol, name: next.name, ...(next.decimals != null ? { decimals: next.decimals } : {}), ...(next.icon ? { icon: next.icon } : {}) })
+      } catch (e: any) { console.warn('[db] token_meta save failed:', e.message) }
+    }
+    return next.icon && !token.icon ? { ...token, icon: next.icon } : token
+  }
+  if (!saved || userNamed) return token
+  return { ...token, symbol: saved.symbol, name: saved.name, decimals: token.decimals ?? saved.decimals, icon: token.icon || saved.icon }
+}
+
+/** The user's name for a token replaces the provider's symbol; a token the user marked safe keeps its real name and icon. */
+export function withTokenName<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
   const symbol = token.caip ? names.get(token.caip.toLowerCase()) : undefined
-  return symbol ? { ...token, symbol } : token
+  return applySavedTokenInfo(symbol ? { ...token, symbol } : token, !!symbol)
 }
 
 /** Get all tokens with a given status */

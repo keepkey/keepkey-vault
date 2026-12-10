@@ -19,6 +19,9 @@ export function gateDeviceRpc<T extends Record<string, any>>(handlers: T, deps: 
   scope: () => Scope; locked: () => boolean
   run: <R>(action: () => Promise<R>, options: DeviceOperationOptions) => Promise<R>
   preflight?: (method: string, params: unknown) => void
+  /** A refresh the user pressed while locked: answer from the saved wallet inventory (no device, no PIN).
+   *  null = nothing usable saved, so the PIN dialog opens as before. */
+  lockedRead?: (method: string, params: unknown) => Promise<unknown | null>
 }): T {
   let scope = { ...deps.scope() }
   const cache = new Map<string, unknown>()
@@ -53,6 +56,10 @@ export function gateDeviceRpc<T extends Record<string, any>>(handlers: T, deps: 
       const pressed = balanceRead && params?.userInitiated === true
       if (passive && !pressed && cache.has(key) && (!mutableRead || locked)) {
         return cachedResult(key, mutableRead)
+      }
+      if (passive && locked && pressed && deps.lockedRead) {
+        const saved = await deps.lockedRead(name, params)
+        if (saved != null) return saved
       }
       if (passive && locked) throw new DeviceOperationError(423, 'Unlock KeepKey to load this account')
       const read = async () => {

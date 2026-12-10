@@ -143,6 +143,32 @@ const NATIVE_TRON_FEE_RESERVE = 1.1
 // is left behind on a max swap.
 const NATIVE_SOLANA_FEE_RESERVE = 0.01
 
+/** A Solana transaction is only valid for about a minute after its blockhash is fetched (Desktop fetches it as signing starts).
+ *  Counts down from mount, which is when signing starts; the bar turns amber, then red, as it runs out. */
+const SOLANA_SIGN_SECONDS = 60
+function SolanaSignCountdown() {
+  const uiText = useUiTranslation()
+  const [left, setLeft] = useState(SOLANA_SIGN_SECONDS)
+  useEffect(() => {
+    const end = Date.now() + SOLANA_SIGN_SECONDS * 1000
+    const timer = setInterval(() => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000))), 250)
+    return () => clearInterval(timer)
+  }, [])
+  const color = left > 30 ? 'var(--gold)' : left > 15 ? '#F5A33B' : '#E5484D'
+  return (
+    <div data-solana-countdown role="timer" aria-live="off" style={{ margin: '12px 0 4px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', color, fontWeight: 600, fontSize: 13 }}>
+        <span>{left > 0 ? uiText('Finish confirming on your KeepKey') : uiText('Time is up: if it fails, get a new quote')}</span>
+        <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 18 }}>{left}s</span>
+      </div>
+      <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.12)', marginTop: 6 }}>
+        <div style={{ height: 4, borderRadius: 2, background: color, width: `${(left / SOLANA_SIGN_SECONDS) * 100}%`, transition: 'width 0.25s linear' }} />
+      </div>
+      <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>{uiText('Solana swaps expire about a minute after signing starts.')}</div>
+    </div>
+  )
+}
+
 function nativeMaxFeeReserve(asset: SwapAsset, mode: NativeMaxReserveMode = 'safe'): number {
   if (asset.contractAddress) return 0
   if (asset.chainFamily === 'tron') return NATIVE_TRON_FEE_RESERVE
@@ -3941,6 +3967,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         {steps.map((step, i) => <TimelineItem key={step.key} node={<NumberNode n={i + 1} gold={step.on} />} title={step.title}>{step.text}</TimelineItem>)}
                       </div>
                     })()}
+                    {phase === 'signing' && fromAsset.chainFamily === 'solana' && !approvingStep && subStage !== 'swap-broadcasting' && <SolanaSignCountdown />}
                     <p className="kk-pf-note">{uiText('Closing this view does not cancel the swap. Track it in Activity.')}</p>
                   </div>
                   {(phase === 'signing' || phase === 'approving') && (

@@ -163,6 +163,8 @@ export async function getSolanaTokenBalance(
 /** On-chain validation + decimals. Returns null when the address isn't a real
  *  SPL/Token-2022 mint. Surfaces Token-2022 inline metadata when present. */
 async function getMintInfo(endpoint: string, mint: string): Promise<{
+  /** The token program that owns the mint: SPL Token or Token-2022. */
+  owner: string
   decimals: number
   inlineName?: string
   inlineSymbol?: string
@@ -196,7 +198,12 @@ async function getMintInfo(endpoint: string, mint: string): Promise<{
     const md = exts.find((x: any) => x?.extension === 'tokenMetadata')?.state
     if (md) { inlineName = md.name; inlineSymbol = md.symbol }
   }
-  return { decimals, inlineName, inlineSymbol }
+  return { owner: value.owner, decimals, inlineName, inlineSymbol }
+}
+
+/** The token program (SPL Token or Token-2022) that owns a mint, or null when it is not a mint. */
+export async function getSolanaMintProgram(mint: string, endpoint: string = DEFAULT_SOLANA_RPC_ENDPOINT): Promise<string | null> {
+  return (await getMintInfo(endpoint, mint).catch(() => null))?.owner ?? null
 }
 
 /** Best-effort name/symbol/icon (+ decimals) from Jupiter's token search. */

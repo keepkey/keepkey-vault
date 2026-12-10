@@ -26,6 +26,8 @@ import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-
 import { assertNearIntentsPlainDeposit } from './near-intents-deposit'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
 import { SOLANA_V1_PREFIX } from './solana-tx'
+import { withFreshBlockhash } from './solana-effects'
+import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { validateSolanaV1SigningRequest } from './solana-signing'
 import { requiresSolanaBlindSigningConsent, solanaFirmwareCannotSign } from './solana-consent'
 import { certifiedSolanaProofApplies, findCertifiedSolanaProof } from './solana-certified-registry'
@@ -828,7 +830,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     // Skip the EVM-only buildRelaySwapTx and feed it straight to the Solana signer.
     if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
       swapLog(`${TAG} Relay Solana prebuilt tx — bypassing EVM relay builder`)
-      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), derivedFromAddress)
+      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), derivedFromAddress, ctx.getSolanaRpcEndpoint?.() || DEFAULT_SOLANA_RPC_ENDPOINT)
     } else if (fromChain.chainFamily === 'tron') {
       // Tron has no nonces — buildRelaySwapTx is EVM-only. Route through TronGrid txbuilder.
       swapLog(`${TAG} Relay Tron prebuilt tx — bypassing EVM relay builder`)
@@ -1361,6 +1363,10 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     } catch (e: any) {
       console.error(`${TAG} BROADCAST FAILED: ${e.message}`)
       console.error(`${TAG}   signedTx keys: ${signedTx ? Object.keys(signedTx).join(', ') : 'null'}`)
+      // A Solana transaction is only valid for ~60 s after its blockhash was fetched (at quote time). Resending the same
+      // signed bytes can never succeed, and the network refused it before anything moved.
+      if (fromChain.chainFamily === 'solana' && /blockhash not found/i.test(e.message || ''))
+        throw new Error('The Solana transaction expired before it was sent (a transaction is only valid for about a minute after the quote). Nothing was sent and no funds moved. Get a new quote and confirm it faster.')
       throw e
     }
   }
@@ -1389,8 +1395,11 @@ export async function buildRelaySolanaUnsignedTx(
   addressNList: number[],
   firmwareVersion: string | undefined,
   signerAddress?: string,
+  /** Set when signing for real: the blockhash is refreshed from this endpoint so it is newest when the device starts. */
+  freshBlockhashEndpoint?: string,
 ): Promise<any> {
-  const rawTx = String(params.relayTx?.serializedTx || '')
+  const quotedTx = String(params.relayTx?.serializedTx || '')
+  const rawTx = freshBlockhashEndpoint ? await withFreshBlockhash(quotedTx, freshBlockhashEndpoint) : quotedTx
   // A KeepKey-certified schema lets the device decode this instruction —
   // program, amount, destination — instead of showing a blind-sign prompt.
   // The root certificate authorizes firmware to trust the resolved LUT

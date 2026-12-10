@@ -3,7 +3,7 @@ import bs58 from 'bs58'
 
 import type { EffectAssetChange, EffectAuthorityChange, EffectCodeIdentity, EffectReport } from '../shared/transaction-effects'
 import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
-import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
+import { parseSolanaMessage, parseSolanaTx, replaceSolanaBlockhash, solanaMessageSlice } from './solana-tx'
 
 interface SolanaTokenBalance {
   accountIndex: number
@@ -193,6 +193,28 @@ export function normalizeSolanaSimulation(
       tokenCoverage: hasTokenArrays ? 'complete' : 'unknown',
       authorityCoverage: uninterpretedPrograms.length ? 'partial' : 'complete',
     },
+  }
+}
+
+/** The transaction (base64) with a blockhash fetched now, so its ~60 s lifetime starts when the device starts signing, not at
+ * quote time. Unchanged when the message has more than one required signer or the fetch fails (the original stays valid
+ * until it expires). */
+export async function withFreshBlockhash(rawTxBase64: string, endpoint = DEFAULT_SOLANA_RPC_ENDPOINT): Promise<string> {
+  try {
+    const result = await rpc(endpoint, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
+    const original = Buffer.from(rawTxBase64, 'base64')
+    const fresh = replaceSolanaBlockhash(original, bs58.decode(result.value.blockhash))
+    if (!fresh) {
+      let why = 'unparseable message'
+      try { why = `${parseSolanaMessage(solanaMessageSlice(original, parseSolanaTx(original))).header.numRequiredSignatures} required signatures (only a single-signer message can be refreshed)` } catch { /* keep the generic reason */ }
+      console.warn(`[solana] blockhash NOT refreshed, keeping the quoted one: ${why}`)
+      return rawTxBase64
+    }
+    console.info(`[solana] blockhash refreshed before signing: ${result.value.blockhash} (slot ${result.context?.slot}, valid to block ${result.value.lastValidBlockHeight})`)
+    return Buffer.from(fresh).toString('base64')
+  } catch (error: any) {
+    console.warn(`[solana] fresh blockhash unavailable, keeping the quoted one: ${error?.message || error}`)
+    return rawTxBase64
   }
 }
 

@@ -2322,6 +2322,7 @@ async function resolveDeviceSwapAsset(key: string) {
 	return resolveSwapAsset(key, { assets: await deviceSwapAssets(), chains: getAllChains(),
 		firmwareVersion: engine.getDeviceState().firmwareVersion,
 		tokenDecimals: async (networkId, contractAddress) => {
+			if (networkId.startsWith('solana:')) return (await (await import('./solana-token')).resolveSolanaMint(contractAddress, getSetting('solana_rpc_endpoint') || undefined))?.decimals
 			const pioneer = await getPioneer()
 			const response = await pioneer.GetTokenDecimals({ networkId, contractAddress })
 			const raw = response?.data?.decimals ?? response?.data
@@ -4946,6 +4947,25 @@ function dashboardNameOf(tile: { config: { kind: string; deviceId?: string; vaul
 	if (tile.config.kind === 'keepkey' && !engine.isPassphraseWallet) return savedDeviceLabel(tile.config.deviceId!)
 	if (tile.config.kind === 'vault') return vaultAddressEntries().find(e => e.vault?.id === tile.config.vaultId)?.vault?.name
 	return undefined
+}
+
+/** refreshWatchOnlyBalances, kept so a refresh pressed on a locked KeepKey can run from the saved inventory. */
+let savedBalanceRefresh: ((params: { deviceId?: string; refreshReason?: ProviderRefreshReason }) => Promise<ChainBalance[] | null>) | undefined
+
+/** A pressed refresh on a locked KeepKey: the saved accounts (cached_pubkeys, balances) go to the gateway, no device, no PIN.
+ *  null (-> the PIN dialog as before) for passphrase/hidden wallets (nothing is saved on purpose), a seed never verified on this
+ *  device, or no saved accounts. The read is stamped by the next unlock, which re-verifies the seed and finds new accounts. */
+async function lockedSavedRefresh(method: string, params: any): Promise<ChainBalance[] | ChainBalance | null> {
+	const deviceId = engine.getDeviceState().deviceId
+	if (!deviceId || engine.isPassphraseWallet || !getSetting(`seed_eth_${deviceId}`) || !savedBalanceRefresh) return null
+	if (getCachedPubkeys(deviceId).length === 0 && !getCachedBalances(deviceId)?.balances.length) return null
+	// ponytail: a single-chain press refreshes every saved chain and returns that row; per-chain filter if it proves slow.
+	const rows = offlineMode
+		? (getCachedBalances(deviceId)?.balances ?? []).map(b => ({ ...b, syncState: 'stale' as const }))
+		: await savedBalanceRefresh({ deviceId, refreshReason: 'manual' })
+	if (!rows?.length) return null
+	if (method === 'getBalance') return rows.find(r => r.chainId === params?.chainId) ?? null
+	return rows
 }
 
 const rpc = BrowserView.defineRPC<VaultRPCSchema>({
@@ -10755,7 +10775,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			// ponytail: display-only simplified parse — no per-owner EVM token map and
 			// no addressbook sync (those need device-derived state). Good enough for a
 			// read-only snapshot view; do not use this path for signing/sends.
-			refreshWatchOnlyBalances: async (params) => {
+			refreshWatchOnlyBalances: savedBalanceRefresh = async (params) => {
 				requireOnline('watch-only balance refresh')
 				const readStartedAt = Date.now()
 				const viewRevision = watchOnlyViewRevision
@@ -12131,6 +12151,7 @@ udevadm trigger --subsystem-match=usb --attr-match=idVendor=2b24 || udevadm trig
 			}, {
 				scope: () => ({ wallet: engine.wallet, epoch: activitySessionEpoch, seed: engine.currentSeedEthAddress }),
 				locked: () => engine.isLocked,
+				lockedRead: lockedSavedRefresh,
 				run: (action, options) => engine.withDeviceOperation(action, { ...options, rejectIfBusy: true, ...(options.unlock ? { origin: 'desktop' as const } : {}) }),
 				preflight: (method, params) => {
 					if (!requiresNu7DeviceRpc(method, params)) return

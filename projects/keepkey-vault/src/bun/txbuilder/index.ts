@@ -13,7 +13,7 @@ import { buildXrpTx, type BuildXrpParams } from './xrp'
 import { sendShielded, type ShieldedSendParams } from './zcash-shielded'
 import { buildTonTransfer, tonSendAmountNano, assembleTonSignedBoc, getTonSeqno, getTonWalletState, broadcastTonBoc, type TonBuildResult } from './ton'
 import { buildHiveTransfer, broadcastHiveTx } from './hive'
-import { SOLANA_LAMPORTS_PER_SIGNATURE, solanaTransferFeeLamports, solanaTransferLamportsForAmount } from './solana'
+import { SOLANA_LAMPORTS_PER_SIGNATURE, solanaTransferFeeLamports, solanaTransferLamportsForAmount, solanaTransferTokenProgram } from './solana'
 import { signSolanaWireTransaction, validateSolanaV1SigningRequest } from '../solana-signing'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from '../solana-alt'
 import { getSetting } from '../db'
@@ -329,6 +329,10 @@ export async function buildTx(
           rawTx = data?.serialized
           if (!rawTx) throw new Error('Pioneer did not return serialized tx for SPL token transfer')
           console.debug(`[buildTx:solana] SPL tx built OK, rawTx length=${rawTx.length}`)
+          // A transfer built for the wrong token program is refused by the network after it is signed. Catch it before the device.
+          const calls = solanaTransferTokenProgram(rawTx)
+          const owns = calls ? await (await import('../solana-token')).getSolanaMintProgram(splMintAddress, DEFAULT_SOLANA_RPC_ENDPOINT) : null
+          if (calls && owns && calls !== owns) throw new Error(`this token belongs to the ${owns.startsWith('Tokenz') ? 'Token-2022' : 'classic SPL Token'} program, but the transaction was built for the ${calls.startsWith('Tokenz') ? 'Token-2022' : 'classic SPL Token'} program. Nothing was signed`)
         } catch (e: any) {
           throw new Error(`SPL token tx build failed: ${e.message}`)
         }

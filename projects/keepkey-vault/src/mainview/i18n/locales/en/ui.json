@@ -3048,5 +3048,8 @@
   "m8c83d2de": "Esc to reject",
   "me7d05501": "Expand",
   "m59ccfe": "Collapse",
-  "m9ec51b56": "This quote has expired."
+  "m9ec51b56": "This quote has expired.",
+  "mc5c4f27a": "Finish confirming on your KeepKey",
+  "mc31d9689": "Time is up: if it fails, get a new quote",
+  "mda6426a": "Solana swaps expire about a minute after signing starts."
 }

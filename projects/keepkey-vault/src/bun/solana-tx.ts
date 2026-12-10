@@ -86,6 +86,23 @@ export function solanaMessageSlice(fullTx: Uint8Array, parsed: ParsedSolanaTx): 
   return fullTx.subarray(parsed.messageStart, parsed.messageEnd)
 }
 
+/** The same transaction with its recent blockhash replaced, for a message that only the wallet signs (one required
+ * signature). A co-signed message, or one that does not parse, returns null: another signer's signature would no longer
+ * match. Every other byte is untouched, so the instructions the device reviews are identical. */
+export function replaceSolanaBlockhash(fullTx: Uint8Array, blockhash: Uint8Array): Uint8Array | null {
+  if (blockhash.length !== 32) return null
+  try {
+    const message = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
+    const parsed = parseSolanaMessage(message)
+    if (parsed.header.numRequiredSignatures !== 1) return null
+    const offset = parsed.recentBlockhash.byteOffset - fullTx.byteOffset
+    if (offset < 0 || offset + 32 > fullTx.length) return null
+    const copy = Uint8Array.from(fullTx)
+    copy.set(blockhash, offset)
+    return copy
+  } catch { return null }
+}
+
 // ── Structured message parsing ───────────────────────────────────────
 //
 // These types + `parseSolanaMessage` walk the message bytes produced by
