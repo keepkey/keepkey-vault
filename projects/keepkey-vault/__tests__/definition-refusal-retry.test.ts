@@ -18,6 +18,7 @@ import { utils, Wallet } from 'ethers'
 import vectors from './fixtures/definition-refusal-retry.json'
 import typedFixture from '../src/bun/erc7730-typed-data.fixtures.json'
 import batch5 from './fixtures/clearsign-batch5-test/real-legs.json'
+import batch10A from './fixtures/clearsign-production-erc7730-batch10-A.json'
 import { trustTestRoot } from './support/clearsign-test-root'
 import * as core from '@keepkey/hdwallet-core'
 import { KeepKeyHDWallet, Transport } from '@keepkey/hdwallet-keepkey'
@@ -36,6 +37,7 @@ const {
 const { erc7730CalldataSkipReason, supportsErc7730EmbeddedCalls, supportsErc7730TypedData } = await import('../src/shared/erc7730-support')
 const { startRestApi } = await import('../src/bun/rest-api')
 const { signedTxReview } = await import('../src/bun/signed-tx-review')
+const { findCertifiedEvmSchemaSpec } = await import('../src/bun/evm-certified-schema')
 
 const CAPS_UNVERIFIED = [1, 4, 33]
 const CAPS_OLD = [1, 4]
@@ -111,6 +113,17 @@ describe('flat certified metadata refused (Failure_Other, SignTx)', () => {
       }
     })
   }
+
+  it('the signed batch 10-A WETH withdraw on the 37-byte call: Desktop resolves none; a caller\'s copy refused is signed once more bare', async () => {
+    // Desktop's own spec is the 36-byte call only, so it never attaches this entry here.
+    expect(findCertifiedEvmSchemaSpec(vectors.wethWithdraw.chainId, vectors.wethWithdraw.to, vectors.wethWithdraw.data)).toBeUndefined()
+    const entry = batch10A.entries.find((e: any) => e.kind === 1 && e.entry_hex.startsWith(`0500000001${vectors.wethWithdraw.to.slice(2)}2e1a7d4d`)) as any
+    const msg = { ...asMsg(vectors.wethWithdraw), txMetadata: { signedPayload: `0x${entry.certified_payload_hex}`, keyId: 0x80 } }
+    const d = device(failure(9, FLAT))
+    expect(await signWithErc7730Fallback(msg, d.sign, undefined, '[test]', undefined, CAPS_UNVERIFIED)).toEqual({ serialized: '0xf8' })
+    expect(d.sent.map((m) => m.txMetadata?.signedPayload)).toEqual([`0x${entry.certified_payload_hex}`, undefined])
+    expect(d.sent[1]).toEqual(asMsg(vectors.wethWithdraw))
+  })
 
   it('strips an ERC-7730 catalog riding with the metadata too', async () => {
     const msg = { ...asMsg(vectors.wethWithdraw), txMetadata: CERTIFIED, erc7730: CATALOG }

@@ -13,6 +13,7 @@ import { UR_V4_ROUTERS } from './uniswap-ur'
 import { REVIEWED_EVM_TOKENS, REVIEWED_SWAP_TOKENS } from '../shared/reviewed-evm-tokens'
 import { evmNativeValue } from '../shared/evmFeePreview'
 import type { CalldataDecodedInfo } from '../shared/types'
+import signedFlatEvmEntries from './certified-evm-flat-entries.json'
 
 export const CERTIFIED_METADATA_VERSION = 0x03
 export const CERTIFIED_METADATA_KEY_ID = 0x80
@@ -214,6 +215,35 @@ const VENICE_PROVENANCE = {
 }
 
 /**
+ * Flat 0x05 entries already signed by the issuer, read from their signed bytes
+ * (certified-evm-flat-entries.json, entry_hex copied verbatim from the batch),
+ * so the method, labels and template are exactly what the worker serves.
+ * Batch 10-A: deposit() and withdraw(uint256) on the wrapped native token of
+ * chains 10, 56, 137, 8453, 42161 (an upgradeable proxy) and 43114, and
+ * withdraw(uint256) on Ethereum WETH, whose deposit() is an ERC-7730 program
+ * (batch 4), not a flat entry.
+ */
+function signedFlatEntries(): Record<string, EvmSchemaSpec> {
+  return Object.fromEntries(signedFlatEvmEntries.entries.map(({ entry_hex: hex }): [string, EvmSchemaSpec] => {
+    const body = Buffer.from(hex, 'hex')
+    const schema = readEvmSchemaBody(Uint8Array.from(body))
+    if (!schema?.intent) throw new Error(`signed flat entry ${hex.slice(0, 58)} is not a 0x05 schema`)
+    const spec: EvmSchemaSpec = {
+      chainId: body.readUInt32BE(1),
+      contract: `0x${body.subarray(5, 25).toString('hex')}`,
+      selector: `0x${body.subarray(25, 29).toString('hex')}`,
+      ...schema,
+      expectedCalldataLength: 4 + 32 * schema.args.length,
+      protocol: 'Wrapped native token',
+      maintainedBy: 'KeepKey',
+      action: schema.intent.title,
+      provenance: { protocol: 'https://github.com/gnosis/canonical-weth' },
+    }
+    return [`${spec.chainId}:${spec.contract}:${spec.selector}`, spec]
+  }))
+}
+
+/**
  * The catalog id for a spec, shared by the worker and Vault. An approve
  * pinned to Permit2 ends ':permit2'; a Relay depositErc20 ends with its
  * pinned token address; anything else is chain:contract:selector.
@@ -311,6 +341,7 @@ export const CERTIFIED_EVM_CATALOG: Record<string, EvmSchemaSpec> = {
       implementation: 'https://repo.sourcify.dev/contracts/full_match/42161/0xCfcDa84333431BCC9155F2368B8362f0D1dff8C9/',
     },
   },
+  ...signedFlatEntries(),
 }
 
 // Reviewed ERC-20 deployments: shared with the webview's risk bar.
