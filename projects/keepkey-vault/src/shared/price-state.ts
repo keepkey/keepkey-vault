@@ -40,3 +40,8 @@ export function tokenPriceFields(tok: any): Pick<TokenBalance,
 		...(scaledUiMultiplier ? { scaledUiMultiplier } : {}),
 	}
 }
+
+/** Shown as "No price": the gateway found none, or the lookup failed with no stale price. */
+export function hasNoPrice(tok: Pick<TokenBalance, 'priceState' | 'balanceUsd'>): boolean {
+	return tok.priceState === 'unpriced' || (tok.priceState === 'failed' && !((tok.balanceUsd ?? 0) > 0))
+}

@@ -5,6 +5,7 @@
  */
 
 import type { TokenBalance } from './types'
+import { hasNoPrice } from './price-state'
 import { assetData } from '@pioneer-platform/pioneer-discovery'
 
 // Build once at module load for O(1) lookups.
@@ -105,7 +106,7 @@ export function categorizeTokens(
 			indicative.push(t)
 		} else if (result.isSpam) {
 			review.push(t)
-		} else if (t.priceState === 'unpriced' || (t.priceState === 'failed' && !((t.balanceUsd ?? 0) > 0))) {
+		} else if (hasNoPrice(t)) {
 			unpriced.push(t)
 		} else if ((t.balanceUsd ?? 0) === 0 && !(t.illiquid && (t.indicativeValueUsd ?? 0) > 0)) {
 			zeroValue.push(t)
