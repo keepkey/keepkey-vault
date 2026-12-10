@@ -1,21 +1,41 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { Box, Flex, Text, Input, Button } from "@chakra-ui/react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { Box, Flex, Text, Input, Button, useBreakpointValue } from "@chakra-ui/react"
 import { rpcRequest } from "../lib/rpc"
 import { useUiTranslation } from "../i18n/ui"
+import i18n from "../i18n"
+import { useFiat } from "../lib/fiat-context"
+import { getDateLocale } from "../lib/date-locale"
+import { relativeTime } from "../lib/relative-time"
+import { caipToNetworkId, findChainByNetwork } from "../../shared/chains"
 import type { DashboardEntry, DashboardGroup } from "../../bun/dashboard-snapshot"
 import { MAX_SIZE, safeUrl, type DashboardTile, type TileConfig, type TileKind, type TileLink } from "../../shared/dashboard-tiles"
+import { AssetIcon } from "./AssetIcon"
+import { Shield } from "./SafeMultisigView"
+import { SpinningDevice } from "./v3/SpinningDevice"
+import { OledText } from "./v3/DeviceScreens"
+import { LogoTile } from "./v3/LogoTile"
+import { Icon } from "./v3/Icon"
+import kkIcon from "../assets/icon.png"
 
 type Sources = { devices: Array<{ deviceId: string; label: string; totalUsd: number | null; updatedAt: number }>; vaults: Array<{ id: string; name: string; address: string; chainId: string }> }
-const COLUMNS = 4, ROW_PX = 138, ACTIVE_KEY = "kk.dashboard.active"
+type UiText = ReturnType<typeof useUiTranslation>
+const ROW_PX = 138, ACTIVE_KEY = "kk.dashboard.active", KINDS: TileKind[] = ["token", "address", "keepkey", "vault"]
 const ACCENT: Record<TileKind, string> = { token: "#e8b84a", address: "#6aa9ff", keepkey: "#46d39a", vault: "#b58cff" }
-const KIND_NAME: Record<TileKind, string> = { token: "Token", address: "Address", keepkey: "KeepKey", vault: "Vault" }
-const KIND_HINT: Record<TileKind, string> = { token: "Price, links and notes", address: "Bookmark any address", keepkey: "Total value of a KeepKey", vault: "A saved vault" }
-const usd = (n: number) => n.toLocaleString(undefined, { style: "currency", currency: "USD", maximumFractionDigits: n < 1 ? 6 : 2 })
-const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago` }
-const field = { size: "sm" as const, bg: "var(--bg-2)", borderColor: "var(--line)", color: "var(--text-0)" }
-const tool = { size: "xs" as const, variant: "ghost" as const, color: "var(--text-2)", minW: "22px", h: "22px", px: "5px", _hover: { color: "var(--text-0)", bg: "var(--bg-2)" } }
-const select = { background: "var(--bg-2)", color: "var(--text-0)", padding: 6, borderRadius: 6 }
-const card = { p: "14px", borderRadius: "14px", bg: "var(--bg-1)", border: "1px solid var(--line)" }
+const SANS = "var(--font-ui-sans)", MONO = "var(--font-mono)"
+const kindName = (k: TileKind, uiText: UiText) => k === "token" ? uiText("Token") : k === "address" ? uiText("Address") : k === "vault" ? uiText("Vault") : "KeepKey"
+const kindHint = (k: TileKind, uiText: UiText) => k === "token" ? uiText("Price, links and notes") : k === "address" ? uiText("Bookmark any address") : k === "vault" ? uiText("A saved vault") : uiText("Total value of a KeepKey")
+const field = { size: "sm" as const, bg: "var(--ink-2)", borderColor: "var(--line)", color: "var(--text-0)" }
+const tool = { size: "xs" as const, variant: "ghost" as const, color: "var(--text-2)", minW: "26px", w: "26px", h: "26px", p: "0", borderRadius: "999px", _hover: { color: "var(--text-0)", bg: "var(--ink-3)" } }
+const select = { background: "var(--ink-2)", color: "var(--text-0)", padding: 6, borderRadius: 6 }
+const card = { p: "14px", borderRadius: "14px", bg: "var(--ink-1)", border: "1px solid var(--line)" }
+const srOnly = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" } as const
+
+/** CAIP helpers: the chain a tile lives on, and the plain address inside an id. */
+const tokenChain = (caip: string) => findChainByNetwork(caipToNetworkId(caip), caip)
+const tokenAddress = (caip: string) => { const asset = caip.split("/")[1] || "", i = asset.indexOf(":"); return i < 0 ? "" : asset.slice(i + 1) }
+const vaultChain = (id: string) => findChainByNetwork(id.split(":").slice(0, 2).join(":"), undefined)
+const vaultAddress = (id: string) => id.startsWith("eip155:") ? id.split(":").slice(2).join(":") : ""
+const hostOf = (url: string) => { try { return new URL(url).hostname } catch { return url } }
 
 export function SharedDashboard() {
 	const uiText = useUiTranslation()
@@ -30,13 +50,14 @@ export function SharedDashboard() {
 	const [renaming, setRenaming] = useState<string | null>(null)
 	const [confirmDelete, setConfirmDelete] = useState(false)
 	const [copied, setCopied] = useState("")
+	const columns = useBreakpointValue({ base: 2, lg: 4 }) ?? 4
 
 	const fail = (e: any, fallback: string) => setError(e?.message || fallback)
 	const load = useCallback(async () => {
 		try {
 			const [list, src] = await Promise.all([rpcRequest<DashboardGroup[]>("getDashboard", undefined, 8000), rpcRequest<Sources>("getDashboardSources", undefined, 8000)])
 			setGroups(list); setSources(src); setError("")
-		} catch (e: any) { fail(e, "Could not load the dashboard") }
+		} catch (e: any) { fail(e, uiText("Could not load the dashboard")) }
 	}, [])
 	useEffect(() => { void load() }, [load])
 
@@ -57,21 +78,21 @@ export function SharedDashboard() {
 		return () => { live = false }
 	}, [tokenCaips])
 
-	const save = async (tile: DashboardTile) => { try { await rpcRequest("saveDashboardTile", tile, 8000); await load() } catch (e: any) { fail(e, "Could not save the tile") } }
-	const remove = async (id: string) => { try { await rpcRequest("deleteDashboardTile", { id }, 8000); await load() } catch (e: any) { fail(e, "Could not remove the tile") } }
+	const save = async (tile: DashboardTile) => { try { await rpcRequest("saveDashboardTile", tile, 8000); await load() } catch (e: any) { fail(e, uiText("Could not save the tile")) } }
+	const remove = async (id: string) => { try { await rpcRequest("deleteDashboardTile", { id }, 8000); await load() } catch (e: any) { fail(e, uiText("Could not remove the tile")) } }
 	const plain = (t: DashboardEntry): DashboardTile => ({ id: t.id, dashboardId: t.dashboardId, position: t.position, w: t.w, h: t.h, label: t.label, notes: t.notes, links: t.links, config: t.config })
 	const resize = (t: DashboardEntry, dw: number, dh: number) => save({ ...plain(t), w: Math.min(MAX_SIZE, Math.max(1, t.w + dw)), h: Math.min(MAX_SIZE, Math.max(1, t.h + dh)) })
 	const move = async (index: number, by: number) => {
 		if (!tiles[index + by]) return
 		const order = tiles.map(plain); [order[index], order[index + by]] = [order[index + by], order[index]]
-		try { await Promise.all(order.map((t, i) => rpcRequest("saveDashboardTile", { ...t, position: i }, 8000))); await load() } catch (e: any) { fail(e, "Could not reorder") }
+		try { await Promise.all(order.map((t, i) => rpcRequest("saveDashboardTile", { ...t, position: i }, 8000))); await load() } catch (e: any) { fail(e, uiText("Could not reorder")) }
 	}
 	const open = (url: string) => { const safe = safeUrl(url); if (safe) void rpcRequest("openUrl", { url: safe }, 5000).catch(() => {}) }
 	const copyTile = async (id: string) => {
-		try { await navigator.clipboard.writeText(await rpcRequest<string>("exportDashboardTile", { id }, 8000)); setCopied(id); setTimeout(() => setCopied(c => c === id ? "" : c), 1800) } catch (e: any) { fail(e, "Could not export the tile") }
+		try { await navigator.clipboard.writeText(await rpcRequest<string>("exportDashboardTile", { id }, 8000)); setCopied(id); setTimeout(() => setCopied(c => c === id ? "" : c), 1800) } catch (e: any) { fail(e, uiText("Could not export the tile")) }
 	}
 	const newDashboard = async () => {
-		try { const { id } = await rpcRequest<{ id: string }>("createDashboard", { name: `Dashboard ${groups.length + 1}` }, 8000); await load(); select_(id); setRenaming(id) } catch (e: any) { fail(e, "Could not add a dashboard") }
+		try { const { id } = await rpcRequest<{ id: string }>("createDashboard", { name: uiText("Dashboard {{count}}", { count: groups.length + 1 }) }, 8000); await load(); select_(id); setRenaming(id) } catch (e: any) { fail(e, uiText("Could not add a dashboard")) }
 	}
 	const editingTile = editing ? tiles.find(t => t.id === editing) : undefined
 
@@ -81,13 +102,13 @@ export function SharedDashboard() {
 				<Flex align="center" gap="6px" wrap="wrap">
 					{groups.map(g => (
 						g.id === active?.id && renaming === g.id
-							? <RenameBox key={g.id} initial={g.name} onDone={async name => { setRenaming(null); if (name && name !== g.name) { try { await rpcRequest("renameDashboard", { id: g.id, name }, 8000); await load() } catch (e: any) { fail(e, "Could not rename") } } }} />
+							? <RenameBox key={g.id} initial={g.name} onDone={async name => { setRenaming(null); if (name && name !== g.name) { try { await rpcRequest("renameDashboard", { id: g.id, name }, 8000); await load() } catch (e: any) { fail(e, uiText("Could not rename")) } } }} />
 							: <Button key={g.id} size="sm" borderRadius="999px" variant={g.id === active?.id ? "solid" : "ghost"} color={g.id === active?.id ? undefined : "var(--text-1)"} onClick={() => g.id === active?.id ? setRenaming(g.id) : select_(g.id)} title={g.id === active?.id ? uiText("Click to rename") : undefined}>{g.name} <Text as="span" fontSize="11px" opacity={0.6} ml="6px">{g.tiles.length}</Text></Button>
 					))}
-					<Button size="sm" variant="ghost" borderRadius="999px" color="var(--text-2)" onClick={newDashboard} title={uiText("New dashboard")}>+</Button>
+					<Button size="sm" variant="ghost" borderRadius="999px" color="var(--text-2)" onClick={newDashboard} title={uiText("New dashboard")} aria-label={uiText("New dashboard")}><Icon name="plus" size={14} aria-hidden="true" /></Button>
 					{active && groups.length > 1 && (confirmDelete
-						? <Button size="xs" colorPalette="red" onClick={async () => { try { await rpcRequest("deleteDashboard", { id: active.id }, 8000); setConfirmDelete(false); await load() } catch (e: any) { fail(e, "Could not delete") } }}>{tiles.length === 1 ? uiText("Delete “{{name}}” and its {{count}} tile?", { name: active.name, count: tiles.length }) : uiText("Delete “{{name}}” and its {{count}} tiles?", { name: active.name, count: tiles.length })}</Button>
-						: <Button {...tool} onClick={() => setConfirmDelete(true)} title={uiText("Delete this dashboard")}>✕</Button>)}
+						? <Button size="xs" colorPalette="red" onClick={async () => { try { await rpcRequest("deleteDashboard", { id: active.id }, 8000); setConfirmDelete(false); await load() } catch (e: any) { fail(e, uiText("Could not delete")) } }}>{tiles.length === 1 ? uiText("Delete “{{name}}” and its {{count}} tile?", { name: active.name, count: tiles.length }) : uiText("Delete “{{name}}” and its {{count}} tiles?", { name: active.name, count: tiles.length })}</Button>
+						: <Button {...tool} onClick={() => setConfirmDelete(true)} title={uiText("Delete this dashboard")} aria-label={uiText("Delete this dashboard")}><Icon name="close" size={14} aria-hidden="true" /></Button>)}
 				</Flex>
 				<Flex gap="8px">
 					<Button size="sm" variant="outline" onClick={() => setPanel(p => p === "export" ? null : "export")}>{uiText("Export")}</Button>
@@ -95,81 +116,273 @@ export function SharedDashboard() {
 					<Button size="sm" onClick={() => setAdding(a => a === false ? null : false)}>{adding === false ? uiText("+ Add tile") : uiText("Close")}</Button>
 				</Flex>
 			</Flex>
-			{error && <Text fontSize="12px" color="var(--red)">{error}</Text>}
+			{error && <Text fontSize="12px" color="var(--rose)">{error}</Text>}
 			{panel === "export" && active && <ExportPanel dashboardId={active.id} name={active.name} />}
 			{panel === "import" && active && <ImportPanel dashboardId={active.id} onDone={async id => { await load(); if (id !== active.id) select_(id) }} />}
 			{adding !== false && active && <AddTile key={String(adding)} kind={adding} sources={sources} dashboardId={active.id} next={tiles.length} onSave={async t => { await save(t); setAdding(false) }} />}
 
 			{tiles.length === 0 && adding === false && (
-				<Flex direction="column" align="center" gap="14px" py="56px" {...card} style={{ borderStyle: "dashed" }}>
-					<Text fontSize="16px" fontWeight="600" color="var(--text-0)">{active?.name ? uiText("Start your {{name}}", { name: active.name }) : uiText("Start your dashboard")}</Text>
-					<Text fontSize="13px" color="var(--text-2)" textAlign="center" maxW="420px">{uiText("One grid for every wallet. Pin the things you watch, with links to where you trade them.")}</Text>
+				<Flex direction="column" align="center" gap="14px" py="48px" {...card} style={{ borderStyle: "dashed" }}>
+					<LogoTile src={kkIcon} alt="" size={40} />
+					<Text fontFamily={SANS} fontSize="18px" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)">{active?.name ? uiText("Start your {{name}}", { name: active.name }) : uiText("Start your dashboard")}</Text>
+					<Text fontFamily={SANS} fontSize="13px" color="var(--text-2)" textAlign="center" maxW="420px">{uiText("One grid for every wallet. Pin the things you watch, with links to where you trade them.")}</Text>
 					<Flex gap="10px" wrap="wrap" justify="center">
-						{(Object.keys(KIND_NAME) as TileKind[]).map(k => (
-							<Box key={k} as="button" onClick={() => setAdding(k)} p="12px 16px" borderRadius="12px" textAlign="left" css={{ border: `1px solid color-mix(in srgb, ${ACCENT[k]} 35%, var(--line))`, background: `color-mix(in srgb, ${ACCENT[k]} 7%, var(--bg-1))`, "&:hover": { borderColor: ACCENT[k] } }}>
-								<Text fontSize="13px" fontWeight="600" style={{ color: ACCENT[k] }}>{KIND_NAME[k]}</Text>
-								<Text fontSize="11px" color="var(--text-2)">{KIND_HINT[k]}</Text>
+						{KINDS.map(k => (
+							<Box key={k} as="button" onClick={() => setAdding(k)} p="12px 16px" borderRadius="12px" textAlign="left" display="flex" alignItems="center" gap="12px"
+								css={{ border: `1px solid color-mix(in srgb, ${ACCENT[k]} 35%, var(--line))`, background: `color-mix(in srgb, ${ACCENT[k]} 7%, var(--ink-1))`, transition: "border-color .15s", "&:hover": { borderColor: ACCENT[k] }, "&:focus-visible": { outline: `2px solid ${ACCENT[k]}`, outlineOffset: "2px" }, "@media (prefers-reduced-motion: reduce)": { transition: "none" } }}>
+								<KindMark kind={k} />
+								<Box>
+									<Text fontFamily={SANS} fontSize="13px" fontWeight="600" style={{ color: ACCENT[k] }}>{kindName(k, uiText)}</Text>
+									<Text fontFamily={SANS} fontSize="11px" color="var(--text-2)">{kindHint(k, uiText)}</Text>
+								</Box>
 							</Box>
 						))}
 					</Flex>
 				</Flex>
 			)}
 
-			<Box display="grid" gap="14px" style={{ gridTemplateColumns: `repeat(${COLUMNS}, minmax(0, 1fr))`, gridAutoRows: `${ROW_PX}px` }}>
-				{tiles.map((t, i) => (
-					<Box key={t.id} p="14px" borderRadius="14px" overflow="hidden" display="flex" flexDirection="column" gap="6px" position="relative"
-						css={{ background: `linear-gradient(160deg, color-mix(in srgb, ${ACCENT[t.config.kind]} 9%, var(--bg-1)), var(--bg-1) 60%)`, border: `1px solid color-mix(in srgb, ${ACCENT[t.config.kind]} 22%, var(--line))`, boxShadow: `inset 3px 0 0 ${ACCENT[t.config.kind]}`, transition: "box-shadow .18s, transform .18s, border-color .18s", "& .tile-tools": { opacity: 0, transition: "opacity .15s" }, "&:hover": { transform: "translateY(-1px)", boxShadow: `0 8px 28px -12px ${ACCENT[t.config.kind]}, inset 3px 0 0 ${ACCENT[t.config.kind]}`, borderColor: ACCENT[t.config.kind] }, "&:hover .tile-tools, &:focus-within .tile-tools": { opacity: 1 } }}
-						style={{ gridColumn: `span ${Math.min(t.w, COLUMNS)}`, gridRow: `span ${t.h}` }}>
-						<Flex align="flex-start" justify="space-between" gap="6px">
-							<Box minW="0">
-								<Text fontSize="14px" fontWeight="600" color="var(--text-0)" truncate>{t.label || t.name || KIND_NAME[t.config.kind]}</Text>
-								<Text fontSize="10px" letterSpacing="0.08em" textTransform="uppercase" style={{ color: ACCENT[t.config.kind] }} truncate>{KIND_NAME[t.config.kind]}{t.label && t.name ? ` · ${t.name}` : ""}</Text>
-							</Box>
-							<Flex flexShrink={0} className="tile-tools" align="center">
-								<Button {...tool} onClick={() => move(i, -1)} disabled={i === 0} title={uiText("Move earlier")}>‹</Button>
-								<Button {...tool} onClick={() => move(i, 1)} disabled={i === tiles.length - 1} title={uiText("Move later")}>›</Button>
-								<Button {...tool} onClick={() => resize(t, t.w >= MAX_SIZE ? -(MAX_SIZE - 1) : 1, 0)} title={uiText("Wider (wraps back to narrow)")}>↔</Button>
-								<Button {...tool} onClick={() => resize(t, 0, t.h >= MAX_SIZE ? -(MAX_SIZE - 1) : 1)} title={uiText("Taller (wraps back to short)")}>↕</Button>
-								<Button {...tool} onClick={() => copyTile(t.id)} title={uiText("Copy this tile to share")}>{copied === t.id ? "✓" : "⤓"}</Button>
-								<Button {...tool} onClick={() => setEditing(editing === t.id ? null : t.id)} title={uiText("Edit")}>✎</Button>
-								<Button {...tool} onClick={() => remove(t.id)} title={uiText("Remove")}>✕</Button>
+			<Box display="grid" gap="14px" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridAutoRows: `${ROW_PX}px` }}>
+				{tiles.map((t, i) => {
+					const accent = ACCENT[t.config.kind], selected = editing === t.id
+					return (
+						<Box key={t.id} p="16px" borderRadius="14px" overflow="hidden" display="flex" flexDirection="column" gap="8px" position="relative"
+							css={{
+								containerType: "inline-size",
+								background: "var(--ink-1)",
+								border: `1px solid color-mix(in srgb, ${accent} ${selected ? 70 : 22}%, var(--line))`,
+								boxShadow: `inset 3px 0 0 ${accent}`,
+								transition: "border-color .15s",
+								"& .tile-tools": { opacity: 0, transition: "opacity .15s" },
+								"&:hover, &:focus-within": { borderColor: `color-mix(in srgb, ${accent} ${selected ? 70 : 55}%, var(--line))` },
+								"&:hover .tile-tools, &:focus-within .tile-tools": { opacity: 1 },
+								"& button:focus-visible, & a:focus-visible": { outline: `2px solid ${accent}`, outlineOffset: "2px" },
+								"& .kk-logo": { display: "none" },
+								"@container (max-width: 259px)": { "& .kk-device": { display: "none" }, "& .kk-logo": { display: "flex" }, "& .kk-money": { maxWidth: "100%" } },
+								"@media (prefers-reduced-motion: reduce)": { transition: "none", "& .tile-tools": { transition: "none" } },
+							}}
+							style={{ gridColumn: `span ${Math.min(t.w, columns)}`, gridRow: `span ${t.h}` }}>
+							<Flex className="tile-tools" role="toolbar" aria-label={uiText("Tile actions")} position="absolute" top="10px" right="10px" zIndex={2} align="center" gap="1px" p="2px" borderRadius="999px" bg="var(--ink-2)" border="1px solid var(--line-2)">
+								<Button {...tool} onClick={() => move(i, -1)} disabled={i === 0} title={uiText("Move earlier")} aria-label={uiText("Move earlier")}><Icon name="back" size={14} aria-hidden="true" /></Button>
+								<Button {...tool} onClick={() => move(i, 1)} disabled={i === tiles.length - 1} title={uiText("Move later")} aria-label={uiText("Move later")}><Icon name="arrowRight" size={14} aria-hidden="true" /></Button>
+								<ToolRule />
+								<Button {...tool} onClick={() => resize(t, t.w >= MAX_SIZE ? -(MAX_SIZE - 1) : 1, 0)} title={uiText("Wider (wraps back to narrow)")} aria-label={uiText("Wider (wraps back to narrow)")}><ResizeIcon /></Button>
+								<Button {...tool} onClick={() => resize(t, 0, t.h >= MAX_SIZE ? -(MAX_SIZE - 1) : 1)} title={uiText("Taller (wraps back to short)")} aria-label={uiText("Taller (wraps back to short)")}><ResizeIcon tall /></Button>
+								<ToolRule />
+								<Button {...tool} onClick={() => copyTile(t.id)} title={uiText("Copy this tile to share")} aria-label={uiText("Copy this tile to share")}><Icon name={copied === t.id ? "check" : "copy"} size={14} aria-hidden="true" /></Button>
+								<Button {...tool} onClick={() => setEditing(editing === t.id ? null : t.id)} title={uiText("Edit")} aria-label={uiText("Edit")} aria-pressed={selected}><Icon name="edit" size={14} aria-hidden="true" /></Button>
+								<ToolRule />
+								<Button {...tool} _hover={{ color: "var(--rose)", bg: "var(--ink-3)" }} onClick={() => remove(t.id)} title={uiText("Remove")} aria-label={uiText("Remove")}><Icon name="close" size={14} aria-hidden="true" /></Button>
+								<span aria-live="polite" style={srOnly}>{copied === t.id ? uiText("Copied") : ""}</span>
 							</Flex>
-						</Flex>
-						<Body tile={t} price={t.config.kind === "token" ? prices[t.config.caip] : undefined} />
-						{t.links.length > 0 && (
-							<Flex gap="6px" wrap="wrap" mt="auto">
-								{t.links.map((l, k) => <Button key={k} size="xs" borderRadius="999px" variant={l.kind === "trade" ? "solid" : "outline"} onClick={() => open(l.url)}>{l.kind === "trade" ? `${uiText("Trade")} · ` : ""}{l.title || new URL(l.url).hostname}</Button>)}
-							</Flex>
-						)}
-						{t.notes && t.h > 1 && <Text fontSize="12px" color="var(--text-1)" whiteSpace="pre-wrap">{t.notes}</Text>}
-					</Box>
-				))}
+							<TileFace tile={t} price={t.config.kind === "token" ? prices[t.config.caip] : undefined} onOpen={open} />
+						</Box>
+					)
+				})}
 			</Box>
 			{editingTile && <EditTile key={editingTile.id} tile={plain(editingTile)} onSave={async t => { await save(t); setEditing(null) }} onCancel={() => setEditing(null)} />}
 		</Flex>
 	)
 }
 
+function ToolRule() {
+	return <Box aria-hidden="true" w="1px" h="14px" mx="2px" bg="var(--line-2)" />
+}
+
+function ResizeIcon({ tall = false }: { tall?: boolean }) {
+	return <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={tall ? { transform: "rotate(90deg)" } : undefined}><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4" /></svg>
+}
+
+/** The vault's mark: the in-app multisig shield on a violet plate, with the chain it lives on. */
+function VaultMark({ chainCaip, chainName, size = 44 }: { chainCaip?: string; chainName?: string; size?: number }) {
+	return (
+		<Box position="relative" flexShrink={0} w={`${size}px`} h={`${size}px`} borderRadius={size > 30 ? "10px" : "8px"} display="flex" alignItems="center" justifyContent="center"
+			css={{ background: `color-mix(in srgb, ${ACCENT.vault} 14%, var(--ink-2))`, boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${ACCENT.vault} 45%, transparent)`, color: ACCENT.vault, "& svg": { width: `${Math.round(size * 0.55)}px`, height: `${Math.round(size * 0.55)}px` } }}>
+			<Shield />
+			{chainCaip && size > 30 && <ChainBadge caip={chainCaip} name={chainName} />}
+		</Box>
+	)
+}
+
+/** The chain a mark lives on, bottom-right. Same icon lookup as the coin itself (bundled first). */
+function ChainBadge({ caip, name, size = 18 }: { caip: string; name?: string; size?: number }) {
+	return <Box position="absolute" right="-5px" bottom="-5px"><AssetIcon caip={caip} size={size} alt={name} ring="var(--ink-1)" /></Box>
+}
+
+function CoinMark({ caip, alt, size, ring, chainCaip, chainName }: { caip: string; alt: string; size: number; ring: string; chainCaip?: string; chainName?: string }) {
+	return (
+		<Box position="relative" flexShrink={0}>
+			<AssetIcon caip={caip} alt={alt} size={size} ring={ring} />
+			{chainCaip && chainCaip !== caip && <ChainBadge caip={chainCaip} name={chainName} size={size >= 48 ? 22 : 16} />}
+		</Box>
+	)
+}
+
+/** Small marks for the empty board's kind buttons. */
+function KindMark({ kind }: { kind: TileKind }) {
+	if (kind === "keepkey") return <LogoTile src={kkIcon} alt="" size={28} />
+	if (kind === "vault") return <VaultMark size={28} />
+	return (
+		<Box flexShrink={0} w="28px" h="28px" borderRadius="full" display="flex" alignItems="center" justifyContent="center" css={{ boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${ACCENT[kind]} 55%, transparent)`, color: ACCENT[kind] }}>
+			<Icon name={kind === "token" ? "plus" : "eye"} size={14} aria-hidden="true" />
+		</Box>
+	)
+}
+
+/** Large figure: the whole dollars carry the size; symbol and cents step back. */
+function Money({ usd }: { usd: number }) {
+	const { locale, privateModeEnabled } = useFiat()
+	if (privateModeEnabled) return <>••••••</>
+	const options: Intl.NumberFormatOptions = { style: "currency", currency: "USD", maximumFractionDigits: usd < 1 ? 6 : 2 }
+	let parts: Intl.NumberFormatPart[]
+	try { parts = new Intl.NumberFormat(locale, options).formatToParts(usd) } catch { parts = new Intl.NumberFormat("en-US", options).formatToParts(usd) }
+	if (usd < 1) return <span style={{ fontSize: "0.8em" }}>{parts.map(p => p.value).join("")}</span>
+	return <>{parts.map((p, i) => p.type === "currency"
+		? <span key={i} style={{ fontSize: "0.5em", fontWeight: 400, color: "var(--text-2)", verticalAlign: "0.42em", letterSpacing: 0 }}>{p.value}</span>
+		: p.type === "decimal" || p.type === "fraction"
+			? <span key={i} style={{ fontSize: "0.5em", fontWeight: 400, color: "var(--text-2)", letterSpacing: "-0.02em" }}>{p.value}</span>
+			: <span key={i}>{p.value}</span>)}</>
+}
+
+/** Full address in groups of four. Spacing is margin, not spaces, so a selection copies it whole. */
+function AddressGroups({ value }: { value: string }) {
+	const head = value.startsWith("0x") ? ["0x"] : []
+	const groups = [...head, ...(value.slice(head.length ? 2 : 0).match(/.{1,4}/g) || [])]
+	return <Text as="span" fontFamily={MONO} fontSize="12px" lineHeight="1.6" color="var(--text-1)" title={value}>{groups.map((g, i) => <span key={i} style={{ display: "inline-block", marginRight: i < groups.length - 1 ? ".35em" : 0 }}>{g}</span>)}</Text>
+}
+
+function CopyButton({ value, label }: { value: string; label: string }) {
+	const uiText = useUiTranslation()
+	const [done, setDone] = useState(false)
+	const copy = () => { void navigator.clipboard.writeText(value).then(() => { setDone(true); setTimeout(() => setDone(false), 1600) }).catch(() => {}) }
+	return (
+		<>
+			<Button {...tool} flexShrink={0} onClick={copy} title={label} aria-label={label}><Icon name={done ? "check" : "copy"} size={14} aria-hidden="true" /></Button>
+			<span aria-live="polite" style={srOnly}>{done ? uiText("Copied") : ""}</span>
+		</>
+	)
+}
+
+type Face = {
+	object?: ReactNode
+	title: string
+	subline?: string
+	sublineTitle?: string
+	main?: ReactNode
+	address?: { value: string; label: string; onFace: boolean }
+	device?: ReactNode
+	/** Centre of the single pool of light behind the object. */
+	pool?: string
+}
+
+function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: number; onOpen: (url: string) => void }) {
+	const uiText = useUiTranslation()
+	const c = tile.config, v = tile.value, accent = ACCENT[c.kind], tall = tile.h >= 2
+	const big = (child: ReactNode, cls?: string) => <Text className={cls} fontFamily={MONO} fontWeight="500" fontSize="clamp(24px, 10cqi, 36px)" letterSpacing="-0.04em" lineHeight="1" color="var(--text-0)" whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis" css={{ fontVariantNumeric: "tabular-nums" }}>{child}</Text>
+	const quiet = (text: string) => <Text fontFamily={SANS} fontSize="13px" color="var(--text-2)">{text}</Text>
+	let face: Face
+
+	if (c.kind === "token") {
+		const chain = tokenChain(c.caip), size = tall ? 56 : 36
+		face = {
+			object: <CoinMark caip={c.caip} alt={tile.label || "?"} size={size} ring={`color-mix(in srgb, ${accent} 45%, transparent)`} chainCaip={chain?.caip} chainName={chain?.coin} />,
+			title: tile.label || uiText("Token"),
+			subline: chain ? uiText("Token on {{chain}}", { chain: chain.coin }) : undefined,
+			main: price ? big(<Money usd={price} />) : quiet(uiText("No price available")),
+			address: tokenAddress(c.caip) ? { value: tokenAddress(c.caip), label: uiText("Copy token address"), onFace: tall } : undefined,
+			pool: `${16 + size / 2}px ${16 + size / 2}px`,
+		}
+	} else if (c.kind === "keepkey") {
+		const name = tile.name && tile.name !== tile.label ? tile.name : undefined
+		const cached = v.state === "cached"
+		face = {
+			object: <Box className={tall ? "kk-logo" : undefined}><LogoTile src={kkIcon} alt="" size={28} /></Box>,
+			title: tile.label || tile.name || "KeepKey",
+			subline: tile.label ? name : undefined,
+			main: cached
+				? <Box className="kk-money" maxW={tall && tile.w < 2 ? "calc(100% - 150px)" : undefined}>
+					{big(<Money usd={v.usd} />)}
+					<Text mt="6px" fontFamily={MONO} fontSize="11px" color="var(--text-2)" title={new Date(v.asOf).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" })}>{uiText("Updated {{time}}", { time: relativeTime(v.asOf, i18n.resolvedLanguage) })}</Text>
+				</Box>
+				: <Box className="kk-money" maxW={tall && tile.w < 2 ? "calc(100% - 150px)" : undefined}>{quiet(uiText("No saved balance for this KeepKey"))}</Box>,
+			// The device itself only where it is big enough to read; small tiles carry the logo.
+			device: tall && (
+				<Box className="kk-device" position="absolute" right={tile.w >= 2 ? "28px" : "8px"} bottom={tile.w >= 2 ? "28px" : "18px"} pointerEvents="none" opacity={cached ? 1 : 0.5}>
+					{cached && <Box position="absolute" inset="-40px" css={{ background: `radial-gradient(closest-side, color-mix(in srgb, ${accent} 16%, transparent), transparent)` }} />}
+					<SpinningDevice motion="still" scale={tile.w >= 2 ? 0.56 : 0.34} screen={<OledText kicker="KEEPKEY" headline={tile.name} />} showWordmark={false} />
+				</Box>
+			),
+			pool: tall ? undefined : "30px 30px",
+		}
+	} else if (c.kind === "vault") {
+		const chain = vaultChain(c.vaultId), address = vaultAddress(c.vaultId)
+		face = {
+			object: <VaultMark chainCaip={chain?.caip} chainName={chain?.coin} />,
+			title: tile.label || tile.name || uiText("Vault"),
+			subline: c.vaultId.startsWith("eip155:") && chain ? uiText("Safe on {{chain}}", { chain: chain.coin }) : c.vaultId.includes(":policy:") ? uiText("Bitcoin multisig") : uiText("Shared vault"),
+			sublineTitle: c.vaultId,
+			address: address ? { value: address, label: uiText("Copy address"), onFace: true } : undefined,
+			pool: "38px 38px",
+		}
+	} else {
+		const chain = findChainByNetwork(c.networkId, undefined)
+		const where = chain ? uiText("Address on {{chain}}", { chain: chain.coin }) : uiText("Address")
+		face = {
+			object: <AssetIcon caip={chain?.caip || c.networkId} alt={chain?.coin || "?"} size={36} ring={`color-mix(in srgb, ${accent} 45%, transparent)`} />,
+			title: tile.label || where,
+			subline: tile.label ? where : undefined,
+			sublineTitle: c.networkId,
+			address: { value: c.address, label: uiText("Copy address"), onFace: true },
+			pool: "34px 34px",
+		}
+	}
+
+	const footerCopy = face.address && !face.address.onFace
+	return (
+		<>
+			{face.pool && <Box aria-hidden="true" position="absolute" inset="0" pointerEvents="none" css={{ background: `radial-gradient(140px circle at ${face.pool}, color-mix(in srgb, ${accent} 16%, transparent), transparent)` }} />}
+			{face.device}
+			<Flex position="relative" align="center" gap="12px" minW="0">
+				{face.object}
+				<Box minW="0">
+					<Text fontFamily={SANS} fontSize={tile.w >= 2 ? "18px" : "15px"} fontWeight="600" letterSpacing="-0.01em" lineHeight="1.25" color="var(--text-0)" truncate>{face.title}</Text>
+					{face.subline && <Text fontFamily={SANS} fontSize="12px" lineHeight="1.4" color="var(--text-2)" truncate title={face.sublineTitle}>{face.subline}</Text>}
+				</Box>
+			</Flex>
+			{face.main && <Box position="relative" mt={tall ? "6px" : "2px"}>{face.main}</Box>}
+			{face.address?.onFace && (
+				<Flex position="relative" align="flex-start" gap="4px" minW="0">
+					<Box minW="0" flex="1" overflow="hidden" css={{ display: "-webkit-box", WebkitLineClamp: tall ? 3 : 2, WebkitBoxOrient: "vertical" }}><AddressGroups value={face.address.value} /></Box>
+					<CopyButton value={face.address.value} label={face.address.label} />
+				</Flex>
+			)}
+			{tile.notes && tall && (
+				<Text position="relative" flex="1" minH="0" overflow="hidden" fontFamily={SANS} fontSize="13px" lineHeight="1.5" color="var(--text-1)" maxW="64ch" whiteSpace="pre-wrap"
+					css={{ maskImage: "linear-gradient(to bottom, #000 calc(100% - 18px), transparent)" }}>{tile.notes}</Text>
+			)}
+			{(tile.links.length > 0 || footerCopy) && (
+				<Flex position="relative" mt="auto" pt="8px" gap="6px" align="center" wrap="wrap">
+					{tile.links.map((l, k) => {
+						const venue = l.title || hostOf(l.url), trade = l.kind === "trade"
+						return (
+							<Button key={k} size="xs" h="26px" px="10px" gap="6px" borderRadius="999px" fontFamily={SANS} fontSize="12px" fontWeight="500" variant="outline" onClick={() => onOpen(l.url)}
+								css={trade
+									? { background: `color-mix(in srgb, ${accent} 14%, var(--ink-2))`, borderColor: `color-mix(in srgb, ${accent} 45%, transparent)`, color: "var(--text-0)", "&:hover": { background: `color-mix(in srgb, ${accent} 24%, var(--ink-2))` } }
+									: { borderColor: "var(--line-2)", color: "var(--text-1)", "&:hover": { color: "var(--text-0)", background: "var(--ink-2)" } }}>
+								{trade ? uiText("Trade on {{venue}}", { venue }) : venue}
+								<Icon name="external" size={12} aria-hidden="true" />
+							</Button>
+						)
+					})}
+					{footerCopy && <Box ml="auto"><CopyButton value={face.address!.value} label={face.address!.label} /></Box>}
+				</Flex>
+			)}
+		</>
+	)
+}
+
 function RenameBox({ initial, onDone }: { initial: string; onDone: (name: string) => void }) {
 	const [v, setV] = useState(initial)
 	return <Input {...field} autoFocus w="170px" maxLength={40} value={v} onChange={e => setV(e.target.value)} onBlur={() => onDone(v.trim())} onKeyDown={e => { if (e.key === "Enter") onDone(v.trim()); if (e.key === "Escape") onDone(initial) }} />
-}
-
-function Body({ tile, price }: { tile: DashboardEntry; price?: number }) {
-	const uiText = useUiTranslation()
-	const c = tile.config, v = tile.value
-	if (c.kind === "token") return (
-		<Box>
-			<Text fontSize="28px" fontWeight="700" color="var(--text-0)" letterSpacing="-0.02em" lineHeight="1.1">{price ? usd(price) : "—"}</Text>
-			{/* The gateway market call returns prices only, so market cap is not shown rather than guessed. */}
-			<Text fontSize="11px" color="var(--text-2)">{price ? uiText("Price · market cap not available") : uiText("No price from the server · market cap not available")}</Text>
-		</Box>
-	)
-	if (c.kind === "address") return <Box><Text fontSize="12px" color="var(--text-1)" wordBreak="break-all">{c.address}</Text><Text fontSize="10px" color="var(--text-3)">{c.networkId}</Text></Box>
-	if (c.kind === "keepkey") return v.state === "cached"
-		? <Box><Text fontSize="28px" fontWeight="700" color="var(--text-0)" letterSpacing="-0.02em" lineHeight="1.1">{usd(v.usd)}</Text><Text fontSize="11px" color="var(--text-2)">{uiText("Last known · {{time}}", { time: ago(v.asOf) })}</Text></Box>
-		: <Text fontSize="12px" color="var(--text-2)">{uiText("No saved balance for this KeepKey")}</Text>
-	return <Box><Text fontSize="13px" color="var(--text-1)">{tile.name || "Vault"}</Text><Text fontSize="10px" color="var(--text-3)" wordBreak="break-all">{c.vaultId}</Text></Box>
 }
 
 function AddTile({ kind: preset, sources, dashboardId, next, onSave }: { kind: TileKind | null; sources: Sources; dashboardId: string; next: number; onSave: (t: DashboardTile) => Promise<void> }) {
@@ -181,7 +394,7 @@ function AddTile({ kind: preset, sources, dashboardId, next, onSave }: { kind: T
 		: kind === "keepkey" ? (a ? { kind, deviceId: a } : null) : (a ? { kind, vaultId: a } : null)
 	return (
 		<Flex direction="column" gap="8px" {...card}>
-			<Flex gap="6px">{(Object.keys(KIND_NAME) as TileKind[]).map(k => <Button key={k} size="xs" borderRadius="999px" variant={kind === k ? "solid" : "outline"} onClick={() => { setKind(k); setA(""); setB("") }}>{KIND_NAME[k]}</Button>)}</Flex>
+			<Flex gap="6px">{KINDS.map(k => <Button key={k} size="xs" borderRadius="999px" variant={kind === k ? "solid" : "outline"} onClick={() => { setKind(k); setA(""); setB("") }}>{kindName(k, uiText)}</Button>)}</Flex>
 			{kind === "token" && <Input {...field} placeholder={uiText("Asset id, e.g. eip155:8453/erc20:0x… or solana:…/token:…")} value={a} onChange={e => setA(e.target.value)} />}
 			{kind === "address" && <><Input {...field} placeholder={uiText("Network, e.g. eip155:1")} value={a} onChange={e => setA(e.target.value)} /><Input {...field} placeholder={uiText("Address")} value={b} onChange={e => setB(e.target.value)} /></>}
 			{kind === "keepkey" && <select value={a} onChange={e => setA(e.target.value)} style={select}><option value="">{uiText("Choose a KeepKey")}</option>{sources.devices.map(d => <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>)}</select>}
@@ -216,7 +429,7 @@ function EditTile({ tile, onSave, onCancel }: { tile: DashboardTile; onSave: (t:
 				<Button size="sm" variant="ghost" onClick={onCancel}>{uiText("Cancel")}</Button>
 				<Button size="sm" disabled={bad} onClick={() => onSave({ ...tile, label, notes, links })}>{uiText("Save")}</Button>
 			</Flex>
-			{bad && <Text fontSize="11px" color="var(--red)">{uiText("Every link must be an http or https address.")}</Text>}
+			{bad && <Text fontSize="11px" color="var(--rose)">{uiText("Every link must be an http or https address.")}</Text>}
 		</Flex>
 	)
 }
@@ -226,11 +439,11 @@ function ExportPanel({ dashboardId, name }: { dashboardId: string; name: string 
 	const [includePrivate, setIncludePrivate] = useState(false)
 	const [text, setText] = useState("")
 	const [copied, setCopied] = useState(false)
-	useEffect(() => { setCopied(false); rpcRequest<string>("exportDashboard", { dashboardId, includePrivate }, 8000).then(setText).catch(e => setText(e?.message || "Could not export")) }, [dashboardId, includePrivate])
+	useEffect(() => { setCopied(false); rpcRequest<string>("exportDashboard", { dashboardId, includePrivate }, 8000).then(setText).catch(e => setText(e?.message || uiText("Could not export"))) }, [dashboardId, includePrivate])
 	return (
 		<Flex direction="column" gap="8px" {...card}>
 			<Text fontSize="13px" fontWeight="600" color="var(--text-0)">{uiText("Export “{{name}}”", { name })}</Text>
-			<Text fontSize="12px" color="var(--text-2)">{uiText("Send the text to a friend; they paste it into Import and get this dashboard. Tokens, links and notes only by default. To share one tile, use ⤓ on the tile.")}</Text>
+			<Text fontSize="12px" color="var(--text-2)">{uiText("Send the text to a friend; they paste it into Import and get this dashboard. Tokens, links and notes only by default. To share one tile, use the copy button on the tile.")}</Text>
 			<label style={{ fontSize: 12, color: "var(--text-1)" }}><input type="checkbox" checked={includePrivate} onChange={e => setIncludePrivate(e.target.checked)} /> {uiText("Also include my addresses, KeepKeys and vaults (they name your accounts, so only for your own backup)")}</label>
 			<textarea readOnly value={text} rows={6} style={{ ...select, padding: 8, fontFamily: "monospace", fontSize: 11 }} />
 			<Button size="sm" onClick={() => { void navigator.clipboard.writeText(text).then(() => setCopied(true)) }}>{copied ? uiText("Copied") : uiText("Copy")}</Button>
@@ -252,7 +465,7 @@ function ImportPanel({ dashboardId, onDone }: { dashboardId: string; onDone: (da
 			<Text fontSize="12px" color="var(--text-2)">{uiText("A whole dashboard becomes a new dashboard; a single tile is added here. Links from someone else open in your browser only when you click them.")}</Text>
 			<textarea placeholder={uiText("Paste a shared dashboard or tile")} value={json} onChange={e => setJson(e.target.value)} rows={6} style={{ ...select, padding: 8, fontFamily: "monospace", fontSize: 11 }} />
 			<Button size="sm" disabled={!json.trim()} onClick={run}>{uiText("Import")}</Button>
-			{error && <Text fontSize="12px" color="var(--red)">{error}</Text>}
+			{error && <Text fontSize="12px" color="var(--rose)">{error}</Text>}
 			{result && <Text fontSize="12px" color="var(--text-1)">{result.added === 1 ? uiText("Added {{count}} tile.", { count: result.added }) : uiText("Added {{count}} tiles.", { count: result.added })}{result.skipped.length ? ` ${uiText("Left out: {{items}}", { items: result.skipped.join("; ") })}` : ""}</Text>}
 		</Flex>
 	)
