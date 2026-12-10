@@ -39,6 +39,8 @@
   "hideToken": "Hide token",
   "renameToken": "Rename token",
   "illiquidHint": "Illiquid: priced from a thin pool, not counted in totals",
+  "noPrice": "No price",
+  "reviewTokens": "Needs review, not counted ({{count}})",
   "nftsTitle": "NFTs",
   "nftScan": "Scan for NFTs",
   "nftRescan": "Scan again",

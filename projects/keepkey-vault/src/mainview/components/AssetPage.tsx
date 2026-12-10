@@ -5,7 +5,8 @@ import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { NftSection } from "./NftSection"
-import { IlliquidMark, illiquidValue } from "./IlliquidMark"
+import { IlliquidMark, illiquidValue, NoPrice } from "./IlliquidMark"
+import { hasNoPrice } from "../../shared/price-state"
 import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
 import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp, FaPen } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
@@ -705,7 +706,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		return onRpcMessage('token-visibility-changed', refetch)
 	}, [])
 
-	const { cleanTokens, spamTokens, zeroValueTokens, spamResults } = useMemo(() => {
+	const { cleanTokens, listedTokens, spamTokens, zeroValueTokens, reviewTokens, spamResults } = useMemo(() => {
 		const overrides = new Map(
 			Object.entries(visibilityMap).map(([k, v]) => [k.toLowerCase(), v] as const),
 		)
@@ -717,18 +718,23 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 			results.set(t.caip, result)
 			console.log(`[spamFilter] ${t.symbol} caip="${t.caip}" contract="${t.contractAddress}" qty=${t.balance} usd=${t.balanceUsd} override=${override} → ${result.isSpam ? `SPAM(${result.level})` : 'clean'} — ${result.reason}`)
 		}
-		const { clean, spam, zeroValue } = categorizeTokens(tokens, overrides)
+		const { clean, spam, zeroValue, indicative, unpriced, review } = categorizeTokens(tokens, overrides)
+		const cleanSorted = clean.sort((a, b) => (b.balanceUsd || 0) - (a.balanceUsd || 0))
 		return {
-			cleanTokens: clean.sort((a, b) => (b.balanceUsd || 0) - (a.balanceUsd || 0)),
+			cleanTokens: cleanSorted,
+			// Listed rows: counted ones first, then "≈ $X" and "No price" rows (never counted).
+			listedTokens: [...cleanSorted, ...indicative, ...unpriced],
 			spamTokens: spam,
 			zeroValueTokens: zeroValue,
+			reviewTokens: review,
 			spamResults: results,
 		}
 	}, [tokens, visibilityMap])
 
 	const hiddenCount = spamTokens.length + zeroValueTokens.length
 	const tokenTotalUsd = useMemo(() => cleanTokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0), [cleanTokens])
-	const spamTotalUsd = useMemo(() => spamTokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0), [spamTokens])
+	// Value outside the total: spam and review rows (D13) are in the chain's balanceUsd.
+	const spamTotalUsd = useMemo(() => [...spamTokens, ...reviewTokens].reduce((sum, t) => sum + (t.balanceUsd || 0), 0), [spamTokens, reviewTokens])
 	const cleanBalanceUsd = chain.id === 'zcash' ? activeBalance?.nativeBalanceUsd ?? 0 : (activeBalance?.balanceUsd || 0) - spamTotalUsd
 	// zZEC is the chain's own coin in the shielded pool, and the USD above
 	// already counts it. Fold it into the header amount too, as the Dashboard
@@ -1019,7 +1025,12 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							)}
 							{illiquidValue(tok) !== null && (
 								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
-									{fmtCompact(illiquidValue(tok)!)}<IlliquidMark />
+									≈ {fmtCompact(illiquidValue(tok)!)}<IlliquidMark />
+								</Text>
+							)}
+							{hasNoPrice(tok) && (
+								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
+									<NoPrice />
 								</Text>
 							)}
 						</Box>
@@ -1750,7 +1761,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 					<Box mt="6" className="v3-glass-card" p={{ base: "3", md: "4" }}>
 						<Flex align="center" justify="space-between" mb="3" px="1">
 							<Text fontSize="11px" fontWeight="500" color="var(--text-3)" textTransform="uppercase" letterSpacing="0.18em">
-								{t("tokens")}{cleanTokens.length > 0 && ` · ${cleanTokens.length}`}
+								{t("tokens")}{listedTokens.length > 0 && ` · ${listedTokens.length}`}
 							</Text>
 							<HStack gap="2">
 								{tokenTotalUsd > 0 && (
@@ -1772,8 +1783,17 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						</Flex>
 
 						<VStack gap="0" align="stretch">
-							{cleanTokens.map((tok) => renderTokenRow(tok, { showSpamBadge: true }))}
+							{listedTokens.map((tok) => renderTokenRow(tok, { showSpamBadge: true, showActions: true }))}
 						</VStack>
+
+						{reviewTokens.length > 0 && (
+							<VStack gap="1.5" mt="3" align="stretch">
+								<Text fontSize="10px" color="orange.400" w="100%" px="1">
+									{t("reviewTokens", { count: reviewTokens.length })}
+								</Text>
+								{reviewTokens.map((tok) => renderTokenRow(tok, { showSpamBadge: true, showActions: true }))}
+							</VStack>
+						)}
 
 						{hiddenCount > 0 && (
 							<Box mt="3">
