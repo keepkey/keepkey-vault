@@ -1,4 +1,6 @@
-import {paidProviderRefreshOptions,type ProviderRefreshReason} from '../shared/provider-refresh'
+import {paidProviderRefreshOptions,isColdProviderCache,createColdCacheEscalation,type ProviderRefreshReason} from '../shared/provider-refresh'
+
+const coldCacheEscalation = createColdCacheEscalation()
 import { withTimeout } from './engine-controller'
 import { getPioneer } from './pioneer'
 import { apiLogScanTxidExists, insertApiLog, updateApiLogTxMeta } from './db'
@@ -416,14 +418,24 @@ export async function rebuildActivityHistory(params: {
             `BlockbookHistory(${query.label})`,
           )
         } else {
-          const resp = await withTimeout(
+          const readHistory = (reason: ProviderRefreshReason) => withTimeout(
             pioneer.GetTransactionHistory(
-              { queries: [{ pubkey: query.pubkey, caip: query.caip }], ...paidProviderRefreshOptions(options.refreshReason ?? 'manual') },
+              { queries: [{ pubkey: query.pubkey, caip: query.caip }], ...paidProviderRefreshOptions(reason) },
               options.forceRefresh ? { forceRefresh: true } : undefined,
             ),
             PIONEER_TIMEOUT_MS,
             `GetTransactionHistory(${chain.symbol}:${query.label})`,
           )
+          let resp: any
+          try {
+            resp = await readHistory(options.refreshReason ?? 'manual')
+          } catch (error) {
+            // An automatic read finds the gateway's snapshot expired. A pushed deposit must not wait for the user to
+            // open the wallet: do the one open the server asks for (bounded per wallet), then read as before.
+            if (!isColdProviderCache(error) || (options.refreshReason ?? 'manual') !== 'automatic' || !coldCacheEscalation(`${params.scope.deviceId}:${params.scope.walletId}`)) throw error
+            console.log(`[history] ${chain.id}: provider snapshot expired, opening the wallet once to refresh it`)
+            resp = await readHistory('wallet-open')
+          }
           ;({ txs, partial } = unwrapHistory(resp))
           if (partial) chainResult.partial = true
         }

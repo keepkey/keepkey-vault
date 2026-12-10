@@ -4,6 +4,7 @@
  * All functions are defensive — if the DB is null or throws, they return
  * null / no-op and log a warning. The app never crashes from cache failure.
  */
+import { parseDashboardTile, DEFAULT_DASHBOARD, MAX_DASHBOARDS, MAX_TILES, type DashboardTile } from '../shared/dashboard-tiles'
 import { Database } from 'bun:sqlite'
 import { migratePublicKeyCache } from './public-key-cache-migration'
 import { DEFAULT_PIONEER_API_BASE, resolvePioneerApiBase } from '../shared/pioneer-server'
@@ -24,6 +25,8 @@ import type { VerifiedClearSignArtifact } from './clearsign-artifact-import'
 import { configureClearSignArtifactSnapshots } from './clearsign-artifact-resolver'
 import { configureClearSignProviders, ensureClearSignProviderTable, listClearSignProviders } from './clearsign-providers'
 import { oldestBalanceUpdatedAt } from '../shared/balance-cache-policy'
+import { mergeTrustedBalanceSnapshot, normalizeAssetCaip } from '../shared/balance-reconciliation'
+import { withLocalTokens, savedCustomCaips } from '../shared/local-tokens'
 import { isEnsName, type ResolvedEnsContact } from '../shared/ens'
 
 const SCHEMA_VERSION = '10'
@@ -51,6 +54,7 @@ export function getLegacyClearSignRows(from: number, to: number): Array<{
 // ── Lifecycle ──────────────────────────────────────────────────────────
 
 export function initDb() {
+  tokenInfoCache = null
   // Strip BOM from version.json — PowerShell 5's -Encoding UTF8 writes a BOM (EF BB BF)
   // that breaks JSON.parse() in Electrobun's getVersionInfo(), preventing Utils.paths.userData
   // from resolving. Without this fix, SQLite never initializes on Windows.
@@ -96,6 +100,28 @@ export function initDb() {
       )
     `)
     migratePublicKeyCache(db, 'balances')
+    // Custom-token balances are local data: one row per owner, chain and contract, written whenever the gateway
+    // returns the token, read by the token list whatever the gateway says later.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS local_token_balances (
+        owner      TEXT NOT NULL,
+        chain_id   TEXT NOT NULL,
+        contract   TEXT NOT NULL,
+        token_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (owner, chain_id, contract)
+      )
+    `)
+    // One row per EVM owner address and chain: the page shows the last stored figure for every tracked address.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS evm_owner_balances (
+        address    TEXT NOT NULL,
+        chain_id   TEXT NOT NULL,
+        balance_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (address, chain_id)
+      )
+    `)
     // Set when the chain broadcasts or settles a swap after this row was cached;
     // cleared only by a confirmed write (audit v4 H3).
     try { db.exec('ALTER TABLE balances ADD COLUMN tx_after INTEGER') } catch { /* already exists */ }
@@ -200,6 +226,18 @@ export function initDb() {
       )
     `)
 
+    // Real name, symbol, decimals and icon of tokens the user marked safe, kept from the last gateway answer that had them.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS token_meta (
+        caip       TEXT PRIMARY KEY,
+        symbol     TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        decimals   INTEGER,
+        icon       TEXT,
+        updated_at INTEGER NOT NULL
+      )
+    `)
+
     db.exec(`
       CREATE TABLE IF NOT EXISTS token_names (
         caip       TEXT PRIMARY KEY,
@@ -207,6 +245,28 @@ export function initDb() {
         updated_at INTEGER NOT NULL
       )
     `)
+
+    // Dashboard tiles are shared by every wallet: no device or wallet scope on purpose.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS dashboard_tiles (
+        id         TEXT PRIMARY KEY,
+        position   INTEGER NOT NULL,
+        w          INTEGER NOT NULL,
+        h          INTEGER NOT NULL,
+        label      TEXT NOT NULL DEFAULT '',
+        notes      TEXT NOT NULL DEFAULT '',
+        links      TEXT NOT NULL DEFAULT '[]',
+        config     TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    `)
+
+    // Several dashboards (tabs). Existing tiles belong to the default one.
+    db.exec(`CREATE TABLE IF NOT EXISTS dashboards (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL, updated_at INTEGER NOT NULL)`)
+    if (!(db.query('PRAGMA table_info(dashboard_tiles)').all() as Array<{ name: string }>).some(c => c.name === 'dashboard_id')) {
+      db.exec(`ALTER TABLE dashboard_tiles ADD COLUMN dashboard_id TEXT NOT NULL DEFAULT '${DEFAULT_DASHBOARD}'`)
+    }
+    db.run('INSERT OR IGNORE INTO dashboards (id, name, position, updated_at) VALUES (?, ?, 0, ?)', [DEFAULT_DASHBOARD, 'Main', Date.now()])
 
     db.exec(`
       CREATE TABLE IF NOT EXISTS api_log (
@@ -351,14 +411,9 @@ export function initDb() {
     // Older builds could save a selected URL without adding it to the picker.
     // Preserve that selection and make it visible as a normal saved option.
     const selectedPioneer = resolvePioneerApiBase(getSetting('pioneer_api_base'))
-    try {
-      const selectedUrl = new URL(selectedPioneer)
-      if (selectedUrl.protocol === 'http:' || selectedUrl.protocol === 'https:') {
-        db.run('INSERT OR IGNORE INTO pioneer_servers (url, label, is_default, created_at) VALUES (?, ?, ?, ?)',
-          [selectedPioneer, selectedPioneer === DEFAULT_PIONEER_API_BASE ? 'KeepKey Official' : selectedUrl.host,
-            selectedPioneer === DEFAULT_PIONEER_API_BASE ? 1 : 0, Date.now()])
-      }
-    } catch { /* Invalid legacy selections remain visible in the actual URL. */ }
+    const official = selectedPioneer === DEFAULT_PIONEER_API_BASE
+    db.run('INSERT OR IGNORE INTO pioneer_servers (url, label, is_default, created_at) VALUES (?, ?, ?, ?)',
+      [selectedPioneer, official ? 'KeepKey Official' : new URL(selectedPioneer).host, official ? 1 : 0, Date.now()])
 
     // User-added ClearSign description providers (third-party, per-session trust).
     ensureClearSignProviderTable(db)
@@ -813,6 +868,24 @@ function balanceObservedAt(balance: ChainBalance, confirmed: boolean, readStarte
 // confirmedChainIds: chains where Pioneer returned a real response (even if balance=0).
 // Confirmed entries write unconditionally — a genuine zero overwrites a stale non-zero.
 // Unconfirmed entries (Pioneer failed/timed out for that chunk) keep the existing cached value.
+/** A read that is not a confirmed observation cannot replace a stored chain row, but the gateway reads saved custom
+ *  tokens straight from the chain. Merge just those tokens into the stored row, so a token the user added is not
+ *  forgotten at the next restart. */
+function keepSavedCustomTokens(deviceId: string, incoming: ChainBalance): void {
+  if (!db || !incoming.tokens?.length) return
+  const saved = new Set(getCustomTokens().map(t => normalizeAssetCaip(`${t.networkId}/erc20:${t.contractAddress}`)))
+  const mine = incoming.tokens.map(t => normalizeAssetCaip(t.caip)).filter(caip => saved.has(caip))
+  if (!mine.length) return
+  const row = db.query('SELECT symbol, balance, balance_usd, address, tokens_json, updated_at FROM balances WHERE device_id = ? AND chain_id = ?').get(deviceId, incoming.chainId) as any
+  if (!row) return
+  let tokens: TokenBalance[] = []
+  try { tokens = row.tokens_json ? JSON.parse(row.tokens_json) : [] } catch { return }
+  const existing: ChainBalance = { chainId: incoming.chainId, symbol: row.symbol, balance: row.balance, balanceUsd: row.balance_usd, address: row.address, tokens, updatedAt: row.updated_at }
+  const merged = mergeTrustedBalanceSnapshot(existing, { ...incoming, confirmedAssetCaips: mine }, false)
+  if (!merged || merged === existing) return
+  db.run('UPDATE balances SET tokens_json = ?, balance_usd = ? WHERE device_id = ? AND chain_id = ?', [JSON.stringify(merged.tokens ?? []), merged.balanceUsd, deviceId, incoming.chainId])
+}
+
 export function setCachedBalances(deviceId: string, balances: ChainBalance[], confirmedChainIds?: Set<string>, readStartedAt = Date.now()) {
   try {
     if (!db) return
@@ -839,7 +912,12 @@ export function setCachedBalances(deviceId: string, balances: ChainBalance[], co
        WHERE excluded.updated_at >= balances.updated_at`
     )
     const tx = db.transaction(() => {
-      for (const b of balances) {
+      for (let b of balances) {
+        const stored = db!.query('SELECT tokens_json FROM balances WHERE device_id = ? AND chain_id = ?').get(deviceId, b.chainId) as { tokens_json: string | null } | null
+        let previousTokens: TokenBalance[] = []
+        try { previousTokens = stored?.tokens_json ? JSON.parse(stored.tokens_json) : [] } catch { /* corrupt, start clean */ }
+        const savedTokens = savedCustomCaips(getCustomTokens())
+        if (savedTokens.size) b = { ...b, tokens: withLocalTokens(previousTokens, b.tokens, savedTokens, b.updatedAt ?? readStartedAt) }
         const tokensJson = b.tokens && b.tokens.length > 0 ? JSON.stringify(b.tokens) : null
         const defiJson = b.defiPositions && b.defiPositions.length > 0 ? JSON.stringify(b.defiPositions) : null
         const confirmed = confirmedChainIds?.has(b.chainId) === true
@@ -849,6 +927,7 @@ export function setCachedBalances(deviceId: string, balances: ChainBalance[], co
           stmtForced.run(...args, observedAt)
         } else {
           stmtGuarded.run(...args)
+          keepSavedCustomTokens(deviceId, b)
         }
       }
     })
@@ -1045,6 +1124,44 @@ export function removeCustomChainDb(chainId: number) {
 
 // ── App Settings (key-value) ────────────────────────────────────────
 
+/** Last stored per-address EVM balance. Callers pass only a real observation (never a degraded placeholder). */
+export function saveEvmOwnerBalance(address: string, chainId: string, balance: unknown, updatedAt: number): void {
+  try { db?.query('INSERT INTO evm_owner_balances (address, chain_id, balance_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(address, chain_id) DO UPDATE SET balance_json = excluded.balance_json, updated_at = excluded.updated_at WHERE excluded.updated_at >= updated_at').run(address.toLowerCase(), chainId, JSON.stringify(balance), updatedAt) } catch (e) { console.warn('[db] saveEvmOwnerBalance failed:', e) }
+}
+export function loadEvmOwnerBalances(address: string): Array<{ chainId: string; balance: any }> {
+  try {
+    const rows = db?.query('SELECT chain_id, balance_json FROM evm_owner_balances WHERE address = ?').all(address.toLowerCase()) as Array<{ chain_id: string; balance_json: string }> | undefined
+    return (rows ?? []).flatMap(r => { try { return [{ chainId: r.chain_id, balance: JSON.parse(r.balance_json) }] } catch { return [] } })
+  } catch { return [] }
+}
+
+export function saveLocalTokenBalance(owner: string, chainId: string, token: TokenBalance, updatedAt: number): void {
+  const contract = (token.contractAddress || token.caip.split('erc20:')[1] || '').toLowerCase()
+  if (!contract) return
+  try { db?.query('INSERT INTO local_token_balances (owner, chain_id, contract, token_json, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner, chain_id, contract) DO UPDATE SET token_json = excluded.token_json, updated_at = excluded.updated_at WHERE excluded.updated_at >= updated_at').run(owner.toLowerCase(), chainId, contract, JSON.stringify({ ...token, local: true, localUpdatedAt: updatedAt }), updatedAt) } catch (e) { console.warn('[db] saveLocalTokenBalance failed:', e) }
+}
+/** Stored local balances for saved custom tokens only: removing a custom token removes it from the list. */
+export function loadLocalTokenBalances(owner: string, chainId: string): TokenBalance[] {
+  try {
+    const saved = new Set(getCustomTokens().filter(t => t.chainId === chainId).map(t => t.contractAddress.toLowerCase()))
+    const rows = db?.query('SELECT contract, token_json FROM local_token_balances WHERE owner = ? AND chain_id = ?').all(owner.toLowerCase(), chainId) as Array<{ contract: string; token_json: string }> | undefined
+    return (rows ?? []).filter(r => saved.has(r.contract)).flatMap(r => { try { return [JSON.parse(r.token_json) as TokenBalance] } catch { return [] } })
+  } catch { return [] }
+}
+/** The chain-level cached row for an address, as a stale per-owner entry (seed for owners with nothing stored). */
+export function cachedChainRowsForAddress(address: string): Array<{ chainId: string; row: any }> {
+  try {
+    const rows = db?.query('SELECT chain_id, symbol, balance, balance_usd, tokens_json, updated_at FROM balances WHERE lower(address) = ? ORDER BY updated_at DESC').all(address.toLowerCase()) as any[] | undefined
+    const seen = new Set<string>()
+    return (rows ?? []).filter(r => !seen.has(r.chain_id) && seen.add(r.chain_id)).flatMap(r => {
+      let tokens: TokenBalance[] = []
+      try { tokens = r.tokens_json ? JSON.parse(r.tokens_json) : [] } catch { /* skip tokens */ }
+      const tokenUsd = tokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0)
+      return [{ chainId: r.chain_id as string, row: { chainId: r.chain_id, symbol: r.symbol, balance: r.balance, balanceUsd: r.balance_usd, nativeBalanceUsd: Math.max(0, r.balance_usd - tokenUsd), tokens, updatedAt: r.updated_at } }]
+    })
+  } catch { return [] }
+}
+
 export function getSetting(key: string): string | null {
   try {
     if (!db) return null
@@ -1159,6 +1276,7 @@ export function setTokenVisibility(caip: string, status: TokenVisibilityStatus) 
       'INSERT OR REPLACE INTO token_visibility (caip, status, updated_at) VALUES (?, ?, ?)',
       [caip.toLowerCase(), status, Date.now()]
     )
+    tokenInfoCache = null
   } catch (e: any) {
     console.warn('[db] setTokenVisibility failed:', e.message)
   }
@@ -1169,6 +1287,7 @@ export function removeTokenVisibility(caip: string) {
   try {
     if (!db) return
     db.run('DELETE FROM token_visibility WHERE caip = ?', [caip.toLowerCase()])
+    tokenInfoCache = null
   } catch (e: any) {
     console.warn('[db] removeTokenVisibility failed:', e.message)
   }
@@ -1187,6 +1306,67 @@ export function getAllTokenNames(): Map<string, string> {
   return map
 }
 
+// ── Dashboard tiles (shared across wallets) ─────────────────────────
+export function listDashboards(): Array<{ id: string; name: string; position: number }> {
+  try { return db ? db.query('SELECT id, name, position FROM dashboards ORDER BY position, id').all() as any[] : [] } catch { return [] }
+}
+
+export function createDashboard(id: string, name: string): void {
+  if (!db) throw new Error('Database not ready')
+  const all = listDashboards()
+  if (all.length >= MAX_DASHBOARDS) throw new Error(`At most ${MAX_DASHBOARDS} dashboards`)
+  db.run('INSERT INTO dashboards (id, name, position, updated_at) VALUES (?, ?, ?, ?)', [id, name, all.length, Date.now()])
+}
+
+export function renameDashboard(id: string, name: string): void {
+  if (!db) throw new Error('Database not ready')
+  db.run('UPDATE dashboards SET name = ?, updated_at = ? WHERE id = ?', [name, Date.now(), id])
+}
+
+/** Removes a dashboard and its tiles. The last dashboard cannot be removed. */
+export function deleteDashboard(id: string): void {
+  if (!db) throw new Error('Database not ready')
+  if (listDashboards().length <= 1) throw new Error('Keep at least one dashboard')
+  db.run('DELETE FROM dashboard_tiles WHERE dashboard_id = ?', [id])
+  db.run('DELETE FROM dashboards WHERE id = ?', [id])
+}
+
+export function listDashboardTiles(): DashboardTile[] {
+  try {
+    if (!db) return []
+    const tiles: DashboardTile[] = []
+    for (const r of db.query('SELECT * FROM dashboard_tiles ORDER BY position, id').all() as any[]) {
+      // Rows are re-validated on the way out: a damaged row is skipped, never shown or sent to an agent.
+      const parsed = parseDashboardTile({ id: r.id, dashboardId: r.dashboard_id, position: r.position, w: r.w, h: r.h, label: r.label, notes: r.notes, links: JSON.parse(r.links), config: JSON.parse(r.config) })
+      if (parsed.ok) tiles.push(parsed.tile)
+    }
+    return tiles
+  } catch (e: any) {
+    console.warn('[db] listDashboardTiles failed:', e.message)
+    return []
+  }
+}
+
+/** Creates or replaces one tile; the caller has already validated it with parseDashboardTile. */
+export function saveDashboardTile(tile: DashboardTile): void {
+  if (!db) throw new Error('Database not ready')
+  if (!db.query('SELECT 1 FROM dashboards WHERE id = ?').get(tile.dashboardId)) throw new Error('That dashboard no longer exists')
+  const exists = db.query('SELECT 1 FROM dashboard_tiles WHERE id = ?').get(tile.id)
+  if (!exists && (db.query('SELECT COUNT(*) AS n FROM dashboard_tiles WHERE dashboard_id = ?').get(tile.dashboardId) as { n: number }).n >= MAX_TILES) throw new Error(`At most ${MAX_TILES} tiles per dashboard`)
+  db.run('INSERT OR REPLACE INTO dashboard_tiles (id, dashboard_id, position, w, h, label, notes, links, config, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [tile.id, tile.dashboardId, tile.position, tile.w, tile.h, tile.label, tile.notes, JSON.stringify(tile.links), JSON.stringify(tile.config), Date.now()])
+}
+
+export function deleteDashboardTile(id: string): void {
+  if (!db) throw new Error('Database not ready')
+  db.run('DELETE FROM dashboard_tiles WHERE id = ?', [id])
+}
+
+/** The saved label of a KeepKey, for naming its dashboard tile. */
+export function savedDeviceLabel(deviceId: string): string | undefined {
+  try { return getAllDeviceSnapshots().find(d => d.deviceId === deviceId)?.label || undefined } catch { return undefined }
+}
+
 /** Empty symbol removes the user's name. */
 export function setTokenName(caip: string, symbol: string) {
   try {
@@ -1198,10 +1378,57 @@ export function setTokenName(caip: string, symbol: string) {
   }
 }
 
-/** The user's name for a token replaces the provider's symbol. */
-export function withTokenName<T extends { caip?: string; symbol: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
+// ── Real token info kept for tokens the user marked safe ──────────────
+// An unlisted token starts as SCAM with whatever the gateway says (often just the first letters of the mint). Once the user
+// marks it safe, the gateway's real name/symbol/decimals/icon are saved here whenever they arrive, and filled back in when a
+// later answer is generic or the gateway drops the token. Additive: only 'visible' tokens, nothing the gateway sent is replaced
+// by something worse.
+type TokenInfo = { symbol: string; name: string; decimals?: number; icon?: string }
+let tokenInfoCache: { visible: Set<string>; meta: Map<string, TokenInfo> } | null = null
+function tokenInfo() {
+  if (tokenInfoCache) return tokenInfoCache
+  const cache = { visible: new Set<string>(), meta: new Map<string, TokenInfo>() }
+  try {
+    if (!db) return cache // not cached: the database is not open yet
+    for (const r of db.query("SELECT caip FROM token_visibility WHERE status = 'visible'").all() as Array<{ caip: string }>) cache.visible.add(r.caip)
+    for (const r of db.query('SELECT caip, symbol, name, decimals, icon FROM token_meta').all() as Array<{ caip: string; symbol: string; name: string; decimals: number | null; icon: string | null }>) {
+      cache.meta.set(r.caip, { symbol: r.symbol, name: r.name, ...(r.decimals != null ? { decimals: r.decimals } : {}), ...(r.icon ? { icon: r.icon } : {}) })
+    }
+  } catch (e: any) { console.warn('[db] token info load failed:', e.message); return cache }
+  return tokenInfoCache = cache
+}
+/** True when the gateway gave no real identity: no symbol, or a placeholder, or just the start of the contract/mint. */
+function genericTokenInfo(token: { caip?: string; symbol: string; name: string }): boolean {
+  const id = (token.caip || '').split(':').pop() || ''
+  return !token.symbol || token.symbol === '???' || !token.name || token.name === 'Unknown Token' || token.name === 'Solana token'
+    || (id.length > 6 && token.symbol === id.slice(0, 6))
+}
+function applySavedTokenInfo<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, userNamed: boolean): T {
+  const key = token.caip?.toLowerCase()
+  if (!key) return token
+  const cache = tokenInfo()
+  if (!cache.visible.has(key)) return token
+  const saved = cache.meta.get(key)
+  if (!genericTokenInfo(token)) {
+    if (userNamed) return token
+    const next: TokenInfo = { symbol: token.symbol, name: token.name, decimals: token.decimals ?? saved?.decimals, icon: token.icon || saved?.icon }
+    if (!saved || saved.symbol !== next.symbol || saved.name !== next.name || saved.decimals !== next.decimals || saved.icon !== next.icon) {
+      try {
+        db?.run('INSERT OR REPLACE INTO token_meta (caip, symbol, name, decimals, icon, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [key, next.symbol, next.name, next.decimals ?? null, next.icon ?? null, Date.now()])
+        cache.meta.set(key, { symbol: next.symbol, name: next.name, ...(next.decimals != null ? { decimals: next.decimals } : {}), ...(next.icon ? { icon: next.icon } : {}) })
+      } catch (e: any) { console.warn('[db] token_meta save failed:', e.message) }
+    }
+    return next.icon && !token.icon ? { ...token, icon: next.icon } : token
+  }
+  if (!saved || userNamed) return token
+  return { ...token, symbol: saved.symbol, name: saved.name, decimals: token.decimals ?? saved.decimals, icon: token.icon || saved.icon }
+}
+
+/** The user's name for a token replaces the provider's symbol; a token the user marked safe keeps its real name and icon. */
+export function withTokenName<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
   const symbol = token.caip ? names.get(token.caip.toLowerCase()) : undefined
-  return symbol ? { ...token, symbol } : token
+  return applySavedTokenInfo(symbol ? { ...token, symbol } : token, !!symbol)
 }
 
 /** Get all tokens with a given status */
@@ -1567,15 +1794,16 @@ export function finalizeClearSignObservation(
   }
 }
 
-/** The device refused the observation's ERC-7730 definition and the call is
- *  signed without it: no description any more, at the host level given. */
+/** The device refused the observation's description (an ERC-7730 definition
+ *  or kind-1 metadata) and the call is signed without it: no description any
+ *  more, at the host level given. */
 export function refuseClearSignObservationDefinition(id: string, protectionLevel?: ClearSignProtectionLevel): void {
   try {
     if (!db) return
     db.run(
       `UPDATE clearsign_observations
           SET definition_source = 'none', protection_level = COALESCE(?, protection_level)
-        WHERE id = ? AND outcome = 'pending' AND definition_source = 'erc7730'`,
+        WHERE id = ? AND outcome = 'pending' AND definition_source IN ('erc7730', 'certified', 'runtime')`,
       [protectionLevel ?? null, id],
     )
   } catch (e: any) {

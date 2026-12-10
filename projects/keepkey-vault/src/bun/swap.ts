@@ -9,10 +9,12 @@
  * Fail fast if Pioneer is down. NEAR plain-deposit quotes additionally verify
  * the registered deposit and refund record directly with 1Click.
  */
+import { confirmsUnverifiedTx } from '../shared/unverified-tx'
 import { CHAINS, supportedBtcScriptTypes, btcAccountPath, evmAddressPath } from '../shared/chains'
 import type { ChainDef } from '../shared/chains'
-import type { SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, RuntimeProviderNamed } from '../shared/types'
-import { SOLANA_BLIND_SIGNING_REQUIRED, evmAdvancedModeRequiredMessage } from '../shared/types'
+import type { SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, RuntimeProviderNamed, SolanaNonceInfo, SolanaNonceSetupResult } from '../shared/types'
+import { SOLANA_BLIND_SIGNING_REQUIRED, SOLANA_NONCE_SETUP_REQUIRED, evmAdvancedModeRequiredMessage } from '../shared/types'
+import { SOLANA_SIGN_SECONDS } from '../shared/solana-sign-window'
 import { toDeviceError, deviceErrorMessage } from '../shared/device-error'
 import { resolveEvmSchema } from './evm-schema-registry'
 import { resolveErc7730ForCall, signWithErc7730Fallback } from './erc7730-resolver'
@@ -24,9 +26,15 @@ import { resolveSwapEvmSchema } from './swap-evm-review'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
 import { assertNearIntentsPlainDeposit } from './near-intents-deposit'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
+import { SOLANA_V1_PREFIX } from './solana-tx'
+import { withFreshBlockhash } from './solana-effects'
+import { validateSolanaV1SigningRequest } from './solana-signing'
+import { requiresSolanaBlindSigningConsent, solanaFirmwareCannotSign } from './solana-consent'
 import { certifiedSolanaProofApplies, findCertifiedSolanaProof } from './solana-certified-registry'
-import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign } from './solana-certified-policy'
+import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import { getPioneer } from './pioneer'
+import { planNonceRewrite, getNonceStatus, buildNonceSetupTx, holdNonceUntilUsed, type NonceRpc, type NonceHoldDeps } from './solana-nonce'
+import { DEFAULT_SOLANA_RPC_ENDPOINT, type AltAccountFetcher } from './solana-alt'
 import { pioneerSupportsRelaySolverDeposit } from '../shared/swap-server-capabilities'
 import { isNearIntentsPlainDepositSource, isPlainSwapDeposit } from '../shared/swap-deposit-routing'
 import { encodeDepositWithExpiry, encodeApprove, parseUnits, toHex, readPioneerBalance } from './txbuilder/evm'
@@ -614,6 +622,7 @@ export type SwapSubStage =
   | 'approve-broadcasting'    // approve tx going to mempool
   | 'approve-waiting-receipt' // waiting for approve to confirm
   | 'swap-signing'            // device prompting for the swap itself
+  | 'swap-signing-nonce'      // same, and the bytes carry a durable nonce: the swap cannot expire during review
   | 'swap-broadcasting'       // swap tx going to mempool
 
 /** The EVM transaction the device is about to sign, as the UI needs it to
@@ -655,6 +664,8 @@ export interface SwapContext {
   getDeviceCapabilities?: () => number[] | undefined
   /** User's configured Solana RPC, for the host-side outflow check. */
   getSolanaRpcEndpoint?: () => string | undefined
+  /** Test seams for the Solana durable nonce (RPC, lookup-table fetcher, clock). Production leaves this unset. */
+  solanaNonceDeps?: { rpc?: NonceRpc; altFetcher?: AltAccountFetcher; hold?: NonceHoldDeps }
   /** Durable ClearSign evidence sink owned by Vault (no-op for callers that do not persist). */
   onClearSignEvent?: (event: {
     outcome: 'signed' | 'blocked'
@@ -682,6 +693,39 @@ export const NOOP_PUSH_SUBSTAGE = (_stage: SwapSubStage): void => { /* intention
 
 /** Execute a swap: build tx, sign on device, broadcast */
 export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): Promise<SwapResult> {
+  // One nonce = one in-flight tx: a durable-nonce rewrite holds the nonce's
+  // lock until this swap is broadcast or has failed.
+  const hold: NonceHold = {}
+  let ok = false
+  try {
+    const result = await executeSwapInner(params, ctx, hold)
+    ok = true
+    return result
+  } finally {
+    // Nothing signed: the tx never existed outside this process, free the nonce
+    // now. Signed (broadcast or not): it stays valid until the nonce is used,
+    // so keep the lock until the on-chain value changes or the cap passes.
+    if (hold.release) {
+      if ((ok || hold.signed) && hold.address && hold.nonceValue && hold.owner && hold.endpoint) {
+        void holdNonceUntilUsed({ address: hold.address, owner: hold.owner, endpoint: hold.endpoint,
+          usedNonceValue: hold.nonceValue, release: hold.release }, ctx.solanaNonceDeps && { rpc: ctx.solanaNonceDeps.rpc, ...ctx.solanaNonceDeps.hold })
+      } else hold.release()
+    }
+  }
+}
+
+/** The durable-nonce lock a swap holds, and what is needed to know when the nonce is used. */
+interface NonceHold {
+  release?: () => void
+  address?: string
+  nonceValue?: string
+  owner?: string
+  endpoint?: string
+  /** The device returned a signature: the signed tx may exist beyond this process. */
+  signed?: boolean
+}
+
+async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hold: NonceHold): Promise<SwapResult> {
   const { wallet, getAllChains, getEvmRpcSource, getBtcXpub, getAllBtcXpubs, wrapSign, pushSubStage, onClearSignEvent } = ctx
   const stage = (s: SwapSubStage, tx?: SwapSigningTx) => { try { pushSubStage(s, tx) } catch { /* never block on push */ } }
 
@@ -689,12 +733,18 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   const allChains = getAllChains()
   const fromChain = allChains.find(c => c.id === params.fromChainId)
   if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
+    validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
+  }
 
   // CAIP-driven: '/erc20:' / '/bep20:' namespaces are tokens; '/slip44:' is native.
   const isErc20Source = isTokenCaip(params.fromCaip) && fromChain.chainFamily === 'evm'
 
   // 1. Get sender address (use override if provided, otherwise derive from path)
   let fromAddress = params.fromAddressOverride
+  // Set only when the device derived it from the signing path. A quote's
+  // override is not proof of which key signs.
+  let derivedFromAddress: string | undefined
   if (!fromAddress) {
     const fromPath = fromChain.chainFamily === 'evm' && params.fromEvmAddressIndex != null
       ? evmAddressPath(params.fromEvmAddressIndex)
@@ -708,6 +758,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     const addrMethod = fromChain.id === 'ripple' ? 'rippleGetAddress' : fromChain.rpcMethod
     const addrResult = await wallet[addrMethod](addrParams)
     fromAddress = typeof addrResult === 'string' ? addrResult : addrResult?.address
+    derivedFromAddress = fromAddress
   }
   if (!fromAddress) throw new Error('Could not derive sender address')
   const protectSign = (tx: any, kind: 'approval' | 'swap', sign: () => Promise<any>) =>
@@ -721,6 +772,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   // a generic "Action cancelled", indistinguishable from pressing Cancel.
   // Applies to the swap and to the ERC-20 approve before it.
   const assertEvmSignable = (tx: any) => {
+    if (confirmsUnverifiedTx(ctx.getDeviceCapabilities?.())) return
     if (!evmCallRequiresAdvancedMode(tx?.to, tx?.data, Number(tx?.chainId), ctx.isAdvancedModeEnabled?.(),
       tx?.txMetadata, tx?.erc7730, ctx.getFirmwareVersion?.(), tx?.value, ctx.getDeviceCapabilities?.())) return
     // Always logged: this host prediction is the only trace of why a swap stopped.
@@ -809,6 +861,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   let unsignedTx: any
   let approvalTxid: string | undefined
   let fromAmountBaseUnits: string | undefined
+  let solanaNonce: SolanaNonceInfo | undefined
 
   // ── Calldata integrations (relay, shapeshiftSwap, …): sign prebuilt tx ──
   if (hasPrebuiltTx) {
@@ -816,7 +869,19 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     // Skip the EVM-only buildRelaySwapTx and feed it straight to the Solana signer.
     if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
       swapLog(`${TAG} Relay Solana prebuilt tx — bypassing EVM relay builder`)
-      unsignedTx = await buildRelaySolanaUnsignedTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.())
+      const built = await buildRelaySolanaSwapTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), {
+        owner: fromAddress!,
+        endpoint: ctx.getSolanaRpcEndpoint?.() || DEFAULT_SOLANA_RPC_ENDPOINT,
+        mode: params.solanaNonceMode,
+        rpc: ctx.solanaNonceDeps?.rpc,
+        altFetcher: ctx.solanaNonceDeps?.altFetcher,
+      }, { signerAddress: derivedFromAddress, freshBlockhashEndpoint: ctx.getSolanaRpcEndpoint?.() || DEFAULT_SOLANA_RPC_ENDPOINT })
+      unsignedTx = built.unsignedTx
+      solanaNonce = built.nonce
+      if (built.release && built.nonceHold) {
+        hold.release = built.release
+        Object.assign(hold, built.nonceHold, { owner: fromAddress, endpoint: ctx.getSolanaRpcEndpoint?.() || DEFAULT_SOLANA_RPC_ENDPOINT })
+      }
     } else if (fromChain.chainFamily === 'tron') {
       // Tron has no nonces — buildRelaySwapTx is EVM-only. Route through TronGrid txbuilder.
       swapLog(`${TAG} Relay Tron prebuilt tx — bypassing EVM relay builder`)
@@ -869,7 +934,9 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
         assertEvmSignable(approveTx)
         stage('approve-signing', swapSigningTx(approveTx))
         const signedApprove = await wrapSign(
-          () => protectSign(approveTx, 'approval', () => wallet.ethSignTx(approveTx)),
+          // Each device attempt is judged by the tx it sends: a retry without a
+          // refused description is never recorded as shown with it.
+          () => signWithErc7730Fallback(approveTx, (tx: any) => protectSign(tx, 'approval', () => wallet.ethSignTx(tx)), undefined, TAG, undefined, ctx.getDeviceCapabilities?.()),
           { operation: 'erc20Approve', chain: fromChain.coin, to: approveTx.to, value: approveTx === result.approveTx ? params.amount : '0' },
         )
         swapLog(`${TAG} Device signed approveTx`)
@@ -901,7 +968,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
 
   // ── EVM chains: MUST use router contract depositWithExpiry() ──
   } else if (fromChain.chainFamily === 'evm') {
-    const result = await buildEvmSwapTx(params, fromChain, fromAddress, pioneer, getEvmRpcSource, isErc20Source, wallet, /* previewMode */ false, stage, wrapSign, ctx.protectSign, supportsCertifiedClearSign(ctx.getFirmwareVersion?.()), assertEvmSignable, ctx.getFirmwareVersion?.())
+    const result = await buildEvmSwapTx(params, fromChain, fromAddress, pioneer, getEvmRpcSource, isErc20Source, wallet, /* previewMode */ false, stage, wrapSign, ctx.protectSign, supportsCertifiedClearSign(ctx.getFirmwareVersion?.()), assertEvmSignable, ctx.getFirmwareVersion?.(), ctx.getDeviceCapabilities?.())
     unsignedTx = result.unsignedTx
     approvalTxid = result.approvalTxid
 
@@ -1086,12 +1153,14 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   // device must classify that exact route as opaque. Ask for explicit one-shot
   // consent before the hardware prompt, but do not block other Solana or v0
   // transactions that firmware can natively ClearSign.
-  const needsOpaqueSolanaFallback =
-    fromChain.chainFamily === 'solana' &&
-    !!params.relayTx?.serializedTx &&
+  const relaySolanaTx = fromChain.chainFamily === 'solana' ? params.relayTx?.serializedTx : undefined
+  const firmwareVersion = relaySolanaTx ? ctx.getFirmwareVersion?.() : undefined
+  const needsOpaqueSolanaFallback = Boolean(relaySolanaTx) &&
     // Both self-contained and LUT-backed certified messages bypass the host
     // opaque gate; firmware still authenticates every certificate/signature.
-    !hasCompleteCertifiedSolanaEnvelope(unsignedTx)
+    !hasCompleteCertifiedSolanaEnvelope(unsignedTx) &&
+    (!supportsSolanaV1(firmwareVersion) ||
+      requiresSolanaBlindSigningConsent(undefined, false, firmwareVersion, relaySolanaTx))
   const buildSolanaBlindSignRequirement = async (): Promise<Error> => {
     // The device can't verify this transaction, so check it here instead:
     // simulate against an independent RPC and report what actually leaves the
@@ -1111,7 +1180,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
       const sourceMint = params.fromCaip?.includes('/token:')
         ? params.fromCaip.split('/token:')[1]
         : undefined
-      const r = await checkSolanaOutflow(params.relayTx!.serializedTx!, fromAddress, sourceMint, endpoint)
+      const r = await checkSolanaOutflow(unsignedTx.rawTx, fromAddress, sourceMint, endpoint)
 
       // Name WHY the device can't clear-sign this. Firmware has three
       // independent triggers (unknown program / lookup-table accounts /
@@ -1122,7 +1191,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
       let decoded: string[] | undefined
       try {
         const { buildSolanaDecodedInfo } = await import('./solana-clearsign')
-        const d = await buildSolanaDecodedInfo(params.relayTx!.serializedTx!, createRpcAltFetcher(endpoint))
+        const d = await buildSolanaDecodedInfo(unsignedTx.rawTx, createRpcAltFetcher(endpoint))
         const unknownPrograms = d.instructions
           .filter(i => i.status === 'unknown-program')
           .map(i => i.programName || i.programId)
@@ -1191,6 +1260,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
   }
   if (
     needsOpaqueSolanaFallback &&
+    !confirmsUnverifiedTx(ctx.getDeviceCapabilities?.()) &&
     ctx.isAdvancedModeEnabled?.() !== true &&
     params.allowSolanaBlindSigning !== true
   ) {
@@ -1218,7 +1288,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
 
   // 4. Sign on device (user confirms tx details on hardware wallet)
   console.info(`${TAG} policy passed; signing ${fromChain.chainFamily} via ${fromChain.signMethod} (advancedMode=${ctx.isAdvancedModeEnabled?.() ?? 'unknown'}, metadataKey=${unsignedTx?.txMetadata?.keyId ?? 'none'})`)
-  stage('swap-signing', fromChain.chainFamily === 'evm' ? swapSigningTx(unsignedTx) : undefined)
+  stage(solanaNonce?.active ? 'swap-signing-nonce' : 'swap-signing', fromChain.chainFamily === 'evm' ? swapSigningTx(unsignedTx) : undefined)
   let signedTx: any
   const clearSignMaterial = unsignedTx?.schema?.payload
     ? {
@@ -1244,16 +1314,19 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     swapper: params.swapper,
   } : undefined
   let clearSignSentToDevice = false
+  // What the device signed: without its description after a refusal of it.
+  let signedUnsignedTx: any = unsignedTx
   const signOnDevice = (tx: any) => wrapSign(
     () => {
       clearSignSentToDevice = true
+      signedUnsignedTx = tx
       return protectSign(tx, 'swap', () => txb.signTx(wallet, fromChain, tx))
     },
     { operation: 'swap', chain: fromChain.coin, to: params.inboundAddress, value: params.amount, memo: params.memo },
   )
   try {
     try {
-      signedTx = await signWithErc7730Fallback(unsignedTx, signOnDevice, stopSwapAfterErc7730Refusal(assertEvmSignable), TAG)
+      signedTx = await signWithErc7730Fallback(unsignedTx, signOnDevice, stopSwapAfterErc7730Refusal(assertEvmSignable), TAG, undefined, ctx.getDeviceCapabilities?.())
     } catch (e: any) {
       // The device refused the SCHEMA, not the transaction. Firmware validates
       // schema material BEFORE it draws any confirm screen (fsm_msg_solana.h),
@@ -1274,7 +1347,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
         throw e
       }
     }
-    if (clearSignMaterial) onClearSignEvent?.({
+    if (clearSignMaterial && (signedUnsignedTx?.schema || signedUnsignedTx?.txMetadata)) onClearSignEvent?.({
       outcome: 'signed', chain: fromChain.coin, ...clearSignMaterial,
       keyId: Number.isInteger(clearSignMaterial.keyId) ? clearSignMaterial.keyId : undefined,
       sentToDevice: clearSignSentToDevice, request: clearSignRequest,
@@ -1294,6 +1367,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     if (e instanceof Error && e.stack) console.error(`${TAG}   stack: ${e.stack.split('\n').slice(0, 5).join('\n')}`)
     throw toDeviceError(e)
   }
+  hold.signed = true
   swapLog(`${TAG} Sign complete, serialized=${!!signedTx?.serialized || !!signedTx?.serializedTx}`)
 
   // 5. Broadcast — built-in EVM chains use Pioneer; custom chains use the
@@ -1346,6 +1420,10 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     } catch (e: any) {
       console.error(`${TAG} BROADCAST FAILED: ${e.message}`)
       console.error(`${TAG}   signedTx keys: ${signedTx ? Object.keys(signedTx).join(', ') : 'null'}`)
+      // A Solana transaction is only valid for ~30 s after its blockhash was fetched (as signing starts). Resending the same
+      // signed bytes can never succeed, and the network refused it before anything moved.
+      if (fromChain.chainFamily === 'solana' && /blockhash not found/i.test(e.message || ''))
+        throw new Error(`The Solana transaction expired before it was sent (a transaction is only valid for about ${SOLANA_SIGN_SECONDS} seconds after signing starts). Nothing was sent and no funds moved. Get a new quote and confirm it faster.`)
       throw e
     }
   }
@@ -1360,6 +1438,7 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
     expectedOutput: params.expectedOutput,
     ...(approvalTxid ? { approvalTxid } : {}),
     ...(fromAmountBaseUnits ? { fromAmountBaseUnits } : {}),
+    ...(solanaNonce ? { solanaNonce } : {}),
     fromAddress,
     toAddress,
   }
@@ -1368,13 +1447,15 @@ export async function executeSwap(params: ExecuteSwapParams, ctx: SwapContext): 
 // ── Relay swap tx building (pre-built calldata from bridge protocol) ──
 
 
-/** The Relay Solana prebuilt transaction as the device signs it. Exported for tests. */
-export async function buildRelaySolanaUnsignedTx(
+/** The certified ClearSign proof for this Relay Solana tx, or undefined when
+ *  the route is not certified (consented blind sign, old firmware, no match,
+ *  or an envelope the device would not apply). */
+async function resolveRelayCertifiedProof(
   params: ExecuteSwapParams,
-  addressNList: number[],
+  rawTx: string,
   firmwareVersion: string | undefined,
-): Promise<any> {
-  const rawTx = String(params.relayTx?.serializedTx || '')
+  signerAddress?: string,
+): Promise<{ certifiedProof: Awaited<ReturnType<typeof findCertifiedSolanaProof>>; reviewedNatively: boolean }> {
   // A KeepKey-certified schema lets the device decode this instruction —
   // program, amount, destination — instead of showing a blind-sign prompt.
   // The root certificate authorizes firmware to trust the resolved LUT
@@ -1383,12 +1464,23 @@ export async function buildRelaySolanaUnsignedTx(
   // service outage or a route outside the reviewed catalog just drops
   // through to the opaque-consent path below.
   let certifiedProof: Awaited<ReturnType<typeof findCertifiedSolanaProof>>
+  let reviewedNatively = false
+  const rc15 = supportsSolanaV1(firmwareVersion)
+  if (rc15) {
+    const refusal = solanaFirmwareCannotSign(rawTx, firmwareVersion)
+    if (refusal?.reason) throw new Error(refusal.reason)
+  }
   if (params.allowSolanaBlindSigning === true) {
     // The user consented to signing this one blind, usually because the
     // device refused the certified proof. Sending the proof again would be
     // refused again and ask for consent again, in a loop.
     console.info(`${TAG} Solana blind signing consented; no certified proof attached`)
-  } else if (supportsCertifiedClearSign(firmwareVersion)) {
+  } else if (rc15 &&
+    !requiresSolanaBlindSigningConsent(undefined, false, firmwareVersion, rawTx)) {
+    console.info(`${TAG} Solana transaction is reviewed natively`)
+    reviewedNatively = true
+  } else if (supportsCertifiedClearSign(firmwareVersion) &&
+    (Buffer.from(rawTx, 'base64')[0] !== SOLANA_V1_PREFIX || supportsSolanaV1(firmwareVersion))) {
     const catalogKey = isTokenCaip(params.fromCaip) ? 'relayDepositToken' : 'relayDepositNative'
     try {
       certifiedProof = await findCertifiedSolanaProof(rawTx, catalogKey)
@@ -1398,13 +1490,71 @@ export async function buildRelaySolanaUnsignedTx(
     // The service matches a catalogKey request without the firmware's
     // companion rule. An envelope the device would not apply is a hard
     // failure there, so it is dropped and the consent path below runs.
-    if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof)) {
+    if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof, { firmwareVersion, signerAddress })) {
       console.info(`${TAG} certified Solana ClearSign proof dropped: the device would not apply ${catalogKey} to this transaction; using the existing consent flow`)
       certifiedProof = undefined
     }
   } else {
     console.info(`${TAG} certified Solana ClearSign unsupported by firmware ${firmwareVersion || 'unknown'}; using the existing consent flow`)
   }
+  return { certifiedProof, reviewedNatively }
+}
+
+/** The Relay Solana prebuilt transaction as the device signs it. Exported for tests. */
+export async function buildRelaySolanaUnsignedTx(
+  params: ExecuteSwapParams,
+  addressNList: number[],
+  firmwareVersion: string | undefined,
+  signerAddress?: string,
+  /** Set when signing for real: the blockhash is refreshed from this endpoint so it is newest when the device starts. */
+  freshBlockhashEndpoint?: string,
+): Promise<any> {
+  return (await buildRelaySolanaSwapTx(params, addressNList, firmwareVersion, undefined, { signerAddress, freshBlockhashEndpoint })).unsignedTx
+}
+
+export interface SolanaNonceContext {
+  /** The wallet's Solana address (the single signer). */
+  owner: string
+  endpoint: string
+  mode?: 'auto' | 'off'
+  rpc?: NonceRpc
+  altFetcher?: AltAccountFetcher
+  /** Preview only: report what execution would do without holding the nonce lock. */
+  preview?: boolean
+}
+
+/**
+ * Same as {@link buildRelaySolanaUnsignedTx}, plus the durable-nonce decision.
+ * With `nonceCtx`, an opaque (NOT certified) tx is rewritten to
+ * AdvanceNonce + original instructions BEFORE anything reads the bytes
+ * (simulation, decode, consent, signing), so all of them see the final tx.
+ * `release` frees the one-in-flight nonce lock; call it after broadcast.
+ *
+ * When `signing.freshBlockhashEndpoint` is set, the blockhash is refreshed
+ * FIRST, before the certified lookup (the LUT proof binds the whole message,
+ * blockhash included) and before simulation, decode, consent and signing.
+ * A nonce rewrite then replaces that blockhash with the nonce value, which
+ * is never refreshed afterwards (that would break it). Only opaque txs get
+ * a nonce: not certified routes, not txs the firmware reviews natively.
+ *
+ * Throws SOLANA_NONCE_SETUP_REQUIRED (before anything is signed) when the wallet has no nonce account yet and mode is
+ * not 'off'.
+ */
+export async function buildRelaySolanaSwapTx(
+  params: ExecuteSwapParams,
+  addressNList: number[],
+  firmwareVersion: string | undefined,
+  nonceCtx?: SolanaNonceContext,
+  signing: { signerAddress?: string; freshBlockhashEndpoint?: string } = {},
+): Promise<{ unsignedTx: any; nonce?: SolanaNonceInfo; release?: () => void; nonceHold?: { address: string; nonceValue: string }; setupRequired?: { address: string; rentLamports: string; feeLamports: string } }> {
+  const quotedTx = String(params.relayTx?.serializedTx || '')
+  // Refresh BEFORE the certified lookup, always. The LUT proof signs
+  // sha256(message bytes), recentBlockhash included, and firmware recomputes
+  // it over the bytes it signs: a refresh after the lookup breaks the proof.
+  // A durable-nonce rewrite below replaces this blockhash with the nonce
+  // value, and a provider tx that already uses a nonce is never refreshed.
+  const rawTx = signing.freshBlockhashEndpoint ? await withFreshBlockhash(quotedTx, signing.freshBlockhashEndpoint) : quotedTx
+  const { certifiedProof, reviewedNatively } = await resolveRelayCertifiedProof(params, rawTx, firmwareVersion, signing.signerAddress)
   if (certifiedProof) {
     console.info(`${TAG} certified Solana ClearSign proof attached (${certifiedProof.lutProof?.accounts.length || 0} LUT accounts)`)
   }
@@ -1417,15 +1567,104 @@ export async function buildRelaySolanaUnsignedTx(
     // ClearSign coverage or suppress the explicit blind-sign consent.
     swapLog(`${TAG} obsolete Solana swap metadata withheld: 7.16 requires a LUT account attestation`)
   }
+  // DURABLE NONCE is for opaque swaps only. A certified route never gets
+  // AdvanceNonce (only the fresh blockhash above): firmware 7.17 RC18 schema_applies rejects
+  // an AdvanceNonce companion instruction, so a rewritten certified tx would
+  // lose clear-signing. Firmware follow-up (RC19+): accept AdvanceNonce with
+  // authority == signer as an inert companion; see
+  // docs/handoffs/solana-durable-nonce-20261209/README.md.
+  // A tx the firmware reviews natively is not opaque either: it keeps its
+  // bytes, so the device review and the host checks see the same tx.
+  let finalRawTx = rawTx
+  let nonce: SolanaNonceInfo | undefined
+  let release: (() => void) | undefined
+  let nonceHold: { address: string; nonceValue: string } | undefined
+  let setupRequired: { address: string; rentLamports: string; feeLamports: string } | undefined
+  if (nonceCtx && !certifiedProof && !reviewedNatively) {
+    const plan = await planNonceRewrite(rawTx, nonceCtx.owner, nonceCtx.endpoint, nonceCtx.mode, nonceCtx.rpc, nonceCtx.altFetcher)
+    if (plan.kind === 'rewritten') {
+      finalRawTx = plan.rawTx
+      nonce = { active: true }
+      if (nonceCtx.preview) plan.release()
+      else { release = plan.release; nonceHold = { address: plan.address, nonceValue: plan.nonceValue } }
+      console.info(`${TAG} durable nonce ${plan.address} applied to opaque Solana swap`)
+    } else if (plan.kind === 'setup-required') {
+      setupRequired = { address: plan.address, rentLamports: plan.rentLamports.toString(), feeLamports: plan.feeLamports.toString() }
+      nonce = { active: false, setupRequired: true, reason: 'One-time durable nonce setup is needed first' }
+      if (!nonceCtx.preview) {
+        throw new Error(`${SOLANA_NONCE_SETUP_REQUIRED} ${JSON.stringify(setupRequired)}`)
+      }
+    } else {
+      nonce = { active: false, reason: plan.reason }
+      console.info(`${TAG} ${plan.reason}`)
+    }
+  }
   return {
-    addressNList,
-    rawTx,
-    allowBlindSigning: params.allowSolanaBlindSigning === true,
-    ...(certifiedProof
-      ? { ...(certifiedProof.lutProof ? { lutProof: certifiedProof.lutProof } : {}), schema: certifiedProof.schema, certificate: certifiedProof.certificate }
-      : {}),
+    unsignedTx: {
+      addressNList,
+      rawTx: finalRawTx,
+      allowBlindSigning: params.allowSolanaBlindSigning === true,
+      ...(certifiedProof
+        ? { ...(certifiedProof.lutProof ? { lutProof: certifiedProof.lutProof } : {}), schema: certifiedProof.schema, certificate: certifiedProof.certificate }
+        : {}),
+    },
+    ...(nonce ? { nonce } : {}),
+    ...(release ? { release, nonceHold } : {}),
+    ...(setupRequired ? { setupRequired } : {}),
   }
 }
+
+// ── One-time durable-nonce account setup ──
+
+/**
+ * Create the wallet's nonce account (CreateAccountWithSeed + Initialize).
+ * Firmware does not parse CreateAccountWithSeed, so this is a blind sign: the
+ * caller (UI) must have shown the rent and got explicit consent. Idempotent:
+ * an existing valid account returns without signing anything.
+ */
+export async function setupSolanaNonce(ctx: SwapContext, consentedRentLamports: string, rpc: NonceRpc | undefined = ctx.solanaNonceDeps?.rpc): Promise<SolanaNonceSetupResult> {
+  if (!/^[0-9]{1,15}$/.test(String(consentedRentLamports))) throw new Error('Nonce setup needs the deposit the user agreed to')
+  const chain = ctx.getAllChains().find(c => c.chainFamily === 'solana')
+  if (!chain) throw new Error('Solana is not available on this wallet')
+  const derived = await ctx.wallet.solanaGetAddress({ addressNList: chain.defaultPath, showDisplay: false })
+  const owner: string | undefined = typeof derived === 'string' ? derived : derived?.address
+  if (!owner) throw new Error('Could not derive the Solana address')
+  const endpoint = ctx.getSolanaRpcEndpoint?.() || DEFAULT_SOLANA_RPC_ENDPOINT
+
+  const before = await getNonceStatus(owner, endpoint, rpc)
+  if (before.status === 'ready') return { address: before.address }
+  if (before.status === 'invalid') throw new Error(`Cannot set up the nonce account: ${before.reason}`)
+  if (before.status === 'unavailable') throw new Error(`Cannot set up the nonce account: ${before.reason}`)
+
+  const setup = await buildNonceSetupTx(owner, endpoint, rpc, BigInt(consentedRentLamports))
+  if (setup.sufficient === undefined) throw new Error(setup.unavailable)
+  if (!setup.sufficient) {
+    throw new Error(`Not enough SOL for the one-time setup: needs ${setup.needed} lamports, wallet has ${setup.have}`)
+  }
+  const signed = await ctx.wrapSign(
+    () => txb.signTx(ctx.wallet, chain, { addressNList: chain.defaultPath, rawTx: setup.txBase64, allowBlindSigning: true }),
+    { operation: 'solana-nonce-setup', chain: chain.coin },
+  )
+  const pioneer = await getPioneer()
+  const { txid } = await txb.broadcastTx(pioneer, chain, signed)
+
+  // Never report ready on a guess: the account must read back valid.
+  const after = await waitForNonceReady(owner, endpoint, rpc)
+  if (after.status !== 'ready') {
+    throw new Error(`Nonce setup was sent (${txid}) but the account is not ready yet. Check again in a moment.`)
+  }
+  return { address: after.address, txid, rentLamports: setup.rentLamports.toString() }
+}
+
+async function waitForNonceReady(owner: string, endpoint: string, rpc?: NonceRpc) {
+  let last = await getNonceStatus(owner, endpoint, rpc)
+  for (let i = 0; i < 20 && last.status !== 'ready'; i++) {
+    await new Promise(r => setTimeout(r, rpc ? 0 : 1500))
+    last = await getNonceStatus(owner, endpoint, rpc)
+  }
+  return last
+}
+
 
 /** Build the unsigned swap tx(s) without signing or broadcasting. Used by
  *  the UI to surface the exact hdwallet payload on the Confirm Quote screen
@@ -1436,12 +1675,15 @@ export async function buildRelaySolanaUnsignedTx(
 export async function previewSwapBuild(
   params: ExecuteSwapParams,
   ctx: SwapContext,
-): Promise<{ resetApproveTx?: any; approveTx?: any; unsignedTx: any; runtimeProvider?: RuntimeProviderNamed; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
+): Promise<{ resetApproveTx?: any; approveTx?: any; unsignedTx: any; solanaNonce?: SolanaNonceInfo; runtimeProvider?: RuntimeProviderNamed; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
   const { wallet, getAllChains, getEvmRpcSource, getBtcXpub, getAllBtcXpubs } = ctx
 
   const allChains = getAllChains()
   const fromChain = allChains.find(c => c.id === params.fromChainId)
   if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
+    validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
+  }
   const toChain = allChains.find(c => c.id === params.toChainId)
   if (!toChain) throw new Error(`Unknown destination chain: ${params.toChainId}`)
 
@@ -1475,7 +1717,20 @@ export async function previewSwapBuild(
 
   if (hasPrebuiltTx) {
     if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
-      return { unsignedTx: { addressNList: fromChain.defaultPath, rawTx: params.relayTx.serializedTx } }
+      // Show the bytes the device would be sent: the nonce rewrite (opaque
+      // routes only) happens here too, without holding the nonce lock.
+      const built = await buildRelaySolanaSwapTx(params, fromChain.defaultPath, ctx.getFirmwareVersion?.(), {
+        owner: fromAddress,
+        endpoint: ctx.getSolanaRpcEndpoint?.() || DEFAULT_SOLANA_RPC_ENDPOINT,
+        mode: params.solanaNonceMode,
+        preview: true,
+        rpc: ctx.solanaNonceDeps?.rpc,
+        altFetcher: ctx.solanaNonceDeps?.altFetcher,
+      })
+      return {
+        unsignedTx: { addressNList: fromChain.defaultPath, rawTx: built.unsignedTx.rawTx },
+        ...(built.nonce ? { solanaNonce: built.nonce } : {}),
+      }
     }
     if (fromChain.chainFamily === 'tron') {
       // Tron has no nonces — buildRelaySwapTx is EVM-only. Route through TronGrid txbuilder.
@@ -2075,6 +2330,7 @@ async function buildEvmSwapTx(
   certifiedMetadataSupported = false,
   assertSignable: (tx: any) => void = () => {},
   firmwareVersion?: string,
+  capabilities?: readonly number[],
 ): Promise<{ unsignedTx: any; approvalTxid?: string; resetApproveTx?: any; approveTx?: any; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
   // Some protocols (e.g. Mayachain) only return `inboundAddress` and use it as the
   // router for EVM deposits. Accept either; throw only if both are missing.
@@ -2335,10 +2591,12 @@ async function buildEvmSwapTx(
       stage('approve-signing', swapSigningTx(approveTx))
       const signedApprove = await wrapSign(
         () => {
-          const signApproval = () => wallet.ethSignTx(approveTx)
-          return protect
-            ? protect({ chainFamily: 'evm', chainId: fromChain.chainId, from: fromAddress, tx: approveTx, kind: 'approval' }, signApproval)
-            : signApproval()
+          // Each device attempt is judged by the tx it sends: a retry without a
+          // refused description is never recorded as shown with it.
+          const signApproval = (tx: any) => protect
+            ? protect({ chainFamily: 'evm', chainId: fromChain.chainId, from: fromAddress, tx, kind: 'approval' }, () => wallet.ethSignTx(tx))
+            : wallet.ethSignTx(tx)
+          return signWithErc7730Fallback(approveTx, signApproval, undefined, TAG, undefined, capabilities)
         },
         { operation: 'erc20Approve', chain: fromChain.coin, to: tokenContract, value: approveTx === pendingApproveTx ? params.amount : '0' },
       )

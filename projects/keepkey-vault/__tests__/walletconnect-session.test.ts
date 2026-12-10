@@ -112,7 +112,7 @@ async function fixture() {
   const ethSignMessage = productionCallback('ethSignMessage', { engine, isBitcoinOnlyVariant: () => false })
   const requestSigningApproval = productionCallback('requestSigningApproval', {
     deviceOperationContext, attachSigningPolicySnapshot() {}, attachSafeKnownAddresses() {},
-    attachSafeCallPreviews: async () => { enriching.resolve(); if (state.enrichment) await state.enrichment }, attachSafeMessagePreimage: async () => {},
+    attachSafeCallPreviews: async () => { enriching.resolve(); if (state.enrichment) await state.enrichment }, attachSafeMessagePreimage: async () => {}, attachSafeProxyWarnings: async () => {},
     rpc: { send: { 'signing-request': (info: any) => { cards.push(info); shown.resolve() } } },
     acquireWindowFocus: () => { state.focus++ }, releaseWindowFocus: () => { state.focus-- },
     requestSigningApprovalDecision: () => decision.promise,

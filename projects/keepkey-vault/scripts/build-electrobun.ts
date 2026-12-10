@@ -8,7 +8,9 @@ export function buildElectrobun(channel: string, env = process.env) {
   if (!['dev', 'canary', 'stable'].includes(channel)) {
     throw new Error(`Unknown Electrobun build channel: ${channel}`)
   }
-  const emulator = Bun.spawnSync(['node', join(project, '../../scripts/verify-certified-emulator.mjs')], {
+  // Local dev only, opt-in: a moved fork-alpha head must not stop a dev build (firmware never blocks Vault).
+  const skipEmulatorGate = channel === 'dev' && env.KEEPKEY_DEV_SKIP_EMULATOR_GATE === '1'
+  const emulator = skipEmulatorGate ? { exitCode: 0 } : Bun.spawnSync(['node', join(project, '../../scripts/verify-certified-emulator.mjs')], {
     cwd: project, env, stdout: 'inherit', stderr: 'inherit',
   })
   if (emulator.exitCode !== 0) throw new Error('Refresh the certified fork alpha emulator before packaging Vault: make refresh-alpha-emulator')

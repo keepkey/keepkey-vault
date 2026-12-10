@@ -7,7 +7,7 @@ function deferred<T = void>() {
   const promise = new Promise<T>(yes => { resolve = yes })
   return { promise, resolve }
 }
-function fixture<T extends Record<string, any>>(handlers: T, wait?: Promise<void>) {
+function fixture<T extends Record<string, any>>(handlers: T, wait?: Promise<void>, lockedRead?: (method: string, params: unknown) => Promise<unknown | null>) {
   const scope = { wallet: {}, epoch: 1, seed: 'standard' as string | null }
   const state = { locked: false, busy: false, acquisitionError: null as Error | null }
   const runs: DeviceOperationOptions[] = []
@@ -20,6 +20,7 @@ function fixture<T extends Record<string, any>>(handlers: T, wait?: Promise<void
       if (wait) await wait
       return await action()
     },
+    lockedRead,
   })
   return { scope, state, runs, rpc }
 }
@@ -249,6 +250,21 @@ describe('passive read contention', () => {
     await expect(f.rpc.getBalances({ forceRefresh: true, userInitiated: true })).rejects.toThrow('Unlock KeepKey to load this account')
     // Polls keep the warm cache either way.
     expect(await f.rpc.getBalances({ forceRefresh: true })).toEqual([{ chainId: 'bitcoin', balance: '1', syncState: 'stale' }])
+  })
+
+  test('a pressed refresh on a locked KeepKey runs from the saved inventory: no unlock, no device run', async () => {
+    const saved = [{ chainId: 'bitcoin', balance: '2', syncState: 'confirmed' }]
+    let answer: unknown = saved
+    const f = fixture({ getBalances: async (_params?: unknown) => { throw new Error('device handler must not run') } }, undefined, async () => answer)
+    f.state.locked = true
+    expect(await f.rpc.getBalances({ forceRefresh: true, userInitiated: true })).toEqual(saved)
+    expect(f.runs).toEqual([])
+    // Nothing saved (passphrase wallet, never unlocked): the PIN dialog opens as before.
+    answer = null
+    await expect(f.rpc.getBalances({ forceRefresh: true, userInitiated: true })).rejects.toThrow('Unlock KeepKey to load this account')
+    // A poll never reads the inventory.
+    answer = saved
+    await expect(f.rpc.getBalances({ forceRefresh: true })).rejects.toThrow('Unlock KeepKey to load this account')
   })
 
   test('a forced refresh blocked by an ordinary poll returns the shared warm cache explicitly as stale', async () => {

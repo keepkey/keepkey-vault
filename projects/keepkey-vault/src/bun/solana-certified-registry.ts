@@ -11,10 +11,10 @@
  */
 import bs58 from 'bs58'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from './solana-certified-schema'
-import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch } from './solana-certified-match'
-import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign } from './solana-certified-policy'
-import { applySolanaSigningGates, requiresSolanaBlindSigningConsent } from './solana-consent'
-import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice, type ParsedSolanaMessage } from './solana-tx'
+import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch, type CertifiedSolanaReviewContext } from './solana-certified-match'
+import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
+import { applySolanaSigningGates, requiresSolanaBlindSigningConsent, solanaFirmwareCannotSign } from './solana-consent'
+import { parseSolanaMessage, parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice, type ParsedSolanaMessage } from './solana-tx'
 import type { SigningRequestInfo, SolanaTxDecodedInfo } from '../shared/types'
 
 /**
@@ -103,7 +103,7 @@ function requireAccount(value: unknown): string {
  * against a reviewed catalog entry. Returns undefined (never throws for a
  * routine miss) when the service is unreachable, unconfigured, or the
  * instruction doesn't match any catalog entry — callers fall back to the
- * existing runtime-schema/consent path. Self-contained legacy/v0 messages
+ * existing runtime-schema/consent path. Self-contained messages
  * intentionally return a certified schema + certificate without `lutProof`;
  * manufacturing an empty lookup proof would conflate two different security
  * claims and is rejected by firmware.
@@ -200,17 +200,30 @@ export async function findCertifiedSolanaProof(
  * refuses the whole request ("Certified Solana schema does not match
  * transaction") with no fallback, while the opaque path could still sign.
  */
-export function certifiedSolanaProofApplies(rawTxBase64: string, catalogKey: string, proof: CertifiedSolanaProof): boolean {
+export function certifiedSolanaProofApplies(
+  rawTxBase64: string, catalogKey: string, proof: CertifiedSolanaProof, context: CertifiedSolanaReviewContext = {},
+): boolean {
   const spec = CERTIFIED_SOLANA_CATALOG[catalogKey]
   if (!spec || proof.schema.payload.toLowerCase() !== serializeSolanaSchema(spec).toString('hex')) return false
   let message: ParsedSolanaMessage
   try {
     const fullTx = Uint8Array.from(Buffer.from(rawTxBase64, 'base64'))
-    message = parseSolanaMessage(solanaMessageSlice(fullTx, parseSolanaTx(fullTx)))
+    const messageBytes = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
+    if (solanaDeviceMessageSizeError(messageBytes.length)) return false
+    message = parseSolanaMessage(messageBytes, supportsSolanaV1(context.firmwareVersion))
   } catch {
     return false
   }
-  return certifiedSolanaSchemaApplies(message, spec, proof.lutProof?.accounts.length ?? 0) !== undefined
+  if (message.version === 'v1' && proof.lutProof !== undefined) return false
+  const lutCount = proof.lutProof?.accounts.length ?? 0
+  if (!supportsSolanaV1(context.firmwareVersion)) {
+    return certifiedSolanaSchemaApplies(message, spec, lutCount) !== undefined
+  }
+  const lutKeys = proof.lutProof?.accounts.map(account => Uint8Array.from(Buffer.from(account, 'base64')))
+  if (lutKeys?.some(key => key.length !== 32)) return false
+  return certifiedSolanaSchemaApplies(message, spec, lutCount, {
+    ...context, lutKeys: lutKeys?.map(key => bs58.encode(key)),
+  }) !== undefined
 }
 
 /**
@@ -220,9 +233,8 @@ export function certifiedSolanaProofApplies(rawTxBase64: string, catalogKey: str
  * schemas, and only when the caller supplied none of its own (caller material
  * is forwarded to the device unchanged instead).
  *
- * Privacy: the match runs locally first, under the firmware's certified rule
- * (solana-certified-match.ts). A transaction that matches no entry never
- * leaves this machine; one that does is sent with that entry's catalogKey.
+ * Privacy: check locally for a catalog match before requesting a proof.
+ * On RC15 the request can supply the ATA companion's lookup program keys.
  *
  * The envelope is accepted only when the device will apply it: its schema is
  * the reviewed payload the local rule was checked against, and the rule still
@@ -237,6 +249,7 @@ export function certifiedSolanaProofApplies(rawTxBase64: string, catalogKey: str
 export async function prepareExternalSolanaProof(
   body: { raw_tx?: unknown; schema?: unknown; lutProof?: unknown; certificate?: unknown },
   firmwareVersion: string | undefined,
+  signerAddress?: string,
 ): Promise<CertifiedSolanaProof | undefined> {
   if (
     !supportsCertifiedClearSign(firmwareVersion) || typeof body.raw_tx !== 'string' ||
@@ -247,11 +260,15 @@ export async function prepareExternalSolanaProof(
   let message: ParsedSolanaMessage
   try {
     const fullTx = Uint8Array.from(Buffer.from(body.raw_tx, 'base64'))
-    message = parseSolanaMessage(solanaMessageSlice(fullTx, parseSolanaTx(fullTx)))
+    const messageBytes = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
+    if (solanaDeviceMessageSizeError(messageBytes.length)) return undefined
+    message = parseSolanaMessage(messageBytes, supportsSolanaV1(firmwareVersion))
   } catch {
     return undefined
   }
-  const match = findLocalCertifiedSolanaMatch(message)
+  if (message.version === 'v1' && !supportsSolanaV1(firmwareVersion)) return undefined
+  const context = { firmwareVersion, signerAddress }
+  const match = findLocalCertifiedSolanaMatch(message, context)
   if (!match) {
     console.log(`[REST] certified Solana: no local catalog match (${message.instructions.length} instructions) — opaque path`)
     return undefined
@@ -264,7 +281,7 @@ export async function prepareExternalSolanaProof(
     console.warn(`[REST] certified Solana ClearSign lookup unavailable: ${error?.message || error}`)
     return undefined
   }
-  if (!proof || !hasCompleteCertifiedSolanaEnvelope(proof) || !certifiedSolanaProofApplies(body.raw_tx, match.catalogKey, proof)) {
+  if (!proof || !hasCompleteCertifiedSolanaEnvelope(proof) || !certifiedSolanaProofApplies(body.raw_tx, match.catalogKey, proof, context)) {
     console.log(`[REST] certified Solana: ${match.catalogKey} matched locally but ${!proof ? 'the service returned no proof' : 'the envelope is incomplete or would not apply'} — opaque path`)
     return undefined
   }
@@ -283,12 +300,15 @@ export async function routeExternalSolanaTransaction(
   decoded: SolanaTxDecodedInfo | undefined,
   body: { raw_tx?: unknown; schema?: unknown; lutProof?: unknown; certificate?: unknown },
   firmwareVersion: string | undefined,
+  signerAddress?: string,
 ): Promise<{ requiresBlindSigningConsent: boolean; certifiedProof?: CertifiedSolanaProof }> {
   const callerMetadata = body.lutProof !== undefined || body.schema !== undefined
-  if (!requiresSolanaBlindSigningConsent(decoded, callerMetadata)) {
+  const rawTx = typeof body.raw_tx === 'string' ? body.raw_tx : undefined
+  if ((supportsSolanaV1(firmwareVersion) && solanaFirmwareCannotSign(rawTx, firmwareVersion)) ||
+    !requiresSolanaBlindSigningConsent(decoded, callerMetadata, firmwareVersion, rawTx)) {
     return { requiresBlindSigningConsent: false }
   }
-  const certifiedProof = await prepareExternalSolanaProof(body, firmwareVersion)
+  const certifiedProof = await prepareExternalSolanaProof(body, firmwareVersion, signerAddress)
   return certifiedProof
     ? { requiresBlindSigningConsent: false, certifiedProof }
     : { requiresBlindSigningConsent: true }
@@ -307,7 +327,7 @@ export async function applyRestSolanaSigningGates(
   body: { raw_tx?: unknown; schema?: any; lutProof?: any; certificate?: any },
   firmwareVersion: string | undefined,
 ): Promise<CertifiedSolanaProof | undefined> {
-  const route = await routeExternalSolanaTransaction(info.solanaDecoded, body, firmwareVersion)
+  const route = await routeExternalSolanaTransaction(info.solanaDecoded, body, firmwareVersion, info.from)
   applySolanaSigningGates(
     info,
     typeof body.raw_tx === 'string' ? body.raw_tx : undefined,

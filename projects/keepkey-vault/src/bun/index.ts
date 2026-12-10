@@ -1,4 +1,7 @@
+import { dashboardsSnapshot } from './dashboard-snapshot'
+import { parseDashboardTile, parseDashboardName, parseDashboardImport, exportDashboard } from '../shared/dashboard-tiles'
 import type { SyncProgress } from '../shared/sync-progress'
+import { confirmsUnverifiedTx, markUnverifiedTx } from '../shared/unverified-tx'
 import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
 import { probeNetworkReachability } from './network-probe'
 import { createSyncProgressTracker } from './sync-progress'
@@ -289,6 +292,7 @@ import { HIVE_KEY_DISPLAY_FIRMWARE_ERROR } from "../shared/hive-onboarding"
 import { createActiveWalletWatch, refreshWatchedChain, type OwnedWatch } from "./active-wallet-watch"
 import { createDurableWalletMonitor, type DurableMonitorSession } from "./durable-wallet-monitor"
 import { createWalletMonitorRegistry } from "./wallet-monitor-registry"
+import { isActivePioneerServer, normalizePioneerServer } from "../shared/pioneer-server"
 import { createPioneerServerSwitch } from "./pioneer-server-switch"
 import { startEventStream, stopEventStream, type AddressEntry, type StreamEvent } from "./event-stream"
 import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-capabilities"
@@ -365,7 +369,7 @@ import { withoutErc7730TypedDescription } from "./evm-presign-report"
 import { attachSafeMessagePreimage } from "./safe-message-preimage"
 import { initNftTables, readNfts, saveScan, addManualNft, removeManualNft, readImage, saveImage, gatewayScan, gatewayImage, parseNftId, nftKey, type NftCard } from "./nfts"
 import { NFT_ERRORS } from "../shared/nfts"
-import { initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
+import { listDashboards, createDashboard, renameDashboard, deleteDashboard, savedDeviceLabel, listDashboardTiles, saveDashboardTile, deleteDashboardTile, initDb, getDb, factoryResetDb, getCustomTokens, saveLocalTokenBalance, loadLocalTokenBalances, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
 import { lookupEvmTx, recordSignedEvmTx, txDetails, walletBook } from "./signed-tx-review"
 import { getCentralAssetAuditHistory, getCentralClearSignStatus, getCentralContractAudit, submitCentralAssetReview, submitCentralContractReview } from './clearsign-central-client'
 import { buildCentralAssetReview, buildCentralContractReview } from './clearsign-central-review'
@@ -383,7 +387,8 @@ import { prioritizeExtraContracts, type PortfolioExtraContract } from "./portfol
 import { buildSolanaSchema, inspectSolanaSchema } from "./clearsign-studio"
 import { resolvePromotedEvmArtifact, resolvePromotedSolanaArtifact } from "./clearsign-artifact-resolver"
 import { resolveEvmSchema } from "./evm-schema-registry"
-import { resolveErc7730ForCall, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
+import { resolveErc7730ForCall, SAFE_REFUSED_MESSAGE, safeRefusalStops, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
+import { attachSafeProxyWarnings } from "./safe-proxy-check"
 import { signTypedDataWithFeatures } from "./typed-data-sign"
 import { requestClearSignReview } from "./clearsign-review"
 import { trustRuntimeSigner, type RuntimeEvmSigner } from "./evm-runtime-metadata"
@@ -391,7 +396,7 @@ import { addClearSignProvider, listClearSignProviders, removeClearSignProvider, 
 import { supportsCertifiedClearSign } from "./solana-certified-policy"
 import { configureProductionRootTrust } from "../shared/certified-evm-envelope"
 import { emulatorClearSignTestRoot } from "./emulator-library"
-import { emulatorReadsClearSignTestRoot, getLoadedEmulatorLibPath, getLoadedEmulatorLibrarySha256, getEmulatorInstance } from "./emulator"
+import { emulatorDeclaredClearSignRoot, emulatorReadsClearSignTestRoot, getLoadedEmulatorLibPath, getLoadedEmulatorLibrarySha256, getEmulatorInstance } from "./emulator"
 import { DEFAULT_CLEARSIGN_SERVICE_URL } from "./solana-certified-registry"
 import { createRpcAltFetcher } from "./solana-alt"
 import { createProviderKeySession } from "./clearsign-provider-session"
@@ -1086,15 +1091,19 @@ const perf = (label: string) => console.log(`[PERF] +${Date.now() - BOOT_START}m
 // ── Engine Controller (constructors are lightweight — no I/O) ────────
 const engine = new EngineController()
 setClearSignAuditGate(() => engine.isEmulator && !offlineMode && !engine.isPassphraseWallet)
-// The emulator library trusts only the alpha root: no certified descriptions,
-// unless it was started with a ClearSign TEST root (QA against the stock 7.16
-// emulator, with CLEARSIGN_SERVICE_URL serving test-root definitions). A real
-// device always trusts the production root.
+// An emulator trusts the root its library declares. The bundled certified
+// library's manifest names the root its receipt qualified (production since
+// 7.16); a library started with a ClearSign TEST root it reads (QA against the
+// stock 7.16 emulator, with CLEARSIGN_SERVICE_URL serving test-root
+// definitions) trusts that root instead. Any other library (a development or
+// imported build, or one declaring the alpha/test root) gets no certified
+// descriptions. A real device always trusts the production root.
 const emulatorTestRoot = emulatorClearSignTestRoot(process.env, DEFAULT_CLEARSIGN_SERVICE_URL)
 if (emulatorTestRoot) console.warn(`[clearsign] KK_CLEARSIGN_TEST_ROOT=${emulatorTestRoot}: an emulator library that reads it gets certified descriptions (TEST root)`)
+const emulatorOnTestRoot = () => !!emulatorTestRoot && emulatorReadsClearSignTestRoot()
 configureProductionRootTrust(
-	() => !engine.isEmulator || (!!emulatorTestRoot && emulatorReadsClearSignTestRoot()),
-	() => engine.isEmulator ? emulatorTestRoot : undefined,
+	() => !engine.isEmulator || emulatorOnTestRoot() || emulatorDeclaredClearSignRoot() === 'production',
+	() => engine.isEmulator && emulatorOnTestRoot() ? emulatorTestRoot : undefined,
 )
 // A hidden wallet's Zcash view key is never written to disk.
 setFvkDiskAllowed(() => !engine.isPassphraseWallet)
@@ -1327,6 +1336,7 @@ function attachSigningPolicySnapshot(info: SigningRequestInfo): SigningRequestIn
 	if (!info.firmwareVersion) {
 		info.firmwareVersion = engine.getDeviceState().firmwareVersion
 	}
+	markUnverifiedTx(info, engine.getDeviceState().capabilities)
 	return info
 }
 
@@ -1874,7 +1884,7 @@ function getOrCreateWcManager(): WalletConnectManager {
 		authenticateClearSignObservation: (id, source, authenticatedComponentCount, codeIdentityBound, promotionBundleHash) => {
 			authenticateClearSignObservation(id, source, authenticatedComponentCount, codeIdentityBound, promotionBundleHash)
 		},
-		refuseClearSignObservationDefinition: (id) => refuseClearSignObservationDefinition(id),
+		refuseClearSignObservationDefinition: (id, protectionLevel) => refuseClearSignObservationDefinition(id, protectionLevel),
 		solanaSignTransactionRaw: async ({ addressNList, signerAddress, transactionBase64 }) => {
 			if (isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)) throw new Error('WalletConnect is not available on bitcoin-only firmware')
 			if (!engine.wallet) throw new Error('Device disconnected')
@@ -1914,6 +1924,7 @@ function getOrCreateWcManager(): WalletConnectManager {
 			attachSigningPolicySnapshot(info)
 			attachSafeKnownAddresses(info)
 			await attachSafeCallPreviews(info)
+			await attachSafeProxyWarnings(info)
 			await attachSafeMessagePreimage(info)
 			// Typed data gets a report level once the firmware version is known.
 			// The order's contract facts were read in walletconnect.ts signTypedData.
@@ -1924,13 +1935,17 @@ function getOrCreateWcManager(): WalletConnectManager {
 			try { rpc.send['signing-request'](info) } catch { /* webview not ready */ }
 			acquireWindowFocus()
 			try {
-				return (await requestSigningApprovalDecision(info.id)).approved
+				const decision = await requestSigningApprovalDecision(info.id)
+				return decision.approved && (!info.requiresBlindSigningConsent || !!info.unverifiedOnDevice || decision.allowBlindSigning === true)
 			} finally {
 				releaseWindowFocus()
 			}
 		},
 		dismissSigning: (id) => {
 			try { rpc.send['signing-dismissed']({ id }) } catch {}
+		},
+		updateSigning: (info) => {
+			try { rpc.send['signing-updated'](info) } catch {}
 		},
 		log: (msg) => console.log(msg),
 		onSessionsChanged: (sessions) => {
@@ -2313,6 +2328,7 @@ async function resolveDeviceSwapAsset(key: string) {
 	return resolveSwapAsset(key, { assets: await deviceSwapAssets(), chains: getAllChains(),
 		firmwareVersion: engine.getDeviceState().firmwareVersion,
 		tokenDecimals: async (networkId, contractAddress) => {
+			if (networkId.startsWith('solana:')) return (await (await import('./solana-token')).resolveSolanaMint(contractAddress, getSetting('solana_rpc_endpoint') || undefined))?.decimals
 			const pioneer = await getPioneer()
 			const response = await pioneer.GetTokenDecimals({ networkId, contractAddress })
 			const raw = response?.data?.decimals ?? response?.data
@@ -2349,6 +2365,7 @@ const restCallbacks: RestApiCallbacks = {
 		attachSigningPolicySnapshot(info)
 		attachSafeKnownAddresses(info)
 		await attachSafeCallPreviews(info)
+		await attachSafeProxyWarnings(info)
 		await attachSafeMessagePreimage(info)
 		// Emulator test tape only; a real device is never recorded or marked.
 		const taping = engine.isEmulator && process.env.KEEPKEY_TEST_EMULATOR_CONTROL === '1' && reviewTapeRecording()
@@ -2384,6 +2401,9 @@ const restCallbacks: RestApiCallbacks = {
 		signingReviewSessions.end(id)
 		try { rpc.send['signing-dismissed']({ id }) } catch { /* webview not ready */ }
 	},
+	onSigningUpdated: (info: SigningRequestInfo) => {
+		try { rpc.send['signing-updated'](info) } catch { /* webview not ready */ }
+	},
 	// AdvancedMode off over REST ends the Studio provider-key session too.
 	onPolicyApplied: (policy) => { providerKeySession.onPolicy(policy) },
 	// The window comes to the front so a pairing prompt is never missed (owner
@@ -2413,8 +2433,8 @@ const restCallbacks: RestApiCallbacks = {
 	sendSwapCmd: (cmd) => {
 		try { rpc.send['swap-cmd'](cmd) } catch { /* webview not ready */ }
 	},
-	// Headless swap (BEX swap epic): same engine as the in-app dialog, no GUI in
-	// the loop. The device still gates every signature. NOOP substage push.
+	// Headless clients supply their own quote UI. REST requires local payout
+	// review before execution, and the device approves each signature.
 	getSwapQuoteHeadless: (params) => headlessSwapQuote(params),
 	executeSwapHeadless: (params) => headlessExecuteSwap(params, () => { /* headless: no WebView substage */ }),
 	refreshSwapStatus: async (txid, scope, rescan) => {
@@ -2474,9 +2494,6 @@ const restCallbacks: RestApiCallbacks = {
 	},
 	getPioneer: () => getPioneer(),
 	getPioneerApiBase: () => getPioneerApiBase(),
-	setPioneerApiBase: async (url: string) => {
-		await setConfiguredPioneerServer(url)
-	},
 }
 
 /** Start or stop the REST API server based on the persisted setting */
@@ -4934,6 +4951,32 @@ function nftView(chainId?: string): { items: NftCard[]; scannedAt: number | null
 	return { items: stored.items.map(card => ({ ...card, name: names.get(nftKey(card.networkId, card.id)) ?? card.name })), scannedAt: stored.scannedAt, owner: ctx.owner }
 }
 
+/** A KeepKey or vault tile is named after the saved device label or vault name. */
+function dashboardNameOf(tile: { config: { kind: string; deviceId?: string; vaultId?: string } }): string | undefined {
+	if (tile.config.kind === 'keepkey' && !engine.isPassphraseWallet) return savedDeviceLabel(tile.config.deviceId!)
+	if (tile.config.kind === 'vault') return vaultAddressEntries().find(e => e.vault?.id === tile.config.vaultId)?.vault?.name
+	return undefined
+}
+
+/** refreshWatchOnlyBalances, kept so a refresh pressed on a locked KeepKey can run from the saved inventory. */
+let savedBalanceRefresh: ((params: { deviceId?: string; refreshReason?: ProviderRefreshReason }) => Promise<ChainBalance[] | null>) | undefined
+
+/** A pressed refresh on a locked KeepKey: the saved accounts (cached_pubkeys, balances) go to the gateway, no device, no PIN.
+ *  null (-> the PIN dialog as before) for passphrase/hidden wallets (nothing is saved on purpose), a seed never verified on this
+ *  device, or no saved accounts. The read is stamped by the next unlock, which re-verifies the seed and finds new accounts. */
+async function lockedSavedRefresh(method: string, params: any): Promise<ChainBalance[] | ChainBalance | null> {
+	const deviceId = engine.getDeviceState().deviceId
+	if (!deviceId || engine.isPassphraseWallet || !getSetting(`seed_eth_${deviceId}`) || !savedBalanceRefresh) return null
+	if (getCachedPubkeys(deviceId).length === 0 && !getCachedBalances(deviceId)?.balances.length) return null
+	// ponytail: a single-chain press refreshes every saved chain and returns that row; per-chain filter if it proves slow.
+	const rows = offlineMode
+		? (getCachedBalances(deviceId)?.balances ?? []).map(b => ({ ...b, syncState: 'stale' as const }))
+		: await savedBalanceRefresh({ deviceId, refreshReason: 'manual' })
+	if (!rows?.length) return null
+	if (method === 'getBalance') return rows.find(r => r.chainId === params?.chainId) ?? null
+	return rows
+}
+
 const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 	maxRequestTime: 1_800_000, // 30 minutes — generous for device-interactive ops, but not infinite
 	handlers: {
@@ -6158,11 +6201,16 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const sign = async () => {
 						sentToDevice = true
 						// No Desktop card on this path: a refused definition is signed
-						// without it, and the device applies its own AdvancedMode gate.
+						// without it, and the device applies its own gate (its NOT VERIFIED
+						// review, or AdvancedMode on older firmware). There a refused Safe
+						// transaction stops instead of asking for that mode.
 						if (!contactProofAttached) return signWithErc7730Fallback(effectiveParams, (p: any) => {
 							signedParams = p
 							return engine.wallet!.ethSignTx(p)
-						}, () => { if (observationId) refuseClearSignObservationDefinition(observationId) }, '[ethSignTx]')
+						}, (_plain: any, reason: string) => {
+							if (observationId) refuseClearSignObservationDefinition(observationId)
+							if (safeRefusalStops(reason, getAdvancedModeEnabled(), engine.getDeviceState().capabilities)) throw new Error(SAFE_REFUSED_MESSAGE)
+						}, '[ethSignTx]', undefined, engine.getDeviceState().capabilities)
 						// Only the device's "Contact verified" ack means it showed the label.
 						const signed = await signWithContactProofAck((engine.wallet as any)?.transport, () => engine.wallet!.ethSignTx(effectiveParams))
 						contactVerified = signed.contactVerified
@@ -6179,7 +6227,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					} else {
 						result = await sign()
 					}
-					if (payload) recordClearSignEvent({
+					// Not when the device refused the description and signed without it.
+					if (payload && signedParams?.txMetadata) recordClearSignEvent({
 						kind: 'transaction', outcome: 'signed', source: 'vault-rpc', chain: 'Ethereum',
 						format: contactProofAttached ? 'ADDRESS_BOOK_PROOF' : 'EVM_TX_METADATA',
 						label: !contactProofAttached ? 'EVM ClearSign transaction'
@@ -6363,7 +6412,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					throw new Error('[solanaSignTx] rawTx is required')
 				}
 				const promotedResolution = (params as any)?.schema
-					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx))
+					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), engine.getDeviceState().firmwareVersion)
 				const promoted = promotedResolution?.status === 'selected' ? promotedResolution.artifact : undefined
 				const schema = (params as any)?.schema || promoted?.schema
 				let artifact: ClearSignSolanaSchemaArtifact | undefined
@@ -8420,8 +8469,23 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					iconUrl,
 				}
 				dbAddCustomToken(token)
-				return token
+				// Check every tracked address of this wallet for the new token, through the gateway (one cheap
+				// token-balance read each, no portfolio refresh), so the dialog can say where it is held.
+				const holdings: Array<{ address: string; balance: string }> = []
+				if (evmAddresses.isInitialized && chain.networkId) {
+					const pioneer = await getPioneer()
+					await Promise.all(evmAddresses.toAddressSet().addresses.map(async ({ address }) => {
+						try {
+							const balance = readPioneerTokenBalance(await pioneer.GetTokenBalance({ networkId: chain.networkId, address, contractAddress: addr }), `${token.symbol} balance`)
+							if (parseFloat(balance) > 0) holdings.push({ address, balance })
+							// The gateway just confirmed this balance, zero included: keep it locally, whatever it says later.
+							if (!engine.isPassphraseWallet) saveLocalTokenBalance(address, chain.id, { caip: `${chain.networkId}/erc20:${addr.toLowerCase()}`, symbol: token.symbol, name: token.name, balance, balanceUsd: 0, priceUsd: 0, contractAddress: addr, networkId: chain.networkId, icon: token.iconUrl, decimals: token.decimals, type: 'token' }, Date.now())
+						} catch (e: any) { console.warn(`[addCustomToken] holdings read failed for ${address.slice(0, 8)}:`, e?.message || e) }
+					}))
+				}
+				return { ...token, holdings }
 			},
+			getLocalTokens: async ({ chainId, owner }) => engine.isPassphraseWallet ? [] : loadLocalTokenBalances(owner, chainId),
 			removeCustomToken: async (params) => {
 				dbRemoveCustomToken(params.chainId, params.contractAddress)
 			},
@@ -8530,6 +8594,64 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!caip) throw new Error('caip required')
 				dbRemoveTokenVisibility(caip)
 				try { rpc.send['token-visibility-changed']({ caip, status: null }) } catch { /* webview not ready */ }
+			},
+			getDashboard: async () => dashboardsSnapshot(listDashboards(), listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), dashboardNameOf),
+			getDashboardSources: async () => {
+				if (!engine.isPassphraseWallet) syncBitcoinVaultBook()
+				return {
+					devices: engine.isPassphraseWallet ? [] : getAllDeviceSnapshots().map(d => ({ deviceId: d.deviceId, label: d.label, totalUsd: d.totalUsd, updatedAt: d.updatedAt })),
+					vaults: vaultAddressEntries().map(e => e.vault).filter((v): v is NonNullable<typeof v> => !!v).map(v => ({ id: v.id, name: v.name, address: v.address, chainId: v.chainId })),
+				}
+			},
+			saveDashboardTile: async (params) => {
+				const parsed = parseDashboardTile(params)
+				if (!parsed.ok) throw new Error(parsed.error)
+				saveDashboardTile(parsed.tile)
+			},
+			createDashboard: async (params) => {
+				const name = parseDashboardName(params?.name)
+				if (!name) throw new Error('Give the dashboard a name (up to 40 characters)')
+				const id = crypto.randomUUID().slice(0, 8)
+				createDashboard(id, name)
+				return { id }
+			},
+			renameDashboard: async (params) => {
+				const name = parseDashboardName(params?.name)
+				if (!name || typeof params?.id !== 'string') throw new Error('Give the dashboard a name (up to 40 characters)')
+				renameDashboard(params.id, name)
+			},
+			deleteDashboard: async (params) => { if (typeof params?.id !== 'string') throw new Error('id required'); deleteDashboard(params.id) },
+			exportDashboard: async (params) => {
+				const dashboard = listDashboards().find(d => d.id === params?.dashboardId)
+				if (!dashboard) throw new Error('That dashboard no longer exists')
+				return exportDashboard(listDashboardTiles().filter(t => t.dashboardId === dashboard.id), params?.includePrivate === true, dashboard.name)
+			},
+			exportDashboardTile: async (params) => {
+				const tile = listDashboardTiles().find(t => t.id === params?.id)
+				if (!tile) throw new Error('That tile no longer exists')
+				return exportDashboard([tile], true)
+			},
+			importDashboard: async (params) => {
+				if (typeof params?.json !== 'string' || params.json.length > 1_000_000) throw new Error('Paste a dashboard file')
+				const { name, tiles, skipped } = parseDashboardImport(params.json, () => crypto.randomUUID().slice(0, 8))
+				if (!tiles.length && !name) return { added: 0, skipped, dashboardId: params.dashboardId }
+				let dashboardId = params.dashboardId
+				if (name) { dashboardId = crypto.randomUUID().slice(0, 8); createDashboard(dashboardId, name) }
+				else if (!listDashboards().some(d => d.id === dashboardId)) throw new Error('That dashboard no longer exists')
+				const devices = new Set(getAllDeviceSnapshots().map(d => d.deviceId))
+				const vaults = new Set(vaultAddressEntries().map(e => e.vault?.id))
+				let added = 0
+				for (const tile of tiles) {
+					// A friend's KeepKey or vault does not exist here: say so instead of adding an empty tile.
+					if (tile.config.kind === 'keepkey' && !devices.has(tile.config.deviceId)) { skipped.push('A KeepKey tile was left out: that KeepKey is not saved on this computer'); continue }
+					if (tile.config.kind === 'vault' && !vaults.has(tile.config.vaultId)) { skipped.push('A vault tile was left out: that vault is not saved on this computer'); continue }
+					try { saveDashboardTile({ ...tile, dashboardId, position: added }); added++ } catch (e: any) { skipped.push(e?.message || 'A tile could not be saved') }
+				}
+				return { added, skipped, dashboardId }
+			},
+			deleteDashboardTile: async (params) => {
+				if (typeof params?.id !== 'string' || !params.id) throw new Error('id required')
+				deleteDashboardTile(params.id)
 			},
 			setTokenName: async (params) => {
 				const caip = params.caip?.trim()
@@ -8695,6 +8817,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					plan, payer: payer.address, fee: fee.toString(), balance: balance.toString(),
 					payerOwnsSafe: payerSafes.length > 0 || ownsCreatedSafe(params.chainId, payer.address),
 					advancedMode: getAdvancedModeEnabled() ?? null,
+					unverifiedConfirm: confirmsUnverifiedTx(engine.getDeviceState().capabilities),
 					calldataHash: (await import('ethers')).ethers.utils.keccak256(plan.data),
 				}
 			},
@@ -8730,9 +8853,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					await engine.refreshFeaturesSnapshot()
 					if (getAdvancedModeEnabled() !== enabled) throw new Error(`AdvancedMode did not turn ${enabled ? 'on' : 'off'}`)
 				}
+				// Capability firmware signs it after its own NOT VERIFIED warning.
 				// Firmware 7.16 has no decoder for the factory call, so it signs only under AdvancedMode.
 				// Desktop holds the device for that window and turns AdvancedMode off right after.
-				const wasOn = getAdvancedModeEnabled() === true
+				const wasOn = getAdvancedModeEnabled() === true || confirmsUnverifiedTx(engine.getDeviceState().capabilities)
 				let signed: any
 				engine.exclusiveHolder = 'creating a Safe'
 				try {
@@ -9549,14 +9673,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 			addPioneerServer: async (params) => {
 				requireOnline('Pioneer server test')
-				const url = (params.url || '').trim().replace(/\/+$/, '')
+				const url = normalizePioneerServer(params.url || '')
 				const label = (params.label || '').trim()
-				if (!url || !/^https?:\/\//i.test(url)) throw new Error('URL must start with http:// or https://')
 				if (!label) throw new Error('Label is required')
 				// Health-check the server before adding
 				const healthUrl = `${url}/api/v1/health`
 				try {
-					const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(10000) })
+					const resp = await fetch(healthUrl, { redirect: 'error', signal: AbortSignal.timeout(10000) })
 					if (!resp.ok) throw new Error(`${healthUrl} returned HTTP ${resp.status}`)
 				} catch (e: any) {
 					throw new Error(`Health check failed for ${healthUrl}: ${e.message}`)
@@ -9570,7 +9693,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!url) throw new Error('URL is required')
 				// If the removed server was the active one, reset to default
 				const currentBase = getPioneerApiBase()
-				if (currentBase === url) {
+				if (isActivePioneerServer(currentBase, url)) {
 					await setConfiguredPioneerServer('')
 					console.log('[settings] Active server removed, reset to default')
 				}
@@ -9580,15 +9703,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			setActivePioneerServer: async (params) => {
 				requireOnline('Pioneer server test')
-				const url = (params.url || '').trim().replace(/\/+$/, '')
-				if (!url) throw new Error('URL is required')
+				const url = normalizePioneerServer(params.url || '')
 				// Verify the server exists in our list
 				const servers = getPioneerServers()
-				if (!servers.find(s => s.url === url)) throw new Error(`Server "${url}" not found in saved list (have: ${servers.map(s => s.url).join(', ')})`)
+				if (!servers.some(s => isActivePioneerServer(url, s.url))) throw new Error(`Server "${url}" not found in saved list`)
 				// Health-check before switching
 				const healthUrl = `${url}/api/v1/health`
 				try {
-					const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(10000) })
+					const resp = await fetch(healthUrl, { redirect: 'error', signal: AbortSignal.timeout(10000) })
 					if (!resp.ok) throw new Error(`${healthUrl} returned HTTP ${resp.status}`)
 				} catch (e: any) {
 					throw new Error(`Health check failed for ${healthUrl}: ${e.message}`)
@@ -10098,6 +10220,25 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			executeSwap: (params) => headlessExecuteSwap(params, (stage, tx) => {
 				try { rpc.send["swap-substage"]({ stage, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
 			}),
+			// One-time durable-nonce account for opaque Solana swaps. The UI shows
+			// the rent and gets consent first; the device still signs (blind).
+			setupSolanaNonce: async (params) => {
+				requireOnline('Solana nonce setup')
+				const wallet = engine.wallet
+				if (!wallet) throw new Error('No device connected')
+				const { setupSolanaNonce, NOOP_PUSH_SUBSTAGE } = await import('./swap')
+				return engine.withDeviceOperation(() => setupSolanaNonce({
+					wallet: wallet as any,
+					getAllChains,
+					getEvmRpcSource,
+					getBtcXpub: () => undefined,
+					getAllBtcXpubs: () => [],
+					wrapSign: (fn, details) => engine.isEmulator ? emuSigningOp(fn, details) : fn(),
+					pushSubStage: NOOP_PUSH_SUBSTAGE,
+					getFirmwareVersion: () => engine.getDeviceState().firmwareVersion,
+					getSolanaRpcEndpoint: () => getSetting('solana_rpc_endpoint') || undefined,
+				}, params.rentLamports), { unlock: true, rejectIfBusy: true, origin: 'desktop' })
+			},
 			getPendingSwaps: async () => {
 				// Hidden sessions DO get pending swaps: the tracker holds them in RAM
 				// (registerSwap with skipPersist → noPersistSwaps), so this exposes only
@@ -10139,6 +10280,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					isAdvancedModeEnabled: getAdvancedModeEnabled,
 					getFirmwareVersion: () => engine.getDeviceState().firmwareVersion,
 					getDeviceCapabilities: () => engine.getDeviceState().capabilities,
+					getSolanaRpcEndpoint: () => getSetting('solana_rpc_endpoint') || undefined,
 				}).catch((error: any) => {
 					console.error(`[swap] preview failed (${params.fromChainId}): ${deviceErrorMessage(error)}`)
 					throw error
@@ -10236,7 +10378,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						} catch {
 							decodedFindings.limitations.push({ code: 'SOLANA_HOST_DECODE_UNAVAILABLE', message: 'The bounded Solana instruction decoder could not analyze this transaction.', severity: 'warning' })
 						}
-						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx)
+						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx, engine.getDeviceState().firmwareVersion)
 						const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
 						const report = buildClearSignReport({
 							requestedLevel: simulation.status === 'success' ? 'P3' : 'P1',
@@ -10664,7 +10806,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			// ponytail: display-only simplified parse — no per-owner EVM token map and
 			// no addressbook sync (those need device-derived state). Good enough for a
 			// read-only snapshot view; do not use this path for signing/sends.
-			refreshWatchOnlyBalances: async (params) => {
+			refreshWatchOnlyBalances: savedBalanceRefresh = async (params) => {
 				requireOnline('watch-only balance refresh')
 				const readStartedAt = Date.now()
 				const viewRevision = watchOnlyViewRevision
@@ -12040,6 +12182,7 @@ udevadm trigger --subsystem-match=usb --attr-match=idVendor=2b24 || udevadm trig
 			}, {
 				scope: () => ({ wallet: engine.wallet, epoch: activitySessionEpoch, seed: engine.currentSeedEthAddress }),
 				locked: () => engine.isLocked,
+				lockedRead: lockedSavedRefresh,
 				run: (action, options) => engine.withDeviceOperation(action, { ...options, rejectIfBusy: true, ...(options.unlock ? { origin: 'desktop' as const } : {}) }),
 				preflight: (method, params) => {
 					if (!requiresNu7DeviceRpc(method, params)) return

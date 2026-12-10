@@ -1,3 +1,5 @@
+import type { DashboardTile } from './dashboard-tiles'
+import type { DashboardGroup } from '../bun/dashboard-snapshot'
 import type { SyncProgress } from './sync-progress'
 import type { NftView } from './nfts'
 import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBuild } from './types'
@@ -15,7 +17,7 @@ import type { ZcashShieldedBalance } from './zcash-privacy'
 import type { ClearSignReport } from './clearsign-report'
 import type { TxDetailLine } from './tx-clearsign'
 import type { ClearSignCentralAssetAuditHistory, ClearSignCentralAssetReview, ClearSignCentralAssetReviewResult, ClearSignCentralContractAudit, ClearSignCentralContractReview, ClearSignCentralStatus, ClearSignProtectionCaseStudy, RuntimeProviderNamed } from './types'
-import type { DeviceStateInfo, FirmwareProgress, FirmwareAnalysis, FatalEvent, PinRequest, CharacterRequest, ChainBalance, BuildTxParams, BuildTxResult, BroadcastResult, BtcAccountSet, BtcScriptType, EvmAddressSet, CustomToken, CustomChain, AppSettings, PasskeyStatus, PasskeyResetResult, PasskeyInventoryView, PioneerServer, BtcGetAddressParams, EthGetAddressParams, EthSignTxParams, BtcSignTxParams, GetPublicKeysParams, UpdateInfo, UpdateStatus, TokenVisibilityStatus, PairingRequestInfo, PairedAppInfo, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, ReportMeta, ReportData, AuditReport, AuditPortfolioSnapshot, AuditMode, AuditDerivedAddress, AuditInspectResult, SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, SwapHealth, PendingSwap, SwapStatusUpdate, SwapHistoryRecord, SwapHistoryFilter, SwapHistoryStats, SwapUiState, SwapUiCommand, RecentActivity, BuildStakingTxParams, StakingPosition, DefiPosition, NameInfo, NameQuote, BuildNameRegTxParams, ZcashTransaction, ZcashTxBatch, ZcashTexPayment, EmulatorStatus, EmulatorWalletInfo, RegisteredDevice, WcSessionInfo, AddressBookEntry, AddressBookFilter, AddressBookTx, UsbDiagnosticReport, ClearSignEvent, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignSolanaSchemaArtifact, ClearSignSolanaSchemaDraft, ClearSignEvmSchemaDraft, ClearSignEvmSchemaArtifact, ClearSignEvmSignedEntry, ClearSignProviderBundle, RngAuditReport, ClearSignProvider, ClearSignProviderInput, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyPsbt, BtcBroadcastReview, BtcWatchOnlyImport, BtcWatchOnlyReceive, SafeInfo, PendingSafeTx } from './types'
+import type { TokenBalance, DeviceStateInfo, FirmwareProgress, FirmwareAnalysis, FatalEvent, PinRequest, CharacterRequest, ChainBalance, BuildTxParams, BuildTxResult, BroadcastResult, BtcAccountSet, BtcScriptType, EvmAddressSet, CustomToken, CustomChain, AppSettings, PasskeyStatus, PasskeyResetResult, PasskeyInventoryView, PioneerServer, BtcGetAddressParams, EthGetAddressParams, EthSignTxParams, BtcSignTxParams, GetPublicKeysParams, UpdateInfo, UpdateStatus, TokenVisibilityStatus, PairingRequestInfo, PairedAppInfo, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, ReportMeta, ReportData, AuditReport, AuditPortfolioSnapshot, AuditMode, AuditDerivedAddress, AuditInspectResult, SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, SwapHealth, PendingSwap, SwapStatusUpdate, SwapHistoryRecord, SwapHistoryFilter, SwapHistoryStats, SwapUiState, SwapUiCommand, RecentActivity, BuildStakingTxParams, StakingPosition, DefiPosition, NameInfo, NameQuote, BuildNameRegTxParams, ZcashTransaction, ZcashTxBatch, ZcashTexPayment, EmulatorStatus, EmulatorWalletInfo, RegisteredDevice, WcSessionInfo, AddressBookEntry, AddressBookFilter, AddressBookTx, UsbDiagnosticReport, ClearSignEvent, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignSolanaSchemaArtifact, ClearSignSolanaSchemaDraft, ClearSignEvmSchemaDraft, ClearSignEvmSchemaArtifact, ClearSignEvmSignedEntry, ClearSignProviderBundle, RngAuditReport, ClearSignProvider, ClearSignProviderInput, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyPsbt, BtcBroadcastReview, BtcWatchOnlyImport, BtcWatchOnlyReceive, SafeInfo, PendingSafeTx, SolanaNonceInfo, SolanaNonceSetupResult } from './types'
 
 /**
  * RPC Schema for Bun ↔ WebView communication.
@@ -264,7 +266,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       browseChains: { params: { query?: string; page?: number; pageSize?: number }; response: { chains: PioneerChainInfo[]; total: number; page: number; pageSize: number } }
 
       // ── Custom tokens & chains ──────────────────────────────────────────
-      addCustomToken: { params: { chainId: string; contractAddress: string }; response: CustomToken }
+      getLocalTokens: { params: { chainId: string; owner: string }; response: TokenBalance[] }
+      addCustomToken: { params: { chainId: string; contractAddress: string }; response: CustomToken & { holdings?: Array<{ address: string; balance: string }> } }
       removeCustomToken: { params: { chainId: string; contractAddress: string }; response: void }
       getCustomTokens: { params: void; response: CustomToken[] }
       setCustomTokenIcon: { params: { chainId: string; contractAddress: string; iconUrl: string }; response: CustomToken }
@@ -276,6 +279,21 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       setTokenVisibility: { params: { caip: string; status: TokenVisibilityStatus }; response: void }
       /** The user's name for a token (shown in place of its symbol); empty removes it. */
       setTokenName: { params: { caip: string; symbol: string }; response: void }
+      /** Shared dashboard grid (every wallet sees the same tiles). Each entry carries its last known value. */
+      getDashboard: { params: void; response: DashboardGroup[] }
+      /** What a tile can point at: saved KeepKeys (label, last total) and saved vaults. */
+      getDashboardSources: { params: void; response: { devices: Array<{ deviceId: string; label: string; totalUsd: number | null; updatedAt: number }>; vaults: Array<{ id: string; name: string; address: string; chainId: string }> } }
+      saveDashboardTile: { params: DashboardTile; response: void }
+      deleteDashboardTile: { params: { id: string }; response: void }
+      createDashboard: { params: { name: string }; response: { id: string } }
+      renameDashboard: { params: { id: string; name: string }; response: void }
+      deleteDashboard: { params: { id: string }; response: void }
+      /** One dashboard as a shareable file. Accounts, KeepKeys and vaults are left out unless includePrivate. */
+      exportDashboard: { params: { dashboardId: string; includePrivate: boolean }; response: string }
+      /** One tile as a shareable file (the person asked for exactly this tile). */
+      exportDashboardTile: { params: { id: string }; response: string }
+      /** A file with a dashboard name becomes a new dashboard; a tile file is added to `dashboardId`. */
+      importDashboard: { params: { json: string; dashboardId: string }; response: { added: number; skipped: string[]; dashboardId: string } }
       removeTokenVisibility: { params: { caip: string }; response: void }
       getTokenVisibilityMap: { params: void; response: Record<string, TokenVisibilityStatus> }
 
@@ -436,6 +454,9 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       getSwapHealth: { params: void; response: SwapHealth }
       getSwapQuote: { params: SwapQuoteParams; response: SwapQuote }
       executeSwap: { params: ExecuteSwapParams; response: SwapResult }
+      /** One-time Solana durable-nonce account setup. One blind-signed device
+       *  signature; the UI must have shown the rent and got consent first. */
+      setupSolanaNonce: { params: { rentLamports: string }; response: SolanaNonceSetupResult }
       /** Build the unsigned swap tx(s) without signing — used to surface the
        *  hdwallet payload on the Confirm Quote screen for auditing. Returns
        *  `approveTx` only when an ERC-20 allowance bump is required, and
@@ -448,6 +469,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
         balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string }
         clearSignReports?: { approval?: ClearSignReport; transaction?: ClearSignReport }
         runtimeProvider?: RuntimeProviderNamed
+        solanaNonce?: SolanaNonceInfo
       } }
       getPendingSwaps: { params: void; response: PendingSwap[] }
       dismissSwap: { params: { txid: string }; response: void }
@@ -684,6 +706,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       'pair-dismissed': Record<string, never>
       'signing-request': SigningRequestInfo
       'signing-dismissed': { id: string }
+      /** The approved card (same id), redescribed while the device signs: phase unchanged. */
+      'signing-updated': SigningRequestInfo
       'api-log': ApiLogEntry
       'report-progress': { id: string; message: string; percent: number }
       'volume-progress': VolumeProgress
@@ -716,7 +740,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
        *  swap-broadcast. Without this signal the UI shows "Approving token…
        *  1/2 Waiting on KeepKey" for the entire flow including the swap step.
        *  Stages match the SwapSubStage type in src/bun/swap.ts. */
-      'swap-substage': { stage: 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-broadcasting'
+      'swap-substage': { stage: 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-signing-nonce' | 'swap-broadcasting'
         /** At approve-signing / swap-signing: the EVM transaction the device signs now. */
         tx?: { chainId: number; to?: string; value?: string; data?: string; gasLimit?: string; gasPrice?: string; maxFeePerGas?: string; clearSign: boolean } }
       /** REST → SwapDialog command. Lets external clients drive the dialog

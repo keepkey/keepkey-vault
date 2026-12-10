@@ -8,12 +8,13 @@ import { versionCompare } from './firmware-versions'
 let productionRootTrusted: () => boolean = () => true
 let emulatorTestRoot: () => string | undefined = () => undefined
 
-/** The connected device trusts the production ClearSign root. The emulator
- *  library compiles in only the alpha root and refuses every certificate
+/** The connected device trusts the production ClearSign root. An emulator
+ *  does only when its library declares that root (the bundled certified
+ *  library's manifest); any other library would refuse every certificate
  *  Desktop attaches, so it counts as having no certified support (the device
  *  shows its normal review). An emulator started with a ClearSign TEST root
  *  (QA only) is trusted when `trusted` says so, and `testRoot` names that
- *  root; it is undefined for a real device. index.ts registers this once. */
+ *  root; it is undefined otherwise. index.ts registers this once. */
 export function configureProductionRootTrust(trusted: () => boolean, testRoot: () => string | undefined = () => undefined): void {
   productionRootTrusted = trusted
   emulatorTestRoot = testRoot

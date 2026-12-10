@@ -102,6 +102,31 @@ export async function findCertifiedEvmSchema(
 
 class ReviewLookupError extends Error {}
 
+/** When each measure last found a pinned proxy unchanged. A match holds for
+ * PINNED_DEPLOYMENT_TTL_MS so a preview and its signature do not re-measure;
+ * a change or a failed read is never remembered and is measured again. */
+const PINNED_DEPLOYMENT_TTL_MS = 5 * 60_000
+const pinnedMatchedAt = new WeakMap<MeasureDeployment, Map<string, number>>()
+
+/** Why the live deployment differs from the pinned one (an upgrade, or it
+ * could not be read), or undefined when it is the audited code. */
+async function pinnedDeploymentChanged(chainId: number, contract: string,
+  pinned: NonNullable<EvmSchemaSpec['deployment']>, measure: MeasureDeployment): Promise<string | undefined> {
+  const key = `${chainId}:${contract.toLowerCase()}`
+  const matched = pinnedMatchedAt.get(measure) ?? new Map<string, number>()
+  pinnedMatchedAt.set(measure, matched)
+  if (Date.now() - (matched.get(key) ?? -Infinity) < PINNED_DEPLOYMENT_TTL_MS) return undefined
+  let changed: string | undefined
+  try {
+    changed = deploymentMismatch(pinned, await measure(chainId, contract))
+  } catch (error: any) {
+    changed = `the deployment could not be measured (${error?.message || 'RPC failed'})`
+  }
+  if (changed) matched.delete(key)
+  else matched.set(key, Date.now())
+  return changed
+}
+
 async function fetchCertifiedEvmSchema(
   chainId: number | undefined,
   to: string | undefined,
@@ -126,6 +151,11 @@ async function fetchCertifiedEvmSchema(
     return undefined
   }
   if (reviewLookup && (!/^[0-9a-f]+$/i.test(calldata) || length < 4 || !/^0x[0-9a-f]{40}$/i.test(String(to || '')))) return undefined
+  // A proxy's signed description covers its audited implementation only.
+  if (spec?.deployment) {
+    const changed = await pinnedDeploymentChanged(spec.chainId, spec.contract, spec.deployment, measure)
+    if (changed) return unavailable(changed)
+  }
   const base = String(process.env.CLEARSIGN_SERVICE_URL || DEFAULT_CLEARSIGN_SERVICE_URL)
     .trim()
     .replace(/\/+$/, '')
@@ -223,6 +253,10 @@ async function fetchCertifiedEvmSchema(
     (result?.entry !== undefined && String(result.entry).toLowerCase() !== evmCatalogEntryId(spec))
   ) {
     fail('ClearSign verification service response does not match the requested schema')
+  }
+  // The device shows the signed body, the card shows this spec: same bytes or nothing.
+  if (!certificateEnvelope.subarray(140, -65).equals(buildEvmSchemaBody(spec) as Uint8Array)) {
+    fail('ClearSign verification service signed a different schema than the requested one')
   }
   // The device would refuse it: never attached, so the card never shows it as clear-signed.
   if (!certifiedEvmEnvelopeVerifies(result.signedPayload)) {

@@ -23,6 +23,20 @@ describe('Pioneer EVM adapter', () => {
       .rejects.toThrow('Pioneer EvmReadRpc failed: execution reverted')
   })
 
+  test('a storage slot is read with an eth_call that overrides only the code', async () => {
+    const sent: any[] = []
+    const word = `0x${'0'.repeat(24)}${'8b'.repeat(20)}`
+    const pioneer = { EvmReadRpc: async (body: any) => { sent.push(body); return { data: { success: true, data: word } } } }
+    const address = '0x82af49447d8a07e3bd95bd0d56f35241523fbab1'
+    const slot = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc'
+    expect(await pioneerEvmRpc(pioneer, 'eip155:42161', 'eth_getStorageAt', [address, slot, '0x100'])).toBe(word)
+    expect(sent).toEqual([{ networkId: 'eip155:42161', method: 'eth_call',
+      params: [{ to: address, data: slot }, '0x100', { [address]: { code: '0x6000355460005260206000f3' } }] }])
+    const empty = { EvmReadRpc: async () => ({ data: { success: true, data: '0x' } }) }
+    await expect(pioneerEvmRpc(empty, 'eip155:42161', 'eth_getStorageAt', [address, slot, 'latest'])).rejects.toThrow('invalid storage word')
+    await expect(pioneerEvmRpc(pioneer, 'eip155:42161', 'eth_getStorageAt', [address, '0x0', 'latest'])).rejects.toThrow('Invalid storage slot')
+  })
+
   test('rejects calls with neither data nor input', async () => {
     await expect(pioneerEvmRpc({}, 'eip155:1', 'eth_call', [{
       to: '0x23617e59a5925b2a4bf75d73ff6711cd0b29de85',

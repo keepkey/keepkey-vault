@@ -27,8 +27,9 @@ import { isBurnAddress, sameAddress, validateAddress } from "../../shared/addres
 import { balanceUnverifiedReason, isBalanceUnverified } from "../../shared/balance-display-state"
 import { isDeviceBusyError, isLocalDeviceAccessError } from "../../shared/device-access-error"
 import { mergeTrustedBalanceSnapshot } from "../../shared/balance-reconciliation"
+import { SOLANA_SIGN_SECONDS } from "../../shared/solana-sign-window"
 import type { SwapAsset, SwapQuote, ChainBalance, CustomToken, SwapStatusUpdate, SwapTrackingStatus, PendingSwap, SwapUiState, SwapUiCommand, SwapHealth } from "../../shared/types"
-import { SOLANA_BLIND_SIGNING_REQUIRED } from "../../shared/types"
+import { SOLANA_BLIND_SIGNING_REQUIRED, SOLANA_NONCE_SETUP_REQUIRED } from "../../shared/types"
 import { Z } from "../lib/z-index"
 import { providerTrackerUrl } from "../lib/trackers"
 import { ProviderBadge, ProverChip, resolveProvider } from "./ProviderBadge"
@@ -78,7 +79,7 @@ import { getDateLocale } from '../lib/date-locale'
 import { describeBalanceError } from '../../shared/send-balance-errors'
 
 // ── Phase state machine ─────────────────────────────────────────────
-type SwapPhase = 'input' | 'quoting' | 'review' | 'approving' | 'signing' | 'broadcasting' | 'submitted' | 'blind-signing-required'
+type SwapPhase = 'input' | 'quoting' | 'review' | 'approving' | 'signing' | 'broadcasting' | 'submitted' | 'blind-signing-required' | 'nonce-setup-required'
 
 /** Debug log — gated behind localStorage `swap.debug=1`. Used in place of
  *  console.log for high-volume per-render chatter. console.warn/error stay
@@ -142,6 +143,31 @@ const NATIVE_TRON_FEE_RESERVE = 1.1
 // absorbs balance rounding and any priority-fee spike. Tradeoff: this much SOL
 // is left behind on a max swap.
 const NATIVE_SOLANA_FEE_RESERVE = 0.01
+
+/** A Solana transaction is only valid for about 30 seconds after its blockhash is fetched (Desktop fetches it as signing starts).
+ *  Counts down from mount, which is when signing starts; the bar turns amber, then red, as it runs out. */
+function SolanaSignCountdown() {
+  const uiText = useUiTranslation()
+  const [left, setLeft] = useState(SOLANA_SIGN_SECONDS)
+  useEffect(() => {
+    const end = Date.now() + SOLANA_SIGN_SECONDS * 1000
+    const timer = setInterval(() => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000))), 250)
+    return () => clearInterval(timer)
+  }, [])
+  const color = left > 15 ? 'var(--gold)' : left > 7 ? '#F5A33B' : '#E5484D'
+  return (
+    <div data-solana-countdown role="timer" aria-live="off" style={{ margin: '12px 0 4px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', color, fontWeight: 600, fontSize: 13 }}>
+        <span>{left > 0 ? uiText('Finish confirming on your KeepKey') : uiText('Time is up: if it fails, get a new quote')}</span>
+        <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 18 }}>{left}s</span>
+      </div>
+      <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.12)', marginTop: 6 }}>
+        <div style={{ height: 4, borderRadius: 2, background: color, width: `${(left / SOLANA_SIGN_SECONDS) * 100}%`, transition: 'width 0.25s linear' }} />
+      </div>
+      <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>{uiText('Solana swaps expire about 30 seconds after signing starts.')}</div>
+    </div>
+  )
+}
 
 function nativeMaxFeeReserve(asset: SwapAsset, mode: NativeMaxReserveMode = 'safe'): number {
   if (asset.contractAddress) return 0
@@ -250,6 +276,7 @@ type SwapPreviewBuild = {
   balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string }
   clearSignReports?: { approval?: import('../../shared/clearsign-report').ClearSignReport; transaction?: import('../../shared/clearsign-report').ClearSignReport }
   runtimeProvider?: import('../../shared/types').RuntimeProviderNamed
+  solanaNonce?: import('../../shared/types').SolanaNonceInfo
 }
 
 const EVM_METHOD_LABELS: Record<string, string> = {
@@ -803,6 +830,12 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       decoded?: string[]
     } | null
   >(null)
+  // Opaque Solana swaps use a durable nonce by default. 'off' = the user chose
+  // "use normal mode instead" for this swap; the provider tx is kept.
+  const [solanaNonceMode, setSolanaNonceMode] = useState<'auto' | 'off'>('auto')
+  const [nonceSetup, setNonceSetup] = useState<{ rentLamports: string; feeLamports: string } | null>(null)
+  const [nonceSetupBusy, setNonceSetupBusy] = useState(false)
+  const [nonceSetupError, setNonceSetupError] = useState<string | null>(null)
   const [txid, setTxid] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   // Bump to force the quote useEffect to re-run with the same inputs (used by
@@ -857,7 +890,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // making the UI lie ("Approving token… 1/2 Waiting on KeepKey" while the
   // device is actually prompting for the SWAP). Bun pushes finer-grained
   // substages via `swap-substage` so the label can reflect the truth.
-  type SwapSubStage = 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-broadcasting'
+  type SwapSubStage = 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-signing-nonce' | 'swap-broadcasting'
   const [subStage, setSubStage] = useState<SwapSubStage | null>(null)
   // At approve-signing / swap-signing Bun also sends the EVM transaction the
   // device signs now, so the KeepKey's own screens can be drawn for it.
@@ -866,7 +899,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   useEffect(() => {
     return onRpcMessage('swap-substage', (msg: { stage: SwapSubStage; tx?: SigningTx }) => {
       setSubStage(msg.stage)
-      if (msg.stage.endsWith('-signing')) setSigningTx(msg.tx ?? null)
+      if (msg.stage.endsWith('-signing') || msg.stage === 'swap-signing-nonce') setSigningTx(msg.tx ?? null)
     })
   }, [])
   // Reset substage whenever we leave the busy phases
@@ -2157,10 +2190,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Token sources Pioneer's available-assets doesn't pre-list (e.g. SPL
       // USDT) have no decimals lookup backend-side — carry the picker's value.
       tokenDecimals: isTokenCaip(fromAsset.caip!) ? normalizeDecimals(fromAsset.decimals) ?? undefined : undefined,
+      solanaNonceMode,
     }, undefined, () => !cancelled).then((res) => { if (!cancelled) { setPreviewBuild(res); setPreviewLoading(false) } })
       .catch((e: any) => { if (!cancelled) { setPreviewError(e?.message || 'Preview failed'); setPreviewLoading(false) } })
     return () => { cancelled = true }
-  }, [phase, quote, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, effectiveEvmIndex, refreshingQuote])
+  }, [phase, quote, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, effectiveEvmIndex, refreshingQuote, solanaNonceMode])
 
   const swapRisk = quote?.risk ?? assessSwapRisk({
     inputAmount: Number(quote?.netFromAmount ?? sendAmount), expectedAmount: Number(quote?.expectedOutput),
@@ -2208,8 +2242,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
   const auditPayloadReady = !!previewBuild?.unsignedTx
   const previewBalanceBlocked = !!previewBuild?.balance && !previewBuild.balance.sufficient
+  const outputAssetIdentified = !!(toAsset?.caip?.trim() && toAsset.symbol?.trim() && toNetwork?.name?.trim())
   const reviewConfirmLocked =
     phase === 'review' && (
+      !toAddress ||
+      !outputAssetIdentified ||
       networkMismatch ||
       riskLocked ||
       relayRecipientMismatch ||
@@ -2221,7 +2258,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       previewBalanceBlocked
     )
   const reviewConfirmLockLabel =
-    networkMismatch ? uiText("The asset and network do not match. Select the asset again.") :
+    !toAddress && toAsset ? t("resolvingReceiveAddress", "Preparing your {{symbol}} receive address…", { symbol: toAsset.symbol }) :
+    networkMismatch || !outputAssetIdentified ? uiText("The asset and network do not match. Select the asset again.") :
     swapRisk.blocked ? "Route exceeds cost limit" :
     riskLocked ? "Review and acknowledge trade cost" :
     relayRecipientMismatch ? t("relayRecipientMismatchButton", "Relay order pays another address") :
@@ -2241,7 +2279,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     // Don't re-quote when the user is actively reviewing a quote or has submitted/is signing.
     // 'review' is guarded here so balance polling doesn't wipe the quote mid-review;
     // the explicit 60s stale-check in the Confirm handler covers freshness on confirm.
-    if (phase === 'review' || phase === 'submitted' || phase === 'signing' || phase === 'broadcasting' || phase === 'approving' || phase === 'blind-signing-required') return
+    if (phase === 'review' || phase === 'submitted' || phase === 'signing' || phase === 'broadcasting' || phase === 'approving' || phase === 'blind-signing-required' || phase === 'nonce-setup-required') return
     // A fresh mount resumes a swap in the same commit: `phase` is still 'input' here, and this would wipe the quote the resume just set.
     if (resumeSwap && hasResumedRef.current === resumeSwap.txid) return
 
@@ -2354,29 +2392,27 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
   // ── Execute swap ──────────────────────────────────────────────────
   const handleExecuteSwap = useCallback(async () => {
-    if (!quote || !fromAsset || !toAsset) return
+    if (phase !== 'review' || !quote || !fromAsset || !toAsset || !toAddress || !outputAssetIdentified) return
     if (networkMismatch) { setError(uiText("The asset and network do not match. Select the asset again.")); return }
     const generation = executionUiGeneration.current
     if (riskLocked) { setError(swapRisk.blocked ? 'This route exceeds the 5% cost limit for trades of $1,000 or more.' : 'Review and acknowledge the trade cost before signing.'); return }
     if (relayRecipientMismatch) { setError(t("relayRecipientMismatch", "Relay's order does not pay the recipient shown. Do not proceed — get a new quote.")); return }
     if (slippageLocked) { setError(t("highSlippageConfirmRequired", "Confirm the high slippage tolerance before signing.")); return }
-    if (phase === 'review') {
-      if (previewLoading) {
-        setError(t("payloadStillBuilding", "Transaction payload is still building. Review it before confirming."))
-        return
-      }
-      if (previewError) {
-        setError(t("payloadBuildFailed", "Transaction payload is not available: {{error}}", { error: describeBalanceError(previewError, t, getNumberLocale()) || previewError }))
-        return
-      }
-      if (!previewBuild?.unsignedTx) {
-        setError(t("payloadRequired", "Transaction payload is required before confirming."))
-        return
-      }
-      if (previewBuild.balance && !previewBuild.balance.sufficient) {
-        setError(t("insufficientBalanceButton", "Insufficient balance"))
-        return
-      }
+    if (previewLoading) {
+      setError(t("payloadStillBuilding", "Transaction payload is still building. Review it before confirming."))
+      return
+    }
+    if (previewError) {
+      setError(t("payloadBuildFailed", "Transaction payload is not available: {{error}}", { error: describeBalanceError(previewError, t, getNumberLocale()) || previewError }))
+      return
+    }
+    if (!previewBuild?.unsignedTx) {
+      setError(t("payloadRequired", "Transaction payload is required before confirming."))
+      return
+    }
+    if (previewBuild.balance && !previewBuild.balance.sufficient) {
+      setError(t("insufficientBalanceButton", "Insufficient balance"))
+      return
     }
     const isErc20 = fromAsset.chainFamily === 'evm' && !!fromAsset.contractAddress
 
@@ -2472,6 +2508,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         tokenDecimals: isTokenCaip(fromAsset.caip!) ? normalizeDecimals(fromAsset.decimals) ?? undefined : undefined,
         // A provider description only from the one this preview card named.
         runtimeProvider: previewBuild?.runtimeProvider ?? null,
+        solanaNonceMode,
       }, 600000, () => generation === executionUiGeneration.current && attempt === executeAttempt.current)
 
       if (generation === executionUiGeneration.current) {
@@ -2510,6 +2547,18 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       }
       // This exact Relay payload has no signed ClearSign descriptor and needs
       // route-specific, one-request opaque consent.
+      // Nothing was signed: an opaque Solana swap could use the durable nonce
+      // but the wallet has no nonce account yet. Ask before any setup runs.
+      if (raw.includes(SOLANA_NONCE_SETUP_REQUIRED)) {
+        try {
+          const json = JSON.parse(raw.slice(raw.indexOf(SOLANA_NONCE_SETUP_REQUIRED) + SOLANA_NONCE_SETUP_REQUIRED.length).trim())
+          setNonceSetup({ rentLamports: String(json.rentLamports), feeLamports: String(json.feeLamports) })
+          setNonceSetupError(null)
+          setQuoteFetchedAt(0)
+          setPhase('nonce-setup-required')
+          return
+        } catch { /* unreadable numbers: fall through to the generic error rather than show a made-up rent */ }
+      }
       if (raw.includes(SOLANA_BLIND_SIGNING_REQUIRED)) {
         setBlindSignError(null)
         setBlindSignCause('host')
@@ -2569,7 +2618,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Require a fresh quote and review before another execute request.
       setQuoteFetchedAt(0)
     }
-  }, [quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, slippageBps, balances, phase, previewLoading, previewError, previewBuild, useCustomAddress, networkMismatch, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
+  }, [quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, slippageBps, balances, phase, previewLoading, previewError, previewBuild, solanaNonceMode, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
 
   // ── Reset ─────────────────────────────────────────────────────────
   const reset = useCallback(() => {
@@ -2589,6 +2638,10 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setError(null)
     setBlindSignError(null)
     setEnablingBlindSign(false)
+    setSolanaNonceMode('auto')
+    setNonceSetup(null)
+    setNonceSetupError(null)
+    setNonceSetupBusy(false)
     setTxid(null)
     setBeforeFromBal(null)
     setBeforeToBal(null)
@@ -2658,6 +2711,47 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setPhase('review')
     setEnablingBlindSign(false)
   }, [t])
+
+  // The one-time durable-nonce account: one blind-signed device signature.
+  // Only ever started from the consent card's button.
+  const handleNonceSetup = useCallback(async () => {
+    if (!nonceSetup) return
+    const generation = executionUiGeneration.current
+    setNonceSetupBusy(true)
+    setNonceSetupError(null)
+    try {
+      await rpcRequest('setupSolanaNonce', { rentLamports: nonceSetup.rentLamports }, 0)
+    } catch (e: any) {
+      if (generation !== executionUiGeneration.current) return
+      const msg = e?.message || ''
+      // The deposit moved since the card was shown: go back so the next confirm shows the new amount.
+      if (/you agreed to/i.test(msg)) {
+        setNonceSetupBusy(false)
+        setNonceSetup(null)
+        setError(msg)
+        setPhase('review')
+        return
+      }
+      setNonceSetupError(/AdvancedMode/i.test(msg)
+        ? t('nonceSetupNeedsBlindSign', 'Your KeepKey signs this one-time setup only with blind signing on. Turn it on in Settings, then try again, or use normal mode.')
+        : /cancel|denied|rejected/i.test(msg)
+          ? t('nonceSetupDeclined', 'Declined on device. Nothing was set up.')
+          : (msg || t('nonceSetupFailed', 'Setup failed. Nothing was changed.')))
+      setNonceSetupBusy(false)
+      return
+    }
+    if (generation !== executionUiGeneration.current) return
+    setNonceSetupBusy(false)
+    setNonceSetup(null)
+    setPhase('review')
+  }, [t, nonceSetup])
+
+  const handleSkipNonce = useCallback(() => {
+    setSolanaNonceMode('off')
+    setNonceSetup(null)
+    setNonceSetupError(null)
+    setPhase('review')
+  }, [])
 
   const copyTxid = useCallback(() => {
     if (!txid) return
@@ -2763,20 +2857,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         if (quote && fromAsset && toAsset) setPhase('review')
         return
       }
-      if (cmd.kind === 'confirm') {
-        // Click "Confirm Swap" — kicks off executeSwap. The TxReview gate
-        // and the physical device button press still happen normally.
-        // Mirror the on-screen button's preflight gate: refuse to advance
-        // unless the preview build succeeded and balance is sufficient,
-        // so REST callers can't bypass the UI's "preview failed" lock and
-        // sign a tx the chain will reject.
-        const insufficientBalance = !!(previewBuild?.balance && !previewBuild.balance.sufficient)
-        const previewBlocked = previewLoading || !!previewError || !previewBuild?.unsignedTx || insufficientBalance
-        if (phase === 'review' && quote && fromAsset && toAsset && !previewBlocked) {
-          handleExecuteSwap()
-        }
-        return
-      }
+      if (cmd.kind !== 'open' && cmd.kind !== 'set') return
       // Both 'open' and 'set' carry the same partial-update fields below.
       if (!['fromAsset', 'toAsset', 'amount', 'isMax', 'inputMode', 'useCustomAddress', 'customToAddress', 'slippageBps']
         .some(key => Object.prototype.hasOwnProperty.call(cmd, key))) return
@@ -2807,7 +2888,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       if ('slippageBps' in fields && fields.slippageBps !== undefined) setSlippageBps(fields.slippageBps)
     }
     return onRpcMessage('swap-cmd', apply)
-  }, [open, assets, handleClose, handleBackToInput, setSlippageBps, phase, quote, fromAsset, toAsset, handleExecuteSwap, findAssetByKey, previewBuild, previewError, previewLoading])
+  }, [open, handleClose, handleBackToInput, setSlippageBps, phase, quote, fromAsset, toAsset, findAssetByKey])
 
   // Drain any seed keys that arrived before the asset list finished loading.
   // Without this, REST `/swap/open` silently lost fromAsset/toAsset on first
@@ -2930,7 +3011,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           <HStack gap="2.5" align="center" minW="0">
             {!consoleView && <ProviderBadge swapper={quote?.swapper || liveSwapper || quote?.integration} size={22} variant="compact" />}
             <span className="kk-pf-kicker">
-              {phase === 'review' ? uiText("Review swap") : phase === 'submitted' ? t("swapSubmitted") : phase === 'blind-signing-required' ? t("blindSignHeader", "Blind Signing") : t("title")}
+              {phase === 'review' ? uiText("Review swap") : phase === 'submitted' ? t("swapSubmitted") : phase === 'blind-signing-required' ? t("blindSignHeader", "Blind Signing") : phase === 'nonce-setup-required' ? t("nonceSetupHeader", "One-time setup") : t("title")}
             </span>
             {/* Provider health — ascending wifi-style bars (the worst status
                 sets the colour). Click for the per-provider detail dialog. */}
@@ -3909,7 +3990,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             const headline = subStage === 'approve-signing'         ? t("approveOnDevice", "Approve on device")
               : subStage === 'approve-broadcasting'  ? t("approvalBroadcasting", "Broadcasting approval…")
               : subStage === 'approve-waiting-receipt' ? t("approvalWaiting", "Waiting for approval to confirm…")
-              : subStage === 'swap-signing'          ? t("confirmOnDevice")
+              : subStage === 'swap-signing' || subStage === 'swap-signing-nonce' ? t("confirmOnDevice")
               : subStage === 'swap-broadcasting'     ? t("broadcasting")
               : phase === 'approving'                ? t("approvingToken")
               : phase === 'signing'                  ? t("confirmOnDevice")
@@ -3941,6 +4022,17 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                       <div><b>{displayAmount} {fromAsset.symbol}</b>{hasFromPrice && <small>{fmtCompact(parseFloat(displayAmount) * fromPriceUsd)}</small>}</div>
                       <div><b>~{expected} {toAsset.symbol}</b>{hasToPrice && quote?.expectedOutput && <small>{fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd)}</small>}</div>
                     </div>
+                    {/* The device is showing nonce bytes: say the payoff plainly. */}
+                    {subStage === 'swap-signing-nonce' && (
+                      <Box bg="rgba(35,220,200,0.08)" border="1px solid rgba(35,220,200,0.35)" borderRadius="lg" px="3.5" py="2.5" w="full" data-solana-nonce-signing>
+                        <Text fontSize="13px" fontWeight="600" color="var(--teal)">
+                          {t('nonceSigningTitle', 'No rush: this swap will not expire')}
+                        </Text>
+                        <Text fontSize="11px" color="kk.textSecondary" lineHeight="1.45" mt="1">
+                          {t('nonceSigningBody', 'Durable nonce is on, so the Solana ~30 second limit does not apply. Take your time reviewing on your KeepKey.')}
+                        </Text>
+                      </Box>
+                    )}
                     {/* Every step of this swap; the gold one is where it is now. */}
                     {(() => {
                       const steps = [
@@ -3952,6 +4044,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         {steps.map((step, i) => <TimelineItem key={step.key} node={<NumberNode n={i + 1} gold={step.on} />} title={step.title}>{step.text}</TimelineItem>)}
                       </div>
                     })()}
+                    {phase === 'signing' && fromAsset.chainFamily === 'solana' && !approvingStep && subStage !== 'swap-broadcasting' && subStage !== 'swap-signing-nonce' && <SolanaSignCountdown />}
                     <p className="kk-pf-note">{uiText('Closing this view does not cancel the swap. Track it in Activity.')}</p>
                   </div>
                   {(phase === 'signing' || phase === 'approving') && (
@@ -4095,6 +4188,56 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             </VStack>
           )}
 
+          {/* ── DURABLE NONCE SETUP (Solana, one time, explicit consent) ── */}
+          {phase === 'nonce-setup-required' && nonceSetup && (
+            <VStack gap="5" py="6" px="2" align="center" style={{ animation: 'kkSwapFadeIn 0.2s ease-out' }}>
+              <VStack gap="2" align="center" maxW="420px">
+                <Text fontSize="lg" fontWeight="700" color="kk.textPrimary" textAlign="center">
+                  {t('nonceSetupTitle', 'Keep slow reviews from expiring this swap')}
+                </Text>
+                <Text fontSize="sm" color="kk.textSecondary" textAlign="center" lineHeight="1.5">
+                  {t('nonceSetupBody', 'Your KeepKey cannot show this swap, so reviewing it can take longer than a Solana transaction stays valid. A one-time nonce account keeps the signed swap valid until it is sent.')}
+                </Text>
+              </VStack>
+              <Box bg="var(--ink-1)" border="1px solid var(--ink-3)" borderRadius="lg" px="3" py="2.5" maxW="420px" w="full">
+                <Text fontSize="xs" color="kk.textPrimary" lineHeight="1.6">
+                  {t('nonceSetupRent', 'Deposit held by the account')}: <strong>{(Number(nonceSetup.rentLamports) / 1e9).toFixed(8)} SOL</strong> {t('nonceSetupRefundable', '(refundable)')}
+                </Text>
+                <Text fontSize="xs" color="kk.textSecondary" lineHeight="1.6">
+                  {t('nonceSetupFee', 'Network fee')}: {(Number(nonceSetup.feeLamports) / 1e9).toFixed(6)} SOL
+                </Text>
+                {sendIsMax && (
+                  <Text fontSize="11px" color="kk.textMuted" mt="1.5" lineHeight="1.45" data-solana-nonce-max-note>
+                    {t('nonceSetupMaxNote', 'You are swapping your whole SOL balance. The deposit comes out of it, so you may need a new quote.')}
+                  </Text>
+                )}
+                <Text fontSize="11px" color="kk.textMuted" mt="1.5" lineHeight="1.45">
+                  {t('nonceSetupSignature', 'This takes one signature on your KeepKey. The device cannot show this setup, so it is signed blind.')}
+                </Text>
+              </Box>
+              {nonceSetupError && (
+                <Box bg="rgba(224,140,123,0.10)" border="1px solid" borderColor="kk.error" borderRadius="lg" px="3" py="2" maxW="420px" w="full">
+                  <Text fontSize="xs" color="kk.error" textAlign="center">{nonceSetupError}</Text>
+                </Box>
+              )}
+              <Flex gap="3" w="full" maxW="420px" pt="1">
+                <Button size="sm" flex="1" variant="outline" borderColor="kk.border" color="kk.textSecondary"
+                  disabled={nonceSetupBusy}
+                  _hover={{ bg: 'rgba(255,255,255,0.04)' }}
+                  onClick={handleSkipNonce}>
+                  {t('nonceUseNormalMode', 'Use normal mode instead')}
+                </Button>
+                <Button size="sm" flex="1" bg="kk.gold" color="black" fontWeight="600"
+                  loading={nonceSetupBusy}
+                  loadingText={t('blindSignConfirmOnDevice', 'Confirm on device…')}
+                  _hover={{ opacity: 0.9 }}
+                  onClick={handleNonceSetup}>
+                  {t('nonceSetupConfirm', 'Set up once')}
+                </Button>
+              </Flex>
+            </VStack>
+          )}
+
           {/* ── REVIEW (confirm quote) ──────────────────────────── */}
           {phase === 'review' && quote && fromAsset && toAsset && !busy && (() => {
             const allowance = previewBuild?.allowance
@@ -4175,7 +4318,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         <small><span data-trade-from-network>{fromNetwork?.name}</span>{swapRisk.inputUsd !== undefined && fmt(swapRisk.inputUsd) && <>{' · '}<span data-trade-input-fiat>{fmt(swapRisk.inputUsd)}</span></>}</small>
                       </div>
                       <div>
-                        <b>{formatBalance(quote.expectedOutput)} {toAsset.symbol}</b>
+                        <b data-trade-output>{formatBalance(quote.expectedOutput)} {toAsset.symbol}</b>
                         <small><span data-trade-to-network>{toNetwork?.name}</span>{swapRisk.expectedUsd !== undefined && fmt(swapRisk.expectedUsd) && <>{' · '}<span data-trade-output-fiat>{fmt(swapRisk.expectedUsd)}</span></>}</small>
                       </div>
                     </div>
@@ -4196,6 +4339,14 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                           : uiText("Price data unavailable")}</span></dd></div>
                       <div><dt>{uiText("Source network fee")}</dt><dd>{uiText("Paid separately")}</dd></div>
                       <div><dt>{uiText("Estimated time")}</dt><dd>{formatTime(quote.estimatedTime)}</dd></div>
+                      {previewBuild?.solanaNonce && (
+                        <div><dt>{t('nonceWindowLabel', 'Signing window')}</dt>
+                          <dd data-solana-nonce-window style={previewBuild.solanaNonce.active ? { color: 'var(--teal)' } : undefined}>{previewBuild.solanaNonce.active
+                            ? t('nonceWindowActive', 'No expiry (durable nonce)')
+                            : previewBuild.solanaNonce.setupRequired && solanaNonceMode !== 'off'
+                              ? t('nonceWindowSetup', 'No expiry after a one-time setup')
+                              : t('nonceWindowNormal', '~30 s (normal mode)')}</dd></div>
+                      )}
                       <div><dt>{t("route", "Route")}</dt><dd><ProviderBadge swapper={quote.swapper} integration={quote.integration} size={16} variant="row" /></dd></div>
                       {/* Where the output goes, in full, for every route (audit v4 H1). */}
                       <div data-trade-recipient data-custom-recipient={externalRecipient ? 'true' : 'false'}>
@@ -4204,6 +4355,17 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                           {externalRecipient && <><br />{t("customRecipientNotKeepKey", "Custom recipient — not your KeepKey")}</>}</dd>
                       </div>
                     </dl>
+                    {previewBuild?.solanaNonce?.active && (
+                      <p className="kk-pf-note" data-solana-nonce-note>
+                        {t('nonceActiveNote', 'Durable nonce is on: a signed swap that is not sent stays valid until the nonce is used. Signing another swap with it makes the older one invalid.')}
+                      </p>
+                    )}
+                    {previewBuild?.solanaNonce && !previewBuild.solanaNonce.active && !previewBuild.solanaNonce.setupRequired
+                      && previewBuild.solanaNonce.reason && solanaNonceMode !== 'off' && (
+                      <p className="kk-pf-note" data-solana-nonce-reason>
+                        {t('nonceNormalMode', 'Normal mode: {{reason}}', { reason: previewBuild.solanaNonce.reason.replace(/^Durable nonce not used: /, '') })}
+                      </p>
+                    )}
                     {/* Our own swap is assumed clear: the report shows only when it is
                         not what was quoted (swapReportNeedsAttention). */}
                     {previewBuild?.clearSignReports?.approval && swapReportNeedsAttention(previewBuild.clearSignReports.approval) && <ClearSignReportCard report={previewBuild.clearSignReports.approval} title={uiText("Approval ClearSign Report")} />}
@@ -4565,7 +4727,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         </Box>
 
         {/* ── Footer ──────────────────────────────────────────────── */}
-        {!loadingAssets && !consoleView && phase !== 'submitted' && !busy && phase !== 'review' && phase !== 'blind-signing-required' && (
+        {!loadingAssets && !consoleView && phase !== 'submitted' && !busy && phase !== 'review' && phase !== 'blind-signing-required' && phase !== 'nonce-setup-required' && (
           <Flex px="5" py="2.5" borderTop="1px solid" borderColor="kk.border" justify="space-between" align="center" gap="3"
             bg="linear-gradient(90deg, transparent 0%, rgba(35,220,200,0.02) 50%, transparent 100%)">
             <Box minW="0" flex="1">

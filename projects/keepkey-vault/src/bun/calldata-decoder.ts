@@ -11,6 +11,7 @@
  *  Firmware clear-signing is driven off the vendored `firmwareClearSigns`
  *  allowlist below, which mirrors the device's own `ethereum_contractHandled`.)
  */
+import { confirmsUnverifiedTx } from '../shared/unverified-tx'
 import type { CalldataDecodedInfo, CalldataDecodedField } from '../shared/types'
 import { thorDepositFields } from './thor-swap-preview'
 import { acrossDepositView, decodeAcrossDepositV3 } from '../shared/acrossDeposit'
@@ -599,8 +600,14 @@ function uniV2LiquidityShown(selector: string, data: string, value: unknown, fir
  * address on a chain the firmware does not list, is NOT clear-signed.
  * `value` is the tx's native value: the ERC-20 screens need it to be zero.
  */
-export function firmwareClearSigns(to?: string, data?: string, chainId?: number, firmwareVersion?: string, value?: unknown): boolean {
+/** The token and NFT calls capability-33 firmware states in full for any
+ *  contract (ethereum.c: unknown-token review and ethereumFormatTokenCallReview):
+ *  exact ABI length and clean address words. */
+const STANDARD_TOKEN_CALL = /^0x(?:(?:a9059cbb|095ea7b3|39509351|a457c2d7)0{24}[0-9a-f]{40}[0-9a-f]{64}|a22cb4650{24}[0-9a-f]{40}0{63}[01]|(?:23b872dd|42842e0e)(?:0{24}[0-9a-f]{40}){2}[0-9a-f]{64})$/i
+
+export function firmwareClearSigns(to?: string, data?: string, chainId?: number, firmwareVersion?: string, value?: unknown, capabilities?: readonly number[]): boolean {
   if (!to || !data || data.length < 10) return false
+  if (confirmsUnverifiedTx(capabilities) && valueIsZero(value) && STANDARD_TOKEN_CALL.test(data)) return true
   const selector = data.slice(0, 10).toLowerCase()
   const dest = to.toLowerCase()
 

@@ -62,7 +62,7 @@ const evm = {
   evmAddresses: { addresses: [{ addressIndex: 0, address: owner, chainBalances: degraded(owner) }, { addressIndex: 1, address: second, chainBalances: degraded(second) }], selectedIndex: 0, totalBalanceUsd: 0 },
   initialLoaded: true, refresh: async () => {}, selectIndex() {},
 }
-const deviceState = { firmwareVersion: '7.17.0' }
+const deviceState = { firmwareVersion: '7.14.2' }
 mock.module('../../src/mainview/hooks/useEvmAddresses', () => ({ useEvmAddresses: () => evm }))
 mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => deviceState }))
 
@@ -156,7 +156,6 @@ try {
   relayOrderRecipient = () => second
   await toReview({ useCustomAddress: true, customToAddress: external })
   const executesBeforeMismatch = count('executeSwap')
-  await command({ kind: 'confirm' })
   await click(confirmButton())
   result.relayMismatchLocked = count('executeSwap') === executesBeforeMismatch && confirmButton()?.getAttribute('aria-disabled') === 'true'
   relayOrderRecipient = undefined
@@ -177,7 +176,6 @@ try {
   // V1: above 5% the swap needs an explicit confirmation, then the custom value resets.
   await toReview({ slippageBps: 600 })
   const executesBeforeSlippage = count('executeSwap')
-  await command({ kind: 'confirm' })
   await click(confirmButton())
   result.highSlippageNeedsConfirm = count('executeSwap') === executesBeforeSlippage
   const ack = container.querySelector('[data-high-slippage-ack] input[type="checkbox"]')
@@ -198,6 +196,22 @@ try {
   await command({ kind: 'set', toAssetDefinition: arbEth, toAsset: arbEth.asset })
   await until(() => !!state?.quote?.quoteId, 'the new pair quote')
   result.outputSwitchClearsError = !/Swap amount too low/.test(text()) && !state?.error
+  await toReview({ useCustomAddress: true, customToAddress: external })
+  const button = container.querySelector<HTMLButtonElement>('button.kk-pf-go')
+  const preparedQuote = state.quote.quoteId
+  const beforeLocalClick = count('executeSwap')
+  await command({ kind: 'confirm' }) // An old command delivered to this renderer is inert.
+  result.localReviewRequired = !!button && !button.disabled && state.phase === 'review'
+    && count('executeSwap') === beforeLocalClick
+  result.reviewedOutput = container.querySelector('[data-trade-output]')?.textContent?.trim()
+  result.reviewedNetwork = container.querySelector('[data-trade-to-network]')?.textContent?.trim()
+  result.reviewedRecipient = recipientRow()?.querySelector('dd')?.firstChild?.textContent
+  await click(button)
+  const signed = calls.filter(c => c.method === 'executeSwap').at(-1)?.params
+  result.localClickSignsReviewedQuote = count('executeSwap') === beforeLocalClick + 1
+    && signed?.quoteId === preparedQuote && signed?.toCaip === arbEth.caip
+    && signed?.toChainId === arbEth.chainId && signed?.toAddressOverride === external
+
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

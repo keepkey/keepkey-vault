@@ -60,7 +60,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({
 }))
 // Hook results are stable across renders, as the real hooks' state is.
 const evm = { evmAddresses: { addresses: [{ addressIndex: 0, address: owner }], selectedIndex: 0, totalBalanceUsd: 0 }, initialLoaded: true, refresh: async () => {}, selectIndex() {} }
-const deviceState = { firmwareVersion: '7.17.0' }
+const deviceState = { firmwareVersion: '7.14.2' }
 mock.module('../../src/mainview/hooks/useEvmAddresses', () => ({ useEvmAddresses: () => evm }))
 mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => deviceState }))
 const React = await import('react')
@@ -82,6 +82,12 @@ const until = async (condition: () => boolean, label: string, ms = 15_000) => {
   }
 }
 const command = async (cmd: any) => { await act(async () => { listeners['swap-cmd']!(cmd) }); await settle() }
+const confirmLocally = async () => {
+  const button = container.querySelector<HTMLButtonElement>('button.kk-pf-go')
+  if (!button || button.disabled) throw new Error('Local swap confirmation is unavailable')
+  await act(async () => { button.click() })
+  await settle()
+}
 const count = (method: string) => calls.filter(call => call.method === method).length
 const shown = (needle: RegExp) => seen.some(sample => needle.test(sample))
 const toReview = async () => {
@@ -114,7 +120,7 @@ try {
     },
   ]
   seen.length = 0
-  await command({ kind: 'confirm' })
+  await confirmLocally()
   await until(() => state?.phase === 'review' && state?.quote?.quoteId !== reviewed.quoteId && !!state?.previewBuild?.unsignedTx, 'a fresh quote to review')
   const executes = calls.filter(call => call.method === 'executeSwap')
   result.executeWaitsOutBusyDevice = executes.length === 2 && executes[0].params.quoteId === reviewed.quoteId && executes[1].params.quoteId === reviewed.quoteId
@@ -128,7 +134,7 @@ try {
   execute = Array.from({ length: 50 }, () => async () => { throw new Error(BUSY) })
   const executesBeforeCancel = count('executeSwap')
   seen.length = 0
-  await command({ kind: 'confirm' })
+  await confirmLocally()
   await until(() => state?.phase === 'approving' && count('executeSwap') - executesBeforeCancel >= 2, 'an execution waiting on the KeepKey')
   const cancel = container.querySelector('button[aria-label="Cancel"]')
   await act(async () => { cancel?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
@@ -142,13 +148,13 @@ try {
   await until(() => !!state?.previewBuild?.unsignedTx, 'the rebuilt payload after cancel')
   execute = []
   const staleQuote = state.quote, executesBeforeStale = count('executeSwap')
-  await command({ kind: 'confirm' })
+  await confirmLocally()
   await until(() => state?.phase === 'review' && state?.quote?.quoteId !== staleQuote.quoteId && !!state?.previewBuild?.unsignedTx, 'a refreshed quote')
   result.agedConfirmRefreshesWithoutExecuting = count('executeSwap') === executesBeforeStale
 
   // 5. Other failures are still reported and never retried.
   execute = [async () => { throw new Error('Insufficient funds for gas') }]
-  await command({ kind: 'confirm' })
+  await confirmLocally()
   await until(() => state?.phase === 'review' && /Not enough gas/.test(String(state?.error)), 'the gas error')
   result.otherErrorsSurface = count('executeSwap') - executesBeforeStale === 1
 } catch (error: any) {

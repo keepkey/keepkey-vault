@@ -146,3 +146,16 @@ UNHEALTHY    pass  cards  1  screens   3  evm-clearsign/…
 `healthy`, `warned` (a `must-warn` suite that warned), `UNHEALTHY`,
 `edge-case`, `no-signing` or `UNCLASSIFIED`. The run exits non-zero when any
 suite fails, is `UNHEALTHY` or is `UNCLASSIFIED`.
+
+## Replaying real history and judging what was shown
+
+```
+KEEPKEY_HISTORY=<requests.json> KEEPKEY_HISTORY_OUT=<dir> node tests/_replay-history.js
+node tests/_judge.js <dir>          # REPORT.md in <dir>
+node tests/_judge.js --selftest     # an honest screen passes, a lying one fails
+```
+
+History is private: keep both paths outside the repository. The replay needs
+Desktop on a throwaway emulator wallet with `KEEPKEY_TEST_EMULATOR_CONTROL=1`
+(EVM transactions and typed data only). The judge sends each request and its
+screens to Claude through the local `claude` CLI; its verdict is advisory.

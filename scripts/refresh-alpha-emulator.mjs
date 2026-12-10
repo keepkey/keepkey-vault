@@ -28,7 +28,7 @@ export function verifyAlphaReceipt(receipt, files, sha) {
 }
 
 export function bundleManifest(receipt, artifact, run, repository) {
-  return { version: receipt.version, source: { repository, runId: run.id, headSha: run.head_sha,
+  return { version: receipt.version, clearSignRoot: receipt.qualification.clearSignRoot, source: { repository, runId: run.id, headSha: run.head_sha,
     artifactId: artifact.id, artifactName: artifact.name, artifactDigest: artifact.digest,
     firmwareRepository: receipt.source.repository, firmwareBranch: 'alpha', firmwareSha: receipt.source.commit,
     firmwareRunId: receipt.source.runId, firmwareRunUrl: receipt.source.runUrl,

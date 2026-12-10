@@ -1,4 +1,6 @@
 import { useUiTranslation } from "../../i18n/ui"
+import { ApprovalCard } from './ApprovalCard'
+import { approvalSummary } from '../../../shared/approval-summary'
 import { useEffect, useRef, useState, useCallback } from "react"
 import { Box, Text, VStack, Flex, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
@@ -28,6 +30,8 @@ import { useSigningReviewPreferences } from "../../lib/signing-review-preference
 import { namedProviderLine } from "../../../shared/clearsign-report"
 
 interface SigningApprovalProps {
+	/** Open the full review at once (tests). */
+	startExpanded?: boolean
 	request: SigningRequestInfo
 	phase: 'approve' | 'sending-payload' | 'device-confirm'
 	devicePrompts?: number
@@ -335,12 +339,12 @@ function RequestClearSignReview({ request }: { request: SigningRequestInfo }) {
 						<Box w="16px" h="16px" borderRadius="3px" overflow="hidden" flexShrink={0} border="1px solid rgba(233,196,106,0.6)"><KeepKeyUILogo /></Box>
 						{t("signing.requestReview", "Submit to KeepKey for review")}
 					</Button>
-					<Box data-tip id="clearsign-review-tip" role="tooltip" position="absolute" bottom="calc(100% + 6px)" left="0" w="260px"
+					{!request.unverifiedOnDevice && <Box data-tip id="clearsign-review-tip" role="tooltip" position="absolute" bottom="calc(100% + 6px)" left="0" w="260px"
 						bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="md" px="2.5" py="2"
 						fontSize="2xs" color="kk.textPrimary" lineHeight="1.4" boxShadow="0 4px 16px rgba(0,0,0,0.5)"
 						opacity={0} pointerEvents="none" transition="opacity 0.15s" zIndex={1}>
 						{t("signing.requestReviewTip", "KeepKey reviews ClearSign submissions for third-party contracts. Once a contract is reviewed, your KeepKey shows what each call does instead of signing blind.")}
-					</Box>
+					</Box>}
 				</Box>
 			)}
 		</Flex>
@@ -996,7 +1000,7 @@ function SigningReference({ request }: { request: SigningRequestInfo }) {
 	const translate = (key: string, fallback?: string): string => t(key, fallback ?? key)
 	return <VStack w="100%" gap="3" maxH="42vh" overflowY="auto" textAlign="left" flexShrink={1} minH="0">
 		<Row label={uiText("Account")} value={request.from} />
-		<Row label={uiText("Recipient")} value={request.to} />
+		<Row label={request.swapOutput ? uiText("Router") : uiText("Recipient")} value={request.to} />
 		<SelfTransferNote from={request.from} to={request.to} />
 		<Row label={uiText("Value")} value={request.chain === 'eth' ? evmNativeValue(request.value, request.chainId) ?? request.value : request.value} />
 		{request.method === '/eth/sign-transaction' && <Row label={uiText("Max network fee")} value={evmMaxFee(request.rawRequestBody, request.chainId) ?? undefined} />}
@@ -1024,7 +1028,7 @@ function SelfTransferNote({ from, to }: { from?: string; to?: string }) {
 	)
 }
 
-export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, onReject, onCancel }: SigningApprovalProps) {
+export function SigningApproval({ request, phase, devicePrompts = 0, startExpanded = false, onApprove, onReject, onCancel }: SigningApprovalProps) {
   const uiText = useUiTranslation()
   const [reviewPreferences] = useSigningReviewPreferences()
   // The KeepKey sits large in the left column in both phases, for every
@@ -1124,12 +1128,14 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		request.chain === 'solana'
 	const isSimpleTransfer =
 		!hasCalldata && !request.typedDataDecoded && !request.ethMessageDecoded && !request.solanaMessageDecoded && !isSolanaRequest
-	const blindSigningConsentRequired = !!request.requiresBlindSigningConsent
+	const blindSigningConsentRequired = !!request.requiresBlindSigningConsent && !request.unverifiedOnDevice
 	const solanaPlainText = isSolanaSignMessage && request.solanaMessageDecoded?.plainText === true
 	// A request this firmware refuses outright: AdvancedMode would not help,
 	// so it is never offered, and Approve stays off (the risk bar says why).
 	const firmwareCannotSign = !!request.firmwareCannotSign
-	const advancedModeRequired = !firmwareCannotSign && (
+	const solanaRefused = firmwareCannotSign && !!request.firmwareVersion &&
+		versionCompare(request.firmwareVersion, '7.17.0') >= 0
+	const advancedModeRequired = !firmwareCannotSign && !request.unverifiedOnDevice && (
 		(isSolanaSignMessage && !solanaPlainText)
 		|| !!request.requiresAdvancedMode
 		|| (fwSupportsBlindSignGate && !!request.needsBlindSigning && !blindSigningConsentRequired))
@@ -1161,6 +1167,12 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	}, [enablingPolicy, t])
 
 	const cardRef = useRef<HTMLDivElement>(null)
+	// The three-row card is the default; Expand opens the full review below.
+	const summary = approvalSummary(request)
+	const [expandedRequestId, setExpandedRequestId] = useState<string | null>(startExpanded ? request.id : null)
+	const expanded = !summary || expandedRequestId === request.id
+	// Enter never approves a dangerous or unknown request.
+	const enterApproves = !!summary && !summary.enterBlocked
 	const submitApproval = useCallback(() => {
 		if (approveDisabled) return
 		onApprove({
@@ -1191,13 +1203,13 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		const handler = (e: KeyboardEvent) => {
 			if (e.key === "Enter" && phase === 'approve') {
 				e.preventDefault()
-				submitApproval()
+				if (enterApproves) submitApproval()
 			}
 			if (e.key === "Escape" && phase === 'approve') { e.preventDefault(); onReject() }
 		}
 		document.addEventListener("keydown", handler)
 		return () => document.removeEventListener("keydown", handler)
-	}, [onReject, phase, submitApproval])
+	}, [onReject, phase, submitApproval, enterApproves])
 
 	useEffect(() => {
 		if (phase !== 'approve') return
@@ -1270,6 +1282,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 									: t("signing.confirmOnDeviceDescription", "Check your KeepKey screen and press the button to approve the transaction.")}
 							</p>
 						</Box>
+						{summary && <Box>
+							<Text fontSize="13px" fontWeight="600" color="var(--text-1)">{uiText("Check these on your KeepKey")}</Text>
+							<ApprovalCard summary={summary} />
+						</Box>}
 						{deviceOnLeft
 							? <SigningDevicePanel request={request} devicePrompts={devicePrompts} following={!sending} scale={mirrorScale} />
 							: <Flex gap="2" align="center" aria-hidden="true">
@@ -1297,6 +1313,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	const preflight: PreflightRow[] = []
 	if (firmwareCannotSign) preflight.push({ key: 'fw', status: 'block', tag: uiText("blocks"), title: t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this") })
 	if (advancedModeBlocked) preflight.push({ key: 'adv', status: 'block', tag: uiText("blocks"), title: t("signing.turnOnAdvancedMode", "Turn on Advanced Mode"), detail: t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") })
+	if (request.unverifiedOnDevice) preflight.push({ key: 'unverified', status: 'warn', title: uiText("Not verified: check your KeepKey screen") })
 	if (blindSigningConsentBlocked) preflight.push({ key: 'consent', status: 'block', tag: uiText("blocks"), title: t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve") })
 	guide.warnings.forEach((w, i) => preflight.push({ key: `w${i}`, status: 'warn', title: uiText(w.text, w.values), attrs: { 'data-review-warning': '' } }))
 	if (guide.noFundsMove) preflight.push({ key: 'funds', status: 'ok', title: uiText("No funds move now"), detail: uiText("A message signature, not a transaction.") })
@@ -1306,6 +1323,69 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		: request.appOrigin
 			? uiText("Calls itself {{app}}, paired from {{origin}}.", { app: safeAppName, origin: request.appOrigin })
 			: uiText("Calls itself {{app}}, paired from a local app (no web origin).", { app: safeAppName }) })
+
+	// On the short card, one-time consent is the main button itself.
+	const allowOnce = !expanded && blindSigningConsentBlocked && !firmwareCannotSign && !advancedModeBlocked
+	const decision = (
+					<div className="kk-pf-foot">
+					<div className="kk-pf-actions">
+						<button type="button" className="kk-pf-cancel" onClick={onReject}>{t("signing.reject")}</button>
+						<button
+							type="button"
+							className="kk-pf-go"
+							onClick={advancedModeBlocked ? handleEnableAdvancedMode : allowOnce ? () => onApprove({ allowBlindSigning: true }) : submitApproval}
+							disabled={enablingPolicy || (!advancedModeBlocked && !allowOnce && approveDisabled)}
+						>
+							{enablingPolicy
+								? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN")
+								: firmwareCannotSign
+								? t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this")
+								: advancedModeBlocked
+								? t("signing.turnOnAdvancedMode", "Turn on Advanced Mode")
+								: allowOnce
+									? uiText("Allow once and continue")
+								: blindSigningConsentBlocked
+									? t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve")
+									: uiText("Continue on KeepKey")}
+						</button>
+					</div>
+					<div className="kk-pf-hint">
+						{advancedModeBlocked ? t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") : enterApproves ? t("signing.keyboardHint") : uiText("Esc to reject")}
+					</div>
+					</div>
+	)
+
+	if (summary && !expanded) {
+		return (
+			<Box
+				ref={cardRef}
+				data-signing-overlay position="fixed" inset="0" zIndex={Z.overlay + 1}
+				bg="rgba(0,0,0,0.85)" backdropFilter="blur(8px)"
+				display="flex" alignItems="center" justifyContent="center"
+				css={{ animation: "signingOverlayIn 0.25s ease-out" }}
+			>
+				<style>{SIGNING_ANIMATIONS}</style>
+				<PreflightStyles />
+				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={uiText("Signature request")} style={{ ...consoleBox, width: 'min(620px, 95vw)', gridTemplateColumns: 'minmax(0, 1fr)' }}>
+					<div className="kk-pf-left kk-pf-split">
+						<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
+							<Flex align="center" gap="2" flexWrap="wrap" fontSize="12px" color="var(--text-2)">
+								<Text as="span" fontWeight="600" color="var(--text-0)">{safeAppName}</Text>
+								<Text as="span">{methodLabel}</Text>
+								{networkName && <Text as="span">{networkName}</Text>}
+								<Text as="span" ml="auto" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"}>{timeStr}</Text>
+							</Flex>
+							{account && <Text fontSize="11px" fontFamily="var(--font-mono)" color="var(--text-2)" wordBreak="break-all">{account}</Text>}
+							<ApprovalCard summary={summary} />
+							{advancedModeError && <Text fontSize="12px" color="var(--rose)">{advancedModeError}</Text>}
+							<Button size="xs" variant="ghost" alignSelf="flex-start" color="kk.gold" data-approval-expand onClick={() => setExpandedRequestId(request.id)}>{uiText("Expand")}</Button>
+						</div>
+						{decision}
+					</div>
+				</div>
+			</Box>
+		)
+	}
 
 	return (
 		<Box
@@ -1323,6 +1403,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
 					<div className="kk-pf-top">
 						<div className="kk-pf-kicker">{uiText("Signature request")}</div>
+						{summary && <Button size="xs" variant="ghost" color="kk.gold" data-approval-collapse onClick={() => setExpandedRequestId(null)}>{uiText("Collapse")}</Button>}
 						<SigningReviewModes />
 					</div>
 					<Flex align="center" gap="2" flexWrap="wrap" fontSize="11px" color="var(--text-2)" mt="-2">
@@ -1348,6 +1429,12 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					</Flex>
 					{whoLine}
 					<p className="kk-pf-lede">{uiText(guide.purpose)}</p>
+					{request.swapOutput && <section aria-label={uiText("You receive")}>
+						<b>{uiText("You receive")}</b>
+						<Row label={uiText("Asset")} value={request.swapOutput.asset} />
+						<Row label={uiText("Network")} value={request.swapOutput.network} />
+						<Row label={uiText("Recipient")} value={request.swapOutput.recipient} />
+					</section>}
 					{/* The KeepKey, large, as in the confirm phase: its first screen when exact. */}
 					{deviceOnLeft && <SigningDevicePanel request={request} scale={mirrorScale} />}
 					<PreflightList rows={preflight} />
@@ -1396,7 +1483,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 						)}
 
 						{/* ── Solana clear-sign failure / blind-sign warning ── */}
-						{isSolanaSignTx && !request.solanaDecoded && (
+						{isSolanaSignTx && !request.solanaDecoded && !request.unverifiedOnDevice && !solanaRefused && (
 							(request.method === '/solana/sign-transaction-blind' || request.method === '/solana/sign-and-send-blind')
 								? <SolanaBlindSignBanner t={t} />
 								: <SolanaDecodeFailureBanner error={request.solanaDecodeError} t={t} />
@@ -1414,30 +1501,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					</div>
 
 					{/* ── Decision (pinned at the bottom of the column, outside the scroll) ── */}
-					<div className="kk-pf-foot">
-					<div className="kk-pf-actions">
-						<button type="button" className="kk-pf-cancel" onClick={onReject}>{t("signing.reject")}</button>
-						<button
-							type="button"
-							className="kk-pf-go"
-							onClick={advancedModeBlocked ? handleEnableAdvancedMode : submitApproval}
-							disabled={enablingPolicy || (!advancedModeBlocked && approveDisabled)}
-						>
-							{enablingPolicy
-								? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN")
-								: firmwareCannotSign
-								? t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this")
-								: advancedModeBlocked
-								? t("signing.turnOnAdvancedMode", "Turn on Advanced Mode")
-								: blindSigningConsentBlocked
-									? t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve")
-									: uiText("Continue on KeepKey")}
-						</button>
-					</div>
-					<div className="kk-pf-hint">
-						{advancedModeBlocked ? t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") : t("signing.keyboardHint")}
-					</div>
-					</div>
+					{decision}
 				</div>
 
 				{/* ── Right: device sketch, steps, every decoded detail ── */}
@@ -1491,7 +1555,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					{request.method === '/tron/sign-transaction' && !request.tronDecoded && !request.tronCallShown && (
 						<Box w="100%" bg="rgba(239,68,68,0.15)" border="1px solid rgba(239,68,68,0.6)" borderRadius="lg" px="3" py="2">
 							<Text fontSize="xs" fontWeight="700" color="var(--rose)">{uiText("TRON transaction cannot be verified from signed bytes")}</Text>
-							<Text fontSize="2xs" color="kk.textSecondary">{uiText("Amount and destination in the request are untrusted. The device requires Advanced Mode for unsupported TRON payloads.")}</Text>
+							{!request.unverifiedOnDevice && <Text fontSize="2xs" color="kk.textSecondary">{uiText("Amount and destination in the request are untrusted. The device requires Advanced Mode for unsupported TRON payloads.")}</Text>}
 						</Box>
 					)}
 					{utxo && (
@@ -1537,7 +1601,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 									<Text fontSize="2xs" fontWeight="600" color="kk.textSecondary" alignSelf="flex-start">{uiText("Transaction")}</Text>
 									<Row label={uiText("Chain")} value={evmChainName ?? networkName} />
 									<Row label={uiText("From")} value={request.from} />
-									<Row label={uiText("To")} value={request.to} />
+									<Row label={request.swapOutput ? uiText("Router") : uiText("To")} value={request.to} />
 									<SelfTransferNote from={request.from} to={request.to} />
 									<Row label={uiText("Value")} value={request.method === '/eth/sign-transaction'
 										? (evmNativeValue(request.value, request.chainId) ?? request.value) : request.value} />

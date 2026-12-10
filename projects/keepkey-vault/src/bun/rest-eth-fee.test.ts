@@ -13,6 +13,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BigNumber, Wallet, utils } from 'ethers'
+import { evmMaxFee } from '../shared/evmFeePreview'
+import { signingReviewGuide } from '../shared/signing-review-guide'
 
 mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: class {} }))
 const dir = mkdtempSync(join(tmpdir(), 'vault-rest-eth-fee-'))
@@ -68,10 +70,10 @@ function deviceSign(m: any, fw: Fw) {
 }
 
 const originalFetch = globalThis.fetch
+const rpcCalls: { endpoint: string; method: string; params: any[] }[] = []
 beforeAll(() => {
   db.initDb()
-  // Simulation goes to a closed local port, not Pioneer.
-  db.setSetting('evm_simulation_rpc_urls', JSON.stringify({ 1: 'http://127.0.0.1:9/', 8453: 'http://127.0.0.1:9/' }))
+  db.setSetting('evm_simulation_rpc_urls', JSON.stringify({ 1: 'https://rpc.test/1', 8453: 'https://rpc.test/8453' }))
 })
 afterAll(() => {
   mock.module('./pioneer', () => realPioneer) // module mocks are process-wide under make test-unit
@@ -79,18 +81,28 @@ afterAll(() => {
 })
 beforeEach(() => {
   gasPriceAsked.length = 0
+  rpcCalls.length = 0
   gasPriceAnswer = () => ({ data: { slow: 9, average: 12.5, fast: 20 } })
   globalThis.fetch = (async (url: any, init?: any) => {
+    if (String(url).startsWith('https://rpc.test/')) {
+      const { method, params } = JSON.parse(init.body)
+      rpcCalls.push({ endpoint: String(url), method, params })
+      const result = method === 'eth_blockNumber' ? '0x42' : method === 'eth_simulateV1'
+        ? [{ calls: [{ status: '0x1', logs: [] }] }] : {}
+      return Response.json({ jsonrpc: '2.0', id: 1, result })
+    }
     if (String(url).startsWith('http://127.0.0.1:')) return originalFetch(url, init)
     return Response.json({ classification: 'OPAQUE', code: 'NOT_IN_SIGNED_CATALOG' }, { status: 422 })
   }) as unknown as typeof fetch
 })
 afterEach(() => { globalThis.fetch = originalFetch })
 
-async function restSign(body: object, fw: Fw) {
+async function restSign(body: object, fw: Fw, duringApproval?: (engine: any) => void) {
   const sent: any[] = []
+  const cards: any[] = []
+  const derived: number[][] = []
   const engine: any = Object.assign(new EventEmitter(), {
-    isEmulator: false, isPassphraseWallet: false, currentSeedEthAddress: KEY.address,
+    sessionEpoch: 0, isEmulator: false, isPassphraseWallet: false, currentSeedEthAddress: KEY.address,
     getDeviceState: () => ({ state: 'ready', firmwareVersion: fw, capabilities: [], deviceId: 'rest-eth-fee-test' }),
     getCachedFeaturesSnapshot: () => undefined,
     wallet: {
@@ -98,13 +110,32 @@ async function restSign(body: object, fw: Fw) {
         majorVersion: 7, minorVersion: Number(fw.split('.')[1]), patchVersion: Number(fw.split('.')[2]),
         policiesList: [{ policyName: 'AdvancedMode', enabled: true }],
       }),
-      ethSignTx: async (m: any) => { sent.push(structuredClone(m)); return deviceSign(m, fw) },
+      ethGetAddress: async ({ addressNList }: { addressNList: number[] }) => {
+        derived.push([...addressNList])
+        expect(addressNList).toEqual(PATH)
+        return KEY.address
+      },
+      ethSignTx: async (m: any) => {
+        sent.push(structuredClone(m))
+        if (m.maxFeePerGas === undefined) return deviceSign(m, fw)
+        const serialized = await KEY.signTransaction({
+          type: 2, to: m.to, chainId: m.chainId, nonce: big(m.nonce).toNumber(), gasLimit: big(m.gasLimit),
+          value: big(m.value), data: m.data, maxFeePerGas: big(m.maxFeePerGas), maxPriorityFeePerGas: big(m.maxPriorityFeePerGas),
+        })
+        const { v, r, s } = utils.parseTransaction(serialized)
+        return { v, r, s, serialized }
+      },
     },
   })
   const auth: any = { requireAuth: () => ({ name: 'dapp', url: 'https://dapp.example' }), extractBearerToken: () => 'test', validate: () => true, getAccount: () => ({ addressNList: PATH }) }
   const server = startRestApi(engine, auth, 0, {
     onApiLog: () => {}, onPairRequest: () => {}, getVersion: () => 'test',
-    onSigningRequest: async () => ({ approved: true }) as any,
+    getSessionEpoch: () => engine.sessionEpoch,
+    onSigningRequest: async (info: any) => {
+      cards.push(structuredClone(info))
+      duringApproval?.(engine)
+      return { approved: true }
+    },
     onSigningDismissed: () => {},
   } as any, '127.0.0.1')
   try {
@@ -113,7 +144,7 @@ async function restSign(body: object, fw: Fw) {
     })
     await post('/system/info/get-features', {})
     const res = await post('/eth/sign-transaction', { addressNList: PATH, ...body })
-    return { status: res.status, body: await res.json() as any, sent }
+    return { status: res.status, body: await res.json() as any, sent, cards, derived }
   } finally {
     server.stop(true)
   }
@@ -136,6 +167,7 @@ describe('REST /eth/sign-transaction with no fee in the request', () => {
       expect(r.status).toBe(200)
       expect(gasPriceAsked).toEqual(['eip155:1'])
       expect(r.sent).toHaveLength(1)
+      expect(r.cards[0].rawRequestBody.gasPrice).toBe(r.sent[0].gasPrice)
       expect(r.sent[0].gasPrice).toBe(`0x${(12_500_000_000).toString(16)}`)
       expect(signer(r.body.serialized)).toBe(KEY.address)
       expect(utils.parseTransaction(r.body.serialized).gasPrice!.toString()).toBe('12500000000')
@@ -154,6 +186,8 @@ describe('REST /eth/sign-transaction with no fee in the request', () => {
     const r = await restSign(A1, '7.14.2')
     expect(r.status).toBe(502)
     expect(JSON.stringify(r.body)).toContain('gas price for chain 1 is unavailable')
+    expect(r.cards).toHaveLength(0)
+    expect(rpcCalls).toHaveLength(0)
     expect(r.sent).toHaveLength(0)
   }, 30_000)
 
@@ -181,4 +215,55 @@ describe('REST /eth/sign-transaction sends canonical integers (7.14.2 hashes the
     expect(r.sent[0].gasPrice).toBe('0x3b9aca00')
     expect(signer(r.body.serialized)).toBe(KEY.address)
   }, 30_000)
+})
+
+describe('REST EVM transaction review', () => {
+  test('path-only sender and equivalent aliases yield one transaction for approval, simulation and signing', async () => {
+    const r = await restSign({
+      to: A5.to, chain_id: '8453', chainId: '0x2105', gas_limit: '72000', gas: '0x11940',
+      max_fee_per_gas: '2000000000', maxPriorityFeePerGas: '1000000000',
+    }, '7.14.2')
+    expect(r.status).toBe(200)
+    expect(r.cards).toHaveLength(1)
+    const [card] = r.cards
+    expect(card).toMatchObject({ from: KEY.address, chainId: 8453, to: A5.to })
+    const fields = signingReviewGuide(card).fields
+    expect(fields).toContainEqual({ label: 'Network', value: 'Base' })
+    expect(fields).toContainEqual({ label: 'Account', value: KEY.address })
+    const quantities = { maxFeePerGas: '0x77359400', maxPriorityFeePerGas: '0x3b9aca00' }
+    expect(card.rawRequestBody).toMatchObject({ gasLimit: '0x11940', ...quantities })
+    expect(evmMaxFee(card.rawRequestBody, card.chainId)).toBe('0.000144 ETH')
+    const simulation = rpcCalls.filter(call => call.method === 'eth_simulateV1')
+    expect(simulation).toHaveLength(1)
+    expect(simulation[0].endpoint).toBe('https://rpc.test/8453')
+    expect(simulation[0].params[0].blockStateCalls[0].calls[0]).toMatchObject({
+      from: card.from, to: card.to, gas: card.rawRequestBody.gasLimit, ...quantities,
+    })
+    expect(r.derived).toEqual([PATH])
+    expect(r.sent).toHaveLength(1)
+    expect(r.sent[0]).toMatchObject({ addressNList: PATH, to: card.to, chainId: card.chainId, gasLimit: card.rawRequestBody.gasLimit, ...quantities })
+    expect(signer(r.body.serialized)).toBe(card.from)
+  })
+
+  test.each(['wallet', 'session'])('a changed %s during approval invalidates the review', async changed => {
+    const r = await restSign({ ...A1, gasPrice: '0x2' }, '7.14.2', engine => {
+      if (changed === 'wallet') engine.wallet = { ...engine.wallet }
+      else engine.sessionEpoch++
+    })
+    expect(r.status).toBe(409)
+    expect(r.cards).toHaveLength(1)
+    expect(r.sent).toHaveLength(0)
+  })
+
+  test.each([
+    { chainId: 0 }, { chain_id: 10 }, { gasLimit: '1' },
+    { gas_price: '3' }, { maxFeePerGas: '9' }, { from: A1.to },
+    { address_n_list: [...PATH.slice(0, -1), 1] },
+  ])('inconsistent transaction fields are refused before review', async override => {
+    const r = await restSign({ ...A1, gasPrice: '2', ...override }, '7.14.2')
+    expect(r.status).toBe(400)
+    expect(r.cards).toHaveLength(0)
+    expect(r.sent).toHaveLength(0)
+    expect(rpcCalls).toHaveLength(0)
+  })
 })

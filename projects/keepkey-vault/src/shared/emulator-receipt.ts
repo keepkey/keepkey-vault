@@ -15,6 +15,17 @@ export function certifiedEmulatorSourceSha256(filename: string): string | null {
   return emulatorManifest.files[filename].sha256
 }
 
+/** The ClearSign root the bundled certified library declares: the receipt's
+ * qualification.clearSignRoot, carried into manifest.json at intake. Null when
+ * the loaded bytes are not a certified library (`reviewedSourceSha256` is the
+ * certified source of re-signed macOS bytes) or the manifest names no root. */
+export function certifiedEmulatorClearSignRoot(librarySha256: string | null, reviewedSourceSha256: string | null,
+  manifest: { clearSignRoot?: unknown; files: Record<string, { sha256: string }> } = emulatorManifest): string | null {
+  if (typeof manifest.clearSignRoot !== 'string') return null
+  const certified = Object.values(manifest.files).map(file => file.sha256)
+  return [librarySha256, reviewedSourceSha256].some(sha => !!sha && certified.includes(sha)) ? manifest.clearSignRoot : null
+}
+
 /** A receipt links signed bytes to the source pinned into this app, never to
  * a source identity supplied by a caller or an adjacent user library. */
 export function reviewedEmulatorReceiptSource(receipt: unknown, filename: string, actualSha256: string): string | null {

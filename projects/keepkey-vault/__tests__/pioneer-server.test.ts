@@ -14,5 +14,14 @@ test('an unlisted active URL never marks the first saved server active', () => {
   const actual = 'https://selected.example'
   expect(isActivePioneerServer(actual, DEFAULT_PIONEER_API_BASE)).toBe(false)
   expect(isActivePioneerServer(actual, actual + '/')).toBe(true)
+  expect(isActivePioneerServer(actual, 'https://SELECTED.example:443/')).toBe(true)
   expect(isActivePioneerServer('', DEFAULT_PIONEER_API_BASE)).toBe(false)
+})
+
+test('legacy remote HTTP selections use the official API on restart, with loopback still available', () => {
+  expect(resolvePioneerApiBase('http://pioneer.example')).toBe(DEFAULT_PIONEER_API_BASE)
+  expect(resolvePioneerApiBase('https://pioneer.example?')).toBe(DEFAULT_PIONEER_API_BASE)
+  for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+    expect(resolvePioneerApiBase(`http://${host}:9001`)).toBe(`http://${host}:9001`)
+  }
 })

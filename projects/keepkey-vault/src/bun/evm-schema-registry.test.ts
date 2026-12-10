@@ -77,6 +77,24 @@ describe('findCertifiedEvmSchema', () => {
     } finally { globalThis.fetch = originalFetch }
   })
 
+  it('a local spec gets nothing from a validly signed envelope over a differently worded body', async () => {
+    // The device shows the signed bytes and the card shows the spec: every
+    // JSON field matches, only an argument name in the signed body differs.
+    const originalFetch = globalThis.fetch
+    const { calls } = require('../../__tests__/fixtures/clearsign-longtail/observed-calls.json')
+    const { chainId, to, data } = calls.find((c: any) => c.name.startsWith('OpolisPay'))
+    const spec = findCertifiedEvmSchemaSpec(chainId, to, data)!
+    const reworded = { ...spec, args: spec.args.map((a, i) => i === 0 ? { ...a, name: `${a.name} (other)` } : a) }
+    const answer = (body: Buffer) => ({ classification: 'VERIFIED', keyId: 128, signedPayload: testCertifiedEnvelope(body.toString('hex')),
+      chainId, contract: to, selector: spec.selector, method: spec.method, expectedCalldataLength: spec.expectedCalldataLength, entry: evmEntryId(spec) })
+    try {
+      globalThis.fetch = (async () => Response.json(answer(buildEvmSchemaBody(spec)))) as unknown as typeof fetch
+      expect((await findCertifiedEvmSchema(chainId, to, data))?.method).toBe(spec.method)
+      globalThis.fetch = (async () => Response.json(answer(buildEvmSchemaBody(reworded)))) as unknown as typeof fetch
+      await expect(findCertifiedEvmSchema(chainId, to, data)).rejects.toThrow(/signed a different schema/)
+    } finally { globalThis.fetch = originalFetch }
+  })
+
   it('a reviewed call the service cannot certify goes to the device without a certificate', async () => {
     const originalFetch = globalThis.fetch
     // Relay depositNative on Base: reviewed here, absent from the deployed service.

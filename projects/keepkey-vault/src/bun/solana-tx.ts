@@ -1,39 +1,36 @@
-/**
- * Solana wire-transaction parsing for the Vault signing path.
- *
- * Wire layout per Solana's `VersionedTransaction::serialize()`:
- *
- *     [compact-u16 sigCount][sigCount * 64 bytes sigs][message]
- *
- * where `message` is either:
- *   - a legacy message (`header || static_keys || recent_blockhash || instructions`) — no prefix, OR
- *   - a versioned message (`0x80 || header || ... || address_lookup_tables`) — starts with 0x80.
- *
- * Firmware parses the message portion only; we strip sigs and hand it over.
- *
- * Misconceptions this module defends against:
- *   1. Treating the v0 `0x80` prefix as a wrapper byte *before* sigCount. Per
- *      spec it lives inside the message, after sigs. A transaction whose
- *      first byte is `>= 0x80` is either this malformed layout or a legacy
- *      tx with an implausible sigCount ≥ 128 — both refuse explicitly.
- *   2. Hand-parsed compact-u16 silently no-op'ing on impossible offsets. The
- *      original parser would fall through and ship the full buffer to
- *      firmware, producing a generic "malformed" error far from the cause.
- */
+import type { SolanaV1Config } from '../shared/types'
+import bs58 from 'bs58'
 
+/**
+ * Legacy/v0 wire transactions prefix the message with a signature count and
+ * signatures. SIMD-0385 starts with the v1 message and appends signatures.
+ * In both cases the device signs exactly the serialized message.
+ */
 export interface ParsedSolanaTx {
-  /** Offset of the first signature byte (end of compact-u16 sigCount). */
+  /** Offset of the first signature byte in the wire transaction. */
   sigStart: number
-  /** Number of signatures declared by the compact-u16 header. */
+  /** Number of signatures. */
   sigCount: number
-  /** Offset where the message portion starts (after `sigCount * 64` sig bytes). */
+  /** Offset where the message portion starts. */
   messageStart: number
-  /** True when the message begins with the v0 prefix (0x80). */
+  /** Exclusive end of the bytes signed by every signer. */
+  messageEnd: number
+  /** True when the message begins with a version prefix. */
   isVersioned: boolean
 }
 
 /** Real-world Solana transactions have ≤20 signers; keep modest headroom. */
 export const MAX_SIGNATURES = 32
+export const SOLANA_V1_PREFIX = 0x81
+const V1_MAX_WIRE_BYTES = 4096
+const V1_MAX_SIGNATURES = 12
+const MAX_DEVICE_MESSAGE_BYTES = 2048
+
+export function solanaDeviceMessageSizeError(messageLength: number): string | undefined {
+  if (messageLength > MAX_DEVICE_MESSAGE_BYTES) {
+    return `This transaction is too large for the KeepKey. The message is ${messageLength} bytes and the device limit is ${MAX_DEVICE_MESSAGE_BYTES} bytes.`
+  }
+}
 
 export class SolanaTxParseError extends Error {
   constructor(message: string) {
@@ -48,10 +45,11 @@ export function parseSolanaTx(fullTx: Uint8Array): ParsedSolanaTx {
     throw new SolanaTxParseError('Empty Solana transaction')
   }
 
-  // Reject the `[0x80][sigCount][sigs][msg]` layout some clients incorrectly
-  // produce. Real wire format puts the version prefix *inside* the message.
-  // A legitimate legacy tx cannot have `fullTx[0] >= 0x80` either — that
-  // would imply sigCount ≥ 128, which Solana has no physical path to.
+  if (fullTx[0] === SOLANA_V1_PREFIX) {
+    const { message, messageEnd } = parseV1(fullTx, true)
+    return { sigStart: messageEnd, sigCount: message.header.numRequiredSignatures, messageStart: 0, messageEnd, isVersioned: true }
+  }
+
   if ((fullTx[0] & 0x80) !== 0) {
     throw new SolanaTxParseError(
       'Malformed Solana transaction: first byte has high bit set. ' +
@@ -60,51 +58,51 @@ export function parseSolanaTx(fullTx: Uint8Array): ParsedSolanaTx {
     )
   }
 
-  // Parse LEB128-style compact-u16. In practice always 1 byte (sigCount < 128).
-  let pos = 0
-  let sigCount = 0
-  if (fullTx[0] < 0x80) {
-    sigCount = fullTx[0]
-    pos = 1
-  } else if (fullTx.length >= 2 && fullTx[1] < 0x80) {
-    sigCount = (fullTx[0] & 0x7f) | (fullTx[1] << 7)
-    pos = 2
-  } else if (fullTx.length >= 3) {
-    sigCount = (fullTx[0] & 0x7f) | ((fullTx[1] & 0x7f) << 7) | (fullTx[2] << 14)
-    pos = 3
-  } else {
-    throw new SolanaTxParseError('Malformed Solana transaction: truncated signature count')
-  }
-
+  // Every supported legacy/v0 signature count fits in one compact-u16 byte.
+  const sigCount = fullTx[0]
   if (sigCount < 1 || sigCount > MAX_SIGNATURES) {
     throw new SolanaTxParseError(
       `Malformed Solana transaction: unreasonable signature count (${sigCount})`,
     )
   }
 
-  const messageStart = pos + sigCount * 64
+  const messageStart = 1 + sigCount * 64
   if (messageStart >= fullTx.length) {
     throw new SolanaTxParseError(
       'Malformed Solana transaction: signature section exceeds buffer length',
     )
   }
 
+  if (fullTx[messageStart] === SOLANA_V1_PREFIX) {
+    throw new SolanaTxParseError('Solana v1 signatures must follow the message')
+  }
   const isVersioned = (fullTx[messageStart] & 0x80) !== 0
 
-  return { sigStart: pos, sigCount, messageStart, isVersioned }
+  return { sigStart: 1, sigCount, messageStart, messageEnd: fullTx.length, isVersioned }
 }
 
-/**
- * Return the serialized message portion (bytes starting at `messageStart`).
- * For legacy messages this is `[header | accounts | blockhash | instructions]`;
- * for v0 messages the slice begins with the `0x80` prefix per Solana spec.
- *
- * These are the exact bytes a signer must sign — Ed25519 is computed over the
- * message payload, not the full tx wrapper. The returned slice references the
- * input buffer; copy if the caller needs an independent lifetime.
- */
+/** Exact Ed25519 signing preimage, including the version prefix if present.
+ * The returned view shares the transaction buffer. */
 export function solanaMessageSlice(fullTx: Uint8Array, parsed: ParsedSolanaTx): Uint8Array {
-  return fullTx.subarray(parsed.messageStart)
+  return fullTx.subarray(parsed.messageStart, parsed.messageEnd)
+}
+
+/** The same transaction with its recent blockhash replaced, for a message that only the wallet signs (one required
+ * signature). A co-signed message, or one that does not parse, returns null: another signer's signature would no longer
+ * match. A durable-nonce message also returns null: its blockhash is the nonce value. Every other byte is untouched, so
+ * the instructions the device reviews are identical. */
+export function replaceSolanaBlockhash(fullTx: Uint8Array, blockhash: Uint8Array): Uint8Array | null {
+  if (blockhash.length !== 32) return null
+  try {
+    const message = solanaMessageSlice(fullTx, parseSolanaTx(fullTx))
+    const parsed = parseSolanaMessage(message)
+    if (parsed.header.numRequiredSignatures !== 1 || startsWithAdvanceNonce(parsed)) return null
+    const offset = parsed.recentBlockhash.byteOffset - fullTx.byteOffset
+    if (offset < 0 || offset + 32 > fullTx.length) return null
+    const copy = Uint8Array.from(fullTx)
+    copy.set(blockhash, offset)
+    return copy
+  } catch { return null }
 }
 
 // ── Structured message parsing ───────────────────────────────────────
@@ -161,15 +159,15 @@ export interface SolanaAltEntry {
 }
 
 export interface ParsedSolanaMessage {
-  /** Wire version — `legacy` (no prefix) or `v0` (0x80 prefix). */
-  version: 'legacy' | 'v0'
+  version: 'legacy' | 'v0' | 'v1'
+  config?: SolanaV1Config<bigint>
   header: SolanaMessageHeader
   /** Raw 32-byte pubkeys of the *static* accounts listed inline in the message. */
   staticAccounts: Uint8Array[]
   /** 32-byte recent blockhash. */
   recentBlockhash: Uint8Array
   instructions: SolanaInstruction[]
-  /** ALT entries (empty for legacy). */
+  /** ALT entries (v0 only). */
   altEntries: SolanaAltEntry[]
 }
 
@@ -178,7 +176,7 @@ export interface ParsedSolanaMessage {
  * nextOffset]`. Real messages almost always use 1 byte per count, but the
  * spec allows up to 3 bytes — we handle all three.
  */
-function readCompactU16(bytes: Uint8Array, offset: number): [number, number] {
+function readCompactU16(bytes: Uint8Array, offset: number, strict = false): [number, number] {
   const b0 = bytes[offset]
   if (b0 === undefined) throw new SolanaTxParseError('Truncated compact-u16: expected byte 0')
   if (b0 < 0x80) return [b0, offset + 1]
@@ -187,7 +185,89 @@ function readCompactU16(bytes: Uint8Array, offset: number): [number, number] {
   if (b1 < 0x80) return [(b0 & 0x7f) | (b1 << 7), offset + 2]
   const b2 = bytes[offset + 2]
   if (b2 === undefined) throw new SolanaTxParseError('Truncated compact-u16: expected byte 2')
+  if (strict && b2 > 3) throw new SolanaTxParseError('Invalid compact-u16: value exceeds 65535')
   return [(b0 & 0x7f) | ((b1 & 0x7f) << 7) | (b2 << 14), offset + 3]
+}
+
+/** Walk the v1 sections in wire order so that the same cursor identifies
+ * the signed bytes and validates the exact length of the signature tail. */
+function parseV1(bytes: Uint8Array, withSignatures: boolean) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let offset = 0
+  function take(size: number, section: string): Uint8Array {
+    if (size > bytes.length - offset) throw new SolanaTxParseError(`Truncated Solana v1 ${section}`)
+    const part = bytes.subarray(offset, offset + size)
+    offset += size
+    return part
+  }
+
+  const prefix = take(42, 'header')
+  const [, numRequiredSignatures, numReadonlySignedAccounts, numReadonlyUnsignedAccounts] = prefix
+  const mask = view.getUint32(4, true)
+  const recentBlockhash = prefix.subarray(8, 40)
+  const instructionCount = prefix[40]
+  const addressCount = prefix[41]
+  if (numRequiredSignatures < 1 || numRequiredSignatures > V1_MAX_SIGNATURES) {
+    throw new SolanaTxParseError(`Invalid Solana v1 signature count: ${numRequiredSignatures} (expected 1–12)`)
+  }
+  const signatureBytes = numRequiredSignatures * 64
+  if (bytes.length + (withSignatures ? 0 : signatureBytes) > V1_MAX_WIRE_BYTES) {
+    throw new SolanaTxParseError('Solana v1 transaction exceeds 4096 bytes')
+  }
+  if (addressCount > 64 || addressCount < numRequiredSignatures + numReadonlyUnsignedAccounts) {
+    throw new SolanaTxParseError(`Invalid Solana v1 address count: ${addressCount}`)
+  }
+  if (numReadonlySignedAccounts >= numRequiredSignatures) throw new SolanaTxParseError('Invalid Solana v1 readonly signer count')
+  if (instructionCount > 64) throw new SolanaTxParseError('Solana v1 instruction count exceeds 64')
+  if ((mask & 3) === 1 || (mask & 3) === 2) throw new SolanaTxParseError('Solana v1 priority fee requires both fee bits')
+
+  const staticAccounts = Array.from({ length: addressCount }, () => take(32, 'addresses'))
+  if (new Set(staticAccounts.map(key => key.join(','))).size !== addressCount) {
+    throw new SolanaTxParseError('Duplicate Solana v1 address')
+  }
+
+  const configWord = () => {
+    take(4, 'config value')
+    return view.getUint32(offset - 4, true)
+  }
+  let priorityFeeLamports = 0n
+  if (mask & 3) {
+    take(8, 'priority fee')
+    priorityFeeLamports = view.getBigUint64(offset - 8, true)
+  }
+  const config: SolanaV1Config<bigint> = {
+    mask, priorityFeeLamports,
+    computeUnitLimit: mask & 4 ? configWord() : 0,
+    loadedAccountsDataSizeLimit: mask & 8 ? configWord() : 0,
+    heapSize: mask & 16 ? configWord() : 32768,
+    additionalValues: {},
+  }
+  if (config.heapSize < 32768 || config.heapSize > 262144 || config.heapSize % 1024 !== 0) {
+    throw new SolanaTxParseError('Invalid Solana v1 heap size')
+  }
+  for (let bit = 5; bit < 32; bit++) {
+    if (mask & (1 << bit)) config.additionalValues[bit] = configWord()
+  }
+
+  const headers = take(instructionCount * 4, 'instruction headers')
+  const instructions: SolanaInstruction[] = []
+  for (let i = 0; i < headers.length; i += 4) {
+    const programIdIndex = headers[i]
+    const accountIndices = Array.from(take(headers[i + 1], 'instruction account indices'))
+    if (programIdIndex >= addressCount || accountIndices.some(index => index >= addressCount)) {
+      throw new SolanaTxParseError(`Solana v1 instruction ${i / 4}: program or account index out of range`)
+    }
+    const data = take(headers[i + 2] | (headers[i + 3] << 8), 'instruction data')
+    instructions.push({ programIdIndex, accountIndices, data })
+  }
+  const messageEnd = offset
+  if (withSignatures) take(signatureBytes, 'signatures')
+  if (offset !== bytes.length) throw new SolanaTxParseError(`Trailing ${bytes.length - offset} byte(s) after Solana v1 ${withSignatures ? 'transaction' : 'message'}`)
+  const message: ParsedSolanaMessage = {
+    version: 'v1', header: { numRequiredSignatures, numReadonlySignedAccounts, numReadonlyUnsignedAccounts },
+    staticAccounts, recentBlockhash, config, instructions, altEntries: [],
+  }
+  return { message, messageEnd }
 }
 
 /**
@@ -195,7 +275,8 @@ function readCompactU16(bytes: Uint8Array, offset: number): [number, number] {
  * standalone message payload) into its structural pieces. Throws
  * {@link SolanaTxParseError} on any layout inconsistency.
  */
-export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
+export function parseSolanaMessage(bytes: Uint8Array, strictCompactU16 = false): ParsedSolanaMessage {
+  if (bytes[0] === SOLANA_V1_PREFIX) return parseV1(bytes, false).message
   if (bytes.length < 3) {
     throw new SolanaTxParseError('Solana message too short for a header')
   }
@@ -223,7 +304,7 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
 
   // Static accounts
   let staticCount: number
-  ;[staticCount, offset] = readCompactU16(bytes, offset)
+  ;[staticCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
   if (staticCount < 1 || staticCount > 256) {
     // Solana's account_keys cap is 256 (accounts indexed by u8).
     throw new SolanaTxParseError(`Unreasonable static account count: ${staticCount}`)
@@ -246,7 +327,7 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
 
   // Instructions
   let ixCount: number
-  ;[ixCount, offset] = readCompactU16(bytes, offset)
+  ;[ixCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
   // A single instruction is at minimum 3 bytes (program_id_index(1) +
   // accountIndices compact-u16 for 0 (1) + data-length compact-u16 for 0 (1)).
   // Anything declaring more instructions than can possibly fit in the
@@ -264,12 +345,12 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
     const programIdIndex = bytes[offset]
     offset += 1
     let acctCount: number
-    ;[acctCount, offset] = readCompactU16(bytes, offset)
+    ;[acctCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
     if (offset + acctCount > bytes.length) throw new SolanaTxParseError(`Instruction ${i}: truncated account indices`)
     const accountIndices = Array.from(bytes.subarray(offset, offset + acctCount))
     offset += acctCount
     let dataLen: number
-    ;[dataLen, offset] = readCompactU16(bytes, offset)
+    ;[dataLen, offset] = readCompactU16(bytes, offset, strictCompactU16)
     if (offset + dataLen > bytes.length) throw new SolanaTxParseError(`Instruction ${i}: truncated data`)
     const data = bytes.subarray(offset, offset + dataLen)
     offset += dataLen
@@ -280,7 +361,7 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
   const altEntries: SolanaAltEntry[] = []
   if (version === 'v0') {
     let altCount: number
-    ;[altCount, offset] = readCompactU16(bytes, offset)
+    ;[altCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
     // Each ALT entry is minimum 34 bytes: account_key(32) + writable
     // compact-u16 for 0 (1) + readonly compact-u16 for 0 (1). Same rationale
     // as the instruction-count check above: up-front rejection of counts
@@ -295,12 +376,12 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
       const accountKey = bytes.subarray(offset, offset + 32)
       offset += 32
       let wCount: number
-      ;[wCount, offset] = readCompactU16(bytes, offset)
+      ;[wCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
       if (offset + wCount > bytes.length) throw new SolanaTxParseError(`ALT ${i}: truncated writable indices`)
       const writableIndices = Array.from(bytes.subarray(offset, offset + wCount))
       offset += wCount
       let rCount: number
-      ;[rCount, offset] = readCompactU16(bytes, offset)
+      ;[rCount, offset] = readCompactU16(bytes, offset, strictCompactU16)
       if (offset + rCount > bytes.length) throw new SolanaTxParseError(`ALT ${i}: truncated readonly indices`)
       const readonlyIndices = Array.from(bytes.subarray(offset, offset + rCount))
       offset += rCount
@@ -330,4 +411,226 @@ export function parseSolanaMessage(bytes: Uint8Array): ParsedSolanaMessage {
   }
 
   return { version, header, staticAccounts, recentBlockhash, instructions, altEntries }
+}
+
+// ── Durable-nonce rewrite ─────────────────────────────────────────────
+
+export const SOLANA_MAX_TX_BYTES = 1232
+const SYSTEM_PROGRAM = '11111111111111111111111111111111'
+const RECENT_BLOCKHASHES_SYSVAR = 'SysvarRecentB1ockHashes11111111111111111111'
+
+/** True when instruction 0 is System AdvanceNonce: the message is a durable-nonce tx and its
+ *  recentBlockhash is the nonce value, which must never be replaced. */
+export function startsWithAdvanceNonce(msg: ParsedSolanaMessage): boolean {
+  const first = msg.instructions[0]
+  const program = first && msg.staticAccounts[first.programIdIndex]
+  return !!program && bs58.encode(program) === SYSTEM_PROGRAM
+    && first.data.length >= 4 && Buffer.from(first.data).readUInt32LE(0) === 4
+}
+
+export class SolanaNonceRewriteError extends Error {
+  constructor(public readonly code: string, message: string) {
+    super(message)
+    this.name = 'SolanaNonceRewriteError'
+  }
+}
+
+export interface PrependAdvanceNonceParams {
+  nonceAccount: Uint8Array | string
+  /** Current nonce value (the durable blockhash), 32 bytes or base58. */
+  nonceValue: Uint8Array | string
+  /** Nonce authority; must be the message's single signer (fee payer). */
+  authority: Uint8Array | string
+  /** Readonly lookup-table slots, as [altEntries index, position in its readonlyIndices],
+   *  that the caller resolved to the System program. AdvanceNonce needs System as a
+   *  static key and the runtime rejects a key loaded twice, so these slots are dropped
+   *  and their references point at the static System key instead. */
+  altSystemReadonly?: ReadonlyArray<readonly [number, number]>
+}
+
+function compactU16Bytes(value: number): number[] {
+  const out: number[] = []
+  do {
+    let byte = value & 0x7f
+    value >>= 7
+    if (value) byte |= 0x80
+    out.push(byte)
+  } while (value)
+  return out
+}
+
+function key32(v: Uint8Array | string, what: string): Uint8Array {
+  const bytes = typeof v === 'string' ? bs58.decode(v) : v
+  if (bytes.length !== 32) throw new SolanaNonceRewriteError('BAD_INPUT', `${what} must be 32 bytes`)
+  return bytes
+}
+
+const sameKey = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i])
+
+/** Serialize a parsed message back to message bytes (inverse of parseSolanaMessage). */
+export function serializeSolanaMessage(m: ParsedSolanaMessage): Uint8Array {
+  const out: number[] = []
+  const push = (b: ArrayLike<number>) => { for (let i = 0; i < b.length; i++) out.push(b[i]) }
+  if (m.version === 'v0') out.push(0x80)
+  out.push(m.header.numRequiredSignatures, m.header.numReadonlySignedAccounts, m.header.numReadonlyUnsignedAccounts)
+  push(compactU16Bytes(m.staticAccounts.length))
+  for (const k of m.staticAccounts) push(k)
+  push(m.recentBlockhash)
+  push(compactU16Bytes(m.instructions.length))
+  for (const ix of m.instructions) {
+    out.push(ix.programIdIndex)
+    push(compactU16Bytes(ix.accountIndices.length)); push(ix.accountIndices)
+    push(compactU16Bytes(ix.data.length)); push(ix.data)
+  }
+  if (m.version === 'v0') {
+    push(compactU16Bytes(m.altEntries.length))
+    for (const e of m.altEntries) {
+      push(e.accountKey)
+      push(compactU16Bytes(e.writableIndices.length)); push(e.writableIndices)
+      push(compactU16Bytes(e.readonlyIndices.length)); push(e.readonlyIndices)
+    }
+  }
+  return Uint8Array.from(out)
+}
+
+export function parseWireOrMessage(input: Uint8Array): ParsedSolanaMessage {
+  // A v0 message starts with 0x80, which is never a valid wire tx first byte.
+  // A legacy message and a wire tx can both start with 0x01: try wire first.
+  try {
+    return parseSolanaMessage(solanaMessageSlice(input, parseSolanaTx(input)))
+  } catch (wireErr) {
+    try { return parseSolanaMessage(input) } catch { throw wireErr }
+  }
+}
+
+/**
+ * Rewrite a single-signer Solana transaction to use a durable nonce: the
+ * nonce value becomes the recentBlockhash and SystemProgram.AdvanceNonce
+ * becomes instruction 0. Returns an unsigned wire tx (one zeroed signature).
+ *
+ * Static accounts are re-ordered per the Solana layout (nonce account is a
+ * writable non-signer; the recent-blockhashes sysvar and System program are
+ * readonly non-signers); every instruction index at or past the insertion
+ * point is shifted. ALT entries are unchanged except for the
+ * `altSystemReadonly` slots, which are dropped (an entry left empty goes too):
+ * ALT-resolved keys follow all static keys, so their indices shift. Callers
+ * must not pass a nonce account or sysvar that is also loaded through an ALT
+ * (not detectable without the table contents; the runtime rejects the duplicate).
+ *
+ * Throws {@link SolanaNonceRewriteError} for anything unsupported; callers
+ * fall back to the original transaction.
+ */
+export function prependAdvanceNonce(wireTxOrMessage: Uint8Array, params: PrependAdvanceNonceParams): Uint8Array {
+  const nonceAccount = key32(params.nonceAccount, 'nonceAccount')
+  const nonceValue = key32(params.nonceValue, 'nonceValue')
+  const authority = key32(params.authority, 'authority')
+
+  let msg: ParsedSolanaMessage
+  try { msg = parseWireOrMessage(wireTxOrMessage) } catch (e: any) {
+    throw new SolanaNonceRewriteError('PARSE', `Cannot parse transaction: ${e?.message || e}`)
+  }
+  // serializeSolanaMessage writes legacy/v0 only; a SIMD-0385 v1 message keeps the provider tx.
+  if (msg.version === 'v1') {
+    throw new SolanaNonceRewriteError('UNSUPPORTED_VERSION', 'Durable nonce is not supported for Solana v1 messages')
+  }
+  const { header, staticAccounts: stat } = msg
+  if (header.numRequiredSignatures !== 1 || header.numReadonlySignedAccounts !== 0) {
+    throw new SolanaNonceRewriteError('MULTI_SIGNER', 'Durable nonce needs a single writable signer')
+  }
+  if (!sameKey(stat[0], authority)) {
+    throw new SolanaNonceRewriteError('AUTHORITY_MISMATCH', 'Nonce authority is not the transaction signer')
+  }
+  if (sameKey(nonceAccount, authority)) {
+    throw new SolanaNonceRewriteError('BAD_INPUT', 'Nonce account cannot be the signer')
+  }
+
+  // A provider tx that already starts with System AdvanceNonce is a durable-nonce
+  // tx: prepending a second one would make the runtime reject it.
+  if (startsWithAdvanceNonce(msg)) {
+    throw new SolanaNonceRewriteError('ALREADY_DURABLE', 'The provider transaction already uses a durable nonce')
+  }
+
+  const S = stat.length
+  const W = S - header.numReadonlyUnsignedAccounts // first readonly non-signer index
+  const find = (k: Uint8Array) => stat.findIndex(a => sameKey(a, k))
+  const isWritableNonSigner = (i: number) => i >= header.numRequiredSignatures && i < W
+
+  // Nonce account: reuse only if already a writable non-signer.
+  const nonceOld = find(nonceAccount)
+  if (nonceOld !== -1 && !isWritableNonSigner(nonceOld)) {
+    throw new SolanaNonceRewriteError('NONCE_ACCOUNT_CONFLICT', 'Nonce account already present with the wrong role')
+  }
+  const sysvarKey = bs58.decode(RECENT_BLOCKHASHES_SYSVAR)
+  const sysvarOld = find(sysvarKey)
+  if (sysvarOld !== -1 && sysvarOld < W) {
+    throw new SolanaNonceRewriteError('SYSVAR_WRITABLE', 'Recent-blockhashes sysvar is writable in this transaction')
+  }
+  const systemKey = bs58.decode(SYSTEM_PROGRAM)
+  const systemOld = find(systemKey)
+
+  const insertNonce = nonceOld === -1
+  const appended: Uint8Array[] = []
+  if (sysvarOld === -1) appended.push(sysvarKey)
+  if (systemOld === -1) appended.push(systemKey)
+
+  const shiftStatic = insertNonce ? 1 : 0
+  const newStatic = [...stat.slice(0, W), ...(insertNonce ? [nonceAccount] : []), ...stat.slice(W), ...appended]
+  const idxOf = (k: Uint8Array) => newStatic.findIndex(a => sameKey(a, k))
+
+  // Loaded (ALT) accounts follow the static keys: every writable slot, then every
+  // readonly slot, each in entry order. Drop the System slots; later ones move up.
+  const dropSlots = new Set((params.altSystemReadonly ?? []).map(([e, p]) => `${e}:${p}`))
+  const dropped: number[] = [] // offsets into the loaded accounts
+  let roOffset = msg.altEntries.reduce((n, e) => n + e.writableIndices.length, 0)
+  const altEntries = msg.altEntries.flatMap((e, ei) => {
+    const readonlyIndices = e.readonlyIndices.filter((_, p) => {
+      if (!dropSlots.delete(`${ei}:${p}`)) return true
+      dropped.push(roOffset + p)
+      return false
+    })
+    roOffset += e.readonlyIndices.length
+    return e.writableIndices.length || readonlyIndices.length ? [{ ...e, readonlyIndices }] : []
+  })
+  if (dropSlots.size) throw new SolanaNonceRewriteError('BAD_INPUT', 'altSystemReadonly names a slot the message does not have')
+  const remap = (i: number) => {
+    if (i < S) return i >= W ? i + shiftStatic : i
+    const off = i - S
+    if (dropped.includes(off)) return idxOf(systemKey)
+    return newStatic.length + off - dropped.filter(d => d < off).length
+  }
+
+  const altCount = altEntries.reduce((n, e) => n + e.writableIndices.length + e.readonlyIndices.length, 0)
+  if (newStatic.length + altCount > 256) {
+    throw new SolanaNonceRewriteError('TOO_MANY_ACCOUNTS', 'Transaction would exceed 256 accounts')
+  }
+
+  const advance = {
+    programIdIndex: idxOf(systemKey),
+    accountIndices: [idxOf(nonceAccount), idxOf(sysvarKey), 0],
+    data: Uint8Array.from([4, 0, 0, 0]),
+  }
+  const rewritten: ParsedSolanaMessage = {
+    version: msg.version,
+    header: {
+      numRequiredSignatures: 1,
+      numReadonlySignedAccounts: 0,
+      numReadonlyUnsignedAccounts: header.numReadonlyUnsignedAccounts + appended.length,
+    },
+    staticAccounts: newStatic,
+    recentBlockhash: nonceValue,
+    instructions: [advance, ...msg.instructions.map(ix => ({
+      programIdIndex: remap(ix.programIdIndex),
+      accountIndices: ix.accountIndices.map(remap),
+      data: ix.data,
+    }))],
+    altEntries,
+  }
+  const body = serializeSolanaMessage(rewritten)
+  const out = new Uint8Array(1 + 64 + body.length)
+  out[0] = 1
+  out.set(body, 65)
+  if (out.length > SOLANA_MAX_TX_BYTES) {
+    throw new SolanaNonceRewriteError('TOO_LARGE', `Rewritten transaction is ${out.length} bytes (max ${SOLANA_MAX_TX_BYTES})`)
+  }
+  return out
 }

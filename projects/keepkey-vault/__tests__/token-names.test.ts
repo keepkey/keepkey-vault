@@ -23,7 +23,7 @@ test('a named token shows the name on cached and live reads until the name is cl
   db.setTokenName(CAIP, 'DQS')
   expect(symbols()).toEqual(['DQS'])
   // Live reads go through withTokenName with the stored names; case of the CAIP does not matter.
-  expect(db.withTokenName({ caip: CAIP.toUpperCase(), symbol: '2kma6V' }).symbol).toBe('DQS')
+  expect(db.withTokenName({ caip: CAIP.toUpperCase(), symbol: '2kma6V', name: 'Solana token' }).symbol).toBe('DQS')
   db.setTokenName(CAIP, '')
   expect(symbols()).toEqual(['2kma6V'])
 })

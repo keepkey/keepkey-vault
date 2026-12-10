@@ -34,7 +34,8 @@ export async function resolveSwapAsset(key: string, options: {
   if (!native && !contract) return null
   const row = metadata.get(canonical)
   let decimals = native ? chain.decimals : row?.decimals ?? row?.precision
-  if (decimals == null && contract && chain.chainFamily === 'evm' && options.tokenDecimals) {
+  // An unlisted SPL token (not in the discovery catalog or the provider's list) still swaps: the mint's own decimals decide the amount.
+  if (decimals == null && contract && (chain.chainFamily === 'evm' || chain.chainFamily === 'solana') && options.tokenDecimals) {
     decimals = await options.tokenDecimals(network, contract)
   }
   if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) return null

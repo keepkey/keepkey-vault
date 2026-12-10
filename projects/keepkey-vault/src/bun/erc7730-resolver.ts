@@ -28,10 +28,11 @@ import { createHash } from 'node:crypto'
 import { DEFAULT_CLEARSIGN_SERVICE_URL } from './solana-certified-registry'
 import { firmwareClearSigns } from './calldata-decoder'
 import { utils as ethersUtils } from 'ethers'
-import { CAPABILITY_SAFE_TYPED_CALLS, erc7730CalldataSkipReason, supportsErc7730EmbeddedCalls, supportsErc7730Transport, supportsErc7730TypedData } from '../shared/erc7730-support'
-import { deviceErrorMessage } from '../shared/device-error'
+import { CAPABILITY_SAFE_TYPED_CALLS, ERC7730_ANY_ADDRESS, ERC7730_ANY_ADDRESS_SELECTORS, erc7730CalldataSkipReason, supportsErc7730EmbeddedCalls, supportsErc7730Transport, supportsErc7730TypedData } from '../shared/erc7730-support'
+import { deviceErrorMessage, deviceFailureCode } from '../shared/device-error'
+import { confirmsUnverifiedTx } from '../shared/unverified-tx'
 import { SAFE_TX_TYPEHASH } from './safe-core'
-import { erc7730EnvelopeSigner, planErc7730EmbeddedCalls, planErc7730TypedEmbeddedCalls } from './erc7730-describe'
+import { erc7730EnvelopeSigner, isSafeRunSelector, planErc7730EmbeddedCalls, planErc7730TypedEmbeddedCalls } from './erc7730-describe'
 import type { Erc7730Catalog } from '../shared/types'
 
 const TAG = '[erc7730]'
@@ -177,7 +178,9 @@ export function checkErc7730CalldataDefinition(
   const selector = call.data.slice(0, 10).toLowerCase()
   if (header.kind !== KIND_CALLDATA) return { reason: `envelope kind ${header.kind} is not calldata` }
   if (header.chainId !== BigInt(call.chainId)) return { reason: `envelope chain ${header.chainId} is not ${call.chainId}` }
-  if (header.contract !== to) return { reason: `envelope contract ${header.contract} is not ${to}` }
+  // 7.17: a zero header contract describes a Safe's own functions at any Safe.
+  const anyAddress = header.contract === ERC7730_ANY_ADDRESS && embedded && ERC7730_ANY_ADDRESS_SELECTORS.has(selector)
+  if (header.contract !== to && !anyAddress) return { reason: `envelope contract ${header.contract} is not ${to}` }
   if (header.selectorOrTypeHash !== selector + '0'.repeat(56)) return { reason: `envelope selector ${header.selectorOrTypeHash.slice(0, 10)} is not ${selector}` }
   if (header.embeddedCall === undefined || header.formatterFlags === undefined) return { reason: 'program sections cannot be read' }
   if (header.embeddedCall && !embedded) return { reason: 'program has an embedded call' }
@@ -186,7 +189,7 @@ export function checkErc7730CalldataDefinition(
   const claimedKind = definition.kind
   if (claimedKind !== undefined && claimedKind !== KIND_CALLDATA && claimedKind !== 'calldata') return { reason: 'service kind is not calldata' }
   if (definition.chainId !== undefined && Number(definition.chainId) !== call.chainId) return { reason: 'service chain differs' }
-  if (definition.contractAddress !== undefined && String(definition.contractAddress).toLowerCase() !== to) return { reason: 'service contract differs' }
+  if (definition.contractAddress !== undefined && String(definition.contractAddress).toLowerCase() !== header.contract) return { reason: 'service contract differs' }
   if (definition.selectorOrTypeHash !== undefined) {
     const claimed = String(definition.selectorOrTypeHash).toLowerCase().replace(/^(0x)?/, '0x')
     if (claimed !== selector && claimed !== selector + '0'.repeat(56)) return { reason: 'service selector differs' }
@@ -210,10 +213,11 @@ export function erc7730CatalogDescribesCall(
 ): boolean {
   const c = catalog as Partial<Erc7730Catalog> | null | undefined
   if (!c || typeof c !== 'object' || !Array.isArray(c.definitions) || typeof c.primaryDefinitionId !== 'string') return false
-  if (!chainId || typeof to !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(to) || erc7730CalldataSkipReason(data)) return false
+  const embedded = supportsErc7730EmbeddedCalls(firmwareVersion)
+  if (!chainId || typeof to !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(to) || erc7730CalldataSkipReason(data, embedded)) return false
   const primaryId = c.primaryDefinitionId.replace(/^0x/i, '').toLowerCase()
   const primary = c.definitions.find((d) => String(d?.definitionId ?? '').replace(/^0x/i, '').toLowerCase() === primaryId)
-  return !!primary && 'entry' in checkErc7730CalldataDefinition(primary, { chainId, to, data: data! }, supportsErc7730EmbeddedCalls(firmwareVersion))
+  return !!primary && 'entry' in checkErc7730CalldataDefinition(primary, { chainId, to, data: data! }, embedded)
 }
 
 /** GET the service's answer for one lookup: the JSON object, or undefined for
@@ -247,6 +251,14 @@ async function fetchDefinitionBody(chainId: number, contract: string, selector: 
   return body
 }
 
+/** The exact address's definition; when it has none, on 7.17+, the
+ *  any-address one for a selector that may have it. */
+async function fetchCallDefinitionBody(chainId: number, contract: string, selector: string, embedded: boolean, fetchImpl: typeof fetch): Promise<any> {
+  const exact = await fetchDefinitionBody(chainId, contract, selector, fetchImpl)
+  if (exact || !embedded || !ERC7730_ANY_ADDRESS_SELECTORS.has(selector)) return exact
+  return fetchDefinitionBody(chainId, ERC7730_ANY_ADDRESS, selector, fetchImpl)
+}
+
 /**
  * GET the service's definition for (chain, contract, selector). Undefined for
  * 404/422 (none), for any check that fails, and for any network or format
@@ -257,13 +269,12 @@ async function fetchDefinitionBody(chainId: number, contract: string, selector: 
 export async function fetchErc7730CalldataDefinition(
   chainId: number, to: string, data: string, fetchImpl: typeof fetch = fetch, firmwareVersion?: string, value?: unknown,
 ): Promise<Erc7730Catalog | undefined> {
-  const skip = erc7730CalldataSkipReason(data)
-  if (skip) return undefined
+  const embedded = supportsErc7730EmbeddedCalls(firmwareVersion)
+  if (erc7730CalldataSkipReason(data, embedded)) return undefined
   if (!Number.isSafeInteger(chainId) || chainId <= 0 || !/^0x[0-9a-fA-F]{40}$/.test(to)) return undefined
   const contract = to.toLowerCase()
   const selector = data.slice(0, 10).toLowerCase()
-  const embedded = supportsErc7730EmbeddedCalls(firmwareVersion)
-  const body = await fetchDefinitionBody(chainId, contract, selector, fetchImpl)
+  const body = await fetchCallDefinitionBody(chainId, contract, selector, embedded, fetchImpl)
   if (!body) return undefined
   if (body.embeddedCalls === true && !embedded) {
     console.info(`${TAG} chain ${chainId} ${contract} ${selector}: definition has embedded calls; not attached`)
@@ -280,7 +291,8 @@ export async function fetchErc7730CalldataDefinition(
     return undefined
   }
   const header = readErc7730Envelope(Uint8Array.from(Buffer.from(checked.entry.envelope.slice(2), 'hex')))
-  const inner = header?.embeddedCall || header?.formatterFlags
+  // 7.17 refuses a Safe exec or setup() whose definition leaves out the call: plan those too.
+  const inner = header?.embeddedCall || header?.formatterFlags || (supportsErc7730EmbeddedCalls(firmwareVersion) && isSafeRunSelector(data))
     ? await innerDefinitionsFor(checked.entry.envelope, { chainId, to: contract, data, value }, fetchImpl)
     : []
   if (typeof inner === 'string') {
@@ -356,7 +368,8 @@ export async function resolveErc7730InnerDefinition(
   if (!Number.isSafeInteger(chainId) || chainId <= 0 || !/^0x[0-9a-fA-F]{40}$/.test(contractAddress) || !/^0x[0-9a-fA-F]{8}$/.test(selector)) return undefined
   const contract = contractAddress.toLowerCase()
   const sel = selector.toLowerCase()
-  const body = await fetchDefinitionBody(chainId, contract, sel, fetchImpl)
+  // The device asks for inner definitions only on 7.17+.
+  const body = await fetchCallDefinitionBody(chainId, contract, sel, true, fetchImpl)
   if (!body) return undefined
   const checked = checkErc7730CalldataDefinition(body, { chainId, to: contract, data: sel }, true)
   if ('reason' in checked) {
@@ -522,24 +535,67 @@ export async function withErc7730TypedData<T extends { typedData: any; txMetadat
 /** Refusals of the definition, not of the transaction (7.16/7.17
  *  fsm_msg_ethereum.h, and hdwallet's own check that the device used the
  *  preload). 7.17 names an inner DELEGATECALL and refuses to describe it. */
-const DEFINITION_REFUSAL = /ERC-7730|Value too long to clear-sign|Inner call cannot be clear-signed|DELEGATECALL cannot be clear-signed/i
+const DEFINITION_REFUSAL = /Not the Safe's call|Safe call (or refund )?not shown|ERC-7730|Value too long to clear-sign|Inner call cannot be clear-signed|DELEGATECALL cannot be clear-signed/i
 /** Refusals of one transaction (its inner call, or its value), not of the
  *  definition: the next call to the same contract may still clear-sign. */
-const CALL_REFUSAL = /Inner call cannot be clear-signed|DELEGATECALL cannot be clear-signed|ERC-7730 inner definition does not match|ERC-7730 value does not match the call|recursion depth exceeds host limit/i
+const CALL_REFUSAL = /Not the Safe's call|Safe call (or refund )?not shown|Inner call cannot be clear-signed|DELEGATECALL cannot be clear-signed|ERC-7730 inner definition does not match|ERC-7730 value does not match the call|recursion depth exceeds host limit/i
+
+/** The device refused the Safe transaction itself: its call or gas refund is
+ *  not on screen, or the described call is not the signed one. */
+export const isSafeRefusal = (reason: string) => /Not the Safe's call|Safe call (or refund )?not shown/i.test(reason)
+/** A refused Safe call goes no further on a path with no Desktop card: with
+ *  AdvancedMode off the device would refuse it blind as well. Firmware with
+ *  the per-transaction NOT VERIFIED review signs it after that warning. */
+export const safeRefusalStops = (reason: string, advancedModeEnabled: boolean | undefined, capabilities?: readonly number[]) =>
+  isSafeRefusal(reason) && advancedModeEnabled !== true && !confirmsUnverifiedTx(capabilities)
+/** Never asks for a policy change (owner rule). */
+export const SAFE_REFUSED_MESSAGE = 'Your KeepKey could not show this Safe transaction in full (its call or gas refund), so nothing was signed.'
+
+/** FailureType ActionCancelled and the PIN failures (types.proto): the user's
+ *  answer or the device's lock, never a refusal of a description. */
+const NEVER_A_REFUSAL_CODES = new Set([4, 5, 6, 7])
+/** The same, by text. hdwallet's ethSignTx rethrows a device Failure as
+ *  `new Error(text)` with no code, and its transport turns every
+ *  ActionCancelled into core.ActionCancelled ("Action cancelled"). Firmware
+ *  PIN failures read "PIN Cancelled", "Invalid PIN", "PIN must be ..." (pin_sm.c). */
+const NEVER_A_REFUSAL_TEXT = /cancel|\bPIN\b/i
+
+function neverARefusal(error: unknown): boolean {
+  return NEVER_A_REFUSAL_TEXT.test(deviceErrorMessage(error)) || NEVER_A_REFUSAL_CODES.has(deviceFailureCode(error)!)
+}
 
 /** The device (or hdwallet) refused the attached definition. A cancel is the user's answer, never a refusal. */
 export function isErc7730Refusal(error: unknown): boolean {
-  const text = deviceErrorMessage(error)
-  return DEFINITION_REFUSAL.test(text) && !/cancel/i.test(text)
+  return DEFINITION_REFUSAL.test(deviceErrorMessage(error)) && !neverARefusal(error)
 }
+
+/** The device refused attached kind-1 signed metadata (a certified schema or
+ *  Uniswap entry, EthereumTxMetadata) as not describing this transaction:
+ *  Failure_Other from SignTx (alpha ethereum.c, at init and at the last chunk). */
+const CERTIFIED_METADATA_REFUSAL = /^Certified description invalid or not for this tx$/
+export function isCertifiedMetadataRefusal(error: unknown): boolean {
+  return CERTIFIED_METADATA_REFUSAL.test(deviceErrorMessage(error).trim()) && !neverARefusal(error)
+}
+
+/** Firmware without the per-transaction NOT VERIFIED review: nothing to fall back to. */
+export const CERTIFIED_METADATA_MISMATCH_MESSAGE = 'Your KeepKey did not sign: the certified description did not match this transaction.'
 
 /**
  * Sign with the attached definition; if the device refuses the definition,
  * sign again without it on the normal path (owner rule: a transaction that
  * signs today is never rejected for its description). `beforeFallback` runs
  * the normal gate for the plain call first, such as the blind-sign approval
- * card; it throws to stop. A definition with embedded calls (7.17+) goes with
+ * card; it throws to stop. On firmware with the NOT VERIFIED review that gate
+ * is the device's own warning: callers report the blind call and ask nothing
+ * (withoutErc7730Description, unverifiedOnDevice), and nothing here or there
+ * changes AdvancedMode. A definition with embedded calls (7.17+) goes with
  * a resolver for the definitions the device asks for while it signs.
+ *
+ * Attached kind-1 metadata (`txMetadata`) the device refuses as not for this
+ * transaction: on firmware with the per-transaction NOT VERIFIED review
+ * (`capabilities`, confirmsUnverifiedTx) the same transaction is signed once
+ * more with no description at all, and the device's own review is the gate
+ * (no `beforeFallback`, no second approval). Other firmware gets a plain error.
  */
 export async function signWithErc7730Fallback<M extends object, R>(
   msg: M,
@@ -547,16 +603,27 @@ export async function signWithErc7730Fallback<M extends object, R>(
   beforeFallback?: (plain: M, reason: string) => Promise<void> | void,
   tag = TAG,
   fetchImpl: typeof fetch = fetch,
+  capabilities?: readonly number[],
 ): Promise<R> {
   const catalog = (msg as { erc7730?: Erc7730Catalog }).erc7730
-  if (!catalog) return sign(msg)
-  const withInner = primaryHasEmbeddedCall(catalog) && !(catalog as any).resolveInner
+  const metadata = (msg as { txMetadata?: unknown }).txMetadata
+  if (!catalog && !metadata) return sign(msg)
+  const withInner = catalog && primaryHasEmbeddedCall(catalog) && !(catalog as any).resolveInner
     ? { ...msg, erc7730: { ...catalog, resolveInner: (chainId: number, contract: string, selector: string) => resolveErc7730InnerDefinition(chainId, contract, selector, fetchImpl) } }
     : msg
   try {
     return await sign(withInner)
   } catch (error) {
-    if (!isErc7730Refusal(error)) throw error
+    if (metadata && isCertifiedMetadataRefusal(error)) {
+      if (!confirmsUnverifiedTx(capabilities)) {
+        console.warn(`${tag} the device refused the certified description (${deviceErrorMessage(error)}); this firmware has no unverified review to fall back to`)
+        throw Object.assign(new Error(CERTIFIED_METADATA_MISMATCH_MESSAGE), { cause: error })
+      }
+      console.warn(`${tag} the device refused the certified description (${deviceErrorMessage(error)}); signing the same transaction once more without it, under the device's NOT VERIFIED review`)
+      const { txMetadata: _refused, erc7730: _none, ...bare } = msg as any
+      return sign(bare as M)
+    }
+    if (!catalog || !isErc7730Refusal(error)) throw error
     const reason = deviceErrorMessage(error)
     console.warn(`${tag} the device refused the ERC-7730 definition (${reason}); signing without it on the normal path`)
     const { erc7730: refused, ...plain } = msg as any

@@ -11,6 +11,7 @@ import { assessSigningRisk } from '../shared/clearsign-risk'
 import { prepareEvmTxSigningInfo } from './evm-presign-report'
 import { runtimeEvmSighash } from './uniswap-runtime-envelope'
 import { testCertifiedEnvelope, trustTestRoot } from '../../__tests__/support/clearsign-test-root'
+import { buildEvmSchemaBody, findCertifiedEvmSchemaSpec } from './evm-certified-schema'
 
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
@@ -26,8 +27,11 @@ const RECIPIENT = '1111111111111111111111111111111111111111'
 const word = (hex: string) => hex.padStart(64, '0')
 const transfer = '0xa9059cbb' + word(RECIPIENT) + word('f4240')
 const approve = (spender: string) => '0x095ea7b3' + word(spender.replace(/^0x/, '')) + word('f4240')
-// The envelope's certificate names chain 8453 at bytes 3..6 (schema registry checks it).
-const PAYLOAD = testCertifiedEnvelope(`0200002105${'ab'.repeat(60)}`)
+/** A TEST-root envelope over the body of Desktop's own spec for this call
+ *  (the schema registry requires the same bytes). */
+const signedSpec = (chainId: number, to: string, data: string) =>
+  testCertifiedEnvelope(buildEvmSchemaBody(findCertifiedEvmSchemaSpec(chainId, to, data)!).toString('hex'))
+let lastPayload = ''
 
 const info = (): SigningRequestInfo => ({ id: 't', method: '/eth/sign-transaction', appName: 'test' })
 
@@ -36,9 +40,10 @@ function service(method: 'transfer' | 'approve', entry: string, seen: any[] = []
   globalThis.fetch = (async (_url: any, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body))
     seen.push(body)
+    lastPayload = signedSpec(8453, USDC_BASE, body.selector === '0x095ea7b3' ? approve(body.spender ?? RECIPIENT) : transfer)
     return new Response(JSON.stringify({
       classification: 'VERIFIED', keyId: 0x80, chainId: 8453, contract: USDC_BASE,
-      selector: body.selector, method, expectedCalldataLength: 68, signedPayload: PAYLOAD, entry,
+      selector: body.selector, method, expectedCalldataLength: 68, signedPayload: lastPayload, entry,
       ...(body.spender === PERMIT2 ? { spender: PERMIT2 } : {}),
     }), { status: 200, headers: { 'content-type': 'application/json' } })
   }) as typeof fetch
@@ -93,7 +98,7 @@ describe('applyEvmTxPreview = needsAdvancedMode = !(native || (fw >= 7.16 && cer
     expect(s.calldataDecoded?.insightKeyId).toBe(0x80)
     // rest-api.ts "EVM Clear-Signing: attach signed metadata blob" decodes base64 → bytes.
     const bytes = new Uint8Array(Buffer.from(s.calldataDecoded!.signedInsightBlob!, 'base64'))
-    expect(Buffer.from(bytes).toString('hex')).toBe(PAYLOAD.slice(2))
+    expect(Buffer.from(bytes).toString('hex')).toBe(lastPayload.slice(2))
     expect(seen[0].spender).toBeUndefined() // a transfer sends no argument off the host
   })
 
@@ -183,7 +188,7 @@ describe('one rule for certified 0x04 dynamic schemas (REST gate = swap gate)', 
   const PORTALS = '0xbf5a7f3629fb325e2a8453d595ab103465f75e62'
   const DATA = '0xa2e42c65' + '00'.repeat(448)
   /** 0x03 | certificate (chain id at bytes 3..6) | 0x04 body | signature. */
-  const dynamicEnvelope = () => testCertifiedEnvelope(`04${'00000001'}${PORTALS.slice(2)}a2e42c65${'00'.repeat(8)}`)
+  const dynamicEnvelope = () => signedSpec(1, PORTALS, DATA)
   const service = () => {
     globalThis.fetch = (async () => Response.json({
       classification: 'VERIFIED', chainId: 1, contract: PORTALS, selector: '0xa2e42c65', method: 'Portals swap',
@@ -760,7 +765,7 @@ describe('Uniswap V4 one-pool plan the device does not decode', () => {
     const ur20 = '0x66a9893cc07d91d95644aedd05d03f95e1dba8af'
     expect(rows(call.data, ur20)).toEqual({})
     const t = texts(await card(call.data, ur20))
-    expect(t).toContain(`high: Your KeepKey cannot show what this call to ${ur20} does. You would be signing blind.`)
+    expect(t).toContain(`high: Your KeepKey cannot show what this call to ${ur20} does. Nobody can check it for you.`)
     // TAKE_ALL (0x0f) turned into TAKE (0x0e): the recipient is no longer the signer.
     const take = call.data.replace('060c0f', '060c0e')
     expect(take).not.toBe(call.data)

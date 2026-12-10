@@ -11,17 +11,18 @@ import { buildApprovedNamespaces, getSdkError } from '@walletconnect/utils'
 import { formatJsonRpcResult, formatJsonRpcError } from '@walletconnect/jsonrpc-utils'
 import type { SessionTypes, SignClientTypes } from '@walletconnect/types'
 import bs58 from 'bs58'
-import type { ClearSignObservationDraft, ClearSignObservationOutcome, Erc7730Catalog, SigningRequestInfo, WcSessionInfo } from '../shared/types'
+import type { ClearSignObservationDraft, ClearSignObservationOutcome, ClearSignProtectionLevel, Erc7730Catalog, SigningRequestInfo, WcSessionInfo } from '../shared/types'
 import { evmAddressPath } from './evm-addresses'
 import { verifyEvmSigner } from './evm-rpc'
 import { assertEvmFeeCapCoversBaseFee } from '../shared/evmFeePreview'
 import { applyEvmTxPreview, attachErc7730Definition, attachErc7730TypedDefinition, applyTypedDataSigningGate, evmPriorityFee, recognizedTypedDataSpender } from './evm-signing-preview'
 import { signWithErc7730Fallback } from './erc7730-resolver'
-import { buildTypedDataReport, evmSigningVerdict, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
+import { buildTypedDataReport, evmSigningVerdict, withoutCertifiedDescription, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
 import { addSeaportCreatorFee } from './seaport-creator-fee'
 import { addSeaportItemContracts } from './seaport-item-contracts'
 import { buildSolanaMessageDecodedInfo } from './solana-message-preview'
 import { ethMessagePreview } from './eth-message-preview'
+import { validateSolanaV1SigningRequest } from './solana-signing'
 import { buildSolanaDecodedInfo } from './solana-clearsign'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { applySolanaSigningGates, solanaSigningVerdict } from './solana-consent'
@@ -88,6 +89,7 @@ async function attachSolanaTransactionPreview(
     signingInfo.solanaDecoded = await buildSolanaDecodedInfo(
       transactionBase64,
       createRpcAltFetcher(endpoint || DEFAULT_SOLANA_RPC_ENDPOINT),
+      firmwareVersion,
     )
   } catch (e: any) {
     signingInfo.solanaDecodeError = `${e?.name || 'Error'}: ${e?.message || String(e)}`
@@ -225,8 +227,8 @@ export interface WcCallbacks {
   recordClearSignObservation: (draft: ClearSignObservationDraft) => string | undefined
   authenticateClearSignObservation: (id: string, source: 'runtime' | 'certified' | 'erc7730', authenticatedComponentCount?: number, codeIdentityBound?: boolean, promotionBundleHash?: string) => void
   finalizeClearSignObservation: (id: string, outcome: Exclude<ClearSignObservationOutcome, 'pending'>, errorClass?: string) => void
-  /** The device refused the observation's ERC-7730 definition; the call signs without it. */
-  refuseClearSignObservationDefinition?: (id: string) => void
+  /** The device refused the observation's description; the call signs without it, at the level given. */
+  refuseClearSignObservationDefinition?: (id: string, protectionLevel?: ClearSignProtectionLevel) => void
   /** Keep what the card showed for this signed transaction (signed-tx-review). */
   recordSignedTx?: (chainId: number, serialized: string, shown: SigningRequestInfo, signedMsg: any) => void
   /** Add this computer's records of the called contract to the card (contract-facts). */
@@ -235,6 +237,9 @@ export interface WcCallbacks {
   requestSigningApproval: (info: SigningRequestInfo) => Promise<boolean>
   /** Dismiss the signing overlay. */
   dismissSigning: (id: string) => void
+  /** Replace the approved card on screen (same id) once the device signs
+   *  something other than what it described: keeps the confirm-on-device phase. */
+  updateSigning?: (info: SigningRequestInfo) => void
   /** Log to API audit log. */
   log: (msg: string) => void
   /** Notify frontend of session changes. */
@@ -799,6 +804,9 @@ export class WalletConnectManager {
     if (!SUPPORTED_SOLANA_CHAINS.includes(chainId)) {
       throw new Error(`Unsupported solana chain: ${chainId}`)
     }
+    if (method === 'solana_signTransaction' || method === 'solana_signAndSendTransaction') {
+      validateSolanaV1SigningRequest(Buffer.from(params.transaction, 'base64'))
+    }
     const account = await this.callbacks.getSolanaAccountInfo(chainId)
     if (!account) throw new Error('Solana account not available')
 
@@ -1198,7 +1206,7 @@ export class WalletConnectManager {
     }
     // Same calldata decode + verdict as REST: native firmware decode, else a
     // 7.16 KeepKey-certified schema, else AdvancedMode (blind).
-    await applyEvmTxPreview(signingInfo, tx.to, tx.data, effectiveChainId, this.callbacks.getFirmwareVersion(), undefined, '[WC]')
+    await applyEvmTxPreview(signingInfo, tx.to, tx.data, effectiveChainId, this.callbacks.getFirmwareVersion(), undefined, '[WC]', this.callbacks.getDeviceCapabilities?.())
 
     const from = tx.from ?? this.callbacks.getEvmAddressInfo()?.address
     let clearSignSchema: SignedEvmSchema | undefined
@@ -1366,35 +1374,50 @@ export class WalletConnectManager {
       let signedMsg: any = msg
       let shown = signingInfo
       const result = await signWithErc7730Fallback(msg, async (m: any) => {
+        // The device refused the certified description and gets the same tx
+        // once more without it: record and show that, not the description.
+        if (msg.txMetadata && !m.txMetadata) {
+          shown = withoutCertifiedDescription(signingInfo, { firmwareVersion: this.callbacks.getFirmwareVersion(), capabilities: this.callbacks.getDeviceCapabilities?.() })
+          if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId, shown.clearSignReport?.protectionLevel)
+          this.callbacks.updateSigning?.({ ...shown, id: cardId })
+        }
         await this.checkTransactionFee(effectiveChainId, m)
         signedMsg = m
         return this.callbacks.ethSignTx(m)
-      }, async () => {
+      }, async (_plain: any, reason: string) => {
         // The device refused the definition. The user approved a card that
-        // said the device shows the call; it now signs blind. Always ask again
-        // with the card for the blind call it now is, whatever AdvancedMode
-        // (the card offers to turn it on when it is off).
-        const again = withoutErc7730Description(signingInfo)
+        // said the device shows the call; it now signs blind. Firmware with
+        // the NOT VERIFIED review signs the same tx after its own warning,
+        // which is the gate (as for a refused certified description): no
+        // second card. Other firmware: ask again with the card for the blind
+        // call it now is, whatever AdvancedMode (the card offers to turn it on
+        // when it is off).
+        const again = withoutErc7730Description(signingInfo, reason, this.callbacks.getDeviceCapabilities?.())
         shown = again
-        if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId)
+        if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId, again.clearSignReport?.protectionLevel)
+        // The approved card stays on screen in its confirm phase, now
+        // describing the bare call the device reviews (not the fields).
+        if (again.unverifiedOnDevice) {
+          this.callbacks.updateSigning?.({ ...again, id: cardId })
+          return
+        }
         this.callbacks.dismissSigning(cardId)
         cardId = again.id
         if (!await this.requestSigningApproval(again)) {
           if (observationId) this.callbacks.finalizeClearSignObservation(observationId, 'rejected')
           throw new Error('User rejected signing')
         }
-      }, '[WC]')
+      }, '[WC]', undefined, this.callbacks.getDeviceCapabilities?.())
       if (!result?.serialized) {
         throw new Error('Device did not return serialized transaction')
       }
-
       // Verify before the bytes leave the vault — whether we broadcast them or
       // hand them back to the dApp to broadcast itself. A signature over a
       // mangled pre-image is accepted by RPC nodes and then silently dropped
       // from the mempool; see verifyEvmSigner in evm-rpc.ts.
       await verifyEvmSigner(result.serialized, from)
       this.callbacks.recordSignedTx?.(effectiveChainId, result.serialized, shown, signedMsg)
-      if (observationId && clearSignSchema) this.callbacks.authenticateClearSignObservation(
+      if (observationId && clearSignSchema && signedMsg.txMetadata) this.callbacks.authenticateClearSignObservation(
         observationId, clearSignSchema.keyId === 0x80 ? 'certified' : 'runtime', 1,
         clearSignSchema.source === 'promoted-local', clearSignSchema.bundleHash,
       )

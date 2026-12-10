@@ -46,7 +46,7 @@ const pinned = (label: string) => {
 let approved = 0, rejected = 0, cancelled = 0
 const callbacks = { onApprove: () => { approved++ }, onReject: () => { rejected++ }, onCancel: () => { cancelled++ } }
 // Simplifying explanations cannot grant consent or dismiss a device warning.
-await render(<SigningApproval key="consent" request={{ ...base, requiresBlindSigningConsent: true }} phase="approve" {...callbacks} />)
+await render(<SigningApproval startExpanded key="consent" request={{ ...base, requiresBlindSigningConsent: true }} phase="approve" {...callbacks} />)
 await click('Simple'); await click('Larger text')
 const row = container.querySelector('.kk-pf-actions')!
 for (const node of row.querySelectorAll('button')) pinned(node.textContent!)
@@ -61,24 +61,66 @@ expect(approvalButtons.some(node => node.disabled)).toBe(true)
 expect(JSON.parse(window.localStorage.getItem('keepkey.signing-review.v1')!)).toEqual({ depth: 'essentials', largeText: true })
 await click('Audit'); expect(approved).toBe(0)
 // A firmware refusal remains a refusal in all display modes.
-await render(<SigningApproval key="refusal" request={{ ...base, firmwareCannotSign: true }} phase="approve" {...callbacks} />)
+await render(<SigningApproval startExpanded key="refusal" request={{ ...base, firmwareCannotSign: true }} phase="approve" {...callbacks} />)
 await click('Simple')
 expect(container.textContent).toContain('cannot sign this request')
 expect([...container.querySelectorAll('button')].some(node => /Update firmware|Cannot sign|Firmware update/i.test(node.textContent || '') && node.disabled)).toBe(true)
 expect(approved).toBe(0)
+// The payout belongs on the visible approval even when the user chose Simple.
+await render(<SigningApproval key="swap" request={{ ...base, method: '/api/v2/swap/execute', to: 'router-address',
+  swapOutput: { asset: 'example-asset', network: 'Example network', recipient: 'complete-payout-address' } }} phase="approve" {...callbacks} />)
+const payout = container.querySelector('section[aria-label="You receive"]')
+expect(payout?.textContent).toContain('example-asset')
+expect(payout?.textContent).toContain('Example network')
+expect(payout?.textContent).toContain('complete-payout-address')
+expect(approved).toBe(0)
+// The Simple review must show each address and its amount without opening raw details.
+await render(<SigningApproval key="utxo" request={{ id: 'utxo-review', appName: 'Example app',
+  method: '/utxo/sign-transaction', firmwareVersion: '7.14.2', rawRequestBody: {
+    coin: 'Bitcoin', inputs: [{ amount: '5000' }], outputs: [
+      { address: 'first-payment-address', amount: '1000', opReturnData: null },
+      { amount: '0', opReturnData: btoa('invoice 42') },
+      { address: 'second-payment-address', amount: '2000' },
+    ],
+  } }} phase="approve" {...callbacks} />)
+const utxoFacts = Array.from(container.querySelectorAll('.kk-pf-facts dd'), field => field.textContent)
+for (const [address, amount] of [['first-payment-address', '0.00001000 BTC'], ['second-payment-address', '0.00002000 BTC']]) {
+  const addressIndex = utxoFacts.indexOf(address)
+  expect(addressIndex).toBeGreaterThanOrEqual(0)
+  expect(utxoFacts[addressIndex + 1]).toBe(amount)
+}
+expect(utxoFacts).toContain('invoice 42')
 // Physical signing never polls a display RPC; Cancel still reaches the owner.
 calls.length = 0
-await render(<SigningApproval key="physical" request={{ ...base, deviceReview: { emulator: false, deviceId: 'physical' } }} phase="device-confirm" {...callbacks} />)
+await render(<SigningApproval startExpanded key="physical" request={{ ...base, deviceReview: { emulator: false, deviceId: 'physical' } }} phase="device-confirm" {...callbacks} />)
 // Owner rule: an address is never shortened while the user compares with the device.
 expect(container.textContent).not.toMatch(/[0-9A-Za-z]{4,}…[0-9A-Za-z]{4,}/)
 await settle(220); expect(calls).toHaveLength(0)
 expect(container.textContent).toContain('Compare with your KeepKey')
 pinned('Cancel'); await click('Cancel'); expect(cancelled).toBe(1)
 // The active emulator asks for exactly its request/device, then stops on unmount.
-await render(<SigningApproval key="emulator" request={{ ...base, id: 'signing-1', deviceReview: { emulator: true, deviceId: 'emulator-1' } }} phase="device-confirm" {...callbacks} />)
+await render(<SigningApproval startExpanded key="emulator" request={{ ...base, id: 'signing-1', deviceReview: { emulator: true, deviceId: 'emulator-1' } }} phase="device-confirm" {...callbacks} />)
 expect(calls.length).toBeGreaterThan(0)
 expect(calls.every(call => call.method === 'signingReviewFrame' && call.params.signingId === 'signing-1' && call.params.deviceId === 'emulator-1')).toBe(true)
 await render(<div />); const after = calls.length; await settle(250); expect(calls).toHaveLength(after)
+// Default: the three rows only. Enter never approves a dangerous request;
+// Expand opens the full review.
+const danger = { id: 'd1', method: '/eth/sign-transaction', appName: 'dapp', chainId: 1, firmwareVersion: '7.17.0', deviceClearSigns: true,
+  from: '0x' + '11'.repeat(20), to: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', value: '0x0',
+  data: '0x095ea7b3' + '0'.repeat(24) + '22'.repeat(20) + 'f'.repeat(64) }
+const enter = async () => { await React.act(async () => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' })) }); await settle() }
+await render(<SigningApproval key="short" request={danger} phase="approve" {...callbacks} />)
+expect(container.querySelectorAll('[data-approval-row]')).toHaveLength(3)
+expect(container.querySelector('[data-approval-danger]')).not.toBeNull()
+expect(container.textContent).toContain('0x' + '22'.repeat(20))
+expect(container.querySelector('[data-signing-review-depth]')).toBeNull()
+pinned('Continue on KeepKey')
+await enter(); expect(approved).toBe(0)
+await click('Expand'); expect(container.querySelector('[data-signing-review-depth]')).not.toBeNull()
+await click('Collapse'); expect(container.querySelector('[data-signing-review-depth]')).toBeNull()
+await render(<SigningApproval key="plain" request={{ ...danger, to: '0x' + '22'.repeat(20), data: '0x', value: '0x1' }} phase="approve" {...callbacks} />)
+await enter(); expect(approved).toBe(1)
+approved = 0
 // The overview has no signing callback and never requests frames or policy changes.
 calls.length = 0
 await render(<SigningReviewOverview open onClose={() => { rejected++ }} />)

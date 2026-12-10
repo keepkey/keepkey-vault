@@ -43,6 +43,7 @@ import { OobSetupWizard } from "./components/OobSetupWizard"
 import { TopNav, SplashNav } from "./components/TopNav"
 import { WindowResizeHandles } from "./components/WindowResizeHandles"
 import type { NavTab } from "./components/TopNav"
+import { SharedDashboard } from "./components/SharedDashboard"
 import { Dashboard } from "./components/Dashboard"
 import { CommandPalette } from "./components/CommandPalette"
 import { useLatestBalances } from "./lib/commandBus"
@@ -547,7 +548,15 @@ function App() {
 			setSigningRequest(null)
 			setSigningPhaseTracked('approve')
 		})
-		return () => { unsub1(); unsub2() }
+		// The device now signs something other than the approved card described
+		// (a refused description): show that card instead, in the same phase.
+		const unsub3 = onRpcMessage("signing-updated", (payload) => {
+			const request = payload as SigningRequestInfo
+			if (signingRequestRef.current?.id !== request.id) return
+			signingRequestRef.current = request
+			setSigningRequest(request)
+		})
+		return () => { unsub1(); unsub2(); unsub3() }
 	}, [clearSigningConfirmTimer, setSigningPhaseTracked])
 
 	useEffect(() => {
@@ -877,16 +886,8 @@ function App() {
 
 	// ── Tab change handler ──────────────────────────────────────────
 	const handleTabChange = useCallback(async (tab: NavTab) => {
-		if (tab === "shapeshift") {
-			if (!restApiEnabled) {
-				setPendingAppUrl("https://app.shapeshift.com")
-				return
-			}
-			await launchApp("https://app.shapeshift.com")
-			return
-		}
 		setActiveTab(tab)
-	}, [restApiEnabled, launchApp])
+	}, [])
 
 	// ── Open app from AppStore ───────────────────────────────────────
 	const handleOpenApp = useCallback(async (url: string) => {
@@ -1372,6 +1373,7 @@ function App() {
 					</Flex>
 					{activeTab === "explore" && <AppStore onOpenApp={handleOpenApp} onOpenKeepKey={handleOpenKeepKey} />}
 					{activeTab === "addresses" && <AddressBookView />}
+					{activeTab === "dashboard" && <SharedDashboard />}
 					{activeTab === "multisig" && multisigEnabled && !splashBitcoinOnly && <SafeMultisigView key={`${deviceState.deviceId}:${deviceState.isHiddenWallet}`} />}
 				</Flex>
 			</Flex>

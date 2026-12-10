@@ -395,6 +395,16 @@ const RIVERPROOF_CATALOG: Record<string, SolanaSchemaSpec> = Object.fromEntries(
       .map(([name, { intent, ...spec }]) => [`soltoshidice${name}${suffix}`,
         { ...spec, programId, ...(signedV1.includes(name) ? {} : { intent }) }])))
 
+/** paperacid (perpderp) Perpetual Reserve, issuer batch 7. Source
+ * battlejoose/perpderp f812e9f33, whose deploy matches the bytes on chain.
+ * The program is upgradeable. deposit(collateral: u8, amount: u64), sync(). */
+const PERPETUAL_RESERVE = {
+  protocol: 'Perpetual Reserve',
+  provenance: { protocol: 'https://explorer.solana.com/address/F4nzhG7BwcRgqc4ZrGc1sEREcQWQpwR3CNBsV5GEkbB1' },
+  programId: 'F4nzhG7BwcRgqc4ZrGc1sEREcQWQpwR3CNBsV5GEkbB1',
+  programName: 'Perpetual Reserve',
+}
+
 export const CERTIFIED_SOLANA_CATALOG: Record<string, SolanaSchemaSpec> = {
   pumpAmmBuy: {
     protocol: 'Pump',
@@ -597,4 +607,21 @@ export const CERTIFIED_SOLANA_CATALOG: Record<string, SolanaSchemaSpec> = {
     accounts: [{ index: 3, label: 'Vault' }],
   },
   ...RIVERPROOF_CATALOG,
+  perpetualReserveDeposit: {
+    ...PERPETUAL_RESERVE,
+    action: 'Deposit USDC or USDPR to your Perpetual Reserve account',
+    discriminator: Buffer.from('f223c68952e1f2b6', 'hex'),
+    instructionName: 'Deposit',
+    args: [{ type: ARG_U8, label: '0=USDC 1=USDPR' }, { type: ARG_U64, label: 'Raw units 6dp' }],
+    accounts: [{ index: 2, label: 'Credit custody' }, { index: 3, label: 'USDC from' }, { index: 6, label: 'USDPR from' }, { index: 4, label: 'USDC vault' }],
+    intent: 'Deposit {1} millionths of coin {0} (zero USDC, one USDPR) to your Reserve account',
+  },
+  perpetualReserveSync: {
+    ...PERPETUAL_RESERVE,
+    action: 'Credit new Perpetual Reserve deposits to a trading account',
+    discriminator: Buffer.from('04db28a4159dbd58', 'hex'),
+    instructionName: 'Sync',
+    accounts: [{ index: 0, label: 'Trading account' }, { index: 1, label: 'Custody' }, { index: 2, label: 'Pool ledger' }],
+    intent: 'Credit new deposits to account {a0}; deposited USDC becomes USDPR pool shares',
+  },
 }
