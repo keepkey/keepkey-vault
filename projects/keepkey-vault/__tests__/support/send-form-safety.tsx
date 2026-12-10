@@ -17,6 +17,8 @@ const element = (tag: string) => (props: any) => {
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'),
   VStack: element('div'), Button: element('button'), Input: element('input'), Spinner: element('span') }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { get language() { return uiLanguage } } }) }))
+// SendForm formats dates with getDateLocale(), which reads the UI language from the i18n instance.
+mock.module('../../src/mainview/i18n', () => ({ default: { get resolvedLanguage() { return uiLanguage }, get language() { return uiLanguage } } }))
 mock.module('../../src/mainview/i18n/ui', () => ({ useUiTranslation: () => translate }))
 mock.module('../../src/mainview/lib/fiat-context', () => ({ useFiat: () => ({ locale: 'en-US', fmt: String, fmtCompact: String }) }))
 mock.module('../../src/mainview/lib/formatting', () => ({ formatBalance: String }))

@@ -32,6 +32,7 @@ import { describeDustError } from '../../shared/utxo-dust-errors'
 import { describeBalanceError } from '../../shared/send-balance-errors'
 import { amountPlusFeeExceedsBalance, cosmosDisplayFee, cosmosSendFee } from '../../shared/cosmos-fee'
 import { getNumberLocale } from '../lib/number-locale'
+import { getDateLocale } from '../lib/date-locale'
 import { useZcashNu7Support } from '../hooks/useZcashNu7Support'
 import { ZCASH_NU7_UNSUPPORTED_MESSAGE } from '../../shared/zcash-nu7'
 import { parseSendQrResult } from '../../shared/send-qr'
@@ -749,7 +750,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 			</Flex>
 			{!isTokenSend && !activeAssetUnverified && balance?.updatedAt ? (
 				<Text fontSize="9px" fontFamily="mono" color="kk.textMuted" textAlign="center" mt="-1">
-					{uiText("Last updated {{time}}", { time: new Date(balance.updatedAt).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }) })}
+					{uiText("Last updated {{time}}", { time: new Date(balance.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" }) })}
 				</Text>
 			) : null}
 			{/* Host readiness binds the current signer and Nu7 builder. */}
