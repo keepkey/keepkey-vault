@@ -706,6 +706,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       'pair-dismissed': Record<string, never>
       'signing-request': SigningRequestInfo
       'signing-dismissed': { id: string }
+      /** The approved card (same id), redescribed while the device signs: phase unchanged. */
+      'signing-updated': SigningRequestInfo
       'api-log': ApiLogEntry
       'report-progress': { id: string; message: string; percent: number }
       'volume-progress': VolumeProgress

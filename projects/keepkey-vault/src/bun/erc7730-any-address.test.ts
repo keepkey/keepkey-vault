@@ -6,8 +6,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { utils } from 'ethers'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import {
   fetchErc7730CalldataDefinition, forgetRefusedErc7730Definitions, isErc7730Refusal, resolveErc7730InnerDefinition,
+  SAFE_REFUSED_MESSAGE, safeRefusalStops, signWithErc7730Fallback,
 } from './erc7730-resolver'
 import { describeErc7730Call, planErc7730EmbeddedCalls } from './erc7730-describe'
 import { attachSafeProxyWarnings, safeProxyWarning } from './safe-proxy-check'
@@ -112,6 +115,36 @@ describe('Safe refusals', () => {
         expect(assessSigningRisk(again)!.reasons.map((r) => r.text).join(' ')).not.toMatch(/advanced mode/i)
       }
     }
+  })
+
+  // vault-rpc ethSignTx has no Desktop card: its fallback gate is safeRefusalStops.
+  it('no-card path: a refused Safe call stops only on firmware without the NOT VERIFIED review, with AdvancedMode not on', async () => {
+    const catalog = { primaryDefinitionId: '0x' + '11'.repeat(32), definitions: [] }
+    const signFor = (reason: string, advancedMode: boolean | undefined, caps: number[]) => {
+      const sent: any[] = []
+      return signWithErc7730Fallback({ to: tx.to, data: tx.data, erc7730: catalog } as any, async (m: any) => {
+        sent.push(m)
+        if (m.erc7730) throw new Error(reason)
+        return 'signed'
+      }, (_plain: any, why: string) => {
+        if (safeRefusalStops(why, advancedMode, caps)) throw new Error(SAFE_REFUSED_MESSAGE)
+      }, '[test]', undefined, caps).then((r) => ({ r, sent }))
+    }
+    for (const reason of ['Safe call or refund not shown', "Not the Safe's call"]) {
+      for (const advancedMode of [false, undefined]) {
+        forgetRefusedErc7730Definitions()
+        const signed = await signFor(reason, advancedMode, [1, 4, 33])
+        expect(signed.r).toBe('signed')
+        expect(signed.sent.map((m) => Boolean(m.erc7730))).toEqual([true, false])
+        forgetRefusedErc7730Definitions()
+        await expect(signFor(reason, advancedMode, [1, 4])).rejects.toThrow(SAFE_REFUSED_MESSAGE)
+      }
+      expect(safeRefusalStops(reason, true, [1, 4])).toBe(false)
+    }
+    expect(safeRefusalStops('Value too long to clear-sign', false, [1, 4])).toBe(false)
+    const src = readFileSync(join(import.meta.dir, 'index.ts'), 'utf8')
+    expect(src).toContain('if (safeRefusalStops(reason, getAdvancedModeEnabled(), engine.getDeviceState().capabilities)) throw new Error(SAFE_REFUSED_MESSAGE)')
+    expect(src).not.toMatch(/isSafeRefusal\(reason\) && getAdvancedModeEnabled\(\)/)
   })
 })
 

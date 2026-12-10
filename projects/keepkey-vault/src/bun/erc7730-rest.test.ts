@@ -8,7 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { utils } from 'ethers'
@@ -24,6 +24,7 @@ mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('./db')
 const { forgetRefusedErc7730Definitions } = await import('./erc7730-resolver')
 const { startRestApi } = await import('./rest-api')
+const { approvalSummary } = await import('../shared/approval-summary')
 
 const { tx, definition } = fixtures.plain
 const FROM = '0x1111111111111111111111111111111111111111'
@@ -66,6 +67,7 @@ const reviewOfLastSign = () => db.getSignedTxReview(`eip155:${tx.chainId}`, util
 async function restSign(opts: { advancedMode?: boolean; declineSecondCard?: boolean; accept?: boolean; passphrase?: boolean; capabilities?: number[] }) {
   const sent: any[] = []
   const cards: any[] = []
+  const updates: any[] = []
   let atDevice: ReturnType<typeof latestObservation> | undefined
   const engine: any = Object.assign(new EventEmitter(), {
     isEmulator: false, isPassphraseWallet: opts.passphrase === true, currentSeedEthAddress: FROM,
@@ -93,6 +95,7 @@ async function restSign(opts: { advancedMode?: boolean; declineSecondCard?: bool
       return { approved: !(opts.declineSecondCard && cards.length === 2) } as any
     },
     onSigningDismissed: () => {},
+    onSigningUpdated: (info: any) => { updates.push(structuredClone(info)) },
   } as any, '127.0.0.1')
   try {
     const post = (path: string, body: unknown) => originalFetch(`http://127.0.0.1:${server.port}${path}`, {
@@ -101,10 +104,29 @@ async function restSign(opts: { advancedMode?: boolean; declineSecondCard?: bool
     // A known AdvancedMode state comes from a fresh features read.
     if (opts.advancedMode !== undefined) await post('/system/info/get-features', {})
     const res = await post('/eth/sign-transaction', BODY)
-    return { status: res.status, body: await res.json() as any, sent, cards, observation: latestObservation(), atDevice: atDevice! }
+    return { status: res.status, body: await res.json() as any, sent, cards, updates, observation: latestObservation(), atDevice: atDevice! }
   } finally {
     server.stop(true)
   }
+}
+
+/** While the device signs without the definition, the overlay (still in its
+ *  confirm phase) shows the bare call under the approved card's id: never the
+ *  ERC-7730 fields the device no longer shows. */
+function expectBareCardOnScreen(approved: any, updates: any[]) {
+  const fieldLines = (info: any) => JSON.stringify(approvalSummary(info))
+  const fields = approved.erc7730Description.fields.map((f: any) => `${f.label}: ${f.value}`)
+  expect(fields.length).toBeGreaterThan(0)
+  for (const line of fields) expect(fieldLines(approved)).toContain(line)
+  expect(updates).toHaveLength(1)
+  const [shown] = updates
+  expect(shown.id).toBe(approved.id)
+  expect(shown.erc7730).toBeUndefined()
+  expect(shown.erc7730Description).toBeUndefined()
+  expect(shown.unverifiedOnDevice).toBe(true)
+  expect(shown.requiresAdvancedMode).toBeFalsy()
+  for (const line of fields) expect(fieldLines(shown)).not.toContain(line)
+  expect(approvalSummary(shown).notice).toEqual(approvalSummary({ method: '/eth/sign-transaction', unverifiedOnDevice: true } as any).notice)
 }
 
 describe('REST: the device refuses the ERC-7730 definition', () => {
@@ -119,6 +141,7 @@ describe('REST: the device refuses the ERC-7730 definition', () => {
       expect(r.cards[1].needsBlindSigning).toBe(true)
       expect(r.cards[1].advancedModeEnabled).toBe(advancedMode)
       expect(r.cards[1].unverifiedOnDevice).toBeFalsy()
+      expect(r.updates).toHaveLength(0)
       // The response reports what was signed: not the approved P4 description.
       expect(r.status).toBe(200)
       expect(r.body.clearSignReport.protectionLevel).not.toBe('P4')
@@ -141,6 +164,7 @@ describe('REST: the device refuses the ERC-7730 definition', () => {
       const { erc7730: _d, ...fields } = r.sent[0]
       expect(r.sent[1]).toEqual(fields)
       expect(r.cards.length).toBe(1)
+      expectBareCardOnScreen(r.cards[0], r.updates)
       expect(r.status).toBe(200)
       const report = r.body.clearSignReport
       expect(report.protectionLevel).not.toBe('P4')
@@ -182,6 +206,21 @@ describe('REST: the device refuses the ERC-7730 definition', () => {
   }, 30_000)
 })
 
+describe('the redescribed card reaches the overlay without leaving the confirm phase', () => {
+  test('bun sends signing-updated; the webview swaps the request for the same id and keeps its phase', () => {
+    const read = (path: string) => readFileSync(join(import.meta.dir, path), 'utf8')
+    const index = read('index.ts')
+    expect(index).toMatch(/onSigningUpdated: \(info: SigningRequestInfo\) => \{\s*try \{ rpc\.send\['signing-updated'\]\(info\) \}/)
+    expect(index).toMatch(/updateSigning: \(info\) => \{\s*try \{ rpc\.send\['signing-updated'\]\(info\) \}/)
+    const app = read('../mainview/App.tsx')
+    const handler = app.match(/onRpcMessage\("signing-updated", \(payload\) => \{([\s\S]*?)\n\t\t\}\)/)?.[1]
+    expect(handler).toBeDefined()
+    expect(handler).toContain('if (signingRequestRef.current?.id !== request.id) return')
+    expect(handler).toContain('setSigningRequest(request)')
+    expect(handler).not.toContain('setSigningPhaseTracked')
+  })
+})
+
 describe('WalletConnect: the device refuses the ERC-7730 definition', () => {
   async function wcSign(capabilities: number[]) {
     const { WalletConnectManager } = await import('./walletconnect')
@@ -191,7 +230,8 @@ describe('WalletConnect: the device refuses the ERC-7730 definition', () => {
     const sent: any[] = []
     const cards: any[] = []
     const recorded: any[] = []
-    const refused: unknown[] = []
+    const refused: unknown[][] = []
+    const updates: any[] = []
     const manager: any = new WalletConnectManager({
       getEvmAddressInfo: () => ({ address: key.address, addressIndex: 0 }),
       getFirmwareVersion: () => '7.16.0',
@@ -201,7 +241,7 @@ describe('WalletConnect: the device refuses the ERC-7730 definition', () => {
       recordClearSignObservation: () => 'observation',
       authenticateClearSignObservation: () => {},
       finalizeClearSignObservation: () => {},
-      refuseClearSignObservationDefinition: (id: unknown) => { refused.push(id) },
+      refuseClearSignObservationDefinition: (...a: unknown[]) => { refused.push(a) },
       recordSignedTx: (_chainId: number, _serialized: string, shown: any) => { recorded.push(shown) },
       requestSigningApproval: async (info: any) => { cards.push(structuredClone(info)); return true },
       ethSignTx: async (m: any) => {
@@ -210,13 +250,14 @@ describe('WalletConnect: the device refuses the ERC-7730 definition', () => {
         return { serialized: await key.signTransaction({ chainId: m.chainId, nonce: Number(m.nonce), gasLimit: m.gasLimit, gasPrice: m.gasPrice, to: m.to, value: m.value, data: m.data }) }
       },
       dismissSigning: () => {},
+      updateSigning: (info: any) => { updates.push(structuredClone(info)) },
       log: () => {},
     } as any)
     await manager.signTransaction({
       from: key.address, to: tx.to, data: tx.data, value: tx.value,
       chainId: `0x${tx.chainId.toString(16)}`, nonce: '0x0', gas: '0x30000', gasPrice: '0x1',
     }, BODY.addressNList, 'test-dapp', tx.chainId, false)
-    return { sent, cards, recorded, refused }
+    return { sent, cards, recorded, refused, updates }
   }
 
   test('NOT VERIFIED firmware: the same tx once more, no second card, recorded as not verified', async () => {
@@ -226,8 +267,11 @@ describe('WalletConnect: the device refuses the ERC-7730 definition', () => {
     expect(r.sent[1]).toEqual(fields)
     expect(r.cards).toHaveLength(1)
     expect(r.cards[0].erc7730).toBeDefined()
-    expect(r.refused).toEqual(['observation'])
+    expectBareCardOnScreen(r.cards[0], r.updates)
     const shown = r.recorded[0]
+    // The observation is lowered to what was signed, not left at the card's P4.
+    expect(r.refused).toEqual([['observation', shown.clearSignReport.protectionLevel]])
+    expect(shown.clearSignReport.protectionLevel).toBeDefined()
     expect(shown.erc7730).toBeUndefined()
     expect(shown.unverifiedOnDevice).toBe(true)
     expect(shown.clearSignReport.protectionLevel).not.toBe('P4')
@@ -241,5 +285,8 @@ describe('WalletConnect: the device refuses the ERC-7730 definition', () => {
     expect(r.cards[1].erc7730).toBeUndefined()
     expect(r.cards[1].needsBlindSigning).toBe(true)
     expect(r.cards[1].unverifiedOnDevice).toBeFalsy()
+    expect(r.updates).toHaveLength(0)
+    expect(r.refused).toEqual([['observation', r.cards[1].clearSignReport.protectionLevel]])
+    expect(r.cards[1].clearSignReport.protectionLevel).not.toBe('P4')
   }, 30_000)
 })

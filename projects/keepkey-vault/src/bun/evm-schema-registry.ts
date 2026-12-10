@@ -224,6 +224,10 @@ async function fetchCertifiedEvmSchema(
   ) {
     fail('ClearSign verification service response does not match the requested schema')
   }
+  // The device shows the signed body, the card shows this spec: same bytes or nothing.
+  if (!certificateEnvelope.subarray(140, -65).equals(buildEvmSchemaBody(spec) as Uint8Array)) {
+    fail('ClearSign verification service signed a different schema than the requested one')
+  }
   // The device would refuse it: never attached, so the card never shows it as clear-signed.
   if (!certifiedEvmEnvelopeVerifies(result.signedPayload)) {
     console.warn(`[clearsign] certified ${spec.method} for chain ${chainId} ${to} does not verify to the trusted ClearSign root; not attached`)

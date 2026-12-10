@@ -543,6 +543,11 @@ const CALL_REFUSAL = /Not the Safe's call|Safe call (or refund )?not shown|Inner
 /** The device refused the Safe transaction itself: its call or gas refund is
  *  not on screen, or the described call is not the signed one. */
 export const isSafeRefusal = (reason: string) => /Not the Safe's call|Safe call (or refund )?not shown/i.test(reason)
+/** A refused Safe call goes no further on a path with no Desktop card: with
+ *  AdvancedMode off the device would refuse it blind as well. Firmware with
+ *  the per-transaction NOT VERIFIED review signs it after that warning. */
+export const safeRefusalStops = (reason: string, advancedModeEnabled: boolean | undefined, capabilities?: readonly number[]) =>
+  isSafeRefusal(reason) && advancedModeEnabled !== true && !confirmsUnverifiedTx(capabilities)
 /** Never asks for a policy change (owner rule). */
 export const SAFE_REFUSED_MESSAGE = 'Your KeepKey could not show this Safe transaction in full (its call or gas refund), so nothing was signed.'
 

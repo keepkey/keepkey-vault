@@ -149,6 +149,9 @@ export interface RestApiCallbacks {
   resolveChain?: (networkId: string) => import('../shared/chains').ChainDef | undefined
   onSigningRequest: (info: SigningRequestInfo, signal?: AbortSignal) => Promise<SigningApprovalDecision>
   onSigningDismissed?: (id: string) => void
+  /** Replace the approved card on screen (same id) once the device signs
+   *  something other than what it described: keeps the confirm-on-device phase. */
+  onSigningUpdated?: (info: SigningRequestInfo) => void
   /** `oauth` = an MCP OAuth sign-in from a local app (oauth.ts). `requestId` goes back to
    *  approvePairing/rejectPairing so a click acts only on what it showed. */
   onPairRequest: (info: import('../shared/types').PairingRequestInfo) => void
@@ -3352,12 +3355,21 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // Honest confirm dialog: decode msg.data so token/contract calls
             // don't show the contract as recipient or 0x0/hex-wei as amount.
             const { evmConfirmDetails } = await import('./emulator-confirm-details')
-            const result = await signWithErc7730Fallback(msg, (m: any) => emuWrap(() => {
-              assertSession(prepared.wallet)
-              clearSignSentToDevice = true
-              signedMsg = m
-              return wallet.ethSignTx(m)
-            }, evmConfirmDetails('ethSignTx', evmChainName, m)), async (_plain: any, reason: string) => {
+            const result = await signWithErc7730Fallback(msg, (m: any) => {
+              // The device refused the certified description and gets the same
+              // tx once more without it: report, record and show that.
+              if (msg.txMetadata && !m.txMetadata && activeSigningInfo) {
+                activeSigningInfo = withoutCertifiedDescription(activeSigningInfo, engine.getDeviceState())
+                if (activeClearSignObservationId) refuseClearSignObservationDefinition(activeClearSignObservationId, activeSigningInfo.clearSignReport?.protectionLevel)
+                if (activeSigningId) callbacks?.onSigningUpdated?.({ ...activeSigningInfo, id: activeSigningId })
+              }
+              return emuWrap(() => {
+                assertSession(prepared.wallet)
+                clearSignSentToDevice = true
+                signedMsg = m
+                return wallet.ethSignTx(m)
+              }, evmConfirmDetails('ethSignTx', evmChainName, m))
+            }, async (_plain: any, reason: string) => {
               // The device refused the definition. The user approved a card
               // that said the device shows the call; it now signs blind. Report
               // and record the blind call it now is. Firmware with the NOT
@@ -3370,7 +3382,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               const again = withoutErc7730Description(activeSigningInfo!, reason, engine.getDeviceState().capabilities)
               activeSigningInfo = again
               if (activeClearSignObservationId) refuseClearSignObservationDefinition(activeClearSignObservationId, again.clearSignReport?.protectionLevel)
-              if (again.unverifiedOnDevice) return
+              // The approved card stays on screen in its confirm phase, now
+              // describing the bare call the device reviews (not the fields).
+              if (again.unverifiedOnDevice) {
+                if (activeSigningId) callbacks?.onSigningUpdated?.({ ...again, id: activeSigningId })
+                return
+              }
               if (activeSigningId) callbacks?.onSigningDismissed?.(activeSigningId)
               activeSigningId = again.id
               const decision = await callbacks!.onSigningRequest(again, req.signal)
@@ -3380,12 +3397,6 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               }
             }, '[REST]', undefined, engine.getDeviceState().capabilities)
             console.log('[REST] ethSignTx result:', JSON.stringify(result))
-            // The device refused the certified description and signed the same
-            // tx without it: report and record that, not the card's P4.
-            if (msg.txMetadata && !signedMsg.txMetadata && activeSigningInfo) {
-              activeSigningInfo = withoutCertifiedDescription(activeSigningInfo, engine.getDeviceState())
-              if (activeClearSignObservationId) refuseClearSignObservationDefinition(activeClearSignObservationId, activeSigningInfo.clearSignReport?.protectionLevel)
-            }
             // Keep what the card showed, by txid, for the history dialog.
             const reviewScope = engine.isPassphraseWallet ? null : getWalletDbScope()
             if (reviewScope && activeSigningInfo && (result as any)?.serialized) {

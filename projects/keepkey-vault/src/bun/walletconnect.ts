@@ -237,6 +237,9 @@ export interface WcCallbacks {
   requestSigningApproval: (info: SigningRequestInfo) => Promise<boolean>
   /** Dismiss the signing overlay. */
   dismissSigning: (id: string) => void
+  /** Replace the approved card on screen (same id) once the device signs
+   *  something other than what it described: keeps the confirm-on-device phase. */
+  updateSigning?: (info: SigningRequestInfo) => void
   /** Log to API audit log. */
   log: (msg: string) => void
   /** Notify frontend of session changes. */
@@ -1371,6 +1374,13 @@ export class WalletConnectManager {
       let signedMsg: any = msg
       let shown = signingInfo
       const result = await signWithErc7730Fallback(msg, async (m: any) => {
+        // The device refused the certified description and gets the same tx
+        // once more without it: record and show that, not the description.
+        if (msg.txMetadata && !m.txMetadata) {
+          shown = withoutCertifiedDescription(signingInfo, { firmwareVersion: this.callbacks.getFirmwareVersion(), capabilities: this.callbacks.getDeviceCapabilities?.() })
+          if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId, shown.clearSignReport?.protectionLevel)
+          this.callbacks.updateSigning?.({ ...shown, id: cardId })
+        }
         await this.checkTransactionFee(effectiveChainId, m)
         signedMsg = m
         return this.callbacks.ethSignTx(m)
@@ -1384,8 +1394,13 @@ export class WalletConnectManager {
         // when it is off).
         const again = withoutErc7730Description(signingInfo, reason, this.callbacks.getDeviceCapabilities?.())
         shown = again
-        if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId)
-        if (again.unverifiedOnDevice) return
+        if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId, again.clearSignReport?.protectionLevel)
+        // The approved card stays on screen in its confirm phase, now
+        // describing the bare call the device reviews (not the fields).
+        if (again.unverifiedOnDevice) {
+          this.callbacks.updateSigning?.({ ...again, id: cardId })
+          return
+        }
         this.callbacks.dismissSigning(cardId)
         cardId = again.id
         if (!await this.requestSigningApproval(again)) {
@@ -1396,13 +1411,6 @@ export class WalletConnectManager {
       if (!result?.serialized) {
         throw new Error('Device did not return serialized transaction')
       }
-      // The device refused the certified description and signed the same tx
-      // without it: record that, not the card's certified description.
-      if (msg.txMetadata && !signedMsg.txMetadata) {
-        shown = withoutCertifiedDescription(signingInfo, { firmwareVersion: this.callbacks.getFirmwareVersion(), capabilities: this.callbacks.getDeviceCapabilities?.() })
-        if (observationId) this.callbacks.refuseClearSignObservationDefinition?.(observationId, shown.clearSignReport?.protectionLevel)
-      }
-
       // Verify before the bytes leave the vault — whether we broadcast them or
       // hand them back to the dApp to broadcast itself. A signature over a
       // mangled pre-image is accepted by RPC nodes and then silently dropped

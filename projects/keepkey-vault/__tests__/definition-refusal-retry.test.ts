@@ -368,6 +368,7 @@ afterAll(() => { globalThis.fetch = originalFetch; db.closeDb(); rmSync(dir, { r
 async function restSign(capabilities: number[], body: Record<string, unknown> = BODY) {
   const sent: any[] = []
   const cards: any[] = []
+  const updates: any[] = []
   const engine: any = Object.assign(new EventEmitter(), {
     isEmulator: false, isPassphraseWallet: false, currentSeedEthAddress: FROM,
     getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.17.0', capabilities, deviceId: 'definition-refusal-test' }),
@@ -387,12 +388,13 @@ async function restSign(capabilities: number[], body: Record<string, unknown> = 
     onApiLog: () => {}, onPairRequest: () => {}, getVersion: () => 'test',
     onSigningRequest: async (info: any) => { cards.push(info.id); return { approved: true } as any },
     onSigningDismissed: () => {},
+    onSigningUpdated: (info: any) => { updates.push(structuredClone(info)) },
   } as any, '127.0.0.1')
   try {
     const res = await originalFetch(`http://127.0.0.1:${server.port}/eth/sign-transaction`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer test' }, body: JSON.stringify(body),
     })
-    return { status: res.status, body: await res.json() as any, sent, cards }
+    return { status: res.status, body: await res.json() as any, sent, cards, updates }
   } finally {
     server.stop(true)
   }
@@ -415,8 +417,22 @@ describe('REST /eth/sign-transaction', () => {
     expect(JSON.stringify(r.body)).toContain('the certified description did not match this transaction')
     expect(r.sent).toHaveLength(1)
     expect(r.cards).toHaveLength(1)
+    expect(r.updates).toHaveLength(0)
   }, 30_000)
 })
+
+/** While the device signs without the refused description, the overlay (still
+ *  in its confirm phase) shows the bare call under the approved card's id. */
+function expectBareCardOnScreen(cardId: string, updates: any[], signedReport: any) {
+  expect(updates).toHaveLength(1)
+  const [shown] = updates
+  expect(shown.id).toBe(cardId)
+  expect(shown.certifiedEvmSchema).toBeUndefined()
+  expect(shown.calldataDecoded?.signedInsightBlob).toBeUndefined()
+  expect(shown.unverifiedOnDevice).toBe(true)
+  expect(shown.clearSignReport.protectionLevel).toBe(signedReport.protectionLevel)
+  expect(shown.clearSignReport.descriptor).toMatchObject({ source: 'none', authenticated: false })
+}
 
 // A certified kind-1 description the card showed at P4 (OpolisPay payPayroll,
 // batch 5 TEST service answer under its TEST root), refused by the device.
@@ -449,6 +465,8 @@ describe('a refused certified description is not reported or recorded as shown',
     expect(report.protectionLevel).not.toBe('P4')
     expect(report.descriptor).toMatchObject({ source: 'none', authenticated: false })
     expect(report.limitations.map((l: any) => l.code)).toContain('CERTIFIED_DESCRIPTION_REFUSED')
+    expect(r.cards).toHaveLength(1)
+    expectBareCardOnScreen(r.cards[0], r.updates, report)
     // The history record for this txid: not the certified (or native) card.
     const review = db.getSignedTxReview(`eip155:${leg.tx.chainId}`, utils.keccak256('0xf8'), 'definition-refusal-test', `definition-refusal-test:${FROM}`)
     expect(review?.signedHow).toBe('blind')
@@ -466,6 +484,8 @@ describe('a refused certified description is not reported or recorded as shown',
     const recorded: any[] = []
     const refused: unknown[][] = []
     const authenticated: unknown[] = []
+    const cards: any[] = []
+    const updates: any[] = []
     const manager: any = new WalletConnectManager({
       getEvmAddressInfo: () => ({ address: key.address, addressIndex: 0 }),
       getFirmwareVersion: () => '7.16.0',
@@ -477,13 +497,14 @@ describe('a refused certified description is not reported or recorded as shown',
       finalizeClearSignObservation: () => {},
       refuseClearSignObservationDefinition: (...a: unknown[]) => { refused.push(a) },
       recordSignedTx: (_chainId: number, _serialized: string, shown: any, signedMsg: any) => { recorded.push({ shown, signedMsg }) },
-      requestSigningApproval: async () => true,
+      requestSigningApproval: async (info: any) => { cards.push(info.id); return true },
       ethSignTx: async (m: any) => {
         sent.push(structuredClone(m))
         if (m.txMetadata) throw failure(9, FLAT)
         return { serialized: await key.signTransaction({ chainId: m.chainId, nonce: Number(m.nonce), gasLimit: m.gasLimit, gasPrice: m.gasPrice, to: m.to, value: m.value, data: m.data }) }
       },
       dismissSigning: () => {},
+      updateSigning: (info: any) => { updates.push(structuredClone(info)) },
       log: () => {},
     } as any)
     const serialized = await manager.signTransaction({
@@ -501,5 +522,7 @@ describe('a refused certified description is not reported or recorded as shown',
     expect(signedTxReview(shown, signedMsg).signedHow).toBe('blind')
     expect(authenticated).toEqual([])
     expect(refused).toEqual([['observation', shown.clearSignReport.protectionLevel]])
+    expect(cards).toHaveLength(1)
+    expectBareCardOnScreen(cards[0], updates, shown.clearSignReport)
   }, 30_000)
 })
