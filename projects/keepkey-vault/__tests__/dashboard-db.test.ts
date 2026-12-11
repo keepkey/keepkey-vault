@@ -40,3 +40,16 @@ test('dashboards: Main exists, tiles stay on their own dashboard, deleting one r
   expect(db.listDashboardTiles().some(t => t.id === 'a')).toBe(true)
   expect(() => db.deleteDashboard('main')).toThrow('at least one')
 })
+
+test('reorder sets every position on one dashboard in one call, and refuses a stale or partial list', () => {
+  db.createDashboard('order', 'Order')
+  for (const [i, id] of ['o1', 'o2', 'o3'].entries()) db.saveDashboardTile(tile(id, i, { kind: 'token', caip: 'c' }, 'order'))
+  const ids = () => db.listDashboardTiles().filter(t => t.dashboardId === 'order').map(t => t.id)
+  db.reorderDashboardTiles('order', ['o3', 'o1', 'o2'])
+  expect(ids()).toEqual(['o3', 'o1', 'o2'])
+  expect(() => db.reorderDashboardTiles('order', ['o1', 'o2'])).toThrow('changed')
+  expect(() => db.reorderDashboardTiles('order', ['o1', 'o1', 'o2'])).toThrow('changed')
+  expect(() => db.reorderDashboardTiles('order', ['o1', 'o2', 'a'])).toThrow('changed')
+  expect(ids()).toEqual(['o3', 'o1', 'o2'])
+  expect(db.listDashboardTiles().find(t => t.id === 'a')?.dashboardId).toBe('main')
+})

@@ -985,5 +985,8 @@
   "m6fda5473": "No se pudo cambiar el nombre",
   "mff6c0cea": "No se pudo eliminar",
   "m90376c53": "No se pudo exportar",
-  "me9624ae": "Envía el texto a un amigo; lo pega en Importar y recibe este panel. Por defecto, solo tokens, enlaces y notas. Para compartir una tarjeta, usa el botón de copiar de la tarjeta."
+  "me9624ae": "Envía el texto a un amigo; lo pega en Importar y recibe este panel. Por defecto, solo tokens, enlaces y notas. Para compartir una tarjeta, usa el botón de copiar de la tarjeta.",
+  "mc03fc84c": "{{name}} movida a la posición {{position}} de {{count}}",
+  "m66270ad6": "{{name}} ahora mide {{w}} de ancho y {{h}} de alto",
+  "m99f3a081": "Cambiar tamaño: arrastra la esquina o usa las flechas"
 }

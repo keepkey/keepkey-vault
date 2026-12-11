@@ -4895,6 +4895,57 @@
       "ส่งข้อความให้เพื่อน แล้วเพื่อนวางในนำเข้าเพื่อรับแดชบอร์ดนี้ ค่าเริ่มต้นมีเฉพาะโทเคน ลิงก์ และโน้ต หากต้องการแชร์ไทล์เดียว ให้ใช้ปุ่มคัดลอกบนไทล์",
       "Metni bir arkadaşına gönder; İçe aktar alanına yapıştırıp bu panoyu alır. Varsayılan olarak yalnızca tokenlar, bağlantılar ve notlar. Tek bir kutucuğu paylaşmak için kutucuktaki kopyala düğmesini kullan.",
       "Gửi văn bản cho bạn bè; họ dán vào Nhập và nhận bảng điều khiển này. Mặc định chỉ gồm token, liên kết và ghi chú. Để chia sẻ một ô, hãy dùng nút sao chép trên ô."
+    ],
+    "Moved {{name}} to position {{position}} of {{count}}": [
+      "Moved {{name}} to position {{position}} of {{count}}",
+      "{{name}} movida a la posición {{position}} de {{count}}",
+      "{{name}} déplacée en position {{position}} sur {{count}}",
+      "{{name}} auf Position {{position}} von {{count}} verschoben",
+      "{{name}} を {{count}} 個中 {{position}} 番目に移動しました",
+      "已将 {{name}} 移到第 {{position}} 位（共 {{count}} 个）",
+      "{{name}}을(를) {{count}}개 중 {{position}}번째로 옮겼습니다",
+      "{{name}} movido para a posição {{position}} de {{count}}",
+      "{{name}} перемещено на позицию {{position}} из {{count}}",
+      "{{name}} spostato in posizione {{position}} di {{count}}",
+      "Przeniesiono {{name}} na pozycję {{position}} z {{count}}",
+      "{{name}} verplaatst naar positie {{position}} van {{count}}",
+      "ย้าย {{name}} ไปที่ตำแหน่ง {{position}} จาก {{count}}",
+      "{{name}}, {{count}} içinde {{position}}. sıraya taşındı",
+      "Đã chuyển {{name}} đến vị trí {{position}} trên {{count}}"
+    ],
+    "{{name}} is now {{w}} wide and {{h}} tall": [
+      "{{name}} is now {{w}} wide and {{h}} tall",
+      "{{name}} ahora mide {{w}} de ancho y {{h}} de alto",
+      "{{name}} fait maintenant {{w}} de large et {{h}} de haut",
+      "{{name}} ist jetzt {{w}} breit und {{h}} hoch",
+      "{{name}} は幅 {{w}}、高さ {{h}} になりました",
+      "{{name}} 现在宽 {{w}}、高 {{h}}",
+      "{{name}}의 크기가 너비 {{w}}, 높이 {{h}}이(가) 되었습니다",
+      "{{name}} agora tem {{w}} de largura e {{h}} de altura",
+      "{{name}}: теперь ширина {{w}}, высота {{h}}",
+      "{{name}} ora è largo {{w}} e alto {{h}}",
+      "{{name}} ma teraz {{w}} szerokości i {{h}} wysokości",
+      "{{name}} is nu {{w}} breed en {{h}} hoog",
+      "{{name}} ตอนนี้กว้าง {{w}} สูง {{h}}",
+      "{{name}} artık {{w}} genişliğinde ve {{h}} yüksekliğinde",
+      "{{name}} giờ rộng {{w}} và cao {{h}}"
+    ],
+    "Resize: drag the corner, or use the arrow keys": [
+      "Resize: drag the corner, or use the arrow keys",
+      "Cambiar tamaño: arrastra la esquina o usa las flechas",
+      "Redimensionner : faites glisser le coin ou utilisez les flèches",
+      "Größe ändern: Ecke ziehen oder Pfeiltasten verwenden",
+      "サイズ変更：角をドラッグするか矢印キーを使います",
+      "调整大小：拖动角落或使用方向键",
+      "크기 조절: 모서리를 끌거나 화살표 키를 사용하세요",
+      "Redimensionar: arraste o canto ou use as setas",
+      "Изменить размер: потяните за угол или используйте стрелки",
+      "Ridimensiona: trascina l’angolo o usa i tasti freccia",
+      "Zmień rozmiar: przeciągnij róg lub użyj strzałek",
+      "Formaat wijzigen: sleep de hoek of gebruik de pijltjestoetsen",
+      "ปรับขนาด: ลากมุม หรือใช้ปุ่มลูกศร",
+      "Yeniden boyutlandır: köşeyi sürükleyin veya ok tuşlarını kullanın",
+      "Đổi kích thước: kéo góc hoặc dùng phím mũi tên"
     ]
   }
 }

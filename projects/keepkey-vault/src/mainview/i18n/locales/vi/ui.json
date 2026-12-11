@@ -989,5 +989,8 @@
   "m6fda5473": "Không thể đổi tên",
   "mff6c0cea": "Không thể xóa",
   "m90376c53": "Không thể xuất",
-  "me9624ae": "Gửi văn bản cho bạn bè; họ dán vào Nhập và nhận bảng điều khiển này. Mặc định chỉ gồm token, liên kết và ghi chú. Để chia sẻ một ô, hãy dùng nút sao chép trên ô."
+  "me9624ae": "Gửi văn bản cho bạn bè; họ dán vào Nhập và nhận bảng điều khiển này. Mặc định chỉ gồm token, liên kết và ghi chú. Để chia sẻ một ô, hãy dùng nút sao chép trên ô.",
+  "mc03fc84c": "Đã chuyển {{name}} đến vị trí {{position}} trên {{count}}",
+  "m66270ad6": "{{name}} giờ rộng {{w}} và cao {{h}}",
+  "m99f3a081": "Đổi kích thước: kéo góc hoặc dùng phím mũi tên"
 }

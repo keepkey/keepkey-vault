@@ -986,5 +986,8 @@
   "m6fda5473": "Nie udało się zmienić nazwy",
   "mff6c0cea": "Nie udało się usunąć",
   "m90376c53": "Nie udało się wyeksportować",
-  "me9624ae": "Wyślij tekst znajomemu; wkleja go w Importuj i dostaje ten pulpit. Domyślnie tylko tokeny, linki i notatki. Aby udostępnić jeden kafelek, użyj przycisku kopiowania na kafelku."
+  "me9624ae": "Wyślij tekst znajomemu; wkleja go w Importuj i dostaje ten pulpit. Domyślnie tylko tokeny, linki i notatki. Aby udostępnić jeden kafelek, użyj przycisku kopiowania na kafelku.",
+  "mc03fc84c": "Przeniesiono {{name}} na pozycję {{position}} z {{count}}",
+  "m66270ad6": "{{name}} ma teraz {{w}} szerokości i {{h}} wysokości",
+  "m99f3a081": "Zmień rozmiar: przeciągnij róg lub użyj strzałek"
 }

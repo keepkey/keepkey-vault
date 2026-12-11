@@ -3289,5 +3289,8 @@
   "m6fda5473": "Could not rename",
   "mff6c0cea": "Could not delete",
   "m90376c53": "Could not export",
-  "me9624ae": "Send the text to a friend; they paste it into Import and get this dashboard. Tokens, links and notes only by default. To share one tile, use the copy button on the tile."
+  "me9624ae": "Send the text to a friend; they paste it into Import and get this dashboard. Tokens, links and notes only by default. To share one tile, use the copy button on the tile.",
+  "mc03fc84c": "Moved {{name}} to position {{position}} of {{count}}",
+  "m66270ad6": "{{name}} is now {{w}} wide and {{h}} tall",
+  "m99f3a081": "Resize: drag the corner, or use the arrow keys"
 }

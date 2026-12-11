@@ -3289,5 +3289,8 @@
   "m6fda5473": "Não foi possível renomear",
   "mff6c0cea": "Não foi possível excluir",
   "m90376c53": "Não foi possível exportar",
-  "me9624ae": "Envie o texto a um amigo; ele cola em Importar e recebe este painel. Por padrão, só tokens, links e notas. Para compartilhar um bloco, use o botão de copiar no bloco."
+  "me9624ae": "Envie o texto a um amigo; ele cola em Importar e recebe este painel. Por padrão, só tokens, links e notas. Para compartilhar um bloco, use o botão de copiar no bloco.",
+  "mc03fc84c": "{{name}} movido para a posição {{position}} de {{count}}",
+  "m66270ad6": "{{name}} agora tem {{w}} de largura e {{h}} de altura",
+  "m99f3a081": "Redimensionar: arraste o canto ou use as setas"
 }

@@ -989,5 +989,8 @@
   "m6fda5473": "Yeniden adlandırılamadı",
   "mff6c0cea": "Silinemedi",
   "m90376c53": "Dışa aktarılamadı",
-  "me9624ae": "Metni bir arkadaşına gönder; İçe aktar alanına yapıştırıp bu panoyu alır. Varsayılan olarak yalnızca tokenlar, bağlantılar ve notlar. Tek bir kutucuğu paylaşmak için kutucuktaki kopyala düğmesini kullan."
+  "me9624ae": "Metni bir arkadaşına gönder; İçe aktar alanına yapıştırıp bu panoyu alır. Varsayılan olarak yalnızca tokenlar, bağlantılar ve notlar. Tek bir kutucuğu paylaşmak için kutucuktaki kopyala düğmesini kullan.",
+  "mc03fc84c": "{{name}}, {{count}} içinde {{position}}. sıraya taşındı",
+  "m66270ad6": "{{name}} artık {{w}} genişliğinde ve {{h}} yüksekliğinde",
+  "m99f3a081": "Yeniden boyutlandır: köşeyi sürükleyin veya ok tuşlarını kullanın"
 }

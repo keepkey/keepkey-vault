@@ -984,5 +984,8 @@
   "m6fda5473": "Impossibile rinominare",
   "mff6c0cea": "Impossibile eliminare",
   "m90376c53": "Impossibile esportare",
-  "me9624ae": "Invia il testo a un amico: lo incolla in Importa e riceve questa dashboard. Per impostazione predefinita solo token, link e note. Per condividere un riquadro, usa il pulsante copia sul riquadro."
+  "me9624ae": "Invia il testo a un amico: lo incolla in Importa e riceve questa dashboard. Per impostazione predefinita solo token, link e note. Per condividere un riquadro, usa il pulsante copia sul riquadro.",
+  "mc03fc84c": "{{name}} spostato in posizione {{position}} di {{count}}",
+  "m66270ad6": "{{name}} ora è largo {{w}} e alto {{h}}",
+  "m99f3a081": "Ridimensiona: trascina l’angolo o usa i tasti freccia"
 }

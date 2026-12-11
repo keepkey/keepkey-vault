@@ -978,5 +978,8 @@
   "m6fda5473": "Umbenennen fehlgeschlagen",
   "mff6c0cea": "Löschen fehlgeschlagen",
   "m90376c53": "Export fehlgeschlagen",
-  "me9624ae": "Sende den Text an einen Freund; er fügt ihn unter Importieren ein und erhält dieses Dashboard. Standardmäßig nur Token, Links und Notizen. Um eine Kachel zu teilen, nutze die Kopieren-Schaltfläche auf der Kachel."
+  "me9624ae": "Sende den Text an einen Freund; er fügt ihn unter Importieren ein und erhält dieses Dashboard. Standardmäßig nur Token, Links und Notizen. Um eine Kachel zu teilen, nutze die Kopieren-Schaltfläche auf der Kachel.",
+  "mc03fc84c": "{{name}} auf Position {{position}} von {{count}} verschoben",
+  "m66270ad6": "{{name}} ist jetzt {{w}} breit und {{h}} hoch",
+  "m99f3a081": "Größe ändern: Ecke ziehen oder Pfeiltasten verwenden"
 }

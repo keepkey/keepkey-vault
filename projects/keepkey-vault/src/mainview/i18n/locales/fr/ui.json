@@ -980,5 +980,8 @@
   "m6fda5473": "Impossible de renommer",
   "mff6c0cea": "Impossible de supprimer",
   "m90376c53": "Impossible d’exporter",
-  "me9624ae": "Envoyez le texte à un ami ; il le colle dans Importer et obtient ce tableau de bord. Par défaut, seulement les jetons, liens et notes. Pour partager une tuile, utilisez le bouton de copie de la tuile."
+  "me9624ae": "Envoyez le texte à un ami ; il le colle dans Importer et obtient ce tableau de bord. Par défaut, seulement les jetons, liens et notes. Pour partager une tuile, utilisez le bouton de copie de la tuile.",
+  "mc03fc84c": "{{name}} déplacée en position {{position}} sur {{count}}",
+  "m66270ad6": "{{name}} fait maintenant {{w}} de large et {{h}} de haut",
+  "m99f3a081": "Redimensionner : faites glisser le coin ou utilisez les flèches"
 }

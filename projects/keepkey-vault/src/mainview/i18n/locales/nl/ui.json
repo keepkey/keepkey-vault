@@ -979,5 +979,8 @@
   "m6fda5473": "Naam kon niet worden gewijzigd",
   "mff6c0cea": "Kon niet worden verwijderd",
   "m90376c53": "Exporteren mislukt",
-  "me9624ae": "Stuur de tekst naar een vriend; die plakt hem in Importeren en krijgt dit dashboard. Standaard alleen tokens, links en notities. Om één tegel te delen, gebruik je de kopieerknop op de tegel."
+  "me9624ae": "Stuur de tekst naar een vriend; die plakt hem in Importeren en krijgt dit dashboard. Standaard alleen tokens, links en notities. Om één tegel te delen, gebruik je de kopieerknop op de tegel.",
+  "mc03fc84c": "{{name}} verplaatst naar positie {{position}} van {{count}}",
+  "m66270ad6": "{{name}} is nu {{w}} breed en {{h}} hoog",
+  "m99f3a081": "Formaat wijzigen: sleep de hoek of gebruik de pijltjestoetsen"
 }
