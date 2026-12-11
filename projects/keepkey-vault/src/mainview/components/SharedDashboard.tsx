@@ -121,17 +121,23 @@ export function SharedDashboard() {
 	// Drag to rearrange. The pointer is followed on window, because the grid moves the dragged tile's
 	// element as the order changes. Escape puts everything back.
 	const endDrag = useRef<() => void>(() => {})
+	// WebKit ignores the unprefixed property, so both are set.
+	const noSelect = (on: boolean) => { const st = document.body.style; st.userSelect = st.webkitUserSelect = on ? "none" : "" }
 	const grab = (e: ReactPointerEvent<HTMLElement>, t: DashboardEntry) => {
 		if (e.button !== 0 || dragRef.current || sizeRef.current || (e.target as HTMLElement).closest("button, a, input, textarea, select, [data-no-drag]")) return
 		const r = e.currentTarget.getBoundingClientRect(), start = { x: e.clientX, y: e.clientY }, original = tiles.map(x => x.id)
 		let over = t.id
 		const onMove = (ev: PointerEvent) => {
+			// No button held means the release was lost (ctrl-click opens a menu and sends no pointerup): end without moving.
+			if ((ev.buttons & 1) === 0) { finish(false); return }
 			let d = dragRef.current
 			if (!d) {
 				if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DRAG_START_PX) return
 				d = { id: t.id, order: original, x: 0, y: 0, ox: start.x - r.left, oy: start.y - r.top, w: r.width, h: r.height }
-				document.body.style.userSelect = "none"; window.getSelection()?.removeAllRanges()
+				noSelect(true)
 			}
+			// WebKit keeps growing the selection the press started, so it is cleared on every move.
+			window.getSelection()?.removeAllRanges()
 			const inside = (el?: HTMLElement) => { const b = el?.getBoundingClientRect(); return !!b && ev.clientX >= b.left && ev.clientX <= b.right && ev.clientY >= b.top && ev.clientY <= b.bottom }
 			let order = d.order
 			const hit = order.find(id => id !== t.id && inside(tileEls.current.get(id)))
@@ -150,13 +156,17 @@ export function SharedDashboard() {
 		}
 		const finish = (commit: boolean) => {
 			window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); window.removeEventListener("pointercancel", onCancel); window.removeEventListener("keydown", onKey, true)
+			window.removeEventListener("contextmenu", onCancel); window.removeEventListener("blur", onCancel); document.removeEventListener("selectstart", onSelect)
 			const d = dragRef.current
-			dragRef.current = null; setDrag(null); document.body.style.userSelect = ""
+			dragRef.current = null; setDrag(null)
+			if (d) { noSelect(false); window.getSelection()?.removeAllRanges() }
 			if (d && commit) reorderRef.current(d.order, t.id)
 		}
 		const onUp = () => finish(true), onCancel = () => finish(false)
 		const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && dragRef.current) { ev.preventDefault(); ev.stopPropagation(); finish(false) } }
+		const onSelect = (ev: Event) => { if (dragRef.current) ev.preventDefault() }
 		window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp); window.addEventListener("pointercancel", onCancel); window.addEventListener("keydown", onKey, true)
+		window.addEventListener("contextmenu", onCancel); window.addEventListener("blur", onCancel); document.addEventListener("selectstart", onSelect)
 		endDrag.current = onCancel
 	}
 	// The drop is saved with the handler of the render it ends in, so it sees the tiles as they are then.
@@ -286,8 +296,8 @@ export function SharedDashboard() {
 							}}
 							style={{ gridColumn: `span ${Math.min(live.w, columns)}`, gridRow: `span ${live.h}` }}>
 							<Flex className="tile-tools" role="toolbar" aria-label={uiText("Tile actions")} position="absolute" top="10px" right="10px" zIndex={2} align="center" gap="1px" p="2px" borderRadius="999px" bg="var(--ink-2)" border="1px solid var(--line-2)">
-								<Button {...tool} onClick={() => move(i, -1)} disabled={i === 0} title={uiText("Move earlier")} aria-label={uiText("Move earlier")}><Icon name="back" size={14} aria-hidden="true" /></Button>
-								<Button {...tool} onClick={() => move(i, 1)} disabled={i === tiles.length - 1} title={uiText("Move later")} aria-label={uiText("Move later")}><Icon name="arrowRight" size={14} aria-hidden="true" /></Button>
+								<Button {...tool} onClick={() => move(i, -1)} aria-disabled={i === 0} title={uiText("Move earlier")} aria-label={uiText("Move earlier")}><Icon name="back" size={14} aria-hidden="true" /></Button>
+								<Button {...tool} onClick={() => move(i, 1)} aria-disabled={i === tiles.length - 1} title={uiText("Move later")} aria-label={uiText("Move later")}><Icon name="arrowRight" size={14} aria-hidden="true" /></Button>
 								<ToolRule />
 								<Button {...tool} onClick={() => copyTile(t.id)} title={uiText("Copy this tile to share")} aria-label={uiText("Copy this tile to share")}><Icon name={copied === t.id ? "check" : "copy"} size={14} aria-hidden="true" /></Button>
 								<Button {...tool} ref={(el: HTMLButtonElement | null) => { if (el) penEls.current.set(t.id, el); else penEls.current.delete(t.id) }} onClick={() => setEditing(t.id)} title={uiText("Edit")} aria-label={uiText("Edit")} aria-haspopup="dialog"><Icon name="edit" size={14} aria-hidden="true" /></Button>
