@@ -13,7 +13,7 @@ import { usb } from 'usb'
 import { saveDeviceSnapshot, saveEmulatorWalletMeta, clearNonBitcoinBalances, getSnapshotFeaturesByFirmwareHash } from './db'
 import { HttpError } from './auth'
 import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
-import type { DeviceStateInfo, ActiveTransport, UpdatePhase, DeviceState, FirmwareManifest, PinRequestType, Bip85DeriveParams, Bip85DisplayResult } from '../shared/types'
+import type { UsbDiscoveryResult, DeviceStateInfo, ActiveTransport, UpdatePhase, DeviceState, FirmwareManifest, PinRequestType, Bip85DeriveParams, Bip85DisplayResult } from '../shared/types'
 import { resolveOndeviceFirmwareVersion } from '../shared/firmware-versions'
 import { OFFICIAL_RELEASE_TAG, assertInstallAllowed, installedFromBootloader, installedInFirmwareMode, isBitcoinOnlyImage, latestFor, mergeManifests, needsFirmware, planInstall, type CoinVariant, type InstalledFirmware } from '../shared/firmware-install'
 import { flashWipeReason, type WipeReason } from '../shared/flash-wipe'
@@ -162,6 +162,13 @@ export class EngineController extends EventEmitter {
   // to libusb. A single post-attach syncState() then sees nothing and gives up.
   // This bounded poll re-probes so a slow-binding device is still detected
   // without an app restart. See docs/WINDOWS-USB-AUDIT.md (Cause A).
+  private idleUsbTimer: ReturnType<typeof setInterval> | null = null
+  private idleUsbSkip = 0
+  private idleUsbBlocked = false
+  private connectingEmulator = false
+  private discoveryResult: UsbDiscoveryResult = 'unavailable'
+  get lastUsbDiscovery(): UsbDiscoveryResult { return this.discoveryResult }
+
   private discoveryPollTimer: ReturnType<typeof setInterval> | null = null
   private discoveryPollCount = 0
   private keepKeyOnBus = false
@@ -605,6 +612,9 @@ export class EngineController extends EventEmitter {
       usb.on('detach', (device) => {
         if (device.deviceDescriptor.idVendor !== KEEPKEY_VENDOR_ID) return
         console.log('[Engine] KeepKey USB detached')
+        this.idleUsbSkip = 0
+        this.idleUsbBlocked = false
+        this.discoveryResult = 'unavailable'
         this.clearRetry()
         // A replug power-cycles the KeepKey: no late reply survives it, and a
         // device that timed out before gets its automatic reopens back.
@@ -652,8 +662,9 @@ export class EngineController extends EventEmitter {
       console.log(`[Engine] usb.getDeviceList() returned ${list.length} device(s)`)
       alreadyConnected = list.some(d => d.deviceDescriptor.idVendor === KEEPKEY_VENDOR_ID)
     } catch (err: any) {
-      console.error('[Engine] FATAL: usb.getDeviceList() threw:', err?.message || err)
-      throw err
+      if (process.platform !== 'win32') throw err
+      this.discoveryResult = 'list-error'
+      console.warn('[Engine] Initial USB list failed, retrying during Windows discovery')
     }
     console.log(`[Engine] alreadyConnected=${alreadyConnected}`)
     if (alreadyConnected) {
@@ -664,10 +675,16 @@ export class EngineController extends EventEmitter {
     // If a device is present but not yet visible (slow WinUSB bind on Windows),
     // keep re-probing instead of waiting for another attach event.
     if (!this.wallet) this.startDiscoveryPoll()
+    if (process.platform === 'win32' && !this.idleUsbTimer) {
+      this.idleUsbTimer = setInterval(() => this.checkIdleUsb(), 5000)
+      this.idleUsbTimer.unref()
+    }
     console.log('[Engine] start() complete')
   }
 
   stop() {
+    if (this.idleUsbTimer) clearInterval(this.idleUsbTimer)
+    this.idleUsbTimer = null
     this.clearRetry()
     this.stopRebootPoll()
     this.stopDiscoveryPoll()
@@ -1282,6 +1299,7 @@ export class EngineController extends EventEmitter {
       this.rebootPollCount++
       if (this.rebootPollCount >= EngineController.MAX_REBOOT_POLLS) {
         console.warn('[Engine] Reboot poll: max attempts reached (5 min), stopping')
+        this.idleUsbBlocked = !this.sawDetachSinceFlash
         this.updatePhase = 'idle'
         this.stopRebootPoll()
         this.updateState('disconnected')
@@ -1315,6 +1333,35 @@ export class EngineController extends EventEmitter {
     }
   }
 
+  // Windows notifications can precede libusb visibility. No second event is
+  // guaranteed. While disconnected, only run full discovery for a listed wallet.
+  private checkIdleUsb() {
+    if (this.wallet || this.syncing || this.lastState !== 'disconnected' || this.retryTimer ||
+        this.discoveryPollTimer || this.updatePhase !== 'idle' || this.setupInProgress ||
+        this.verifyInProgress || this.wipeInProgress || this.promptPinActive ||
+        this.connectingEmulator || this.isEmulator || this.idleUsbBlocked) return
+    let present: boolean
+    try {
+      present = usb.getDeviceList().some(({ deviceDescriptor: d }) =>
+        d.idVendor === KEEPKEY_VENDOR_ID && (d.idProduct === 1 || d.idProduct === 2))
+    } catch {
+      this.discoveryResult = 'list-error'
+      return
+    }
+    if (!present) {
+      this.idleUsbSkip = 0
+      return
+    }
+    // A persistent driver failure must not cause pairing churn. Retry once
+    // per 30s while continuously listed, immediately after an observed absence.
+    if (this.idleUsbSkip > 0) {
+      this.idleUsbSkip--
+      return
+    }
+    this.idleUsbSkip = 5
+    void this.syncState()
+  }
+
   /**
    * Bounded poll that re-runs syncState() after a USB attach so a device whose
    * WinUSB interface binds slower than ATTACH_DELAY_MS (composite device behind
@@ -1331,12 +1378,15 @@ export class EngineController extends EventEmitter {
    */
   private startDiscoveryPoll() {
     if (!pollsForDevice(process.platform, this.keepKeyOnBus)) return
-    if (this.discoveryPollTimer) return
+    if (this.discoveryPollTimer) {
+      if (process.platform === 'win32') this.discoveryPollCount = 0
+      return
+    }
     this.discoveryPollCount = 0
     console.log('[Engine] Starting discovery poll (1.5s interval, ~18s grace)')
     this.discoveryPollTimer = setInterval(() => {
       // Stop if we've paired or another phase has taken over the transport.
-      if (this.wallet || this.updatePhase === 'rebooting' || this.setupInProgress || this.verifyInProgress) {
+      if (this.wallet || this.updatePhase !== 'idle' || this.setupInProgress || this.verifyInProgress || this.wipeInProgress || this.connectingEmulator || this.promptPinActive) {
         this.stopDiscoveryPoll()
         return
       }
@@ -1380,16 +1430,18 @@ export class EngineController extends EventEmitter {
     let usbDetected = false
     let permissionDenied = false
     let lastError: string | null = null
-    const isPermissionError = (msg: string) =>
-      /LIBUSB_ERROR_ACCESS|EACCES|permission denied/i.test(msg)
+    const isPermissionError = (msg: string | null) =>
+      /LIBUSB_ERROR_ACCESS|EACCES|permission denied/i.test(msg ?? '')
 
     // Snapshot the USB bus before trying to open the device. libusb's
     // getDeviceList() reads /sys/bus/usb and works for unprivileged users —
     // it's the actual open() that needs udev permissions on Linux.
+    let listFailed = false
     let keepKeyOnBus = false
     try {
       keepKeyOnBus = usb.getDeviceList().some(d => d.deviceDescriptor.idVendor === KEEPKEY_VENDOR_ID)
     } catch (err: any) {
+      listFailed = true
       console.warn('[Engine] initializeWallet: getDeviceList() threw:', err?.message || err)
     }
 
@@ -1402,6 +1454,7 @@ export class EngineController extends EventEmitter {
     console.log('[Engine] Scanning for WebUSB device...')
     try {
       const webUsbDevice = await this.webUsbAdapter.getDevice().catch((err: any) => {
+        if (process.platform === 'win32' && isPermissionError(err?.message || '')) permissionDenied = true
         console.log('[Engine] WebUSB getDevice() returned nothing:', err?.message || 'no device')
         return undefined
       })
@@ -1432,6 +1485,7 @@ export class EngineController extends EventEmitter {
               'WebUSB pairRawDevice'
             )
             if (wallet) {
+              this.discoveryResult = 'paired'
               this.activeTransport = 'webusb'
               console.log('[Engine] Paired via WebUSB')
               return { wallet, usbDetected: true, keepKeyOnBus, permissionDenied: false, error: null }
@@ -1458,6 +1512,7 @@ export class EngineController extends EventEmitter {
     console.log('[Engine] Scanning for HID device...')
     try {
       const hidDevice = await this.hidAdapter.getDevice().catch((err: any) => {
+        if (process.platform === 'win32' && isPermissionError(err?.message || '')) permissionDenied = true
         console.log('[Engine] HID getDevice() returned nothing:', err?.message || 'no device')
         return undefined
       })
@@ -1475,6 +1530,7 @@ export class EngineController extends EventEmitter {
             'HID pairRawDevice'
           )
           if (wallet) {
+            this.discoveryResult = 'paired'
             this.activeTransport = 'hid'
             console.log('[Engine] Paired via HID')
             return { wallet, usbDetected: true, keepKeyOnBus, permissionDenied: false, error: null }
@@ -1493,6 +1549,8 @@ export class EngineController extends EventEmitter {
       console.warn('[Engine] HID getDevice error:', err?.message || err)
     }
 
+    this.discoveryResult = permissionDenied ? 'access-denied' : usbDetected ? 'pair-failed' :
+      listFailed ? 'list-error' : keepKeyOnBus ? 'listed-only' : 'no-match'
     console.log(`[Engine] initializeWallet done — usbDetected=${usbDetected}, keepKeyOnBus=${keepKeyOnBus}, permissionDenied=${permissionDenied}, error=${lastError}`)
     return { wallet: undefined, usbDetected, keepKeyOnBus, permissionDenied, error: lastError }
   }
@@ -1537,10 +1595,9 @@ export class EngineController extends EventEmitter {
   async connectEmulator(): Promise<void> {
     console.log('[Engine] Connecting to emulator...')
 
-    // Disconnect any existing physical device first
-    this.clearWallet()
-
+    this.connectingEmulator = true
     try {
+      this.clearWallet()
       const adapter = EmulatorKeepKeyAdapter.useKeyring(this.keyring)
       const device = await adapter.getDevice()
       const wallet = await adapter.pairRawDevice(device, true /* tryDebugLink */)
@@ -1668,6 +1725,8 @@ export class EngineController extends EventEmitter {
       this.lastError = `Emulator: ${err?.message || err}`
       this.updateState('error')
       throw err
+    } finally {
+      this.connectingEmulator = false
     }
   }
 

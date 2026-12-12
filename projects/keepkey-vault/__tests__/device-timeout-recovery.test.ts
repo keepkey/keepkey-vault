@@ -299,3 +299,69 @@ describe('watchTransportTimeouts / createReconnectBudget', () => {
     expect([budget.take(), budget.take()]).toEqual([true, true])
   })
 })
+
+describe('Windows idle discovery', () => {
+  test('a listed but inaccessible wallet pairs when access returns without an attach event', async () => {
+    const { usb } = await import('usb')
+    const original = usb.getDeviceList
+    const engine: any = new EngineController()
+    engines.push(engine)
+    try {
+      usb.getDeviceList = () => [{ deviceDescriptor: { idVendor: 0x2b24, idProduct: 2 } }] as any
+      await engine.syncState()
+      expect(engine.lastUsbDiscovery).toBe('listed-only')
+      expect(engine.getDeviceState().state).toBe('disconnected')
+      plugged.device = new ScriptedKeepKey()
+      engine.checkIdleUsb()
+      await until(() => engine.getDeviceState().state === 'ready', 'idle USB recovery')
+      expect(engine.lastUsbDiscovery).toBe('paired')
+    } finally { usb.getDeviceList = original }
+  })
+
+  test('missed arrival recovers, persistent failures back off, absence resets the delay', async () => {
+    const { usb } = await import('usb')
+    const original = usb.getDeviceList
+    const engine: any = new EngineController()
+    let attempts = 0
+    let product = 99
+    engine.syncState = async () => { attempts++ }
+    try {
+      usb.getDeviceList = () => [{ deviceDescriptor: { idVendor: 0x2b24, idProduct: product } }] as any
+      engine.checkIdleUsb()
+      expect(attempts).toBe(0)
+      product = 2
+      engine.checkIdleUsb()
+      for (let i = 0; i < 5; i++) engine.checkIdleUsb()
+      expect(attempts).toBe(1)
+      engine.checkIdleUsb()
+      expect(attempts).toBe(2)
+      product = 99
+      engine.checkIdleUsb()
+      product = 1
+      engine.checkIdleUsb()
+      expect(attempts).toBe(3)
+      usb.getDeviceList = () => { throw new Error('list failed') }
+      engine.checkIdleUsb()
+      expect(engine.lastUsbDiscovery).toBe('list-error')
+    } finally { usb.getDeviceList = original }
+  })
+
+  test('owned transports, errors and existing retries suppress even the list call', async () => {
+    const { usb } = await import('usb')
+    const original = usb.getDeviceList
+    let scans = 0
+    try {
+      usb.getDeviceList = () => { scans++; return [] }
+      for (const guard of ['wallet', 'syncing', 'retryTimer', 'discoveryPollTimer', 'setupInProgress',
+        'verifyInProgress', 'wipeInProgress', 'promptPinActive', 'connectingEmulator', 'idleUsbBlocked']) {
+        const engine: any = new EngineController()
+        engine[guard] = true
+        engine.checkIdleUsb()
+      }
+      for (const state of [{ lastState: 'error' }, { updatePhase: 'rebooting' }, { activeTransport: 'emulator' }]) {
+        Object.assign(new EngineController() as any, state).checkIdleUsb()
+      }
+      expect(scans).toBe(0)
+    } finally { usb.getDeviceList = original }
+  })
+})

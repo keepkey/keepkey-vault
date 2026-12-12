@@ -12073,7 +12073,7 @@ udevadm trigger --subsystem-match=usb --attr-match=idVendor=2b24 || udevadm trig
 			// text) for the device-not-detected wizard. Never throws.
 			runUsbDiagnostic: async () => {
 				const version = await Updater.localInfo.version().catch(() => 'unknown')
-				return runUsbDiagnosticProbe(version)
+				return runUsbDiagnosticProbe(version, engine.lastUsbDiscovery)
 			},
 
 			// ── App Updates ──────────────────────────────────────────

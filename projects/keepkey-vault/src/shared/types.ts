@@ -2856,15 +2856,22 @@ export interface RecentActivity {
 // data, device serial, labels, xpubs, or addresses.
 export type UsbDiagnosticCause = "A" | "B" | "C" | "detected" | "not-present" | "unknown" | "non-windows"
 
+export type UsbDiscoveryResult = "unavailable" | "list-error" | "no-match" | "listed-only" | "access-denied" | "pair-failed" | "paired"
+
 export interface UsbDiagnosticReport {
   timestamp: number
   appVersion: string
   platform: string
   osVersion: string
-  /** A 2B24 device is visible to libusb right now (the app can open it). */
-  libusbDetected: boolean
+  /** Enumeration only. Null means the query failed. */
+  libusbDetected: boolean | null
   windows?: {
-    pnpPresent: boolean
+    firstLibusbSample: boolean | null
+    pnpPresent: boolean | null
+    walletInterfaces: number | null
+    legacyPresent: boolean | null
+    usbProblemCount: number | null
+    lastDiscovery: UsbDiscoveryResult
     status: string | null
     boundService: string | null
     osvc: string | null
