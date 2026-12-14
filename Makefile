@@ -1261,14 +1261,17 @@ preflight: submodules
 		repo=$$(echo "$$pair" | cut -d'|' -f2); \
 		fork=$$(echo "$$pair" | cut -d'|' -f3); \
 		sha=$$(cd "$$mod" && git rev-parse HEAD); \
-		query='[.total_count, ([.check_runs[] | select(.status != "completed" or (.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped"))] | length), (.check_runs | length)] | @tsv'; \
-		checks=$$(gh api "repos/$$repo/commits/$$sha/check-runs?per_page=100" --jq "$$query" 2>/dev/null) || checks=""; \
-		if { [ -z "$$checks" ] || [ "$$(echo "$$checks" | cut -f1)" = "0" ]; } && [ "$$repo" != "$$fork" ]; then \
-			checks=$$(gh api "repos/$$fork/commits/$$sha/check-runs?per_page=100" --jq "$$query" 2>/dev/null) || checks=""; \
-		fi; \
+		for candidate in "$$repo" "$$fork"; do \
+			checks=$$(node scripts/preflight-ci.mjs "$$candidate" "$$sha" 2>/dev/null) || checks=""; \
+			if [ -n "$$checks" ]; then \
+				set -- $$checks; total=$$1; unready=$$2; listed=$$3; \
+				if [ "$$4" -gt 0 ]; then echo "   ⚠️  $$candidate: $$5/$$4 Dependabot update jobs failed or incomplete (separate from CI)"; fi; \
+				if [ "$$total" -gt 0 ]; then break; fi; \
+			fi; \
+			if [ "$$repo" = "$$fork" ]; then break; fi; \
+		done; \
 		if [ -z "$$checks" ]; then echo "   ❌ $$mod: CI unavailable"; fail=1; \
 		else \
-			set -- $$checks; total=$$1; unready=$$2; listed=$$3; \
 			if [ "$$total" = "0" ] && echo " $(PREFLIGHT_NO_CI_OK) " | grep -q " $$mod "; then echo "   ⚠️  $$mod: no CI on the pin (accepted, see PREFLIGHT_NO_CI_OK)"; \
 			elif [ "$$total" = "0" ]; then echo "   ❌ $$mod: no CI evidence"; fail=1; \
 			elif [ "$$total" != "$$listed" ]; then echo "   ❌ $$mod: incomplete CI evidence ($$listed/$$total checks)"; fail=1; \
