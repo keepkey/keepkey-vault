@@ -3107,5 +3107,21 @@
   "m14952c79": "Revise os detalhes da transação na tela da sua KeepKey antes de aprovar.",
   "m519343d": "Na dúvida, envie primeiro um valor pequeno.",
   "m44f32685": "Para um valor alto, toque em Mostrar no dispositivo e confirme o endereço na tela da sua KeepKey antes de compartilhá-lo.",
-  "m9518fb32": "Compartilhe este endereço só com a pessoa ou o serviço que vai pagar você."
+  "m9518fb32": "Compartilhe este endereço só com a pessoa ou o serviço que vai pagar você.",
+  "md5523242": "não verificado",
+  "m66eb5d21": "Ramificações da conta: {{count}}",
+  "m26318303": "Conta nº 0 · Total combinado",
+  "mde2e76ea": "Atualizar conta nº 0",
+  "md22fc39c": "Contas e endereços com saldo",
+  "mbe0c0edd": "Os saldos dos endereços podem já estar incluídos nos totais das contas acima.",
+  "m20347ef9": "Não foi possível verificar alguns saldos.",
+  "me997ea52": "Os totais das contas incluem todas as ramificações listadas. O painel também pode incluir outras contas acompanhadas.",
+  "m450afecc": "Auditoria concluída — alguns saldos precisam de revisão.",
+  "m93a58b39": "Redes analisadas: {{count}}",
+  "m344ada5b": "Acompanhar conta",
+  "m496ca7bb": "O saldo de um endereço pode já estar incluído no total da conta. Se os valores forem diferentes, envie o relatório da auditoria ao suporte.",
+  "mcb10d6f9": "Não é possível salvar esta conta.",
+  "m9251a13e": "Não foi possível verificar esta conta na carteira. Atualize e tente novamente.",
+  "mbea2e64c": "O saldo atualizado da carteira difere do resultado desta verificação. Repita a auditoria ou envie o relatório ao suporte.",
+  "m30b4c83c": "Carteira atualizada para a conta nº {{level}}. Ramificações verificadas: {{count}}."
 }

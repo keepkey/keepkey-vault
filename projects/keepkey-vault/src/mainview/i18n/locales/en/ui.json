@@ -3107,5 +3107,21 @@
   "m14952c79": "Review the transaction details on your KeepKey screen before you approve.",
   "m519343d": "If in doubt, send a small amount first.",
   "m44f32685": "For a large amount, press Show on device and confirm the address on your KeepKey screen before sharing it.",
-  "m9518fb32": "Share this address only with the person or service that is paying you."
+  "m9518fb32": "Share this address only with the person or service that is paying you.",
+  "md5523242": "unverified",
+  "m66eb5d21": "Account branches: {{count}}",
+  "m26318303": "Account #0 · Combined total",
+  "mde2e76ea": "Refresh account #0",
+  "md22fc39c": "Funded accounts and addresses",
+  "mbe0c0edd": "Address balances may already be included in the account totals above.",
+  "m20347ef9": "Some balances could not be verified.",
+  "me997ea52": "Account totals include all listed branches. The dashboard may also include other tracked accounts.",
+  "m450afecc": "Audit complete — some balances need a second look.",
+  "m93a58b39": "Chains reviewed: {{count}}",
+  "m344ada5b": "Track account",
+  "m496ca7bb": "An address balance can already be included in the account total. If the amounts disagree, send the Audit report to support.",
+  "mcb10d6f9": "This account cannot be saved.",
+  "m9251a13e": "Couldn’t verify this account in the portfolio. Refresh and try again.",
+  "mbea2e64c": "The refreshed portfolio differs from this scan. Run Audit again or send the report to support.",
+  "m30b4c83c": "Portfolio refreshed for account #{{level}}. Branches checked: {{count}}."
 }

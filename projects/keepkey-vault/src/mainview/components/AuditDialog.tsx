@@ -388,18 +388,18 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
       } else if (chain.family === 'evm') {
         await rpcRequest('addEvmAddressIndex', { index: level }, 60000)
       } else if (chain.family === 'utxo') {
-        if (isHidden || !auditIdRef.current) throw new Error('This account cannot be saved.')
+        if (isHidden || !auditIdRef.current) throw new Error(uiText("This account cannot be saved."))
         const { refreshed } = await rpcRequest<{ refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null }>(
           'addUtxoAccount', { chainId: chain.chainId, level, auditId: auditIdRef.current }, 150000)
-        if (!refreshed?.length) throw new Error('Couldn’t verify this account in the portfolio. Refresh and try again.')
+        if (!refreshed?.length) throw new Error(uiText("Couldn’t verify this account in the portfolio. Refresh and try again."))
         const mismatch = finding.xpubs?.some(x => x.balance != null && !refreshed.some(
           part => part.pathStr === x.pathStr && part.scriptType === x.scriptType && part.balance === x.balance))
         const branch = refreshed.find(part => part.scriptType === finding.scriptType && finding.pathStr.startsWith(part.pathStr + '/'))
         if (mismatch || (finding.addressNList && (!branch || Number(branch.balance) < Number(finding.native)))) {
-          throw new Error('The refreshed portfolio differs from this scan. Run Audit again or send the report to support.')
+          throw new Error(uiText("The refreshed portfolio differs from this scan. Run Audit again or send the report to support."))
         }
         // The backend already published the verified chain row to the Dashboard.
-        patchLadder(chain.chainId, { recovering: false, recovered: `Portfolio refreshed for account #${level}. Checked ${refreshed.length} ${refreshed.length === 1 ? 'branch' : 'branches'}.` })
+        patchLadder(chain.chainId, { recovering: false, recovered: uiText("Portfolio refreshed for account #{{level}}. Branches checked: {{count}}.", { level, count: refreshed.length }) })
         return
       }
       // BTC and hidden-wallet tracking only lasts for the current session.
@@ -411,7 +411,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
       patchLadder(chain.chainId, { recovering: false, recovered })
       onRecovered?.()
     } catch (e: any) { patchLadder(chain.chainId, { recovering: false, recoverErr: e.message }) }
-  }, [isHidden, onRecovered, patchLadder])
+  }, [isHidden, onRecovered, patchLadder, uiText])
 
   const buildHandoff = useCallback((chain: AuditChainFinding, l: Ladder, balanceUsd: number) => {
     const all = [...l.scanned, ...l.customResults, ...l.extraFound]
@@ -563,7 +563,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
         </Flex>
         <Flex justify="space-between" align="center" mt="1.5" gap="3">
           {hasXpubs
-            ? <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)">{a.xpubs!.length}{" "}{uiText("account branches")}</Text>
+            ? <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)">{uiText("Account branches: {{count}}", { count: a.xpubs!.length })}</Text>
             : <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)" truncate title={`${a.pathStr} · ${a.address}`}>{a.pathStr} · {a.address}</Text>}
           <HStack gap="3" flexShrink={0}>
             {a.explorerUrl && <Box as="button" fontSize="11px" color="var(--teal)" onClick={() => openUrl(a.explorerUrl!)}>{uiText("explorer ↗")}</Box>}
@@ -887,7 +887,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                 <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="9" /></svg>
               </Box>
               <Text fontSize="2xl" fontWeight="700" color="var(--text-0)" letterSpacing="-0.02em">{anyUnverified ? uiText("Audit complete — some balances need a second look.") : report?.anyShallow ? uiText("Audit complete — your tracked balances are accounted for.") : uiText("Everything’s accounted for.")}</Text>
-              <Text fontSize="13.5px" color="var(--text-2)" mt="3" maxW="460px" mx="auto" lineHeight="1.6">{uiText("We reviewed")}{" "}{walk.length}{" "}{uiText("chains. Here’s what we found.")}</Text>
+              <Text fontSize="13.5px" color="var(--text-2)" mt="3" maxW="460px" mx="auto" lineHeight="1.6">{uiText("Chains reviewed: {{count}}", { count: walk.length })}</Text>
             </Box>
 
             <Flex gap="4" maxW="580px" mx="auto" mb="6">
