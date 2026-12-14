@@ -1,0 +1,108 @@
+// The actual Audit with synthetic RPC replies: no wallet, device or network.
+import { JSDOM } from 'jsdom'
+import { mock } from 'bun:test'
+const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
+for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent', 'getComputedStyle', 'localStorage']) {
+  ;(globalThis as any)[key] = key === 'window' ? dom.window : (dom.window as any)[key]
+}
+;(window as any).matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+;(globalThis as any).fetch = async () => { throw new Error('Network access is forbidden in this Audit fixture') }
+import assert from 'node:assert/strict'
+import { CHAINS } from '../../src/shared/chains'
+import { pathToBip32, utxoAccountScriptPaths } from '../../src/bun/chain-scan'
+import { auditUtxoAccount } from '../../src/bun/audit-utxo'
+
+const chain = CHAINS.find(c => c.id === 'litecoin')!
+const snapshot = { chains: [], degradedChainIds: [], staleChainIds: [], unresolvedFaultCount: 0 }
+const accounts = await Promise.all([0, 1].map(level => auditUtxoAccount(chain, level, utxoAccountScriptPaths(chain, level),
+  async paths => paths.map((_, i) => ({ xpub: `synthetic-owner-${level}-${i}` })),
+  async owners => ({ entries: owners.map((owner, i) => ({ ...owner, balance: ['1.00000001', '2', '3', '0'][i] })) }))))
+const tracked: number[] = []
+let copied = '', incomplete = false
+Object.assign(navigator, { clipboard: { writeText: async (s: string) => { copied = s } } })
+globalThis.requestAnimationFrame = () => 0
+mock.module('../../src/mainview/lib/rpc', () => ({
+  onRpcMessage: () => () => {},
+  rpcRequest: async (method: string, params: any) => {
+    switch (method) {
+      case 'auditStart': return { auditId: 'test' }
+      case 'auditGetStatus': return { status: 'complete', chains: [{ chainId: chain.id, family: 'utxo', symbol: chain.symbol, balanceUsd: 0, coverage: 'funded' }] }
+      case 'auditScanUtxoAccounts': return { results: accounts }
+      case 'auditScanPaths': return { results: params.paths.map((path: number[]) => {
+        const funded = params.scriptType === 'p2pkh' && path[4] === 4
+        return { pathStr: pathToBip32(path), addressNList: path, address: 'synthetic-address', symbol: 'LTC',
+          native: funded ? '1' : '0', hasBalance: funded, explorerUrl: 'https://example.invalid' }
+      }) }
+      case 'addUtxoAccount':
+        assert.equal(params.auditId, 'test')
+        tracked.push(params.level)
+        return { refreshed: incomplete ? null : accounts[params.level].xpubs }
+      default: throw new Error(method)
+    }
+  },
+}))
+
+const { act } = await import('react')
+const { createRoot } = await import('react-dom/client')
+const { ChakraProvider, defaultSystem } = await import('@chakra-ui/react')
+await import('../../src/mainview/i18n')
+const { AuditDialog } = await import('../../src/mainview/components/AuditDialog')
+const container = document.createElement('div')
+document.body.appendChild(container)
+const root = createRoot(container)
+const text = () => container.textContent || ''
+const button = (label: string) => Array.from(container.querySelectorAll('button')).find(b => b.textContent === label)
+async function click(label: string) {
+  const target = button(label)
+  assert.ok(target, 'Missing button ' + label)
+  await act(async () => { target.click() })
+}
+async function waitFor(label: string) {
+  for (let i = 0; i < 80 && !button(label); i++) await act(async () => { await Bun.sleep(40) })
+}
+try {
+  for (const hidden of [false, true]) {
+    await act(async () => root.render(<ChakraProvider value={defaultSystem}>
+      <AuditDialog key={String(hidden)} onClose={() => {}} snapshot={snapshot} isHidden={hidden} chainCatalog={[chain]} chainAddresses={{}} />
+    </ChakraProvider>))
+    await waitFor('Walk me through it')
+    await click('Walk me through it')
+    for (let i = 0; i < 40 && !text().includes('Combined total'); i++) await act(async () => { await Bun.sleep(40) })
+    assert.ok(text().includes('Account #0 · Combined total6.00000001 LTC'))
+    assert.ok(text().includes("Legacy · m/44'/2'/0'1.00000001 LTC"))
+    assert.ok(text().includes("Native SegWit · m/44'/2'/0'0 LTC"))
+    if (hidden) assert.ok(!button('Refresh account #0') && !button('track'))
+    else {
+      await click('Refresh account #0')
+      assert.ok(text().includes('Portfolio refreshed for account #0'))
+      await click('track')
+      assert.ok(text().includes('Portfolio refreshed for account #1'))
+    }
+    await click('Scan uncommon paths')
+    await click('Scan uncommon paths (older Vault versions)')
+    for (let i = 0; i < 2; i++) await click('Check the next addresses')
+    if (hidden) assert.ok(!button('Track account') && !button('track account'))
+    else {
+      const inline = button('Track account')!
+      assert.ok(inline.parentElement?.textContent?.includes('explorer'))
+      assert.ok(inline.parentElement?.parentElement?.textContent?.includes("m/44'/2'/0'/0/4"))
+      await click('Track account')
+      assert.ok(text().includes('Portfolio refreshed for account #0'))
+      incomplete = true
+      await click('Refresh account #0')
+      assert.ok(text().includes('Couldn’t verify this account') && !text().includes('Portfolio refreshed'))
+    }
+    await click('Still missing? →')
+    await click('Copy report')
+    assert.ok(copied.includes('Account #0 combined total: 6.00000001 LTC'))
+    assert.ok(copied.includes("Legacy · m/44'/2'/0': 1.00000001 LTC"))
+    const payload = JSON.parse(Buffer.from(copied.split('?audit=')[1], 'base64url').toString())
+    assert.equal(payload.results[0].branches.length, 4)
+    if (hidden) assert.ok(!/synthetic-(owner|address)/.test(copied + JSON.stringify(payload)))
+  }
+  assert.deepEqual(tracked, [0, 1, 0, 0])
+} finally {
+  await act(async () => root.unmount())
+  dom.window.close()
+}

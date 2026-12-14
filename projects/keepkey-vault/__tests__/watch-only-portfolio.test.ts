@@ -1,9 +1,11 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
+import { auditUtxoAccount, refreshedAccount } from '../src/bun/audit-utxo'
+import { baseUnitsToDecimalString } from '../src/shared/max-send'
 import { Database } from 'bun:sqlite'
 import { CHAINS } from '../src/shared/chains'
 import { utxoAccountScriptPaths, pathToBip32 } from '../src/bun/chain-scan'
 import { migratePublicKeyCache } from '../src/bun/public-key-cache-migration'
-import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, trackedUtxoScriptPaths } from '../src/bun/watch-only-portfolio'
+import { confirmedPortfolioNativeMatches, watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, trackedUtxoScriptPaths } from '../src/bun/watch-only-portfolio'
 import type { BtcBackend } from '../src/bun/btc-backend/types'
 import type { ChainBalance } from '../src/shared/types'
 const ltc = CHAINS.find(c => c.id === 'litecoin')!
@@ -121,4 +123,73 @@ test('real DB save/read paths roundtrip breakdown and zero balances', () => {
   const result = Bun.spawnSync([process.execPath, `${import.meta.dir}/fixtures/public-key-cache-db.ts`])
   expect(result.stdout.toString() + result.stderr.toString()).toContain('DB integration passed')
   expect(result.exitCode).toBe(0)
+})
+
+describe('UTXO account and portfolio reconciliation', () => {
+  const { pubkeys } = watchOnlyPortfolioKeys([ltc], [], saved())
+  const amounts = ['12.00000003', '0.99999999', '0', '0']
+  const rows = pubkeys.map(({ caip, pubkey }, i) => ({ caip, pubkey, balance: amounts[i], valueUsd: i }))
+  const legacy = rows[0]
+  const aggregate = (entries: unknown[], failed = new Set<string>()) =>
+    confirmedPortfolioNativeMatches(pubkeys, entries, failed).aggregate
+  const scan = (entries: unknown[]) => auditUtxoAccount(ltc, 0, utxoAccountScriptPaths(ltc, 0),
+    async () => saved(), async owners => {
+      expect(owners).toEqual(rows.map(({ caip, pubkey }) => ({ caip, pubkey })))
+      return { entries }
+    })
+
+  test('receive and change reconcile once, including index four, even with a duplicated Legacy response', async () => {
+    const children = new Map([['0/1', 1n], ['0/4', 800000000n], ['0/5', 2n], ['1/1', 400000000n]])
+    const units = [...children.values()].reduce((a, b) => a + b, 0n)
+    expect(units).toBe(1200000003n)
+    const entries = [...rows.slice(1), { ...legacy, balance: baseUnitsToDecimalString(units, 8) }, legacy,
+      { ...legacy, pubkey: 'other', balance: '42' }, { ...legacy, type: 'token', balance: '42' },
+      { ...legacy, caip: btc.caip, balance: '42' }].reverse()
+    const audit = await scan(entries)
+    const portfolio = aggregate(entries)!
+    expect(audit.native).toBe('13.00000002')
+    expect(audit.address).toBe('')
+    expect(audit.pathStr).not.toContain("44'")
+    expect(audit.xpubs?.map(x => x.balance)).toEqual(amounts)
+    expect(portfolio.balance).toBe(audit.native)
+    expect(portfolio.breakdown.map(p => p.balance)).toEqual(amounts)
+    expect(watchOnlyNativeBalances(pubkeys, entries, new Set())[0].balance).toBe(audit.native)
+    const { pubkeys: all } = watchOnlyPortfolioKeys([ltc], [], [...saved(), ...saved(1)])
+    const extra = all.slice(4).map(({ caip, pubkey }, i) => ({ caip, pubkey, balance: i ? 0 : 1e-8 }))
+    const combined = watchOnlyNativeBalances(all, [...entries, ...extra], new Set())[0]
+    expect(combined.balance).toBe('13.00000003')
+    expect((await scan([...entries, ...extra])).native).toBe(audit.native)
+    expect(refreshedAccount(pubkeys, { ...combined, syncState: 'confirmed' })?.map(p => p.balance)).toEqual(amounts)
+    expect(refreshedAccount(pubkeys, { ...combined, syncState: 'stale' })).toBeNull()
+    expect(refreshedAccount(pubkeys, { ...combined, syncState: 'confirmed', breakdown: combined.breakdown?.slice(1) })).toBeNull()
+  })
+
+  test('a stale breakdown cannot restore a replaced owner or mask a missing script', () => {
+    const breakdown = saved().map(p => ({ ...p, xpub: 'old-' + p.xpub, balance: '1', balanceUsd: 1 }))
+    const cached = [{ chainId: ltc.id, breakdown }] as ChainBalance[]
+    const current = watchOnlyPortfolioKeys([ltc], cached, saved())
+    expect(current.pubkeys).toEqual(pubkeys)
+    expect(aggregate([...rows, ...breakdown.map(p => ({ ...legacy, pubkey: p.xpub }))])?.balance).toBe('13.00000002')
+    expect(aggregate([...rows.slice(1), { ...legacy, pubkey: breakdown[0].xpub }])).toBeNull()
+  })
+
+  test('conflicting, untrusted, mismatched and missing rows cannot confirm a partial positive', async () => {
+    for (const entries of [
+      rows.slice(1), rows.slice(0, -1), [...rows, { ...legacy, balance: '42' }],
+      [{ ...legacy, isStale: true }, ...rows], [...rows, { ...legacy, verified: false }],
+      ...[{ caip: btc.caip }, { networkId: btc.networkId }, { caip: ltc.networkId + '/slip44:0' },
+        { type: 'token' }, { isNative: false }, { pubkey: 'another', address: legacy.pubkey }, { degraded: true },
+        ...[null, true, [], 'NaN', '1e100000', '0.000000001', '-1', '0foo'].map(balance => ({ balance }))].map(patch => [{ ...legacy, ...patch }, ...rows.slice(1)]),
+    ]) {
+      expect(aggregate(entries)).toBeNull()
+      expect(await scan(entries)).toMatchObject({ balanceError: true, native: '', hasBalance: false })
+      const failed = new Set<string>()
+      expect(watchOnlyNativeBalances(pubkeys, entries, failed)).toEqual([])
+      expect(failed.has(ltc.id)).toBe(true)
+    }
+    expect(aggregate(rows, new Set([`${legacy.caip}:${legacy.pubkey}`]))).toBeNull()
+    const zeros = rows.map(r => ({ ...r, balance: 0 }))
+    expect(await scan(zeros)).toMatchObject({ balanceError: false, hasBalance: false, native: '0' })
+    expect(aggregate(zeros)?.balance).toBe('0')
+  })
 })

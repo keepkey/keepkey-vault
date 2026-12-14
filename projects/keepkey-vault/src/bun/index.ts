@@ -298,7 +298,8 @@ import { startEventStream, stopEventStream, type AddressEntry, type StreamEvent 
 import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-capabilities"
 import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage } from "./activity-history"
 import { isHistoryScanChain } from "./history-scan-eligibility"
-import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, portfolioNativeMatch, confirmedPortfolioNativeMatches, trackedUtxoScriptPaths } from './watch-only-portfolio'
+import { auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys } from './audit-utxo'
+import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
 import { createTxWatch, MAX_WATCH_MS, UNSEEN_GIVE_UP_MS } from "./tx-watch"
 import { activityBalanceTarget, createPostTxBalanceRefresh, sameBalanceRefreshScope, type BalanceRefreshScope } from "./post-tx-balance"
@@ -2876,27 +2877,9 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		const includeDgbTaproot = chain.id === 'digibyte'
 			&& supportsDgbTaproot(process.env.FEATURE_TAPROOT_DGB === 'true', fwVersion)
 		const sps = trackedUtxoScriptPaths(chain, !engine.isPassphraseWallet && liveSeedIdentity ? getCachedPubkeys(engine.getDeviceState().deviceId || '') : [], includeDgbTaproot)
-		const paths = sps.map(sp => ({
-			addressNList: sp.path,
-			coin: chain.coin, scriptType: sp.scriptType, curve: 'secp256k1',
-		}))
-		const results = await wallet.getPublicKeys(paths)
+		const keys = await deriveUtxoKeys(chain, sps, requests => wallet.getPublicKeys(requests))
 		assertCurrent()
-		if (sps.some((_, i) => !results?.[i]?.xpub)) throw new Error(`Incomplete public keys for ${chain.coin}; reconnect and retry`)
-		let anyXpub = false
-		for (let i = 0; i < sps.length; i++) {
-			const xpub = results?.[i]?.xpub
-			if (xpub) {
-				pubkeys.push({
-					caip: chain.caip,
-					pubkey: utxoDiscoveryKey(xpub, sps[i].scriptType),
-					sourcePubkey: xpub,
-					scriptType: sps[i].scriptType,
-					path: pathToBip32(sps[i].path),
-				})
-				anyXpub = true
-			}
-		}
+		pubkeys.push(...keys)
 		// Merge device-cached account-1+ xpubs (audit "track") so funds beyond
 		// account 0 are spendable. Device-scoped, never written for passphrase
 		// wallets. Mirrors the portfolio merge in getBalances.
@@ -2904,11 +2887,10 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		if (utxoDevId && liveSeedIdentity && !engine.isPassphraseWallet) {
 			const seen = new Set(pubkeys.map(p => `${p.caip}:${p.pubkey}`))
 			for (const pk of getCachedPubkeys(utxoDevId)) {
-				if (pk.chainId !== chain.id || !pk.xpub || seen.has(`${chain.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)) continue
-				pubkeys.push({ caip: chain.caip, pubkey: utxoDiscoveryKey(pk.xpub, pk.scriptType), sourcePubkey: pk.xpub, path: pk.path, scriptType: pk.scriptType }); seen.add(`${chain.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`); anyXpub = true
+				if (pk.chainId !== chain.id || !pk.xpub || keys.some(key => key.path === pk.path && key.scriptType === pk.scriptType) || seen.has(`${chain.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)) continue
+				pubkeys.push({ caip: chain.caip, pubkey: utxoDiscoveryKey(pk.xpub, pk.scriptType), sourcePubkey: pk.xpub, path: pk.path, scriptType: pk.scriptType }); seen.add(`${chain.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)
 			}
 		}
-		if (!anyXpub) throw new Error(`Could not derive xpub for ${chain.coin}`)
 	} else if (chain.chainFamily === 'evm') {
 		// EVM multi-address: send all tracked addresses (matches getBalances behavior)
 		if (!evmAddresses.isInitialized) {
@@ -3110,7 +3092,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 
 		// Aggregate natives: iterate REQUESTED pubkeys, match at most one response per
-		// pubkey, zero missing entries explicitly. Mirrors getBalances BTC/EVM aggregation.
+		// pubkey, reject incomplete UTXO sets. Mirrors getBalances BTC/EVM aggregation.
 		let nativeTotalBalance = 0
 		let nativeTotalUsd = 0
 		// Address tracking for UTXO chains (BTC + LTC/DOGE/etc.)
@@ -3118,33 +3100,31 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		let selectedPkAddress = ''  // address from selected xpub (BTC) or sole xpub (other UTXO)
 		let fallbackPkAddress = ''  // first Pioneer-returned address from any xpub
 		const evmNativeByPubkey = new Map<string, { balance: number; usd: number }>()
-		const btcResponses = isBtc ? confirmedPortfolioNativeMatches(
+		const utxoResponses = isUtxo ? confirmedPortfolioNativeMatches(
 			pubkeys.map(p => ({ ...p, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: p.path || '', scriptType: p.scriptType || '' })),
 			pureNatives,
 			new Set(),
 		) : null
-		if (btcResponses && !btcResponses.confirmed) {
+		if (utxoResponses && !utxoResponses.confirmed) {
 			pioneerConfirmed = false
 			syncState = 'degraded'
 		}
 
 		for (const pk of pubkeys) {
+			if (utxoResponses && !utxoResponses.confirmed) break
 			const sourcePubkey = pk.sourcePubkey || unwrapUtxoDiscoveryKey(pk.pubkey)
 			// Find ONE matching native entry for this requested pubkey (no double-counting)
-			const match = btcResponses ? btcResponses.matches.get(pk.pubkey) : pureNatives.find((d: any) => d.pubkey === pk.pubkey)
+			const match = utxoResponses ? utxoResponses.matches.get(pk.pubkey) : pureNatives.find((d: any) => d.pubkey === pk.pubkey)
 				|| pureNatives.find((d: any) => d.pubkey === sourcePubkey)
 				|| pureNatives.find((d: any) => d.caip === pk.caip && d.address === pk.pubkey)
 				|| pureNatives.find((d: any) => d.address?.toLowerCase() === pk.pubkey.toLowerCase())
-			if (isUtxo && !match) {
-				pioneerConfirmed = false
-				syncState = 'degraded'
-			}
-			const bal = parseFloat(String(match?.balance ?? '0'))
 			const usd = Number(match?.valueUsd ?? 0)
-			nativeTotalBalance += bal
-			nativeTotalUsd += usd
-			if (isEvm) evmNativeByPubkey.set(pk.pubkey.toLowerCase(), { balance: bal, usd })
-			if (!isBtc && isUtxo) utxoBreakdown.push({ xpub: pk.sourcePubkey || pk.pubkey, path: pk.path || '', scriptType: pk.scriptType || '', balance: String(match?.balance ?? '0'), balanceUsd: usd })
+			if (!isUtxo) {
+				const bal = parseFloat(String(match?.balance ?? '0'))
+				nativeTotalBalance += bal
+				nativeTotalUsd += usd
+				if (isEvm) evmNativeByPubkey.set(pk.pubkey.toLowerCase(), { balance: bal, usd })
+			}
 
 			// Capture Pioneer-returned address for this pubkey
 			if (match?.address) {
@@ -3165,7 +3145,11 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			}
 		}
 
-		if (nativeTotalBalance > 0 || nativeTotalUsd > 0) {
+		if (utxoResponses?.aggregate) {
+			balance = utxoResponses.aggregate.balance
+			balanceUsd = utxoResponses.aggregate.usd
+			if (!isBtc) utxoBreakdown.push(...utxoResponses.aggregate.breakdown)
+		} else if (nativeTotalBalance > 0 || nativeTotalUsd > 0) {
 			balance = nativeTotalBalance > 0 ? nativeTotalBalance.toFixed(18).replace(/0+$/, '').replace(/\.$/, '') : '0'
 			balanceUsd = nativeTotalUsd
 		}
@@ -3315,7 +3299,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		syncState = 'stale'
 		cachedBalance = latestSnapshot
 	}
-	const result: ChainBalance = {
+	const result: ChainBalance = isUtxo && !pioneerConfirmed && cachedBalance ? { ...cachedBalance, syncState } : {
 		chainId: chain.id,
 		symbol: chain.symbol,
 		balance,
@@ -6873,7 +6857,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					console.warn('[getBalances] UTXO xpub batch failed:', e.message)
 				}
 
-				const incompleteUtxoDerivation = new Set(utxoPubKeyPaths.filter((_, i) => !xpubResults?.[i]?.xpub).map(p => p.chain.id))
+				// A short positional batch may shift every later key onto the wrong path.
+				const incompleteUtxoDerivation = new Set(utxoPubKeyPaths.filter((_, i) =>
+					xpubResults.length !== utxoPubKeyPaths.length || typeof xpubResults[i]?.xpub !== 'string' || !xpubResults[i].xpub.trim()).map(p => p.chain.id))
 
 				// 2. Derive non-UTXO addresses (one device call per chain — unavoidable)
 				const pubkeys: Array<{ caip: string; pubkey: string; chainId: string; symbol: string; networkId: string; sourcePubkey?: string; scriptType?: string; path?: string }> = []
@@ -6881,7 +6867,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				for (let i = 0; i < utxoPubKeyPaths.length; i++) {
 					const xpub = xpubResults?.[i]?.xpub
 					const c = utxoPubKeyPaths[i].chain
-					if (xpub) pubkeys.push({
+					if (xpub && !incompleteUtxoDerivation.has(c.id)) pubkeys.push({
 						caip: c.caip,
 						pubkey: utxoDiscoveryKey(xpub, utxoPubKeyPaths[i].scriptType),
 						sourcePubkey: xpub,
@@ -6902,9 +6888,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (utxoDevId && liveSeedIdentity && !engine.isPassphraseWallet) {
 						const utxoById = new Map(utxoChains.map(c => [c.id, c]))
 						const seen = new Set(pubkeys.map(p => `${p.caip}:${p.pubkey}`))
+						const derived = new Set(pubkeys.map(p => `${p.chainId}:${p.path}:${p.scriptType}`))
 						for (const pk of getCachedPubkeys(utxoDevId)) {
+							if (derived.has(`${pk.chainId}:${pk.path}:${pk.scriptType}`)) continue
 							const c = utxoById.get(pk.chainId)
-							if (!c || !pk.xpub || seen.has(`${c.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)) continue
+							if (!c || incompleteUtxoDerivation.has(c.id) || !pk.xpub || seen.has(`${c.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)) continue
 							pubkeys.push({ caip: c.caip, pubkey: utxoDiscoveryKey(pk.xpub, pk.scriptType), sourcePubkey: pk.xpub, chainId: c.id, symbol: c.symbol, networkId: c.networkId, path: pk.path, scriptType: pk.scriptType })
 							seen.add(`${c.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)
 						}
@@ -7445,13 +7433,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					} else {
 						console.warn(`[getBalances] TRON: NO entries returned from Pioneer`)
 					}
-					// Log BTC-specific entries for debugging
-					const btcNatives = allEntries.filter((d: any) => d.caip?.includes('bip122') || d.pubkey?.startsWith('xpub') || d.pubkey?.startsWith('ypub') || d.pubkey?.startsWith('zpub'))
-					console.log(`[getBalances] BTC entries from Pioneer: ${btcNatives.length}`)
-					for (const b of btcNatives) {
-						console.log(`  BTC: caip=${b.caip}, pubkey=${String(b.pubkey).substring(0, 24)}..., balance=${b.balance}, valueUsd=${b.valueUsd}, address=${b.address}`)
-					}
-
 					// Classify entries into natives vs tokens (shared isTokenEntry)
 					const pureNatives: any[] = []
 					const tokenEntries: any[] = []
@@ -7534,14 +7515,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}
 
 					// Aggregate BTC entries into one ChainBalance + update per-xpub balances
-					console.debug(`[getBalances] pureNatives count: ${pureNatives.length}`)
-					for (const n of pureNatives) {
-						if (n.caip?.includes('bip122') || n.pubkey?.startsWith('xpub') || n.pubkey?.startsWith('ypub') || n.pubkey?.startsWith('zpub')) {
-							console.debug(`[getBalances] BTC native entry: caip=${n.caip}, pubkey=${n.pubkey?.substring(0, 20)}..., balance=${n.balance}, usd=${n.valueUsd}`)
-						}
-					}
-					let btcTotalBalance = 0
-					let btcTotalUsd = 0
 					let btcSelectedAddress = '' // address from the user's selected script type
 					let btcFallbackAddress = '' // first address from any xpub (fallback)
 					const btcResponses = confirmedPortfolioNativeMatches(
@@ -7553,24 +7526,15 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					// Aggregate EVM entries per-chain (sum across address indices)
 					const evmChainAgg = new Map<string, { balance: number; usd: number; address: string; symbol: string }>()
 
-					// Non-BTC UTXO chains carry multiple xpubs (script types + tracked accounts)
-					// sharing one caip. Pioneer returns one row PER pubkey, so a caip-level find()
-					// grabs the chain's first row (often an empty legacy xpub) and reports 0 while
-					// funds sit under another script type. Sum per-pubkey, mirroring BTC.
-					const utxoChainAgg = new Map<string, { balance: number; usd: number; address: string; symbol: string; matched: boolean; allOk: boolean; breakdown: NonNullable<ChainBalance['breakdown']> }>()
-
 					const selectedXpubStr = btcAccounts.getSelectedXpub()?.xpub
 					for (const entry of pubkeys) {
 						const isFailedEntry = failedPubkeySetForDb.has(`${entry.caip}:${entry.pubkey}`)
 						if (entry.chainId === 'bitcoin') {
 							const sourceXpub = entry.sourcePubkey || unwrapUtxoDiscoveryKey(entry.pubkey)
 							// Find the Pioneer response for this xpub
+							if (!btcResponses.confirmed) continue
 							const match = btcResponses.matches.get(entry.pubkey)
-							console.debug(`[getBalances] BTC match for ${entry.pubkey?.substring(0, 20)}...: ${match ? `balance=${match.balance}, usd=${match.valueUsd}` : 'NO MATCH'}`)
-							const bal = parseFloat(String(match?.balance ?? '0'))
 							const usd = Number(match?.valueUsd ?? 0)
-							btcTotalBalance += bal
-							btcTotalUsd += usd
 							// Prefer address from user's selected xpub type for display + swaps
 							if (match?.address) {
 								if (!btcFallbackAddress) btcFallbackAddress = match.address
@@ -7635,26 +7599,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							continue
 						}
 
-						// Multi-xpub UTXO chain (LTC/DOGE/…): match strictly by THIS entry's pubkey
-						// and sum across the chain's xpubs — caip matching cannot distinguish them.
-						if (utxoChains.some(c => c.id === entry.chainId)) {
-							const match = portfolioNativeMatch(pureNatives, { ...entry, path: entry.path || '', scriptType: entry.scriptType || '' })
-							const bal = parseFloat(String(match?.balance ?? '0')) || 0
-							const usd = Number(match?.valueUsd ?? 0)
-							const part = { xpub: entry.sourcePubkey || entry.pubkey, path: entry.path || '', scriptType: entry.scriptType || '', balance: String(match?.balance ?? '0'), balanceUsd: usd }
-							const agg = utxoChainAgg.get(entry.chainId)
-							if (agg) {
-								agg.breakdown.push(part)
-								agg.balance += bal
-								agg.usd += usd
-								if (!agg.address && match?.address) agg.address = match.address
-								agg.matched = agg.matched || !!match
-								agg.allOk = agg.allOk && !isFailedEntry && !!match
-							} else {
-								utxoChainAgg.set(entry.chainId, { balance: bal, usd, address: match?.address || '', symbol: entry.symbol, matched: !!match, allOk: !isFailedEntry && !!match, breakdown: [part] })
-							}
-							continue
-						}
+						if (utxoChains.some(c => c.id === entry.chainId)) continue
 
 						// Match by CAIP, then by networkId prefix (handles slip44 vs native CAIP variants),
 						// then pubkey, then address field (Pioneer may use either)
@@ -7681,18 +7626,22 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						})
 					}
 
-					// Push aggregated multi-xpub UTXO chain entries (one row per chain)
-					for (const [chainId, agg] of utxoChainAgg) {
+					// Use the exact same owner set validation and integer totals as Audit.
+					const incompleteUtxo = new Set(incompleteUtxoDerivation)
+					for (const { id: chainId, symbol } of utxoChains) {
+						const keys = pubkeys.filter(p => p.chainId === chainId).map(p => ({ ...p, path: p.path || '', scriptType: p.scriptType || '' }))
+						const { aggregate } = confirmedPortfolioNativeMatches(keys, pureNatives, failedPubkeySetForDb)
+						if (!aggregate || incompleteUtxo.has(chainId)) {
+							incompleteUtxo.add(chainId)
+							continue
+						}
 						const chainTokens = tokensByChainId.get(chainId)
 						const tokenUsdTotal = chainTokens?.reduce((sum, t) => sum + t.balanceUsd, 0) || 0
 						results.push({
-							chainId, symbol: agg.symbol,
-							balance: agg.balance > 0 ? agg.balance.toFixed(8).replace(/0+$/, '').replace(/\.$/, '') : '0',
-							balanceUsd: agg.usd + tokenUsdTotal,
-							nativeBalanceUsd: agg.usd,
-							address: agg.address || pubkeys.find(p => p.chainId === chainId)?.pubkey || '',
+							chainId, symbol, balance: aggregate.balance,
+							balanceUsd: aggregate.usd + tokenUsdTotal, nativeBalanceUsd: aggregate.usd,
+							address: aggregate.address || keys[0].pubkey, breakdown: aggregate.breakdown,
 							tokens: chainTokens && chainTokens.length > 0 ? chainTokens : undefined,
-							breakdown: agg.breakdown,
 						})
 					}
 
@@ -7720,13 +7669,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}
 
 					// Push one aggregated BTC entry — use selected xpub's address so swaps/display match user's chosen script type
-					if (btcPubkeyEntries.length > 0) {
+					if (btcResponses.aggregate) {
 						const btcAddress = btcSelectedAddress || btcFallbackAddress
 						results.push({
 							chainId: 'bitcoin', symbol: 'BTC',
-							balance: btcTotalBalance > 0 ? btcTotalBalance.toFixed(8).replace(/0+$/, '').replace(/\.$/, '') : '0',
-							balanceUsd: btcTotalUsd,
-							nativeBalanceUsd: btcTotalUsd,
+							balance: btcResponses.aggregate.balance,
+							balanceUsd: btcResponses.aggregate.usd,
+							nativeBalanceUsd: btcResponses.aggregate.usd,
 							address: btcAddress || btcAccounts.getSelectedXpub()?.xpub || btcPubkeyEntries[0]?.pubkey || '',
 						})
 					}
@@ -7766,9 +7715,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					// multi-xpub chain is confirmed only if EVERY pubkey's chunk succeeded AND
 					// every row came back. Skip unconfirmed UTXO writes altogether: the
 					// legacy guarded upsert accepts partial positive amounts.
-					for (const [chainId, agg] of utxoChainAgg) {
-						if (!agg.matched || !agg.allOk || incompleteUtxoDerivation.has(chainId)) confirmedChainIds.delete(chainId)
-					}
+					if (!btcConfirmed && btcPubkeyEntries.length) incompleteUtxo.add('bitcoin')
+					for (const chainId of incompleteUtxo) confirmedChainIds.delete(chainId)
 					for (const chainId of providerDegradedChainIds) confirmedChainIds.delete(chainId)
 
 					// Mark that Pioneer has responded — prevents getBtcAccounts from re-loading stale DB rows
@@ -7803,6 +7751,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const unconfirmedObservationChainIds = new Set<string>()
 					const snapshotDevice = engine.getDeviceState().deviceId
 					const previousSnapshots = !engine.isPassphraseWallet && snapshotDevice ? getCachedBalances(snapshotDevice)?.balances : undefined
+					// A partial UTXO response must never replace a known total, even in memory.
+					for (const chainId of incompleteUtxo) {
+						const previous = previousSnapshots?.find(row => row.chainId === chainId)
+						if (previous) results.push({ ...previous, syncState: 'degraded' })
+					}
 					// Token discovery failed quietly (not ETH/Base): keep each chain's last known tokens.
 					for (const failure of portfolioMeta.quietTokenFailures || []) {
 						const prefix = (failure.caip.split('/')[0] || '').toLowerCase()
@@ -7835,7 +7788,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							// A chain Pioneer itself reports failed or stale is not confirmed for
 							// the cache: a forced write would clear its pending tx mark (H3).
 							setCachedBalances(deviceId, results.filter(r => (r.chainId !== 'bitcoin' && !utxoChains.some(c => c.id === r.chainId)) || cacheConfirmed.has(r.chainId)), cacheConfirmed, readStartedAt)
-							rectifyWallet(deviceId, results.filter(r => r.chainId !== 'bitcoin' || btcConfirmed))
+							rectifyWallet(deviceId, results.filter(r => !incompleteUtxo.has(r.chainId)))
 						}
 					} catch { /* never block on cache failure */ }
 
@@ -7855,7 +7808,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						}
 						// Chains whose every pubkey landed in a failed chunk (timeout/error) are
 						// degraded from the vault's view even when the server meta is clean.
-						const chunkDegradedIds = [...new Set([...pubkeys.map(p => p.chainId), ...providerDegradedChainIds])].filter(id => !confirmedChainIds.has(id))
+						const chunkDegradedIds = [...new Set([...pubkeys.map(p => p.chainId), ...incompleteUtxo, ...providerDegradedChainIds])].filter(id => !confirmedChainIds.has(id))
 						const degradedChains = [...new Set([...chunkDegradedIds.map(chainSymbol), ...portfolioMeta.failures.map(f => caipToName(f.caip))])].filter(Boolean)
 						const staleChains = [...new Set(portfolioMeta.staleChains.map(s => caipToName(s.caip)))].filter(Boolean)
 						// chainId-granular fault sets for the Audit wizard (symbol arrays above
@@ -7882,7 +7835,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						}
 						const staleAges = portfolioMeta.staleChains.map(s => s.ageMs).filter(age => Number.isFinite(age) && age >= 0)
 						const staleMinutes = staleAges.length ? Math.floor(Math.max(...staleAges) / 60000) : undefined
-						const checkedChainIds = [...new Set([...pubkeys.map(p => p.chainId), ...results.map(result => result.chainId)])]
+						const checkedChainIds = [...new Set([...pubkeys.map(p => p.chainId), ...incompleteUtxo, ...results.map(result => result.chainId)])]
 						if (degradedChains.length > 0 || staleChainIds.size > 0 || unresolvedFaultCount > 0) {
 							console.warn(`[getBalances] Fault: degraded=[${degradedChains.join(', ')}] stale=[${staleChains.join(', ')}] (${staleMinutes}m)`)
 							sendPortfolioFault({ message: '', url: getPioneerApiBase(), severity: 'warning', degradedChains, staleChains, staleMinutes, degradedChainIds: [...degradedChainIds], staleChainIds: [...staleChainIds], unresolvedFaultCount, unresolvedErrorCount, checkedChainIds, fullSnapshot: true })
@@ -8299,27 +8252,28 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!devId) throw new Error('No device id')
 				// PRIVACY: the device-scoped cache must never hold hidden-wallet xpubs.
 				if (engine.isPassphraseWallet) throw new Error('Cannot persist accounts for a passphrase wallet')
-				const account = Math.max(params.level ?? 0, 0)
-				const sps = utxoAccountScriptPaths(chain, account)
-				const pks = await (engine.wallet as any).getPublicKeys(
-					sps.map(sp => ({ addressNList: sp.path, coin: chain.coin, scriptType: sp.scriptType, curve: 'secp256k1' })),
-				)
-				if (!watchScope || !sameBalanceRefreshScope(watchScope, currentBalanceRefreshScope())) throw new Error('Wallet changed while adding account')
-				publishWalletWatchPubkeys(sps.flatMap((path, index) => pks?.[index]?.xpub ? [{ caip: chain.caip, chainId: chain.id, pubkey: pks[index].xpub, path: pathToBip32(path.path), scriptType: path.scriptType }] : []), watchScope)
-				let saved = 0
-				for (let i = 0; i < sps.length; i++) {
-					const xpub = (pks?.[i] as any)?.xpub
-					if (!xpub) continue
-					// Key the row by the account-level BIP32 path (not the xpub) so the
-					// account INDEX survives: the spend path (buildTx) needs it to rebuild
-					// per-input signing paths for account > 0. The (device,chain,path)
-					// upsert dedups per (scriptType, account); the xpub lives in its own
-					// column for the display merges.
-					saveCachedPubkey(devId, chain.id, pathToBip32(sps[i].path), xpub, '', sps[i].scriptType)
-					saved++
+				const account = params.level
+				const audit = params.auditId !== undefined ? getAuditEntry(params.auditId) : undefined
+				if (params.auditId !== undefined && (!audit || audit.capturedWallet !== engine.wallet || audit.report.status !== 'complete'
+					|| audit.report.isHidden || !audit.report.seedIdentity || audit.report.seedIdentity.toLowerCase() !== engine.currentSeedEthAddress?.toLowerCase())) {
+					throw new Error('Wallet changed. Run the audit again.')
 				}
-				if (!saved) throw new Error(`Could not derive xpubs for ${chain.coin} account ${account}`)
-				return { saved, account }
+				const isCurrent = () => !engine.isPassphraseWallet && sameBalanceRefreshScope(watchScope, currentBalanceRefreshScope())
+				const paths = utxoAccountScriptPaths(chain, account, false, chain.id === 'digibyte'
+					&& supportsDgbTaproot(process.env.FEATURE_TAPROOT_DGB === 'true', engine.getDeviceState().firmwareVersion))
+				if (audit && (await engine.deriveSeedIdentity())?.toLowerCase() !== audit.report.seedIdentity?.toLowerCase()) {
+					throw new Error('Wallet changed. Run the audit again.')
+				}
+				const keys = await trackUtxoKeys(chain, paths, {
+					derive: requests => (engine.wallet as any).getPublicKeys(requests),
+					isCurrentStandardWallet: isCurrent,
+					save: key => saveCachedPubkey(devId, chain.id, key.path, key.sourcePubkey, '', key.scriptType),
+				})
+				publishWalletWatchPubkeys(keys, watchScope)
+				if (!audit) return { saved: keys.length, account }
+				const row = await getChainBalance({ chainId: chain.id, forceRefresh: true }, isCurrent)
+				if (!isCurrent()) throw new Error('Wallet changed while refreshing account')
+				return { saved: keys.length, account, refreshed: refreshedAccount(keys, row) }
 			},
 			// Tracked account indices for a non-BTC UTXO chain: account 0 always,
 			// plus any accounts persisted by addUtxoAccount. Hidden wallets never
@@ -11273,46 +11227,21 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const includeBitcoinTaproot = chain.id === 'bitcoin' && await btcTaprootSupported(captured)
 				const count = Math.min(Math.max(params.count ?? 3, 1), 10)
 				const from = Math.max(params.fromLevel ?? 0, 0)
-				const prefix = (chain.caip || '').split('/')[0]
-				const results: any[] = []
+				const includeDgbTaproot = chain.id === 'digibyte' && supportsDgbTaproot(process.env.FEATURE_TAPROOT_DGB === 'true', engine.getDeviceState().firmwareVersion)
+				const results = []
 				for (let i = 0; i < count; i++) {
-					if (engine.wallet !== captured) break // device changed — stop
+					if (engine.wallet !== captured) break
 					const account = from + i
-					const sps = utxoAccountScriptPaths(chain, account, includeBitcoinTaproot)
-					// Derive every script type's xpub (legacy/segwit/native-segwit) and
-					// keep them aligned to their path so the UI can show each as proof.
-					let xpubMeta: Array<{ scriptType: string; xpub: string; pathStr: string }> = []
-					try {
-						const pks = await (engine.wallet as any).getPublicKeys(sps.map(sp => ({ addressNList: sp.path, coin: chain.coin, scriptType: sp.scriptType, curve: 'secp256k1' })))
-						xpubMeta = sps
-							.map((sp, idx) => ({ scriptType: sp.scriptType, xpub: (pks?.[idx] as any)?.xpub as string, pathStr: pathToBip32(sp.path) }))
-							.filter(m => !!m.xpub)
-					} catch (e: any) {
-						console.warn(`[audit] utxo-acct ${chain.id} #${account} xpub derive failed: ${e?.message}`)
-						continue
-					}
-					if (!xpubMeta.length) continue
-					const xpubs = xpubMeta.map(m => utxoDiscoveryKey(m.xpub, m.scriptType))
-					let native = '0', hasBalance = false, balanceError = false
-					try {
+					const paths = utxoAccountScriptPaths(chain, account, includeBitcoinTaproot, includeDgbTaproot)
+					results.push(await auditUtxoAccount(chain, account, paths, requests => (captured as any).getPublicKeys(requests), async pubkeys => {
 						const pioneer = await getPioneer()
-						// Patient: degraded-empty (unverified, not a confident zero) and
-						// thrown requests both retry before surfacing "couldn't verify".
-						const total = await auditPatientFetch(`audit utxo-acct ${chain.id}`, async () => {
-							const resp = await pioneer.GetPortfolioBalances({ pubkeys: xpubs.map(x => ({ caip: chain.caip, pubkey: x })) }, { forceRefresh: true })
-							const { entries, meta } = unwrapPortfolioResponse(resp)
-							const natives = (Array.isArray(entries) ? entries : []).filter((e: any) => String(e?.caip || '').split('/')[0] === prefix)
-							const sum = natives.reduce((acc: number, e: any) => acc + (parseFloat(String(e?.balance ?? '0')) || 0), 0)
-							if (sum <= 0 && meta?.degraded) throw new Error('balance API degraded')
-							return sum
+						return auditPatientFetch(`audit utxo-acct ${chain.id}`, async () => {
+							const resp = await pioneer.GetPortfolioBalances({ pubkeys }, { forceRefresh: true })
+							const snapshot = unwrapPortfolioResponse(resp)
+							if (portfolioBalanceSyncState(snapshot.meta) !== 'confirmed') throw new Error('Balance API unavailable')
+							return snapshot
 						})
-						native = String(total)
-						hasBalance = total > 0
-					} catch (e: any) {
-						console.warn(`[audit] utxo-acct ${chain.id} #${account} balance failed: ${e?.message}`)
-						balanceError = true
-					}
-					results.push({ level: account, pathStr: xpubMeta[0].pathStr, address: xpubMeta[0].xpub, xpubs: xpubMeta, native, symbol: chain.symbol, hasBalance, balanceError, explorerUrl: null })
+					}))
 				}
 				return { results }
 			},

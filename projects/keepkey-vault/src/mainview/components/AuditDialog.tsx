@@ -110,7 +110,7 @@ function walkRank(chainId: string): number {
 // Human-readable token amount — trims long decimal tails to 6 significant places.
 function fmtAmt(s: string): string {
   const n = parseFloat(s)
-  return Number.isFinite(n) ? n.toLocaleString(getNumberLocale(), { maximumFractionDigits: 6 }) : s
+  return Number.isFinite(n) ? n.toLocaleString(getNumberLocale(), { maximumFractionDigits: 8 }) : s
 }
 
 /** Split a CAIP-19 ("eip155:1/slip44:60") into its chain + asset halves. */
@@ -378,8 +378,8 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, current?.chainId, accountScannable, ladders[current?.chainId || '']?.autoScanned, ladders[current?.chainId || '']?.autoScanning, ladders[current?.chainId || '']?.scanning])
 
-  const trackLevel = useCallback(async (chain: AuditChainFinding, level: number) => {
-    patchLadder(chain.chainId, { recovering: true, recoverErr: null })
+  const trackLevel = useCallback(async (chain: AuditChainFinding, level: number, finding: AuditDerivedAddress) => {
+    patchLadder(chain.chainId, { recovering: true, recovered: null, recoverErr: null })
     try {
       if (chain.chainId === 'bitcoin') {
         let set = await rpcRequest<any>('getBtcAccounts')
@@ -388,21 +388,25 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
       } else if (chain.family === 'evm') {
         await rpcRequest('addEvmAddressIndex', { index: level }, 60000)
       } else if (chain.family === 'utxo') {
-        // Non-BTC UTXO altcoins (LTC/DOGE/DASH/…): persist the account's xpubs to
-        // the device-scoped pubkey cache so they show + spend from now on. Blocked
-        // for hidden wallets upstream (canTrack), so this never runs there.
-        await rpcRequest('addUtxoAccount', { chainId: chain.chainId, level }, 60000)
+        if (isHidden || !auditIdRef.current) throw new Error('This account cannot be saved.')
+        const { refreshed } = await rpcRequest<{ refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null }>(
+          'addUtxoAccount', { chainId: chain.chainId, level, auditId: auditIdRef.current }, 150000)
+        if (!refreshed?.length) throw new Error('Couldn’t verify this account in the portfolio. Refresh and try again.')
+        const mismatch = finding.xpubs?.some(x => x.balance != null && !refreshed.some(
+          part => part.pathStr === x.pathStr && part.scriptType === x.scriptType && part.balance === x.balance))
+        const branch = refreshed.find(part => part.scriptType === finding.scriptType && finding.pathStr.startsWith(part.pathStr + '/'))
+        if (mismatch || (finding.addressNList && (!branch || Number(branch.balance) < Number(finding.native)))) {
+          throw new Error('The refreshed portfolio differs from this scan. Run Audit again or send the report to support.')
+        }
+        // The backend already published the verified chain row to the Dashboard.
+        patchLadder(chain.chainId, { recovering: false, recovered: `Portfolio refreshed for account #${level}. Checked ${refreshed.length} ${refreshed.length === 1 ? 'branch' : 'branches'}.` })
+        return
       }
-      // Honest persistence promise: EVM indices are written to disk (show from
-      // now on); UTXO altcoin accounts are written to the device-scoped pubkey
-      // cache (show from now on); BTC accounts are NOT persisted yet (session
-      // only); hidden-wallet state is never persisted by design.
+      // BTC and hidden-wallet tracking only lasts for the current session.
       const recovered = isHidden
         ? `Tracking for this session.`
         : chain.chainId === 'bitcoin'
           ? `Tracking for now — re-run the audit after you reconnect to bring it back.`
-          : chain.chainId === 'litecoin'
-            ? `Account tracked. Check the portfolio balance; if it is still missing, send the Audit report to support.`
           : `Added — it’ll show in your portfolio from now on.`
       patchLadder(chain.chainId, { recovering: false, recovered })
       onRecovered?.()
@@ -422,7 +426,11 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     if (isHidden) lines.push('  [hidden wallet — addresses redacted]')
     for (const a of all) {
       const bal = a.balanceError ? '(unverified — balance check failed)' : `${a.native} ${a.symbol}${a.hasBalance ? ' (FUNDED)' : ''}`
-      lines.push(isHidden ? `  ${a.pathStr}: ${bal}` : `  ${a.pathStr}  ${a.address}  ${bal}`)
+      lines.push(isHidden || !a.address ? `  ${a.pathStr}: ${bal}` : `  ${a.pathStr}  ${a.address}  ${bal}`)
+      for (const x of a.xpubs || []) {
+        const amount = x.balance == null ? '(unverified)' : `${x.balance} ${a.symbol}`
+        lines.push(`      ${scriptLabel(x.scriptType)} · ${x.pathStr}: ${amount}`)
+      }
       for (const t of a.tokens || []) lines.push(`      + ${t.balance} ${t.symbol}${t.balanceUsd ? ` ($${t.balanceUsd.toFixed(2)})` : ''} (FUNDED)`)
     }
     if (!all.length) lines.push('  (none beyond the default address)')
@@ -444,7 +452,8 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
       hidden: isHidden || undefined,
       results: all.map(a => ({
         path: a.pathStr,
-        address: isHidden ? undefined : a.address,
+        address: isHidden || !a.address ? undefined : a.address,
+        branches: a.xpubs?.map(({ pathStr, scriptType, balance }) => ({ path: pathStr, scriptType, balance })),
         balance: a.native,
         symbol: a.symbol,
         funded: a.hasBalance || undefined,
@@ -486,9 +495,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
   const running = !report || report.status === 'running'
   const scanReady = !!report && report.status === 'complete'
   const finds = [...ladder.scanned, ...ladder.extraFound, ...ladder.customResults]
-  // Account 0 is the main wallet (already in the portfolio) — always shown as a
-  // verified primary (even at 0, as proof we checked it), NOT folded into the
-  // "found money you weren't tracking" reveal or the empty-accounts summary.
+  // Keep account zero visible even when empty or unverified.
   const primaryFind = finds.find(a => a.level === 0)
   const fundedFinds = finds.filter(a => a.hasBalance && a.level !== 0)
   const errFinds = finds.filter(a => a.balanceError && a.level !== 0)
@@ -508,6 +515,9 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
   // Finish totals. NB: the sum includes chains we couldn't verify (degraded/
   // stale), so it's only labelled "verified" when none are unverified — otherwise
   // it's "Total balance" (honest: some figures may be incomplete).
+  const incomplete = (l?: Ladder) => !!l && (l.autoScanning || l.scanning || !!l.scanErr || !!l.recoverErr
+    || [...l.scanned, ...l.customResults, ...l.extraFound].some(a => a.balanceError))
+  const anyUnverified = report?.anyUnverified || walk.some(c => incomplete(ladders[c.chainId]))
   const totalBalance = walk.reduce((t, c) => t + c.balanceUsd, 0)
   const recoveredCount = walk.filter(c => ladders[c.chainId]?.recovered).length
 
@@ -519,11 +529,14 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
   const goldBtn = actionToneProps('primary')
 
   // UTXO per-account xpubs (one per script type) — shown as derivation proof.
-  const XpubRows = ({ xpubs, gold }: { xpubs: NonNullable<AuditDerivedAddress['xpubs']>; gold?: boolean }) => (
+  const XpubRows = ({ xpubs, gold, symbol }: { symbol: string; xpubs: NonNullable<AuditDerivedAddress['xpubs']>; gold?: boolean }) => (
     <VStack gap="1.5" align="stretch" mt="2" pt="2" borderTop="1px solid" borderColor={gold ? 'rgba(233,196,106,0.2)' : 'var(--line)'}>
       {xpubs.map((x, i) => (
         <Box key={i} minW="0">
-          <Text fontSize="10px" color="var(--text-2)" fontWeight="600">{scriptLabel(x.scriptType)} · {x.pathStr}</Text>
+          <Flex justify="space-between" gap="2" wrap="wrap">
+            <Text fontSize="12px" color="var(--text-2)" fontWeight="600">{scriptLabel(x.scriptType)} · {x.pathStr}</Text>
+            <Text fontSize="12px" color="var(--text-0)" fontFamily="mono">{x.balance == null ? uiText("unverified") : `${x.balance} ${symbol}`}</Text>
+          </Flex>
           <Text fontSize="10px" color="var(--text-3)" fontFamily="mono" truncate title={x.xpub}>{x.xpub}</Text>
         </Box>
       ))}
@@ -531,7 +544,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
   )
 
   const AddrRow = ({ chain, a, gold }: { chain: AuditChainFinding; a: AuditDerivedAddress; gold?: boolean }) => {
-  const uiText = useUiTranslation()
+    const uiText = useUiTranslation()
 
     // UTXO altcoins persist via the device-scoped pubkey cache, which deliberately
     // never holds hidden-wallet xpubs — so they're only trackable on the standard wallet.
@@ -543,21 +556,21 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     return (
       <Box bg={gold ? 'var(--ink-1)' : 'var(--ink-3)'} border="1px solid" borderColor={gold ? 'rgba(233,196,106,0.22)' : 'var(--line)'} borderRadius="12px" px="3.5" py="3">
         <Flex justify="space-between" align="center" gap="3">
-          <Text fontSize="sm" color="var(--text-0)" whiteSpace="nowrap">{displayLevel != null ? (chain.family === 'evm' ? `Address #${displayLevel}` : `Account #${displayLevel}`) : uiText("Custom path")}</Text>
+          <Text fontSize="sm" color="var(--text-0)" whiteSpace="nowrap">{displayLevel != null ? (chain.family === 'evm' ? `Address #${displayLevel}` : `Account #${displayLevel}${hasXpubs ? ' · Combined total' : ''}`) : uiText("Custom path")}</Text>
           {a.balanceError
             ? <Text fontSize="sm" fontWeight="600" color="var(--rose)" whiteSpace="nowrap">{uiText("couldn’t verify")}</Text>
-            : <Text fontSize="sm" fontWeight="700" whiteSpace="nowrap" color={parseFloat(a.native) > 0 ? 'var(--gold)' : 'var(--text-2)'}>{fmtAmt(a.native)} {a.symbol}</Text>}
+            : <Text fontSize="sm" fontWeight="700" whiteSpace="nowrap" color={parseFloat(a.native) > 0 ? 'var(--gold)' : 'var(--text-2)'}>{hasXpubs ? a.native : fmtAmt(a.native)} {a.symbol}</Text>}
         </Flex>
         <Flex justify="space-between" align="center" mt="1.5" gap="3">
           {hasXpubs
-            ? <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)">{a.xpubs!.length}{" "}{uiText("xpubs — every address style")}</Text>
+            ? <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)">{a.xpubs!.length}{" "}{uiText("account branches")}</Text>
             : <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)" truncate title={`${a.pathStr} · ${a.address}`}>{a.pathStr} · {a.address}</Text>}
           <HStack gap="3" flexShrink={0}>
             {a.explorerUrl && <Box as="button" fontSize="11px" color="var(--teal)" onClick={() => openUrl(a.explorerUrl!)}>{uiText("explorer ↗")}</Box>}
-            {a.hasBalance && canTrack && <Box as="button" fontSize="11px" color="var(--gold)" fontWeight="700" onClick={() => trackLevel(chain, trackAccount!)}>{a.level == null ? uiText("track account") : uiText("track")}</Box>}
+            {a.hasBalance && canTrack && <Box as="button" fontSize="11px" color="var(--gold)" fontWeight="700" onClick={() => !ladder.recovering && trackLevel(chain, trackAccount!, a)}>{a.level == null ? uiText("track account") : uiText("track")}</Box>}
           </HStack>
         </Flex>
-        {hasXpubs && <XpubRows xpubs={a.xpubs!} gold={gold} />}
+        {hasXpubs && <XpubRows symbol={a.symbol} xpubs={a.xpubs!} gold={gold} />}
         {/* Address-level UTXO finds (uncommon path/scriptType combos, custom
             paths) can't be spent from the Send page — sweep them to the
             standard receive address right here. sweepable === false marks a
@@ -742,15 +755,18 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                   <Box bg="rgba(139,227,196,0.07)" border="1px solid" borderColor="rgba(139,227,196,0.24)" borderRadius="13px" px="4" py="3" mb="4" css={{ animation: "auditRise 0.5s cubic-bezier(0.16,1,0.3,1) both" }}>
                     <Flex justify="space-between" align="center" gap="3">
                       <Flex align="center" gap="2" minW="0">
-                        <svg width="15" height="15" style={{ flexShrink: 0 }} viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                        <Text fontSize="sm" color="var(--text-1)" truncate>{uiText("Account #0 — your main")}{" "}{current.symbol}{" "}{uiText("wallet, checked on-device")}</Text>
+                        <Text fontSize="sm" color="var(--text-1)" truncate>{uiText("Account #0 · Combined total")}</Text>
                       </Flex>
                       {primaryFind.balanceError
                         ? <Text fontSize="sm" fontWeight="600" color="var(--rose)" flexShrink={0}>{uiText("couldn’t verify")}</Text>
-                        : <Text fontSize="sm" fontWeight="700" color="var(--text-0)" flexShrink={0}>{fmtAmt(primaryFind.native)} {primaryFind.symbol}</Text>}
+                        : <Text fontSize="sm" fontWeight="700" color="var(--text-0)" flexShrink={0}>{primaryFind.native} {primaryFind.symbol}</Text>}
                     </Flex>
+                    {current.family === 'utxo' && current.chainId !== 'bitcoin' && auditTrackLevel(current, primaryFind, isHidden) === 0 && (
+                      <Button size="xs" variant="outline" color="var(--gold)" mt="2" loading={ladder.recovering}
+                        onClick={() => trackLevel(current, 0, primaryFind)}>{uiText("Refresh account #0")}</Button>
+                    )}
                     {primaryFind.xpubs?.length
-                      ? <XpubRows xpubs={primaryFind.xpubs} />
+                      ? <XpubRows symbol={primaryFind.symbol} xpubs={primaryFind.xpubs} />
                       : <Text fontSize="10px" color="var(--text-3)" fontFamily="mono" truncate mt="2" title={`${primaryFind.pathStr} · ${primaryFind.address}`}>{primaryFind.pathStr} · {primaryFind.address}</Text>}
                   </Box>
                 )}
@@ -770,9 +786,9 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                   <Box style={{ background: 'linear-gradient(135deg, rgba(233,196,106,0.15), rgba(233,196,106,0.05))' }} border="1px solid" borderColor="rgba(233,196,106,0.42)" borderRadius="16px" p="4.5" mb="4" css={{ animation: "auditPop 0.55s cubic-bezier(0.16,1,0.3,1)" }}>
                     <Flex align="center" gap="2.5" mb="2.5">
                       <Box w="26px" h="26px" borderRadius="full" bg="var(--gold)" display="flex" alignItems="center" justifyContent="center" flexShrink={0}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-0)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg></Box>
-                      <Text fontSize="15px" fontWeight="700" color="var(--gold)">{current.family === 'evm' ? uiText("Found funds you weren’t tracking") : `Found ${current.symbol} you weren’t tracking`}</Text>
+                      <Text fontSize="15px" fontWeight="700" color="var(--gold)">{uiText("Funded accounts and addresses")}</Text>
                     </Flex>
-                    <Text fontSize="12.5px" color="var(--text-1)" lineHeight="1.55" mb="3.5">{uiText("It was sitting on a higher account from an earlier setup.")}{" "}{isHidden ? uiText("We’ll track it for this hidden-wallet session.") : uiText("Add it to your portfolio and it’ll always show up from now on.")}</Text>
+                    <Text fontSize="12.5px" color="var(--text-1)" lineHeight="1.55" mb="3.5">{uiText("Address balances may already be included in the account totals above.")}</Text>
                     <VStack gap="2" align="stretch">{fundedFinds.map((a, i) => <AddrRow key={`f${i}`} chain={current} a={a} gold />)}</VStack>
                   </Box>
                 )}
@@ -798,12 +814,14 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                     revealed at the bottom (slow auto-scroll lands here). */}
                 {accountScannable && ladder.autoScanned && !scanningNow && (
                   <Box mb="4" textAlign="center" css={{ animation: "auditRise 0.6s cubic-bezier(0.16,1,0.3,1) both", animationDelay: "0.32s" }}>
-                    <Text fontSize="sm" color="var(--text-1)" lineHeight="1.65">{statusCopy(current, accountScannable)}</Text>
+                    <Text fontSize="sm" color="var(--text-1)" lineHeight="1.65">{incomplete(ladder) ? uiText("Some balances could not be verified.") : current.family === 'utxo' ? uiText("Account totals include all listed branches. The dashboard may also include other tracked accounts.") : statusCopy(current, accountScannable)}</Text>
                   </Box>
                 )}
 
                 {/* common (other-wallet) paths */}
-                {ladder.showCommon && (current.family === 'evm' || current.chainId === 'litecoin') && <Box mb="4"><AuditKnownPaths chainId={current.chainId} defaultAddress={currentAddr} onFound={(r) => pushExtra(current.chainId, r)} onOpenUrl={openUrl} /></Box>}
+                {ladder.showCommon && (current.family === 'evm' || current.chainId === 'litecoin') && <Box mb="4"><AuditKnownPaths key={current.chainId} chainId={current.chainId}
+                  trackLevel={r => auditTrackLevel(current, r, isHidden)} tracking={ladder.recovering}
+                  onTrack={(level, row) => trackLevel(current, level, row)} defaultAddress={currentAddr} onFound={(r) => pushExtra(current.chainId, r)} onOpenUrl={openUrl} /></Box>}
                 {ladder.showCommon && current.chainId === 'bitcoin' && <Box mb="4"><Text fontSize="11px" color="var(--text-2)" textTransform="uppercase" letterSpacing="0.08em" mb="1.5">{uiText("Deep Bitcoin scans")}</Text><AuditBtcDeep onRecovered={() => onRecovered?.()} /></Box>}
 
                 {/* custom + inspector */}
@@ -868,13 +886,13 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                 style={{ background: 'linear-gradient(145deg, var(--ink-4), var(--ink-3))' }} border="1px solid" borderColor="rgba(233,196,106,0.5)" css={{ animation: "auditGold 2.4s ease-in-out infinite" }}>
                 <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="9" /></svg>
               </Box>
-              <Text fontSize="2xl" fontWeight="700" color="var(--text-0)" letterSpacing="-0.02em">{report?.anyUnverified ? uiText("Audit complete — a couple chains need a second look.") : report?.anyShallow ? uiText("Audit complete — your tracked balances are accounted for.") : uiText("Everything’s accounted for.")}</Text>
-              <Text fontSize="13.5px" color="var(--text-2)" mt="3" maxW="460px" mx="auto" lineHeight="1.6">{uiText("We walked all")}{" "}{walk.length}{" "}{uiText("chains on your device and checked every tracked address. Here’s what we found.")}</Text>
+              <Text fontSize="2xl" fontWeight="700" color="var(--text-0)" letterSpacing="-0.02em">{anyUnverified ? uiText("Audit complete — some balances need a second look.") : report?.anyShallow ? uiText("Audit complete — your tracked balances are accounted for.") : uiText("Everything’s accounted for.")}</Text>
+              <Text fontSize="13.5px" color="var(--text-2)" mt="3" maxW="460px" mx="auto" lineHeight="1.6">{uiText("We reviewed")}{" "}{walk.length}{" "}{uiText("chains. Here’s what we found.")}</Text>
             </Box>
 
             <Flex gap="4" maxW="580px" mx="auto" mb="6">
               <Box flex="1" bg="var(--ink-3)" border="1px solid" borderColor="var(--line)" borderRadius="16px" p="4.5" textAlign="center">
-                <Text fontSize="11px" color="var(--text-3)" textTransform="uppercase" letterSpacing="0.06em">{report?.anyUnverified || report?.anyShallow ? uiText("Total balance") : uiText("Total verified")}</Text>
+                <Text fontSize="11px" color="var(--text-3)" textTransform="uppercase" letterSpacing="0.06em">{anyUnverified || report?.anyShallow ? uiText("Total balance") : uiText("Total verified")}</Text>
                 <Text fontSize="26px" fontWeight="700" color="var(--text-0)" mt="1.5">{usd(totalBalance)}</Text>
               </Box>
               <Box flex="1" style={{ background: 'linear-gradient(135deg, rgba(233,196,106,0.14), rgba(233,196,106,0.04))' }} border="1px solid" borderColor="rgba(233,196,106,0.32)" borderRadius="16px" p="4.5" textAlign="center">
@@ -886,7 +904,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             <VStack gap="2" align="stretch" maxW="580px" mx="auto">
               {walk.map(c => {
                 const def = catalog.current.get(c.chainId)
-                const st = finishStatus(c)
+                const st = finishStatus(incomplete(ladders[c.chainId]) ? { ...c, coverage: 'unverified' } : c)
                 return (
                   <Flex key={c.chainId} align="center" gap="3.5" bg="var(--ink-3)" border="1px solid" borderColor="var(--line)" borderRadius="12px" px="4" py="2.5">
                     <ChainLogo caip={def?.caip} symbol={c.symbol} size={26} />
