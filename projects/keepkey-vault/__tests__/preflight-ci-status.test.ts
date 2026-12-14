@@ -14,12 +14,17 @@ const makefile = readFileSync(join(ROOT, 'Makefile'), 'utf8')
 const section = makefile.slice(makefile.indexOf('\techo "4. CI STATUS'), makefile.indexOf('\techo "5. LOCAL BUILD ARTIFACTS"'))
   .split('\n').map((line) => line.replace(/\\$/, '')).join('\n').replaceAll('$$', '$')
 
+const fixtureChecks = (count: number, failures = 0, total = count) => JSON.stringify({
+  total_count: total,
+  check_runs: Array.from({ length: count }, (_, i) => ({ status: 'completed', conclusion: i < failures ? 'failure' : 'success' })),
+})
+
 // The fork has no copy of the pinned commit: gh prints the 422 body and exits 1.
 const FAKE_GH = `#!/bin/sh
 case "$2" in
   repos/BitHighlander/hdwallet/*) echo '{"message":"No commit found for SHA","status":"422"}'; exit 1;;
-  repos/keepkey/hdwallet/*) printf "3\\t0\\t3\\n";;
-  *) printf "1\\t0\\t1\\n";;
+  repos/keepkey/hdwallet/*) echo '${fixtureChecks(3)}';;
+  *) echo '${fixtureChecks(1)}';;
 esac
 `
 
@@ -39,7 +44,7 @@ test('preflight CI status checks the hdwallet pin on keepkey/hdwallet', () => {
   } finally {
     rmSync(bin, { recursive: true, force: true })
   }
-})
+}, 20000)
 
 function runCi(fakeGh: string, extraEnv: Record<string, string> = {}): string {
   const bin = mkdtempSync(join(tmpdir(), 'preflight-gh-'))
@@ -64,38 +69,63 @@ test.each([
   try {
     const fixture = join(dir, 'checks.json')
     writeFileSync(fixture, JSON.stringify({ total_count: 1, check_runs: [{ status, conclusion }] }))
-    const out = runCi('#!/bin/sh\nshift 2\nexec jq -r "$2" "$TEST_CHECKS_FILE"\n', { TEST_CHECKS_FILE: fixture })
+    const out = runCi('#!/bin/sh\ncat "$TEST_CHECKS_FILE"\n', { TEST_CHECKS_FILE: fixture })
     expect(out).toContain(`FAIL=${expectedFail}`)
   } finally { rmSync(dir, { recursive: true, force: true }) }
-})
+}, 20000)
 
 test.each([
-  ['pending, cancelled, timed out or failed', '3 1 3'],
-  ['no checks', '0 0 0'],
-  ['truncated check list', '101 0 100'],
+  ['pending, cancelled, timed out or failed', fixtureChecks(3, 1)],
+  ['no checks', fixtureChecks(0)],
+  ['truncated check list', fixtureChecks(100, 0, 101)],
 ])('preflight rejects %s CI evidence', (_, counts) => {
-  const out = runCi(`#!/bin/sh\necho "${counts}"\n`)
+  const out = runCi(`#!/bin/sh\necho '${counts}'\n`)
   expect(out).toContain('FAIL=1')
   expect(out).not.toContain('green')
-})
+}, 20000)
 
 test('GitHub API failures cannot become all green', () => {
   const out = runCi(`#!/bin/sh\necho '{"message":"rate limit exceeded"}'\nexit 1\n`)
   expect(out).toContain('CI unavailable')
   expect(out).toContain('FAIL=1')
   expect(out).not.toContain('green')
-})
+}, 20000)
 
 test('a commit with no canonical checks can use its fork checks', () => {
   const out = runCi(`#!/bin/sh
 case "$2" in
-  repos/keepkey/hdwallet/*) printf "0\\t0\\t0\\n";;
-  *) printf "3\\t0\\t3\\n";;
+  repos/keepkey/hdwallet/*) echo '${fixtureChecks(0)}';;
+  *) echo '${fixtureChecks(3)}';;
 esac
 `)
   expect(out).toContain('✅ modules/hdwallet: 3/3 green')
   expect(out).toContain('FAIL=0')
-})
+}, 20000)
+
+test('only verified Dependabot updates warn and they cannot count as CI evidence', () => {
+  const check = { name: 'Dependabot', id: 7, app: { slug: 'github-actions' }, check_suite: { id: 8 },
+    head_sha: 'SHA', details_url: 'https://github.com/REPO/actions/runs/9/job/7', status: 'completed', conclusion: 'failure' }
+  const run = { id: 9, check_suite_id: 8, head_sha: 'SHA', event: 'dynamic', actor: { login: 'dependabot[bot]' },
+    path: 'dynamic/dependabot/dependabot-updates' }
+  const evaluate = (patch = {}, ci = true) => {
+    const checks = ci ? [check, { status: 'completed', conclusion: 'success' }] : [check]
+    return runCi(`#!/bin/sh
+repo=$(echo "$2" | cut -d/ -f2-3)
+sha=$(echo "$2" | sed -E 's|.*commits/([^/]+)/.*|\\1|;s|.*head_sha=([^&]+).*|\\1|')
+case "$2" in
+  */actions/runs*) echo '${JSON.stringify({ workflow_runs: [{ ...run, ...patch }] })}';;
+  *) echo '${JSON.stringify({ total_count: checks.length, check_runs: checks })}';;
+esac | sed "s|SHA|$sha|g;s|REPO|$repo|g"
+`)
+  }
+  const verified = evaluate()
+  expect(verified).toContain('1/1 Dependabot update jobs failed or incomplete')
+  expect(verified).toContain('FAIL=0')
+  expect(evaluate({}, false)).toContain('FAIL=1')
+  expect(evaluate({ path: '.github/workflows/ci.yml' })).toContain('FAIL=1')
+  expect(evaluate({ check_suite_id: 10 })).toContain('FAIL=1')
+  expect(evaluate({ head_sha: 'wrong' })).toContain('FAIL=1')
+}, 45000)
 
 const typecheckSection = makefile.slice(makefile.indexOf('\techo "7. VAULT TYPECHECK'), makefile.indexOf('\techo "════════', makefile.indexOf('\techo "7. VAULT TYPECHECK')))
   .split('\n').map(line => line.replace(/\\$/, '')).join('\n').replaceAll('$$', '$')

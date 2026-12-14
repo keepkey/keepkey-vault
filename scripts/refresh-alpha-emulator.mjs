@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync, renameSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { downloadCertifiedEmulator, stageLibraries } from './stage-pinned-emulator.mjs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { alphaHead, qualifiedAlpha, FIRMWARE_REPOSITORY } from './alpha-emulator-source.mjs'
@@ -57,39 +57,17 @@ export function refreshAlphaEmulator(repository = 'BitHighlander/keepkey-vault')
   }
   if (!selected) throw new Error(`No qualified default emulator for fork alpha ${sha}. Run Build Certified Emulator Artifact on the current Vault branch first.`)
   const { artifact, run } = selected
-  const archive = execFileSync('gh', ['api', `repos/${repository}/actions/artifacts/${artifact.id}/zip`], { maxBuffer: 64 * 1024 * 1024 })
-  if (`sha256:${sha256(archive)}` !== artifact.digest) throw new Error('Certified artifact ZIP digest mismatch')
-  const temporary = mkdtempSync(join(tmpdir(), 'keepkey-alpha-intake-'))
-  try {
-    const zip = join(temporary, 'artifact.zip'); writeFileSync(zip, archive)
-    const python = process.platform === 'win32' ? 'python' : 'python3'
-    execFileSync(python, ['-c', `import zipfile,pathlib,sys
-root=pathlib.Path(sys.argv[2])
-names={'libkkemu.dylib','libkkemu.dll','source-receipt.json'}
-with zipfile.ZipFile(sys.argv[1]) as z:
- entries=z.infolist()
- if len(entries)!=3 or {i.filename for i in entries}!=names: raise SystemExit('Unexpected certified artifact members')
- for i in entries:
-  if i.file_size>32*1024*1024: raise SystemExit('Certified artifact member exceeds size bound')
-  (root/i.filename).write_bytes(z.read(i))
-`, zip, temporary], { stdio: 'inherit' })
-    const receipt = JSON.parse(readFileSync(join(temporary, 'source-receipt.json'), 'utf8'))
-    const files = Object.fromEntries(LIBRARIES.map(name => [name, readFileSync(join(temporary, name))]))
-    verifyAlphaReceipt(receipt, files, sha)
-    if (alphaHead() !== sha) throw new Error('Fork alpha moved during intake; refresh its new artifact')
-    mkdirSync(bundle, { recursive: true })
-    for (const name of LIBRARIES) {
-      const pending = join(bundle, `${name}.new-${process.pid}`)
-      writeFileSync(pending, files[name]); renameSync(pending, join(bundle, name))
-    }
-    const manifest = bundleManifest(receipt, artifact, run, repository)
-    const pendingManifest = join(bundle, `manifest.json.new-${process.pid}`)
-    writeFileSync(pendingManifest, JSON.stringify(manifest, null, 2) + '\n')
-    renameSync(pendingManifest, join(bundle, 'manifest.json'))
-    execFileSync(process.execPath, [join(root, 'scripts/verify-certified-emulator.mjs')], { stdio: 'inherit' })
-    console.log(`Default bundled emulator: fork alpha ${sha}; certified artifact ${artifact.id} from run ${run.id}`)
-    return manifest
-  } finally { rmSync(temporary, { recursive: true, force: true }) }
+  const { receipt, files } = downloadCertifiedEmulator(repository, artifact)
+  verifyAlphaReceipt(receipt, files, sha)
+  if (alphaHead() !== sha) throw new Error('Fork alpha moved during intake; refresh its new artifact')
+  stageLibraries(bundle, files)
+  const manifest = bundleManifest(receipt, artifact, run, repository)
+  const pendingManifest = join(bundle, `manifest.json.new-${process.pid}`)
+  writeFileSync(pendingManifest, JSON.stringify(manifest, null, 2) + '\n')
+  renameSync(pendingManifest, join(bundle, 'manifest.json'))
+  execFileSync(process.execPath, [join(root, 'scripts/verify-certified-emulator.mjs')], { stdio: 'inherit' })
+  console.log(`Default bundled emulator: fork alpha ${sha}; certified artifact ${artifact.id} from run ${run.id}`)
+  return manifest
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

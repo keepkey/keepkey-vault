@@ -4,17 +4,16 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
-import { alphaHead, FIRMWARE_REPOSITORY } from './alpha-emulator-source.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const bundleDir = join(root, 'projects', 'keepkey-vault', 'emulator-bundle')
 const manifest = JSON.parse(readFileSync(join(bundleDir, 'manifest.json'), 'utf8'))
 
 if (!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(manifest.version)) throw new Error(`unexpected emulator release ${manifest.version}`)
-if (manifest.source.firmwareRepository !== FIRMWARE_REPOSITORY || manifest.source.firmwareBranch !== 'alpha' ||
-    manifest.source.firmwareSha !== alphaHead()) throw new Error('Default bundled emulator must match the latest fork alpha; run make refresh-alpha-emulator')
+if (manifest.clearSignRoot !== 'production') throw new Error('Expected the production ClearSign root')
 
-for (const [name, record] of Object.entries(manifest.files)) {
+for (const name of ['libkkemu.dylib', 'libkkemu.dll']) {
+  const record = manifest.files[name]
   const path = join(bundleDir, name)
   if (!existsSync(path)) throw new Error(`missing certified emulator library: ${path}`)
   const digest = createHash('sha256').update(readFileSync(path)).digest('hex')

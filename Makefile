@@ -815,10 +815,13 @@ build-emulator-macos-release:
 build-emulator-release:
 	bash scripts/build-alpha-emulator.sh
 
+stage-pinned-emulator:
+	node scripts/stage-pinned-emulator.mjs
+
 refresh-alpha-emulator:
 	node scripts/refresh-alpha-emulator.mjs
 
-.PHONY: refresh-alpha-emulator
+.PHONY: stage-pinned-emulator refresh-alpha-emulator
 
 # Run python-keepkey consistency tests against the locally-built kkemu binary.
 test-emu-python:
@@ -1241,7 +1244,7 @@ preflight: submodules
 	echo ""; \
 	echo "2. CERTIFIED EMULATOR ARTIFACTS"; \
 	if node scripts/verify-certified-emulator.mjs >/dev/null 2>&1; then echo "   ✅ certified emulator 7.17.0 hashes and ABI"; \
-	else echo "   ❌ certified emulator artifacts missing or invalid — run scripts/stage-certified-emulator.sh <artifact-dir>"; fail=1; fi; \
+	else echo "   ❌ certified emulator artifacts missing or invalid — run make stage-pinned-emulator"; fail=1; fi; \
 	echo ""; \
 	echo "3. CANONICAL BRANCHES"; \
 	for spec in "modules/hdwallet|https://github.com/keepkey/hdwallet|master" "modules/proto-tx-builder|https://github.com/BitHighlander/proto-tx-builder|main" "modules/device-protocol|https://github.com/keepkey/device-protocol|master" "modules/electrobun|https://github.com/keepkey/electrobun|keepkey/2.x"; do \
@@ -1258,14 +1261,17 @@ preflight: submodules
 		repo=$$(echo "$$pair" | cut -d'|' -f2); \
 		fork=$$(echo "$$pair" | cut -d'|' -f3); \
 		sha=$$(cd "$$mod" && git rev-parse HEAD); \
-		query='[.total_count, ([.check_runs[] | select(.status != "completed" or (.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped"))] | length), (.check_runs | length)] | @tsv'; \
-		checks=$$(gh api "repos/$$repo/commits/$$sha/check-runs?per_page=100" --jq "$$query" 2>/dev/null) || checks=""; \
-		if { [ -z "$$checks" ] || [ "$$(echo "$$checks" | cut -f1)" = "0" ]; } && [ "$$repo" != "$$fork" ]; then \
-			checks=$$(gh api "repos/$$fork/commits/$$sha/check-runs?per_page=100" --jq "$$query" 2>/dev/null) || checks=""; \
-		fi; \
+		for candidate in "$$repo" "$$fork"; do \
+			checks=$$(node scripts/preflight-ci.mjs "$$candidate" "$$sha" 2>/dev/null) || checks=""; \
+			if [ -n "$$checks" ]; then \
+				set -- $$checks; total=$$1; unready=$$2; listed=$$3; \
+				if [ "$$4" -gt 0 ]; then echo "   ⚠️  $$candidate: $$5/$$4 Dependabot update jobs failed or incomplete (separate from CI)"; fi; \
+				if [ "$$total" -gt 0 ]; then break; fi; \
+			fi; \
+			if [ "$$repo" = "$$fork" ]; then break; fi; \
+		done; \
 		if [ -z "$$checks" ]; then echo "   ❌ $$mod: CI unavailable"; fail=1; \
 		else \
-			set -- $$checks; total=$$1; unready=$$2; listed=$$3; \
 			if [ "$$total" = "0" ] && echo " $(PREFLIGHT_NO_CI_OK) " | grep -q " $$mod "; then echo "   ⚠️  $$mod: no CI on the pin (accepted, see PREFLIGHT_NO_CI_OK)"; \
 			elif [ "$$total" = "0" ]; then echo "   ❌ $$mod: no CI evidence"; fail=1; \
 			elif [ "$$total" != "$$listed" ]; then echo "   ❌ $$mod: incomplete CI evidence ($$listed/$$total checks)"; fail=1; \
