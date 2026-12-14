@@ -5,7 +5,7 @@ import { Database } from 'bun:sqlite'
 import { CHAINS } from '../src/shared/chains'
 import { utxoAccountScriptPaths, pathToBip32 } from '../src/bun/chain-scan'
 import { migratePublicKeyCache } from '../src/bun/public-key-cache-migration'
-import { confirmedPortfolioNativeMatches, watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, trackedUtxoScriptPaths } from '../src/bun/watch-only-portfolio'
+import { confirmedPortfolioNativeMatches, utxoNetworkFault, watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, trackedUtxoScriptPaths } from '../src/bun/watch-only-portfolio'
 import type { BtcBackend } from '../src/bun/btc-backend/types'
 import type { ChainBalance } from '../src/shared/types'
 const ltc = CHAINS.find(c => c.id === 'litecoin')!
@@ -192,4 +192,23 @@ describe('UTXO account and portfolio reconciliation', () => {
     expect(await scan(zeros)).toMatchObject({ balanceError: false, hasBalance: false, native: '0' })
     expect(aggregate(zeros)?.balance).toBe('0')
   })
+})
+
+test('a reused cached key cannot stand in for another required Litecoin script', () => {
+  const inventory = saved()
+  expect(watchOnlyPortfolioKeys([ltc], [], [...inventory, inventory[0]]).incomplete.size).toBe(0)
+  inventory[3].xpub = inventory[0].xpub
+  const { incomplete, pubkeys } = watchOnlyPortfolioKeys([ltc], [], inventory)
+  expect(incomplete.has(ltc.id)).toBe(true)
+  expect(watchOnlyNativeBalances(pubkeys, pubkeys.map(p => ({ ...p, balance: '1' })), incomplete)).toEqual([])
+})
+
+test('a mixed portfolio chunk preserves verified Litecoin when another network is stale', () => {
+  for (const field of ['failures', 'staleChains']) {
+    const meta = { degraded: true, [field]: [{ caip: eth.caip }] }
+    expect(utxoNetworkFault(ltc.caip, meta)).toBe(false)
+    expect(utxoNetworkFault(ltc.caip, { ...meta, [field]: [{ caip: ltc.networkId }] })).toBe(true)
+  }
+  expect(utxoNetworkFault(ltc.caip, { degraded: true })).toBe(true)
+  expect(utxoNetworkFault(ltc.caip, { failures: [{ caip: '' }] })).toBe(true)
 })

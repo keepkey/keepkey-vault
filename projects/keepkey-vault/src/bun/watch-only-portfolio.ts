@@ -81,11 +81,18 @@ export function watchOnlyPortfolioKeys(chains: ChainDef[], balances: ChainBalanc
       }
     }
   }
-  const seen = new Set<string>()
+  const seen = new Map<string, PortfolioKey>()
   return { incomplete, pubkeys: pubkeys.filter(p => {
     const key = `${p.chainId}:${p.caip.startsWith('eip155:') ? p.pubkey.toLowerCase() : p.pubkey}`
-    if (seen.has(key)) return false
-    seen.add(key); return true
+    const previous = seen.get(key)
+    if (previous) {
+      // A repeated cache row is harmless. Two distinct branches attributed
+      // to one owner cannot verify the required set after deduplication.
+      if (p.sourcePubkey && (previous.path !== p.path || previous.scriptType !== p.scriptType)) incomplete.add(p.chainId)
+      return false
+    }
+    seen.set(key, p)
+    return true
   }) }
 }
 
@@ -127,6 +134,22 @@ function utxoNativeOwner(row: any, key: PortfolioKey) {
   // A receive address is not a second owner. Only fall back when no pubkey was supplied.
   const owner = row.pubkey || row.address
   return !!owner && (owner === key.pubkey || owner === key.sourcePubkey)
+}
+
+/** A shared chunk can contain several networks. Apply a scoped provider
+ * fault to that network only. Unattributed failures affect the whole chunk. */
+export function utxoNetworkFault(caip: string, meta?: {
+  degraded?: boolean
+  failures?: { caip: string }[]
+  staleChains?: { caip: string }[]
+} | null) {
+  const network = caip.split('/')[0].toLowerCase()
+  const faults = [...(meta?.failures || []), ...(meta?.staleChains || [])]
+  if (!faults.length) return !!meta?.degraded
+  return faults.some(fault => {
+    const id = String(fault?.caip || '').split('/')[0].toLowerCase()
+    return !id.includes(':') || id === network
+  })
 }
 
 /** One UTXO network at a time. An omitted, conflicting or untrusted owner

@@ -299,7 +299,7 @@ import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-
 import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage } from "./activity-history"
 import { isHistoryScanChain } from "./history-scan-eligibility"
 import { auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys } from './audit-utxo'
-import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, trackedUtxoScriptPaths } from './watch-only-portfolio'
+import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, utxoNetworkFault, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
 import { createTxWatch, MAX_WATCH_MS, UNSEEN_GIVE_UP_MS } from "./tx-watch"
 import { activityBalanceTarget, createPostTxBalanceRefresh, sameBalanceRefreshScope, type BalanceRefreshScope } from "./post-tx-balance"
@@ -7232,12 +7232,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					for (let i = 0; i < chunkResults.length; i++) {
 						const meta = chunkResults[i].meta
 						if (meta?.degraded || meta?.failures?.length || meta?.staleChains?.length) {
-							for (const p of pubkeyChunks[i].filter(p => utxoChains.some(c => c.id === p.chainId))) failedPubkeySetForDb.add(`${p.caip}:${p.pubkey}`)
-							const bitcoinNetwork = btcChain.caip.split('/')[0].toLowerCase()
-							const bitcoinFault = [...(meta.failures || []), ...(meta.staleChains || [])]
-								.some(fault => String(fault.caip || '').split('/')[0].toLowerCase() === bitcoinNetwork)
-								|| (meta.degraded && !meta.failures?.length && !meta.staleChains?.length)
-							if (bitcoinFault) for (const p of pubkeyChunks[i].filter(p => p.chainId === 'bitcoin')) failedPubkeySetForDb.add(`${p.caip}:${p.pubkey}`)
+							for (const p of pubkeyChunks[i]) {
+								if ((p.chainId === 'bitcoin' || utxoChains.some(c => c.id === p.chainId)) && utxoNetworkFault(p.caip, meta)) {
+									failedPubkeySetForDb.add(`${p.caip}:${p.pubkey}`)
+								}
+							}
 						}
 					}
 					console.log(`[getBalances] effectivePubkeys: ${effectivePubkeys.length}/${pubkeys.length} — chains: ${[...new Set(effectivePubkeys.map(p => p.chainId))].join(', ')}`)
@@ -7363,7 +7362,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const providerDegradedChainIds = new Set<string>()
 					for (let i = 0; i < chunkResults.length; i++) {
 						const meta = chunkResults[i].meta
-						if (meta?.degraded && !meta.failures?.length) {
+						if (meta?.degraded && !meta.failures?.length && !meta.staleChains?.length) {
 							for (const pubkey of pubkeyChunks[i]) providerDegradedChainIds.add(pubkey.chainId)
 						}
 					}
@@ -10821,8 +10820,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const failedChainIds = new Set<string>(incomplete)
 				const errorChainIds = new Set<string>()
 				for (let i = 0; i < chunkResults.length; i++) {
-					if (chunkResults[i].failed || chunkResults[i].meta?.degraded || chunkResults[i].meta?.failures?.length || chunkResults[i].meta?.staleChains?.length) for (const p of pubkeyChunks[i]) failedChainIds.add(p.chainId)
-					if (chunkResults[i].failed || chunkResults[i].meta?.degraded || chunkResults[i].meta?.failures?.length) for (const p of pubkeyChunks[i]) errorChainIds.add(p.chainId)
+					const { failed, meta } = chunkResults[i]
+					for (const p of pubkeyChunks[i]) {
+						if (p.sourcePubkey && !failed && !utxoNetworkFault(p.caip, meta)) continue
+						if (failed || meta?.degraded || meta?.failures?.length || meta?.staleChains?.length) failedChainIds.add(p.chainId)
+						if (failed || meta?.degraded || meta?.failures?.length) errorChainIds.add(p.chainId)
+					}
 				}
 				let nodeFiatState: ChainBalance['fiatValueState']
 				if (nodeBtc.length) {
