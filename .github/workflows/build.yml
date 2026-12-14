@@ -28,8 +28,6 @@ env:
   PACKAGED_BUN_VERSION: '1.4.4'
   NODE_VERSION: '20'
   MACOS_DEPLOYMENT_TARGET: '13.0'
-  EMU_RELEASE_VERSION: '7.17.0'
-  EMU_ARTIFACT_REPOSITORY: 'BitHighlander/keepkey-vault'
   MONERO_NATIVE_RELEASE_TAG: 'monero-native-20261117'
 
 jobs:
@@ -308,10 +306,13 @@ jobs:
           hutch electrobun sync
         shell: bash
 
-      - name: Refresh the default emulator from current fork alpha
+      - name: Test emulator artifact selection
+        run: node --test scripts/stage-pinned-emulator.test.mjs
+
+      - name: Stage the emulator pinned by Vault
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/refresh-alpha-emulator.mjs
+        run: node scripts/stage-pinned-emulator.mjs
         shell: bash
 
       - name: Prepare pinned Monero wallet tools
@@ -1265,10 +1266,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "hutch install failed" }
           "$HOME\.hutch\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
 
-      - name: Refresh the default emulator from current fork alpha
+      - name: Stage the emulator pinned by Vault
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/refresh-alpha-emulator.mjs
+        run: node scripts/stage-pinned-emulator.mjs
         shell: pwsh
 
       - name: Download device-protocol lib/
