@@ -2,6 +2,7 @@ import type { ChainDef } from '../shared/chains'
 import type { ChainBalance } from '../shared/types'
 import { utxoDiscoveryKey } from './btc-backend/types'
 import { pathToBip32, utxoAccountScriptPaths } from './chain-scan'
+import { baseUnitsToDecimalString } from '../shared/max-send'
 import { isAccountIndex } from '../shared/bip32-account'
 import type { BtcBackend } from './btc-backend/types'
 
@@ -58,7 +59,7 @@ export function watchOnlyPortfolioKeys(chains: ChainDef[], balances: ChainBalanc
     const rows = saved.filter(p => p.chainId === chain.id)
     if (chain.chainFamily === 'utxo') {
       for (const b of balance?.breakdown || []) {
-        if (b.xpub) rows.push({ ...b, chainId: chain.id, address: '' })
+        if (b.xpub && !rows.some(p => p.xpub && p.path === b.path && p.scriptType === b.scriptType)) rows.push({ ...b, chainId: chain.id, address: '' })
       }
       // Legacy installs only saved extra accounts. Do not overwrite the old
       // aggregate until reconnect has filled every account-0 script/path.
@@ -80,11 +81,18 @@ export function watchOnlyPortfolioKeys(chains: ChainDef[], balances: ChainBalanc
       }
     }
   }
-  const seen = new Set<string>()
+  const seen = new Map<string, PortfolioKey>()
   return { incomplete, pubkeys: pubkeys.filter(p => {
     const key = `${p.chainId}:${p.caip.startsWith('eip155:') ? p.pubkey.toLowerCase() : p.pubkey}`
-    if (seen.has(key)) return false
-    seen.add(key); return true
+    const previous = seen.get(key)
+    if (previous) {
+      // A repeated cache row is harmless. Two distinct branches attributed
+      // to one owner cannot verify the required set after deduplication.
+      if (p.sourcePubkey && (previous.path !== p.path || previous.scriptType !== p.scriptType)) incomplete.add(p.chainId)
+      return false
+    }
+    seen.set(key, p)
+    return true
   }) }
 }
 
@@ -99,28 +107,93 @@ export function portfolioNativeMatch(entries: any[], key: PortfolioKey) {
   })
 }
 
-/** A successful HTTP response is not evidence for an omitted account. Match
- * every requested owner/network, including script-qualified BTC query keys,
- * before allowing an aggregate to replace its last confirmed value. */
+/** Pioneer sometimes serializes one satoshi as 1e-8. Shift the decimal point
+ * exactly, rejecting sub-unit precision rather than rounding or truncating. */
+function utxoUnits(value: unknown): bigint | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const text = String(value).trim()
+  if (text.length > 80) return null
+  const parts = /^(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text)
+  if (!parts || (!parts[1] && !parts[2])) return null
+  const fraction = parts[2] || ''
+  const shift = 8 + Number(parts[3] || 0) - fraction.length
+  if (Math.abs(shift) > 80) return null
+  const digits = BigInt(parts[1] + fraction)
+  const factor = 10n ** BigInt(Math.abs(shift))
+  if (shift >= 0) return digits * factor
+  return digits % factor === 0n ? digits / factor : null
+}
+
+function utxoNativeOwner(row: any, key: PortfolioKey) {
+  if (!row) return false
+  const [network, asset, extra] = String(row?.caip || row?.networkId || '').toLowerCase().split('/')
+  if (network !== key.caip.split('/')[0].toLowerCase() || extra !== undefined
+    || (row.networkId && String(row.networkId).toLowerCase() !== network)
+    || row.type === 'token' || row.isNative === false || row.contract
+    || (asset && asset !== key.caip.split('/')[1]?.toLowerCase() && !asset.startsWith('native:'))) return false
+  // A receive address is not a second owner. Only fall back when no pubkey was supplied.
+  const owner = row.pubkey || row.address
+  return !!owner && (owner === key.pubkey || owner === key.sourcePubkey)
+}
+
+/** A shared chunk can contain several networks. Apply a scoped provider
+ * fault to that network only. Unattributed failures affect the whole chunk. */
+export function utxoNetworkFault(caip: string, meta?: {
+  degraded?: boolean
+  failures?: { caip: string }[]
+  staleChains?: { caip: string }[]
+} | null) {
+  const network = caip.split('/')[0].toLowerCase()
+  const faults = [...(meta?.failures || []), ...(meta?.staleChains || [])]
+  if (!faults.length) return !!meta?.degraded
+  return faults.some(fault => {
+    const id = String(fault?.caip || '').split('/')[0].toLowerCase()
+    return !id.includes(':') || id === network
+  })
+}
+
+/** One UTXO network at a time. An omitted, conflicting or untrusted owner
+ * invalidates the entire account/chain, including otherwise positive totals. */
 export function confirmedPortfolioNativeMatches(pubkeys: PortfolioKey[], entries: any[], failed: ReadonlySet<string>) {
   const matches = new Map<string, any>()
+  const usedRows = new Set<unknown>()
+  const breakdown: NonNullable<ChainBalance['breakdown']> = []
+  let total = 0n, usd = 0, address = ''
   for (const key of pubkeys) {
-    if (failed.has(`${key.caip}:${key.pubkey}`)) continue
-    const match = portfolioNativeMatch(entries, key)
-    const text = match?.balance == null ? '' : String(match.balance).trim()
-    const amount = Number(text), usd = Number(match?.valueUsd ?? 0)
-    if (!match || !/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)
-      || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(usd) || usd < 0
-      || match.degraded === true || match.verified === false || match.isStale === true
-      || match.syncState === 'degraded' || match.syncState === 'stale') continue
-    matches.set(key.pubkey, match)
+    if (!key.pubkey || failed.has(`${key.caip}:${key.pubkey}`)) continue
+    const rows = entries.filter(row => utxoNativeOwner(row, key))
+    const units = utxoUnits(rows[0]?.balance)
+    const valueUsd = Number(rows[0]?.valueUsd ?? 0)
+    if (units === null || !Number.isFinite(valueUsd) || valueUsd < 0
+      || rows.some(row => usedRows.has(row) || utxoUnits(row.balance) !== units || Number(row.valueUsd ?? 0) !== valueUsd
+        || row.degraded === true || row.verified === false || row.isStale === true
+        || row.syncState === 'degraded' || row.syncState === 'stale')) continue
+    for (const row of rows) usedRows.add(row)
+    const balance = baseUnitsToDecimalString(units, 8)
+    matches.set(key.pubkey, { ...rows[0], balance })
+    breakdown.push({ xpub: key.sourcePubkey || key.pubkey, path: key.path, scriptType: key.scriptType, balance, balanceUsd: valueUsd })
+    total += units
+    usd += valueUsd
+    address ||= rows[0].address || ''
   }
-  return { matches, confirmed: pubkeys.length > 0 && pubkeys.every(key => matches.has(key.pubkey)) }
+  const confirmed = pubkeys.length > 0 && matches.size === pubkeys.length && Number.isFinite(usd)
+  const aggregate = confirmed ? { balance: baseUnitsToDecimalString(total, 8), usd, address, breakdown } : null
+  return { matches, confirmed, aggregate }
 }
 
 export function watchOnlyNativeBalances(pubkeys: PortfolioKey[], entries: any[], failed: Set<string>) {
   const totals = new Map<string, ChainBalance>()
+  const utxoChains = new Set(pubkeys.filter(p => p.sourcePubkey).map(p => p.chainId))
+  for (const chainId of utxoChains) {
+    const keys = pubkeys.filter(p => p.chainId === chainId)
+    const { aggregate } = confirmedPortfolioNativeMatches(keys, entries, new Set())
+    if (!aggregate || failed.has(chainId)) { failed.add(chainId); continue }
+    totals.set(chainId, { chainId, symbol: keys[0].symbol, balance: aggregate.balance,
+      balanceUsd: aggregate.usd, nativeBalanceUsd: aggregate.usd, address: aggregate.address || keys[0].pubkey,
+      breakdown: aggregate.breakdown })
+  }
   for (const p of pubkeys) {
+    if (utxoChains.has(p.chainId)) continue
     const match = portfolioNativeMatch(entries, p)
     const amount = Number(match?.balance), usd = Number(match?.valueUsd ?? 0)
     if (!match || match.balance == null || String(match.balance).trim() === '' || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(usd)) { failed.add(p.chainId); continue }
@@ -128,7 +201,6 @@ export function watchOnlyNativeBalances(pubkeys: PortfolioKey[], entries: any[],
     row.balance = String(Number(row.balance) + amount)
     row.balanceUsd += usd
     row.nativeBalanceUsd = row.balanceUsd
-    if (p.sourcePubkey) (row.breakdown ||= []).push({ xpub: p.sourcePubkey, path: p.path, scriptType: p.scriptType, balance: String(match.balance), balanceUsd: usd })
     totals.set(p.chainId, row)
   }
   return [...totals.values()]

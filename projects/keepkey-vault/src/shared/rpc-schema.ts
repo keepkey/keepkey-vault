@@ -227,7 +227,10 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       // Persist a discovered account's xpubs to the device-scoped pubkey cache
       // so funds beyond account 0 show + spend across reconnect. Non-BTC only
       // (Bitcoin uses the in-memory BtcAccountManager).
-      addUtxoAccount: { params: { chainId: string; level: number }; response: { saved: number; account: number } }
+      addUtxoAccount: {
+        params: { chainId: string; level: number; auditId?: string }
+        response: { saved: number; account: number; refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null }
+      }
       // Tracked account indices for a non-BTC UTXO chain: 0 plus anything
       // persisted via addUtxoAccount (asset-page "+" or audit "track").
       getUtxoAccounts: { params: { chainId: string }; response: { accounts: number[] } }

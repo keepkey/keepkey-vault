@@ -1,10 +1,10 @@
 /**
  * chain-scan pure-helper tests — the family-aware derivation + parsing the
- * per-chain Audit walkthrough relies on. Imports ONLY src/bun/chain-scan
- * (pure; reads ../shared/chains) — no db/device, safe under bun test.
+ * per-chain Audit walkthrough relies on. Uses synthetic owner rows without a database or device.
  *
  * Run: bun test __tests__/chain-scan.test.ts
  */
+import { auditUtxoAccount, trackUtxoKeys } from '../src/bun/audit-utxo'
 import { describe, test, expect } from 'bun:test'
 import {
   chainLevelPath, deriveAddressParams, extractAddress, parseNativeScanResult, parseEvmScanResult, utxoAccountScriptPaths,
@@ -290,5 +290,47 @@ describe('utxoAccountScriptPaths — per-account xpub paths for UTXO altcoins', 
     const enabled = utxoAccountScriptPaths(BTC, 2, true)
     expect(enabled.map(x => x.scriptType)).toEqual(['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr'])
     expect(enabled[3].path).toEqual([0x80000056, 0x80000000, 0x80000002])
+  })
+})
+
+describe('UTXO Audit verification', () => {
+  const paths = utxoAccountScriptPaths(BTC, 0, true)
+  const keys = paths.map((_, i) => ({ xpub: `owner-${i}` }))
+  test('hidden, switched and partially derived accounts cannot write any keys', async () => {
+    const ltc = { ...BTC, id: 'litecoin', defaultPath: [0x80000054, 0x80000002, 0x80000000, 0, 0] }
+    const scripts = utxoAccountScriptPaths(ltc, 0)
+    const writes: string[] = []
+    let current = false
+    const deps = { isCurrentStandardWallet: () => current, save: (key: { path: string }) => writes.push(key.path) }
+    await expect(trackUtxoKeys(ltc, scripts, { ...deps, derive: async () => keys })).rejects.toThrow()
+    current = true
+    await expect(trackUtxoKeys(ltc, scripts, { ...deps, derive: async () => keys.slice(1) })).rejects.toThrow()
+    await expect(trackUtxoKeys(ltc, scripts, { ...deps, derive: async () => { current = false; return keys } })).rejects.toThrow()
+    expect(writes).toEqual([])
+    current = true
+    await trackUtxoKeys(ltc, scripts, { ...deps, derive: async () => keys })
+    expect(writes).toEqual(scripts.map(script => pathToBip32(script.path)))
+  })
+
+  test('derivation failures remain visible without sending a partial owner set', async () => {
+    let calls = 0
+    for (const derive of [async () => keys.slice(1), async () => [null, ...keys.slice(1)],
+      async () => [keys[1], ...keys.slice(1)], async () => { throw new Error('device disconnected') }]) {
+      const result = await auditUtxoAccount(BTC, 0, paths, derive, async () => { calls++; return { entries: [] } })
+      expect(result).toMatchObject({ level: 0, balanceError: true, native: '', hasBalance: false })
+    }
+    expect(calls).toBe(0)
+  })
+  test('rejects stale and degraded positive batches, accepts a raw Taproot response for its qualified query', async () => {
+    const chain = { ...BTC, caip: 'bip122:x/slip44:0' }
+    const entries = keys.map(k => ({ caip: chain.caip, pubkey: k.xpub, balance: '1e-8' }))
+    for (const meta of [{ degraded: true }, { failures: [{}] }, { staleChains: [{}] }, null]) {
+      const result = await auditUtxoAccount(chain, 0, paths, async () => keys, async owners => {
+        expect(owners[3].pubkey).toBe('tr(owner-3)')
+        return { entries, meta }
+      })
+      expect(result.balanceError).toBe(!!meta)
+      expect(result.native).toBe(meta ? '' : '0.00000004')
+    }
   })
 })
