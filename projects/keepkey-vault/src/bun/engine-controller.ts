@@ -1265,6 +1265,12 @@ export class EngineController extends EventEmitter {
 
   /** Force a fresh pairing attempt — clears stale state and resets retry counter. */
   async retryConnect() {
+    // syncState publishes the wallet before Initialize receives Features.
+    // Closing it mid-read can leave a pending WebUSB transfer until replug.
+    if (this.syncing) {
+      console.log('[Engine] Retry skipped — device sync already in progress')
+      return
+    }
     console.log('[Engine] Manual retry requested — clearing state and reconnecting')
     this.clearRetry()
     this.retryCount = 0

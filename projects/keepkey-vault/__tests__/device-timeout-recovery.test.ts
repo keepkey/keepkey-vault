@@ -154,6 +154,31 @@ async function readyEngine(device: ScriptedKeepKey) {
   return { engine, wallet: wallet as any, transport: transport as any }
 }
 
+test('Retry during Initialize keeps the pairing handle open until Features arrives', async () => {
+  const device = new ScriptedKeepKey()
+  plugged.device = device
+  const engine: any = new EngineController()
+  engines.push(engine)
+  // The adapter initializes once, then the engine requests Features again.
+  const handle = device.handle.bind(device)
+  let initializes = 0
+  device.handle = (type, body) => {
+    if (type === T.MESSAGETYPE_INITIALIZE && ++initializes === 2) return
+    handle(type, body)
+  }
+  const pairing = engine.syncState()
+  await until(() => initializes === 2, 'engine Initialize')
+  const wallet = engine.wallet
+  const retry = engine.retryConnect()
+  const retained = engine.wallet === wallet
+  device.out.push(features())
+  await Promise.all([pairing, retry])
+  expect(retained).toBe(true)
+  expect(engine.wallet).toBe(wallet)
+  expect(engine.getDeviceState().state).toBe('ready')
+  expect(initializes).toBe(2)
+})
+
 describe('a KeepKey request that times out', () => {
   test('retires the dead connection at once: no longer ready, so background readers stop asking it', async () => {
     const device = new ScriptedKeepKey()
