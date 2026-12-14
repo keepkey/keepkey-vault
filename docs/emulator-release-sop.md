@@ -1,10 +1,9 @@
 # Bundled Emulator Release SOP
 
-Owner policy, 2026-11-18: **the default bundled emulator always comes from the
-latest `alpha` of `BitHighlander/keepkey-firmware`.** Resolve that branch once,
-qualify its exact commit, and record the immutable artifact and library hashes.
-An older certified emulator is not a fallback when the current alpha artifact
-is missing or failed. This policy supersedes the previous fixed-source bundle.
+Vault selects the bundled emulator through its reviewed
+`projects/keepkey-vault/emulator-bundle/manifest.json`. Vault builds use the
+pinned archive and verify the packaged libraries locally. A firmware branch
+change or firmware CI failure does not change a Vault build.
 
 The Vault release carries a certified KeepKey emulator library. Users must not
 need to install `libkkemu` separately. Emulator artifact provenance and package
@@ -48,10 +47,11 @@ The emulator version comes from the frozen fork-alpha source (currently
 - CI handoff: `certified-emulator-alpha-<full firmware SHA>`, containing both
   libraries and `source-receipt.json` from one successful certification run.
 
-The source must equal the live fork-alpha head at certification and intake.
-Its firmware CI must have passed on that exact head. If alpha advances during
-either operation, repeat for its new head. The firmware submodule version is
-not a source of truth for this decision.
+Only the separate emulator certification and explicit pin update resolve
+the source branch and check firmware CI. To update the pin, run **Build
+Certified Emulator Artifact** in the artifact repository and then
+`make refresh-alpha-emulator`. Review and commit the manifest change separately.
+The hardware firmware submodule is outside this process.
 
 The controlling machine-readable record is
 `projects/keepkey-vault/emulator-bundle/manifest.json`. It pins the certified
@@ -81,15 +81,11 @@ uploading the source receipt and both libraries together.
 
 Before packaging:
 
-1. Run `make refresh-alpha-emulator`. It resolves the current fork-alpha head,
-   requires green exact-head firmware CI, finds a successful certification run
-   for that source, verifies the artifact ZIP digest and both receipt-bound
-   library hashes, then updates the bundle manifest. Missing certification
-   stops the build; run the certification workflow for current alpha first.
-   Identify the successful certified emulator-artifact CI run and record its
-   run ID, commit SHA, artifact ID, and artifact digest in the manifest. The
-   Vault release commit may be later; the staged bytes must match the immutable
-   certified artifact recorded in the release branch.
+1. Run `make stage-pinned-emulator`. It fetches the archive by artifact ID
+   from the repository named in the manifest, checks the ZIP digest and
+   compares both library hashes against the receipt and the manifest.
+   For an expired artifact, use a retained verified copy or prepare a new
+   reviewed pin. Never select a different build automatically.
 2. Obtain both platform libraries from that same artifact. Do not
    mix artifacts from different commits or runs.
 3. Record SHA-256 for the original artifacts and the staged copies. They must
@@ -104,15 +100,12 @@ Before packaging:
    `kkemu_lock`, `kkemu_unlock`, and `kkemu_trylock`.
 7. Verify the Windows DLL imports only Windows system/UCRT DLLs and needs no
    MinGW runtime sidecars.
-8. Require CI's ClearSign-root/configuration audit to be green for that exact
-   artifact run.
+8. Confirm the bundled libraries match the production ClearSign receipt.
 
-Normal local and hosted packaging uses `scripts/refresh-alpha-emulator.mjs`.
-Library files are replaced by rename, preserving any already-loaded inode.
-`make preflight` reruns `scripts/verify-certified-emulator.mjs`, including the
-latest-alpha identity check; it never reads the firmware gitlink.
-The common `buildElectrobun` wrapper also requires this check on dev, canary
-and stable builds, so local packaging cannot silently keep an older default.
+Normal hosted packaging uses `scripts/stage-pinned-emulator.mjs`.
+`make preflight` and the Electrobun wrapper verify staged libraries offline
+with `scripts/verify-certified-emulator.mjs`. Only local development builds can
+opt out of staging with `KEEPKEY_DEV_SKIP_EMULATOR_GATE=1`.
 
 Any failure is a hard stop for the Vault release.
 

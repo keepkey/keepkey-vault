@@ -815,10 +815,13 @@ build-emulator-macos-release:
 build-emulator-release:
 	bash scripts/build-alpha-emulator.sh
 
+stage-pinned-emulator:
+	node scripts/stage-pinned-emulator.mjs
+
 refresh-alpha-emulator:
 	node scripts/refresh-alpha-emulator.mjs
 
-.PHONY: refresh-alpha-emulator
+.PHONY: stage-pinned-emulator refresh-alpha-emulator
 
 # Run python-keepkey consistency tests against the locally-built kkemu binary.
 test-emu-python:
@@ -1241,7 +1244,7 @@ preflight: submodules
 	echo ""; \
 	echo "2. CERTIFIED EMULATOR ARTIFACTS"; \
 	if node scripts/verify-certified-emulator.mjs >/dev/null 2>&1; then echo "   ✅ certified emulator 7.17.0 hashes and ABI"; \
-	else echo "   ❌ certified emulator artifacts missing or invalid — run scripts/stage-certified-emulator.sh <artifact-dir>"; fail=1; fi; \
+	else echo "   ❌ certified emulator artifacts missing or invalid — run make stage-pinned-emulator"; fail=1; fi; \
 	echo ""; \
 	echo "3. CANONICAL BRANCHES"; \
 	for spec in "modules/hdwallet|https://github.com/keepkey/hdwallet|master" "modules/proto-tx-builder|https://github.com/BitHighlander/proto-tx-builder|main" "modules/device-protocol|https://github.com/keepkey/device-protocol|master" "modules/electrobun|https://github.com/keepkey/electrobun|keepkey/2.x"; do \
