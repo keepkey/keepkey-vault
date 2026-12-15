@@ -476,6 +476,7 @@ test-solana:
 test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/solana-signing.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/monero-stream-signer.test.ts __tests__/monero-core-verifier-artifact.test.ts __tests__/platform-policy.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/log-path.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-zcash-admission.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-hive-sign-operations.test.ts
 	# own process: mocks the pioneer and db modules

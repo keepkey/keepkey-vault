@@ -4,6 +4,7 @@ import type { SyncProgress } from '../shared/sync-progress'
 import { confirmsUnverifiedTx, markUnverifiedTx } from '../shared/unverified-tx'
 import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
 import { probeNetworkReachability } from './network-probe'
+import { prepareLogFile } from './log-path'
 import { createSyncProgressTracker } from './sync-progress'
 import {readEvmConfirmationRows} from './evm-confirmation-watch'
 import { createWalletHistoryRefreshPolicy, paidProviderRefreshOptions, type ProviderRefreshReason } from '../shared/provider-refresh'
@@ -182,9 +183,8 @@ async function settleAuthenticatorTransport(wallet: any): Promise<void> {
 	}
 }
 
-const LOG_DIR = (process.platform === 'win32' ? process.env.LOCALAPPDATA : (process.env.HOME + "/Library/Application Support")) + "/com.keepkey.vault"
-const LOG_FILE = LOG_DIR + "/vault-backend.log"
-try { fs.mkdirSync(LOG_DIR, { recursive: true }) } catch {}
+const _logSetup = prepareLogFile(process.platform, process.env, process.env.HOME || os.homedir())
+const LOG_FILE = _logSetup.file
 
 // Synchronous append-per-call. appendFileSync opens, writes, and closes the
 // file on every call — slower than a held fd, but immune to fd-state weirdness
@@ -212,6 +212,7 @@ console.warn = (...args: any[]) => { _writeLogSync(`[${_ts()}] WARN: ${_fmt(...a
 console.error = (...args: any[]) => { _writeLogSync(`[${_ts()}] ERR: ${_fmt(...args)}\n`); _origError(...args) }
 _writeLogSync(`\n=== New session: ${_ts()} ===\n`)
 console.log(`[Boot] Log file: ${LOG_FILE}`)
+for (const warning of _logSetup.warnings) console.warn(`[Boot] Log setup: ${warning}`)
 
 // ── Boot environment dump ────────────────────────────────────────────────
 // Capture the launch context so post-mortem analysis can distinguish between
