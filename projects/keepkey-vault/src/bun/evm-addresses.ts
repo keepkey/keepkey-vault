@@ -186,6 +186,12 @@ export class EvmAddressManager extends EventEmitter {
   }
 
   /** Store the selected chain's balance for a specific EVM address. */
+  /** The owner's current row for one chain (in memory), if any. */
+  getAddressChainBalance(address: string, chainId: string): EvmAddressChainBalance | undefined {
+    const lower = address.toLowerCase()
+    return this.addresses.find(a => a.address.toLowerCase() === lower)?.chainBalances?.[chainId]
+  }
+
   setAddressChainBalance(address: string, chainId: string, balance: EvmAddressChainBalance): void {
     const lower = address.toLowerCase()
     for (const a of this.addresses) {
@@ -202,7 +208,9 @@ export class EvmAddressManager extends EventEmitter {
           [chainId]: balance,
         }
         this.recalculateBalanceUsd(a)
-        if (balance.syncState !== 'degraded' && balance.updatedAt && (!this.canPersist || this.canPersist())) saveEvmOwnerBalance(address, chainId, balance, balance.updatedAt)
+        // Only a confirmed read becomes the stored figure: a stale one may carry
+        // a provider's expired snapshot (KEEPKEY-278), and it is shown, not kept.
+        if (balance.syncState === 'confirmed' && balance.updatedAt && (!this.canPersist || this.canPersist())) saveEvmOwnerBalance(address, chainId, balance, balance.updatedAt)
         break
       }
     }
