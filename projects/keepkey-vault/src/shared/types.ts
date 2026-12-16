@@ -763,6 +763,8 @@ export interface TokenBalance {
   illiquid?: boolean
   indicativePriceUsd?: number
   indicativeValueUsd?: number
+  /** The symbol is the user's own name for this token (setTokenName), not the provider's. */
+  customName?: boolean
   /** A custom token the user added: its balance is kept locally and survives the gateway omitting it. */
   local?: boolean
   /** When the gateway last confirmed this local balance (unix ms). */

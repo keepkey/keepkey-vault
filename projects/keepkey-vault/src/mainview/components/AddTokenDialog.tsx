@@ -1,10 +1,10 @@
 import { useState, useCallback } from "react"
-import { Box, Flex, Text, Button, Input } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { useUiTranslation } from "../i18n/ui"
 import { CHAINS } from "../../shared/chains"
 import { rpcRequest } from "../lib/rpc"
 import { Z } from "../lib/z-index"
+import { PreflightActions, PreflightStyles } from "./preflight/PreflightConsole"
 import type { CustomToken } from "../../shared/types"
 
 interface AddTokenDialogProps {
@@ -49,128 +49,62 @@ export function AddTokenDialog({ defaultChainId, onClose, onAdded }: AddTokenDia
 		if (e.key === 'Escape') onClose()
 	}, [handleLookup, onClose, isValidAddress, loading])
 
+	// The console's small dialog (as the swap's route details): kicker and title,
+	// fields on hairlines, the found token as facts, actions in the foot.
+	const chain = evmChains.find(c => c.id === chainId)
 	return (
-		<Box
-			position="fixed"
-			inset="0"
-			zIndex={Z.dialog}
-			display="flex"
-			alignItems="center"
-			justifyContent="center"
-			onClick={onClose}
-			role="dialog"
-			aria-modal="true"
-		>
-			<Box position="absolute" inset="0" bg="blackAlpha.700" />
-			<Box
-				position="relative"
-				bg="kk.cardBg"
-				border="1px solid"
-				borderColor="kk.border"
-				borderRadius="xl"
-				p="5"
-				w="420px"
-				maxW="90vw"
-				maxH="calc(100vh - 32px)"
-				overflowY="auto"
-				onClick={(e) => e.stopPropagation()}
-			>
-				<Text fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="3">
-					{t('addToken.title')}
-				</Text>
+		<div className="kk-sd-overlay" style={{ zIndex: Z.dialog }} onClick={onClose} data-add-token>
+			<PreflightStyles />
+			<div className="kk-sd-panel kk-sd-narrow" role="dialog" aria-modal="true" aria-label={t('addToken.title')} onClick={(e) => e.stopPropagation()}>
+				<div className="kk-sd-head">
+					<div>
+						{chain && <div className="kk-pf-kicker">{chain.coin}</div>}
+						<h2>{t('addToken.title')}</h2>
+					</div>
+					<button type="button" className="kk-sd-x" aria-label={uiText("Close")} onClick={onClose}>×</button>
+				</div>
+				<div className="kk-sd-body" style={{ display: 'grid', gap: 16 }}>
+					<label style={{ display: 'grid', gap: 4 }}>
+						<span className="kk-pf-dim" style={{ fontSize: 12 }}>{t('addToken.chain')}</span>
+						<select className="kk-pf-field kk-pf-sm" value={chainId} style={{ fontFamily: 'var(--font-ui-sans)', background: 'var(--ink-0)' }}
+							onChange={(e) => { setChainId(e.target.value); setResult(null); setError(null) }}>
+							{evmChains.map(c => <option key={c.id} value={c.id}>{c.coin} ({c.symbol})</option>)}
+						</select>
+					</label>
+					<label style={{ display: 'grid', gap: 4 }}>
+						<span className="kk-pf-dim" style={{ fontSize: 12 }}>{t('addToken.contractAddress')}</span>
+						<input className="kk-pf-field kk-pf-sm" placeholder={t('addToken.contractPlaceholder')} value={contractAddress} autoFocus spellCheck={false}
+							aria-invalid={(contractAddress.trim() !== '' && !isValidAddress) || undefined}
+							onChange={(e) => { setContractAddress(e.target.value); setResult(null); setError(null) }}
+							onKeyDown={handleKeyDown} />
+					</label>
 
-				{/* Chain selector */}
-				<Text fontSize="xs" color="kk.textMuted" mb="1">{t('addToken.chain')}</Text>
-				<Box
-					as="select"
-					w="100%"
-					p="2"
-					mb="3"
-					bg="rgba(255,255,255,0.06)"
-					border="1px solid"
-					borderColor="kk.border"
-					borderRadius="md"
-					color="white"
-					fontSize="sm"
-					value={chainId}
-					onChange={(e: any) => { setChainId(e.target.value); setResult(null); setError(null) }}
-				>
-					{evmChains.map(c => (
-						<option key={c.id} value={c.id} style={{ background: '#1a1a2e' }}>
-							{c.coin} ({c.symbol})
-						</option>
-					))}
-				</Box>
-
-				{/* Contract address */}
-				<Text fontSize="xs" color="kk.textMuted" mb="1">{t('addToken.contractAddress')}</Text>
-				<Input
-					placeholder="0x..."
-					value={contractAddress}
-					onChange={(e) => { setContractAddress(e.target.value); setResult(null); setError(null) }}
-					onKeyDown={handleKeyDown}
-					size="sm"
-					bg="rgba(255,255,255,0.06)"
-					border="1px solid"
-					borderColor="kk.border"
-					color="white"
-					fontFamily="mono"
-					fontSize="xs"
-					mb="3"
-					autoFocus
-				/>
-
-				{/* Result */}
-				{result && (
-					<Box p="3" bg="rgba(233,196,106,0.08)" borderRadius="md" mb="3">
-						<Text fontSize="sm" fontWeight="600" color="kk.gold">{result.symbol}</Text>
-						<Text fontSize="xs" color="kk.textMuted">{result.name}</Text>
-						<Text fontSize="xs" color="kk.textMuted">{result.decimals} {t('addToken.decimals')}</Text>
-						{result.holdings && (
-							<Box mt="2" pt="2" borderTopWidth="1px" borderColor="kk.border">
-								{result.holdings.length === 0
-									? <Text fontSize="xs" color="kk.textMuted">{uiText("None of your tracked addresses hold this token.")}</Text>
-									: result.holdings.map(h => (
-										<Text key={h.address} fontSize="xs" fontFamily="mono" color="kk.textPrimary" wordBreak="break-all">
-											{h.balance} {result.symbol} {uiText("at")} {h.address}
-										</Text>))}
-							</Box>
-						)}
-					</Box>
-				)}
-
-				{error && (
-					<Text fontSize="xs" color="red.400" mb="3">{error}</Text>
-				)}
-
-				{/* Actions */}
-				<Flex justify="flex-end" gap="2">
-					<Button
-						size="sm"
-						px="4"
-						py="2"
-						variant="ghost"
-						color="kk.textSecondary"
-						onClick={onClose}
-					>
-						{result ? t('done', { ns: 'common' }) : t('cancel', { ns: 'common' })}
-					</Button>
-					{!result && (
-						<Button
-							size="sm"
-							px="4"
-							py="2"
-							bg="kk.gold"
-							color="black"
-							_hover={{ bg: "kk.goldHover" }}
-							onClick={handleLookup}
-							disabled={!isValidAddress || loading}
-						>
-							{loading ? t('addToken.lookingUp') : t('addToken.addToken')}
-						</Button>
+					{result && (
+						<div data-add-token-result>
+							<dl className="kk-pf-facts">
+								<div><dt>{uiText("Symbol")}</dt><dd style={{ color: 'var(--gold)' }}>{result.symbol}</dd></div>
+								<div><dt>{uiText("Name")}</dt><dd>{result.name}</dd></div>
+								<div><dt>{t('addToken.decimals')}</dt><dd>{result.decimals}</dd></div>
+							</dl>
+							{result.holdings && (result.holdings.length === 0
+								? <p className="kk-pf-detail" style={{ margin: '8px 0 0' }}>{uiText("None of your tracked addresses hold this token.")}</p>
+								: result.holdings.map(h => (
+									<p key={h.address} className="kk-pf-detail" style={{ margin: '8px 0 0', fontFamily: 'var(--font-mono)', overflowWrap: 'anywhere' }}>
+										{h.balance} {result.symbol} {uiText("at")} {h.address}
+									</p>)))}
+						</div>
 					)}
-				</Flex>
-			</Box>
-		</Box>
+
+					{error && <p className="kk-pf-detail" role="alert" style={{ margin: 0, color: 'var(--rose)' }}>{error}</p>}
+				</div>
+				<div className="kk-sd-foot">
+					{result
+						? <div className="kk-pf-actions" style={{ gridTemplateColumns: 'minmax(0, 1fr)' }}><button type="button" className="kk-pf-go" onClick={onClose}>{t('done', { ns: 'common' })}</button></div>
+						: <PreflightActions cancelLabel={t('cancel', { ns: 'common' })} onCancel={onClose}
+							goLabel={<>{loading && <span className="kk-pf-spin" aria-hidden="true" />}{loading ? t('addToken.lookingUp') : t('addToken.addToken')}</>}
+							onGo={handleLookup} goDisabled={!isValidAddress || loading} />}
+				</div>
+			</div>
+		</div>
 	)
 }

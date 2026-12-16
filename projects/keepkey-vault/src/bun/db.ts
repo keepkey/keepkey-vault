@@ -9,6 +9,7 @@ import { Database } from 'bun:sqlite'
 import { migratePublicKeyCache } from './public-key-cache-migration'
 import { DEFAULT_PIONEER_API_BASE, resolvePioneerApiBase } from '../shared/pioneer-server'
 import { CHAINS } from '../shared/chains'
+import { genericTokenInfo } from '../shared/token-identity'
 import { withNativeTxFee, withNativeTxFeeDisplay } from './txbuilder/cosmos'
 // The utils entry, not the package index: the index creates native windows on import,
 // which throws anywhere outside a running app (unit tests import this module).
@@ -1397,12 +1398,6 @@ function tokenInfo() {
   } catch (e: any) { console.warn('[db] token info load failed:', e.message); return cache }
   return tokenInfoCache = cache
 }
-/** True when the gateway gave no real identity: no symbol, or a placeholder, or just the start of the contract/mint. */
-function genericTokenInfo(token: { caip?: string; symbol: string; name: string }): boolean {
-  const id = (token.caip || '').split(':').pop() || ''
-  return !token.symbol || token.symbol === '???' || !token.name || token.name === 'Unknown Token' || token.name === 'Solana token'
-    || (id.length > 6 && token.symbol === id.slice(0, 6))
-}
 function applySavedTokenInfo<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, userNamed: boolean): T {
   const key = token.caip?.toLowerCase()
   if (!key) return token
@@ -1428,7 +1423,7 @@ function applySavedTokenInfo<T extends { caip?: string; symbol: string; name: st
 /** The user's name for a token replaces the provider's symbol; a token the user marked safe keeps its real name and icon. */
 export function withTokenName<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
   const symbol = token.caip ? names.get(token.caip.toLowerCase()) : undefined
-  return applySavedTokenInfo(symbol ? { ...token, symbol } : token, !!symbol)
+  return applySavedTokenInfo(symbol ? { ...token, symbol, customName: true } : token, !!symbol)
 }
 
 /** Get all tokens with a given status */
