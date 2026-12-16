@@ -2615,6 +2615,10 @@ export function getRecentActivityFromLog(limit?: number, chainFilter?: string, d
         to: meta?.to ?? undefined,
         from: meta?.from ?? undefined,
         asset: meta?.asset ?? undefined,
+        // KEEPKEY-305: a token row's amount is in the token's decimals, never the chain's.
+        assetCaip: typeof meta?.assetCaip === 'string' ? meta.assetCaip : undefined,
+        assetDecimals: Number.isInteger(meta?.assetDecimals) ? meta.assetDecimals : undefined,
+        txKind: typeof meta?.txKind === 'string' ? meta.txKind : undefined,
       }
     })
 

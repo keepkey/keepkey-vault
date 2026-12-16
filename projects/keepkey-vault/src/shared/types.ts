@@ -2826,6 +2826,11 @@ export interface RecentActivity {
   from?: string             // counterparty/sender (from Pioneer history; esp. for received txs)
   amount?: string
   asset?: string             // token symbol if different from chain native
+  /** KEEPKEY-305: the asset a scanned row moved, when it is a token (CAIP-19); `amount` is then in `assetDecimals`. */
+  assetCaip?: string
+  assetDecimals?: number
+  /** The provider's tx kind (e.g. "token_transfer"): a token row with no token info is never shown as the chain coin. */
+  txKind?: string
   appName?: string           // for API-originating activities
   /** not_sent: a signed tx Desktop never saw broadcast within a day (it can be discarded). */
   status: 'signed' | 'not_sent' | 'broadcast' | 'completed' | 'refunded' | 'failed'

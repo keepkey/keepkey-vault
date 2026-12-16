@@ -209,6 +209,30 @@ export function normalizeMeta(tx: any, activityType = normalizeActivityType(tx),
     // historical/received txs showed no addresses in the detail panel.
     to: normalizeAddressField(tx.to),
     from: normalizeAddressField(tx.from),
+    ...tokenTransferMeta(tx, chain),
+  }
+}
+
+/**
+ * KEEPKEY-305: what a token transfer moved. The gateway's history row keeps the
+ * queried (native) caip and puts the token in assetCaip/contract/symbol/decimals,
+ * with `value` in the token's own units. Stored so Activity never reads those
+ * units as the chain coin. `txKind` keeps the provider's type, so a token row
+ * from an older gateway (no token info) is still recognisably not native.
+ */
+export function tokenTransferMeta(tx: any, chain?: ChainDef): { txKind?: string; assetCaip?: string; contract?: string; asset?: string; assetDecimals?: number } {
+  const txKind = typeof tx?.type === 'string' && tx.type ? tx.type : undefined
+  const assetCaip = typeof tx?.assetCaip === 'string' && tx.assetCaip.includes('/') ? tx.assetCaip : undefined
+  const token = !!assetCaip && (!chain || assetCaip.toLowerCase() !== chain.caip.toLowerCase())
+  const decimals = Number(tx?.decimals)
+  return {
+    ...(txKind ? { txKind } : {}),
+    ...(token ? {
+      assetCaip,
+      ...(typeof tx.contract === 'string' && tx.contract ? { contract: tx.contract.toLowerCase() } : {}),
+      ...(typeof tx.symbol === 'string' && tx.symbol.trim() ? { asset: tx.symbol.trim().slice(0, 16) } : {}),
+      ...(Number.isInteger(decimals) && decimals >= 0 && decimals <= 36 ? { assetDecimals: decimals } : {}),
+    } : {}),
   }
 }
 
@@ -493,6 +517,10 @@ export async function rebuildActivityHistory(params: {
               fee: meta.fee,
               to: meta.to,
               from: meta.from,
+              asset: meta.asset,
+              assetCaip: meta.assetCaip,
+              assetDecimals: meta.assetDecimals,
+              txKind: meta.txKind,
             })
           }
           if (!dryRun) {

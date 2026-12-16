@@ -230,9 +230,38 @@ export function formatNativeValue(raw: string | undefined, chainDef: { decimals:
   return { amount, usd }
 }
 
+/**
+ * The amount of an activity row, in the asset it moved (KEEPKEY-305).
+ * - A token row (assetCaip other than the chain's) uses the row's own decimals and
+ *   symbol, priced only by that token's price (or not at all) — never the chain coin's.
+ * - A token transfer without token info (older gateway) shows no amount: `token` is
+ *   set so the row reads "Token transfer" instead of a native figure.
+ * - Anything else is the native amount, as before.
+ */
+export function activityAmount(activity: Pick<RecentActivity, 'amount' | 'source' | 'asset' | 'assetCaip' | 'assetDecimals' | 'txKind'>,
+  chainDef: { caip?: string; decimals: number; symbol: string } | undefined, prices: Record<string, number>, chainId?: string):
+  { amount: string; usd: string | null; symbol: string } | { token: true } | null {
+  const assetCaip = activity.assetCaip?.toLowerCase()
+  const tokenRow = !!assetCaip && assetCaip !== chainDef?.caip?.toLowerCase()
+  if (tokenRow) {
+    if (activity.assetDecimals === undefined || !activity.amount) return { token: true }
+    const value = formatNativeValue(activity.amount, { decimals: activity.assetDecimals, symbol: activity.asset || '' }, activity.source, prices[assetCaip!])
+    return value && activity.asset ? { ...value, symbol: activity.asset } : { token: true }
+  }
+  if (activity.txKind === 'token_transfer' && activity.source === 'scan') return { token: true }
+  const native = formatNativeValue(activity.amount, chainDef, activity.source, chainId ? prices[chainId] : undefined)
+  return native ? { ...native, symbol: activity.asset || chainDef?.symbol || '' } : null
+}
+
 export function nativePriceByChain(balances: ChainBalance[]): Record<string, number> {
   const prices: Record<string, number> = {}
   for (const b of balances) {
+    // Token prices by lowercased CAIP (no clash with chain ids): an activity row for a token
+    // is priced by its own price, and only a counted one (indicative/unpriced rows carry 0).
+    for (const t of b.tokens || []) {
+      const price = Number(t.priceUsd)
+      if (t.caip && Number.isFinite(price) && price > 0) prices[t.caip.toLowerCase()] = price
+    }
     const balance = Number(b.balance)
     const tokenUsd = b.tokens?.reduce((sum, t) => sum + (t.balanceUsd || 0), 0) || 0
     const nativeUsd = Number(b.nativeBalanceUsd ?? Math.max((b.balanceUsd || 0) - tokenUsd, 0))
@@ -334,7 +363,7 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
     const chainDef = CHAINS.find(c => a.chainId && c.id === a.chainId) || CHAINS.find(c => c.symbol === a.chain || c.id === a.chain)
     const chainSymbol = chainDef?.symbol || a.chain
     const nativePrice = chainDef ? nativePrices[chainDef.id] : undefined
-    const amountValue = formatNativeValue(a.amount, chainDef, a.source, nativePrice)
+    const amountValue = activityAmount(a, chainDef, nativePrices, chainDef?.id)
     const feeValue = formatNativeValue(a.fee, chainDef, a.source, nativePrice)
     const explorerUrl = a.txid && chainDef ? getExplorerTxUrl(chainDef.id, a.txid) : null
     // Only build address explorer links for a single address (not "addr +N" fan-out summaries).
@@ -387,7 +416,7 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
             </Flex>
 
             {/* Amount */}
-            {amountValue && <TxDetailRow label={uiText("Amount")} value={`${amountValue.amount} ${a.asset || chainSymbol}${amountValue.usd ? ` (${amountValue.usd})` : ''}`} />}
+            {amountValue && <TxDetailRow label={uiText("Amount")} value={'token' in amountValue ? uiText("Token transfer") : `${amountValue.amount} ${amountValue.symbol}${amountValue.usd ? ` (${amountValue.usd})` : ''}`} />}
 
             {/* Received (swap output, when this activity is a swap) */}
             {a.type === 'swap' && a.outAmount && <TxDetailRow label={uiText("Received")} value={`${a.outAmount} ${a.outAsset || ''}`.trim()} color="var(--teal)" />}
@@ -584,12 +613,12 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
 
   const isUnconfirmed = activity.confirmations !== undefined && activity.confirmations === 0
   const chainLabel = `${chainDef?.coin || activity.chain} (${chainSymbol})`
-  const nativeAmount = formatNativeValue(activity.amount, chainDef, activity.source, nativePrice)
+  const nativeAmount = activityAmount(activity, chainDef, nativePrices, chainDef?.id)
   const nativeFee = formatNativeValue(activity.fee, chainDef, activity.source, nativePrice)
   const amountLine = activity.type === 'swap' && (activity.amount || activity.outAmount)
     ? `${activity.amount ? `${activity.amount} ${activity.asset || activity.chain}` : ''}${activity.amount || activity.outAmount ? ' \u2192 ' : ''}${activity.outAmount ? `${activity.swapStatus === 'completed' ? '' : '~'}${activity.outAmount} ${activity.outAsset || ''}` : activity.outAsset || '?'}`
     : nativeAmount || nativeFee
-      ? `${nativeAmount ? `${nativeAmount.amount} ${activity.asset || chainSymbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}` : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
+      ? `${nativeAmount ? ('token' in nativeAmount ? uiText("Token transfer") : `${nativeAmount.amount} ${nativeAmount.symbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}`) : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
       : null
 
   return (
@@ -657,12 +686,12 @@ export function ActivityTableRow({ activity, onSelect, nativePrices }: { activit
   const chainSymbol = chainDef?.symbol || activity.chain
   const nativePrice = chainDef ? nativePrices[chainDef.id] : undefined
   const explorerUrl = activityExplorerUrl(activity.chainId || activity.chain, activity.txid)
-  const nativeAmount = formatNativeValue(activity.amount, chainDef, activity.source, nativePrice)
+  const nativeAmount = activityAmount(activity, chainDef, nativePrices, chainDef?.id)
   const nativeFee = formatNativeValue(activity.fee, chainDef, activity.source, nativePrice)
   const amountLine = activity.type === 'swap' && (activity.amount || activity.outAmount)
     ? `${activity.amount ? `${activity.amount} ${activity.asset || activity.chain}` : ''}${activity.amount || activity.outAmount ? ' → ' : ''}${activity.outAmount ? `${activity.swapStatus === 'completed' ? '' : '~'}${activity.outAmount} ${activity.outAsset || ''}` : activity.outAsset || '?'}`
     : nativeAmount || nativeFee
-      ? `${nativeAmount ? `${nativeAmount.amount} ${activity.asset || chainSymbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}` : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
+      ? `${nativeAmount ? ('token' in nativeAmount ? uiText("Token transfer") : `${nativeAmount.amount} ${nativeAmount.symbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}`) : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
       : (activity.txid ? activity.txid : null)
 
   return (
