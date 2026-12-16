@@ -166,7 +166,12 @@ export function isAssetMapReady(): boolean {
  *  a legit token (e.g. MATIC's Ethereum ERC-20, which IS catalogued) from an
  *  unknown/unverified token wearing a well-known ticker. */
 export function isKnownAsset(caip: string): boolean {
-  return !!assetMap && caip in assetMap
+  if (!assetMap) return false
+  if (caip in assetMap) return true
+  // The catalog keys BSC tokens as `/bep20:`, but swap discovery folds them to
+  // `/erc20:` (see swap-discovery.ts). Same contract, so check the catalog form.
+  const bep20 = caip.replace(/^eip155:56\/erc20:/, 'eip155:56/bep20:')
+  return bep20 !== caip && bep20 in assetMap
 }
 
 /** Look up just the icon URL for a CAIP */
