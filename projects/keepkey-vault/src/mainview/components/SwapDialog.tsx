@@ -51,7 +51,7 @@ import { sameSwapAsset, swapNetworkIdentity } from "../../shared/swap-network-id
 import { AssetPickerDialog } from "./AssetPickerDialog"
 import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, watch } from "../../shared/docs-links"
-import { networkDisplayName, parseCaip } from "../../shared/swap-discovery"
+import { networkDisplayName } from "../../shared/swap-discovery"
 import { isSymbolSquatter } from "../../shared/symbolSquatter"
 import { retainSwapProgress, shouldRetryCompletedSwapMetadata } from "../../shared/swap-tracker-guards"
 import { advanceSwapStatus } from "../../shared/relay-status"
@@ -671,6 +671,37 @@ const DIALOG_CSS = `
   .kk-acc summary::-webkit-details-marker { display: none; }
   .kk-acc[open] .kk-acc-chev { transform: rotate(180deg); }
   .kk-acc-chev { transition: transform 180ms ease-out; }
+  /* Swap form: You pay | You receive open on the same three fixed-height rows
+     (asset, balance | address, amount | expected output) with the same padding
+     and gap on both sides, so the halves line up row for row. The pivot sits
+     on the logos' centre line: pad + kicker 18 + gap 12 + half logo 20, less half its 38. */
+  .kk-pf.kk-sw { --sw-pad: 26px; --sw-gap: 16px; }
+  .kk-pf.kk-sw > .kk-pf-left, .kk-pf.kk-sw > .kk-pf-right { padding-top: var(--sw-pad); gap: var(--sw-gap); }
+  .kk-pf.kk-sw > .kk-pf-right::before { top: var(--sw-pad); }
+  .kk-pf.kk-pf-pivoted.kk-sw > .kk-pf-pivot { top: calc(var(--sw-pad) + 31px); }
+  .kk-sw-asset { display: grid; gap: 12px; flex: none; }
+  .kk-sw-asset > .kk-pf-top { height: 18px; flex-wrap: nowrap; }
+  .kk-sw-asset > .kk-pf-pick { height: 40px; }
+  .kk-sw-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kk-sw-meta { height: 22px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+  .kk-sw-meta > :first-child { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kk-sw-meta > :last-child { flex: none; white-space: nowrap; }
+  .kk-sw-amount { height: 46px; flex: none; display: flex; align-items: flex-end; gap: 10px; min-width: 0; }
+  .kk-sw-amount > .kk-pf-field { line-height: 1.2; }
+  .kk-sw-amount > output.kk-pf-field, .kk-sw-pending { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kk-sw-pending { display: flex; align-items: center; gap: 8px; font-family: var(--font-ui-sans); font-size: 13px; font-weight: 500; color: var(--gold); height: 42px; }
+  .kk-sw-alt { flex: none; margin: 0 0 8px; font-family: var(--font-mono); font-size: 12px; color: var(--text-1); white-space: nowrap; text-decoration: none; }
+  .kk-sw-live:empty { position: absolute; }
+  .kk-sw-foot { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+  .kk-sw-slip { display: flex; align-items: center; gap: 12px; }
+  .kk-sw-foot > .kk-pf-go { margin-left: auto; font-family: var(--font-mono); font-size: 12.5px; border: 0; cursor: pointer; border-radius: 999px; padding: 12px 18px; white-space: nowrap; }
+  .kk-sw-foot > .kk-pf-go:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+  @media (max-height: 820px) {
+    .kk-pf.kk-sw { --sw-pad: 18px; --sw-gap: 12px; }
+    .kk-sw-amount { height: 40px; }
+    .kk-sw-pending { height: 36px; }
+    .kk-sw-foot > .kk-pf-go { padding: 10px 16px; }
+  }
 `
 
 // ── Asset Selector ──────────────────────────────────────────────────
@@ -691,38 +722,45 @@ function AssetSelector({ label, selected, onOpenPicker, disabled }: AssetSelecto
   const { t } = useTranslation("swap")
   // Symbol squatter: an unverified token wearing a major chain's ticker/name
   // (e.g. an ERC-20 that calls itself "SOLANA"). Strip its server icon so it
-  // can't wear the native logo, and warn — see shared/symbolSquatter.
+  // can't wear the native logo; SquatterWarning says why, below the shared rows.
   const squatter = !!selected && isSymbolSquatter(selected.caip, selected.symbol, selected.name)
-  // Native vs token from the CAIP namespace: a token never reads as the chain coin.
-  const isToken = !!selected && (selected.caip ? parseCaip(selected.caip).isToken : !!selected.contractAddress)
   const network = selected?.caip ? networkDisplayName(selected.caip.split("/")[0]) : ''
+  // One line, same height on both sides: the asset rows of You pay and You
+  // receive line up, and the pivot sits on their logos. The token's long name
+  // is a tooltip, not a second line.
   return (
-    <div style={{ display: 'grid', gap: 12 }} data-swap-asset>
+    <div className="kk-sw-asset" data-swap-asset>
       <div className="kk-pf-top">
         <span className="kk-pf-kicker">{label}</span>
         {!disabled && selected && <button type="button" className="kk-pf-link" onClick={onOpenPicker}>{t("change") || uiText("Change")}</button>}
       </div>
-      <button type="button" className="kk-pf-pick" onClick={() => { if (!disabled) onOpenPicker() }} disabled={disabled}>
+      <button type="button" className="kk-pf-pick" onClick={() => { if (!disabled) onOpenPicker() }} disabled={disabled}
+        title={selected?.name && selected.name !== selected.symbol ? selected.name : undefined}>
         {selected ? <>
           <AssetIcon caip={selected.caip} iconUrl={squatter ? undefined : selected.icon} chainCaip={chainBadgeCaip(selected)} size={40} alt={selected.symbol} bare />
-          <span style={{ minWidth: 0 }}>
+          <span className="kk-sw-name">
             <b>{selected.symbol}</b>{network && <span className="kk-pf-dim">{' · '}{network}</span>}
-            {isToken && selected.name && selected.name !== selected.symbol && <small>{selected.name}</small>}
           </span>
         </> : <>
           <span className="kk-pf-node kk-pf-num" aria-hidden="true">?</span>
           <span><b style={{ fontSize: 16, fontWeight: 500, color: 'var(--text-1)' }}>{t("selectAsset")}</b></span>
         </>}
       </button>
-      {squatter && selected && (
-        <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>
-          {t("symbolSquatterWarning", {
-            defaultValue: "⚠ Unverified token using the “{{symbol}}” name — this is NOT the native coin. Verify the contract above.",
-            symbol: selected.symbol,
-          })}
-        </p>
-      )}
     </div>
+  )
+}
+
+/** The squatter warning for a selected asset, under the shared rows. */
+function SquatterWarning({ selected }: { selected: SwapAsset | null }) {
+  const { t } = useTranslation("swap")
+  if (!selected || !isSymbolSquatter(selected.caip, selected.symbol, selected.name)) return null
+  return (
+    <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>
+      {t("symbolSquatterWarning", {
+        defaultValue: "⚠ Unverified token using the “{{symbol}}” name — this is NOT the native coin. Verify the contract above.",
+        symbol: selected.symbol,
+      })}
+    </p>
   )
 }
 
@@ -4496,17 +4534,19 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
               : t("enterAmount")
             const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-6)}`
             return (
-              <div className="kk-pf kk-pf-sg kk-pf-inset kk-pf-rows kk-pf-pivoted" data-swap-form>
+              <div className="kk-pf kk-pf-sg kk-pf-inset kk-pf-rows kk-pf-pivoted kk-sw" data-swap-form>
+                {/* Both columns open on the same three rows — asset, balance | address,
+                    amount | expected output — so the halves line up; what is
+                    secondary follows under them. */}
                 {/* ── FROM ── */}
                 <div className="kk-pf-left kk-pf-scroll" ref={leftScroll}>
                   <AssetSelector label={t("youPay", "You pay")} selected={fromAsset} onOpenPicker={() => setPickerSide('from')} disabled={busy} />
-                  {isZcashSource && <p className="kk-pf-detail" role="note" title={t("zcashUnshieldBeforeSwap")} style={{ margin: 0, color: 'var(--gold)' }}>{t("zcashTransparentOnlyTitle")}</p>}
-                  {fromAsset && <div style={{ display: 'grid', gap: 8 }}>
-                    <div className="kk-pf-top">
-                      <span className="kk-pf-detail" style={{ margin: 0 }} aria-busy={fromBalancePending}>
+                  <div className="kk-sw-meta">
+                    {fromAsset ? <>
+                      <span className="kk-pf-detail" aria-busy={fromBalancePending}
+                        title={fromBalance !== null ? `${fromBalance} ${fromAsset.symbol}` : undefined}>
                         <span className="kk-pf-dim">{isZcashSource ? t("zcashTransparentAvailable") : t("available")}</span>{' '}
                         <span style={{ fontFamily: 'var(--font-mono)' }}>{fromBalance !== null ? `${formatBalance(fromBalance)} ${fromAsset.symbol}` : '—'}</span>
-                        {fromBalance && hasFromPrice && <span className="kk-pf-dim">{' · '}{fmtCompact(parseFloat(fromBalance) * fromPriceUsd)}</span>}
                         {(fromBalancePending || loadingBalances) && <>{' '}<Spinner size="xs" color="kk.gold" aria-label={t('loadingBalances')} /></>}
                       </span>
                       <div className="kk-pf-modes" role="group" aria-label={uiText("Amount")}>
@@ -4520,8 +4560,10 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         <button type="button" aria-pressed={isMax} disabled={busy || fromBalance === null}
                           onClick={() => { setIsMax(true); setMaxReserveMode('safe'); setAmount(""); setFiatAmount("") }}>{t("max")}</button>
                       </div>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
+                    </> : <span />}
+                  </div>
+                  <div className="kk-sw-amount">
+                    {fromAsset && <>
                       {inputMode === 'fiat' && <span className="kk-pf-dim" style={{ fontFamily: 'var(--font-mono)', fontSize: 22 }}>$</span>}
                       <input className="kk-pf-field"
                         inputMode="decimal"
@@ -4534,34 +4576,37 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                       {/* The counterpart figure; click it to type in the other unit. Under
                           MAX the input is pinned to the native figure, so it shows USD. */}
                       {hasFromPrice && (isMax
-                        ? amountUsdPreview !== null && <span className="kk-pf-detail" style={{ margin: 0, fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>≈ {fmtCompact(amountUsdPreview)}</span>
-                        : inputMode === 'crypto' && amountUsdPreview !== null
-                          ? <button type="button" className="kk-pf-link" style={{ fontFamily: 'var(--font-mono)', textDecoration: 'none', color: 'var(--text-1)', whiteSpace: 'nowrap' }} title={t("switchToFiat") || "Switch to fiat input"} onClick={toggleInputMode}>≈ {fmtCompact(amountUsdPreview)}</button>
+                        ? amountUsdPreview !== null && !!fmtCompact(amountUsdPreview) && <span className="kk-sw-alt">≈ {fmtCompact(amountUsdPreview)}</span>
+                        : inputMode === 'crypto' && amountUsdPreview !== null && !!fmtCompact(amountUsdPreview)
+                          ? <button type="button" className="kk-pf-link kk-sw-alt" title={t("switchToFiat") || "Switch to fiat input"} onClick={toggleInputMode}>≈ {fmtCompact(amountUsdPreview)}</button>
                           : inputMode === 'fiat' && amount
-                            ? <button type="button" className="kk-pf-link" style={{ fontFamily: 'var(--font-mono)', textDecoration: 'none', color: 'var(--text-1)', whiteSpace: 'nowrap' }} title={t("switchToCrypto") || `Switch to ${fromAsset.symbol} input`} onClick={toggleInputMode}>≈ {formatBalance(amount)} {fromAsset.symbol}</button>
+                            ? <button type="button" className="kk-pf-link kk-sw-alt" title={t("switchToCrypto") || `Switch to ${fromAsset.symbol} input`} onClick={toggleInputMode}>≈ {formatBalance(amount)} {fromAsset.symbol}</button>
                             : null)}
-                    </div>
-                    {invalidAmountInput && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{t('invalidAmount', { ns: 'send', defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</p>}
-                    {amountTooPrecise && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{t('tooManyDecimals', { ns: 'send', symbol: fromAsset.symbol, decimals: fromAmountDecimals })}</p>}
-                    {exceedsBalance && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>{t("insufficientBalance")}</p>}
-                    <div role="status" aria-live="polite">
-                      {fromBalanceUnverified && (fromBalancePending ? (
-                        <p className="kk-pf-detail" style={{ margin: 0 }}>{t("balanceLoading", { defaultValue: "Loading {{symbol}} balance… MAX is available once it arrives.", symbol: fromAsset.symbol })}</p>
-                      ) : sourceBalanceRead === 'blocked' ? (
-                        <p className="kk-pf-detail" style={{ margin: 0 }}>{uiText('Balance unverified')}</p>
-                      ) : (
-                        <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--gold)' }}>
-                          {fromBalanceReason === 'missing' ? t("balanceMissing", {
-                            defaultValue: "{{symbol}} balance was not returned by the last refresh, so MAX is unavailable. Enter an amount, or refresh and try again.",
-                            symbol: fromAsset.symbol,
-                          }) : t("balanceUnverified", {
-                            defaultValue: "{{symbol}} balance unavailable — the last refresh could not reach this chain, so MAX is unavailable. Enter an amount, or refresh and try again.",
-                            symbol: fromAsset.symbol,
-                          })}
-                        </p>
-                      ))}
-                    </div>
-                  </div>}
+                    </>}
+                  </div>
+                  {/* ── Secondary: amount problems, the signing account, notices ── */}
+                  <SquatterWarning selected={fromAsset} />
+                  {isZcashSource && <p className="kk-pf-detail" role="note" title={t("zcashUnshieldBeforeSwap")} style={{ margin: 0, color: 'var(--gold)' }}>{t("zcashTransparentOnlyTitle")}</p>}
+                  {fromAsset && invalidAmountInput && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{t('invalidAmount', { ns: 'send', defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</p>}
+                  {fromAsset && amountTooPrecise && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{t('tooManyDecimals', { ns: 'send', symbol: fromAsset.symbol, decimals: fromAmountDecimals })}</p>}
+                  {fromAsset && exceedsBalance && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>{t("insufficientBalance")}</p>}
+                  <div className="kk-sw-live" role="status" aria-live="polite">
+                    {fromAsset && fromBalanceUnverified && (fromBalancePending ? (
+                      <p className="kk-pf-detail" style={{ margin: 0 }}>{t("balanceLoading", { defaultValue: "Loading {{symbol}} balance… MAX is available once it arrives.", symbol: fromAsset.symbol })}</p>
+                    ) : sourceBalanceRead === 'blocked' ? (
+                      <p className="kk-pf-detail" style={{ margin: 0 }}>{uiText('Balance unverified')}</p>
+                    ) : (
+                      <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--gold)' }}>
+                        {fromBalanceReason === 'missing' ? t("balanceMissing", {
+                          defaultValue: "{{symbol}} balance was not returned by the last refresh, so MAX is unavailable. Enter an amount, or refresh and try again.",
+                          symbol: fromAsset.symbol,
+                        }) : t("balanceUnverified", {
+                          defaultValue: "{{symbol}} balance unavailable — the last refresh could not reach this chain, so MAX is unavailable. Enter an amount, or refresh and try again.",
+                          symbol: fromAsset.symbol,
+                        })}
+                      </p>
+                    ))}
+                  </div>
                   {fromAsset?.chainFamily === 'evm' && (
                     <div aria-label={uiText('Swap source account')} style={{ display: 'grid', gap: 6 }}>
                       <span className="kk-pf-dim" style={{ fontSize: 12 }}>{uiText('Signing account')}</span>
@@ -4582,7 +4627,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {fromRows.length > 0 && <PreflightList rows={fromRows} />}
                 </div>
 
-                {/* Pivot on the divider: flips the two sides. */}
+                {/* Pivot on the divider, on the asset rows' centre line: flips the two sides. */}
                 <button type="button" className="kk-pf-pivot"
                   disabled={busy || !fromAsset || !toAsset}
                   onClick={() => { if (!busy && fromAsset && toAsset) handleFlip() }}
@@ -4595,26 +4640,50 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 {/* ── TO ── */}
                 <div className="kk-pf-right kk-pf-scroll" ref={rightScroll}>
                   <AssetSelector label={t("youReceive", "You receive")} selected={toAsset} onOpenPicker={() => setPickerSide('to')} disabled={busy} />
-                  {toAsset && quote && (
-                    <div style={{ display: 'grid', gap: 4 }} data-expected-output>
-                      <span className="kk-pf-dim" style={{ fontSize: 12 }}>{t("expectedOutput")}</span>
-                      <div className="kk-pf-amt"><div>
-                        {/* The quoted figure itself: a count-up from 0 read as "0.00000000" for a second on every quote. */}
-                        <b>{formatBalance(quote.expectedOutput)} {toAsset.symbol}</b>
-                        {hasToPrice && <small>≈ {fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd)}</small>}
-                      </div></div>
-                    </div>
-                  )}
-                  {/* The quote computes in the slot its figure will take. */}
-                  {toAsset && !quote && phase === 'quoting' && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, animation: 'kkSwapFadeIn 0.25s ease-out' }}>
-                      <img src={calculatingGif} alt="" width={48} height={48} style={{ objectFit: 'contain', borderRadius: '50%' }} />
-                      <div>
-                        <b style={{ fontSize: 13, color: 'var(--gold)' }}>{t("findingBestRoute") || uiText("Finding best route…")}</b>
-                        <p className="kk-pf-detail" style={{ margin: 0 }}>{t("gettingQuote")}</p>
-                      </div>
-                    </div>
-                  )}
+                  {/* The KeepKey address block, level with Available | MAX. */}
+                  <div className="kk-sw-meta" data-swap-recipient>
+                    {toAsset ? <>
+                      {!useCustomAddress
+                        ? <span className="kk-pf-detail" title={keepKeyToAddress || undefined}>
+                            <span className="kk-pf-dim">{t("keepKeyAddress")}</span>{' '}
+                            {keepKeyToAddress && <span style={{ fontFamily: 'var(--font-mono)' }}>{short(keepKeyToAddress)}</span>}
+                          </span>
+                        : customIsOwn
+                          ? <span className="kk-pf-detail" style={{ color: 'var(--teal)' }}>{t("customAddressOwn", "This is your own KeepKey address")}</span>
+                          : <span className="kk-pf-detail" style={{ color: 'var(--gold)' }} title={t("customAddressWarning")}>{t("customAddressWarning")}</span>}
+                      <button type="button" className="kk-pf-link"
+                        onClick={() => { setUseCustomAddress(!useCustomAddress); if (useCustomAddress) setCustomToAddress("") }}>
+                        {useCustomAddress ? t("useKeepKeyAddress") : t("useCustomAddress")}
+                      </button>
+                    </> : <span />}
+                  </div>
+                  {/* The quoted figure, level with the amount typed; computing in its slot. */}
+                  <div className="kk-sw-amount">
+                    {toAsset && (quote
+                      ? <>
+                          {/* The quoted figure itself: a count-up from 0 read as "0.00000000" for a second on every quote. */}
+                          <output className="kk-pf-field" data-expected-output aria-label={t("expectedOutput")} title={`${quote.expectedOutput} ${toAsset.symbol}`}>
+                            {formatBalance(quote.expectedOutput)} {toAsset.symbol}
+                          </output>
+                          {hasToPrice && !!fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd) && <span className="kk-sw-alt">≈ {fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd)}</span>}
+                        </>
+                      : <div className="kk-pf-field kk-sw-pending" aria-label={t("expectedOutput")}>
+                          {phase === 'quoting'
+                            ? <><img src={calculatingGif} alt="" width={24} height={24} style={{ objectFit: 'contain', borderRadius: '50%' }} />{t("findingBestRoute") || uiText("Finding best route…")}</>
+                            : <span className="kk-pf-dim">—</span>}
+                        </div>)}
+                  </div>
+                  {/* ── Secondary: the floor, a custom recipient, why there is no quote, ids ── */}
+                  {toAsset && quote && <p className="kk-pf-detail" style={{ margin: 0 }} data-swap-min-receive>
+                    <span className="kk-pf-dim">{t("minimumAfterFeesSlippage", "Min. receive")}</span>{' '}
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>{formatBalance(quote.minimumOutput)} {toAsset.symbol}</span>
+                  </p>}
+                  <SquatterWarning selected={toAsset} />
+                  {toAsset && useCustomAddress && <>
+                    <input className="kk-pf-field kk-pf-sm" value={customToAddress} onChange={(e) => setCustomToAddress(e.target.value)}
+                      placeholder={t("customAddressPlaceholder")} aria-invalid={!!customAddressError || undefined} aria-label={t("customAddressPlaceholder")} />
+                    {customAddressError && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{customAddressError}</p>}
+                  </>}
                   {/* Stuck without a quote (an address did not resolve): the reason,
                       and a Get Quote that re-derives it and asks again. */}
                   {phase === 'input' && !quote && !error && (quoteBlockReason || canQuote) && (
@@ -4625,24 +4694,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                           {manualQuoting && <span className="kk-pf-spin" aria-hidden="true" />}{manualQuoting ? t("gettingQuote") : t("getQuote", "Get Quote")}
                         </button>
                       </div>}
-                    </div>
-                  )}
-                  {toAsset && (
-                    <div style={{ display: 'grid', gap: 8 }} data-swap-recipient>
-                      <PreflightList rows={[!useCustomAddress
-                        ? { key: 'to', status: 'ok', title: t("keepKeyAddress"), detail: keepKeyToAddress ? <span style={{ fontFamily: 'var(--font-mono)' }} title={keepKeyToAddress}>{short(keepKeyToAddress)}</span> : undefined }
-                        : customIsOwn
-                          ? { key: 'to', status: 'ok', title: t("customAddressOwn", "This is your own KeepKey address") }
-                          : { key: 'to', status: 'warn', title: t("customAddressWarning") }]} />
-                      {useCustomAddress && <>
-                        <input className="kk-pf-field kk-pf-sm" value={customToAddress} onChange={(e) => setCustomToAddress(e.target.value)}
-                          placeholder={t("customAddressPlaceholder")} aria-invalid={!!customAddressError || undefined} aria-label={t("customAddressPlaceholder")} />
-                        {customAddressError && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{customAddressError}</p>}
-                      </>}
-                      <button type="button" className="kk-pf-link" style={{ justifySelf: 'start' }}
-                        onClick={() => { setUseCustomAddress(!useCustomAddress); if (useCustomAddress) setCustomToAddress("") }}>
-                        {useCustomAddress ? t("useKeepKeyAddress") : t("useCustomAddress")}
-                      </button>
                     </div>
                   )}
                   {sameAsset && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>{t("sameAsset")}</p>}
@@ -4660,45 +4711,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   )}
                 </div>
 
-                {/* ── Decision row, across both columns, never scrolled away ── */}
+                {/* ── Decision row, across both columns, never scrolled away:
+                    notices above, then slippage and the action on one line. ── */}
                 <div className="kk-pf-foot kk-pf-span">
-                  {fromAsset && toAsset && (
-                    <div className="kk-pf-top">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                        {/* Bps: 50 = 0.5%, 100 = 1%, 300 = 3%. Custom is an inline input:
-                            window.prompt is unavailable in some WebView builds. */}
-                        <span className="kk-pf-dim" style={{ fontSize: 12 }}>{t("slippage") || uiText("Slippage")}</span>
-                        <div className="kk-pf-modes" role="group" aria-label={t("slippage") || uiText("Slippage")}>
-                          {SLIPPAGE_PRESETS_BPS.map(bps => <button key={bps} type="button" aria-pressed={slippageBps === bps}
-                            onClick={() => { setCustomSlippageOpen(false); setCustomSlippageError(null); setSlippageBps(bps) }}>
-                            {(bps / 100).toFixed(bps < 100 ? 1 : 0)}%
-                          </button>)}
-                          {customSlippageOpen ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 2 }}>
-                              <input className="kk-pf-field kk-pf-sm" style={{ width: 48, padding: '0 0 2px' }} autoFocus
-                                aria-label={t("customSlippage", "Custom slippage percentage")}
-                                aria-invalid={!!customSlippageError || undefined}
-                                value={customSlippageInput}
-                                onChange={(e) => updateCustomSlippage(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && updateCustomSlippage(customSlippageInput)) setCustomSlippageOpen(false)
-                                  else if (e.key === 'Escape') { setCustomSlippageOpen(false); setCustomSlippageError(null) }
-                                }}
-                                inputMode="decimal" />
-                              <span className="kk-pf-dim" style={{ fontSize: 11 }}>%</span>
-                            </span>
-                          ) : (
-                            <button type="button" aria-pressed={!presetSlippage} onClick={openCustomSlippage}>
-                              {!presetSlippage ? `${(slippageBps / 100).toFixed(2)}%` : (t("custom") || "Custom")}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      {quote && <ProverChip swapper={quote.swapper} integration={quote.integration} onClick={() => setQuoteDetailsOpen(true)} />}
-                    </div>
-                  )}
-                  {customSlippageError && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{customSlippageError}</p>}
                   {phase === 'input' && quote && riskPanel}
+                  {customSlippageError && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{customSlippageError}</p>}
                   {/* Expected small-swap limits read as warnings, failures in rose.
                       Retry only for a retryable cause while the inputs still hold. */}
                   {error && (
@@ -4707,14 +4724,43 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                       {quoteRetryable && canQuote && <button type="button" className="kk-pf-link" onClick={() => { setError(null); setRequoteTick(t => t + 1) }}>{t("retry", "Retry")}</button>}
                     </p>
                   )}
-                  <div className="kk-pf-actions">
-                    {/^shapeshift(?:swap)?$/i.test(quote?.integration || '')
-                      ? <a href="https://api.shapeshift.com/docs#description/introduction" className="kk-pf-dim"
-                          onClick={(e) => { e.preventDefault(); rpcRequest("openUrl", { url: "https://api.shapeshift.com/docs#description/introduction" }).catch(() => {}) }}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10, textDecoration: 'none' }}>
-                          <img src={shapeshiftLogo} alt="" width={11} height={11} />{uiText("Powered by ShapeShift API")}
-                        </a>
-                      : <span />}
+                  <div className="kk-sw-foot">
+                    {fromAsset && toAsset && <div className="kk-sw-slip">
+                      {/* Bps: 50 = 0.5%, 100 = 1%, 300 = 3%. Custom is an inline input:
+                          window.prompt is unavailable in some WebView builds. */}
+                      <span className="kk-pf-dim" style={{ fontSize: 12 }}>{t("slippage") || uiText("Slippage")}</span>
+                      <div className="kk-pf-modes" role="group" aria-label={t("slippage") || uiText("Slippage")}>
+                        {SLIPPAGE_PRESETS_BPS.map(bps => <button key={bps} type="button" aria-pressed={slippageBps === bps}
+                          onClick={() => { setCustomSlippageOpen(false); setCustomSlippageError(null); setSlippageBps(bps) }}>
+                          {(bps / 100).toFixed(bps < 100 ? 1 : 0)}%
+                        </button>)}
+                        {customSlippageOpen ? (
+                          <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 2 }}>
+                            <input className="kk-pf-field kk-pf-sm" style={{ width: 48, padding: '0 0 2px' }} autoFocus
+                              aria-label={t("customSlippage", "Custom slippage percentage")}
+                              aria-invalid={!!customSlippageError || undefined}
+                              value={customSlippageInput}
+                              onChange={(e) => updateCustomSlippage(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && updateCustomSlippage(customSlippageInput)) setCustomSlippageOpen(false)
+                                else if (e.key === 'Escape') { setCustomSlippageOpen(false); setCustomSlippageError(null) }
+                              }}
+                              inputMode="decimal" />
+                            <span className="kk-pf-dim" style={{ fontSize: 11 }}>%</span>
+                          </span>
+                        ) : (
+                          <button type="button" aria-pressed={!presetSlippage} onClick={openCustomSlippage}>
+                            {!presetSlippage ? `${(slippageBps / 100).toFixed(2)}%` : (t("custom") || "Custom")}
+                          </button>
+                        )}
+                      </div>
+                    </div>}
+                    {quote && <ProverChip swapper={quote.swapper} integration={quote.integration} onClick={() => setQuoteDetailsOpen(true)} />}
+                    {/^shapeshift(?:swap)?$/i.test(quote?.integration || '') && <a href="https://api.shapeshift.com/docs#description/introduction" className="kk-pf-dim"
+                      onClick={(e) => { e.preventDefault(); rpcRequest("openUrl", { url: "https://api.shapeshift.com/docs#description/introduction" }).catch(() => {}) }}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 10, textDecoration: 'none' }}>
+                      <img src={shapeshiftLogo} alt="" width={11} height={11} />{uiText("Powered by ShapeShift API")}
+                    </a>}
                     <button type="button" className="kk-pf-go" disabled={!reviewReady} aria-disabled={!reviewReady} aria-busy={phase === 'quoting' || undefined}
                       onClick={() => { if (reviewReady) setPhase('review') }}>
                       {phase === 'quoting' && <span className="kk-pf-spin" aria-hidden="true" />}{reviewLabel}
