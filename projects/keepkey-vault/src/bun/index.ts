@@ -236,7 +236,7 @@ try {
 }
 
 import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, ApplicationMenu, Screen } from "electrobun/main"
-import { quitMenuItem, wireAppQuit } from "./app-quit"
+import { closeWindowMenuItem, quitMenuItem, wireAppQuit, wireMainWindowHide } from "./app-quit"
 import { backendText } from './i18n'
 import { supportedLanguage } from '../mainview/i18n/languages'
 import { validNumberLocale } from '../shared/locale'
@@ -12567,9 +12567,11 @@ ApplicationMenu.setApplicationMenu([
 	{
 		label: "KeepKey Vault",
 		submenu: [
+			// Role names are Electrobun's (nativeWrapper.mm getMenuRoleToSelectorMap): an
+			// unknown role sets no selector, so the item does nothing.
 			{ role: "hide" },
-			{ role: "hideOtherApplications" },
-			{ role: "unhideAllApplications" },
+			{ role: "hideOthers" },
+			{ role: "showAll" },
 			{ type: "separator" },
 			// Not role "terminate": Electrobun has no such role, so Cmd+Q did nothing (KEEPKEY-282).
 			quitMenuItem(text("Quit")),
@@ -12591,8 +12593,9 @@ ApplicationMenu.setApplicationMenu([
 	{
 		label: text("Window"),
 		submenu: [
-			{ role: "performMiniaturize", accelerator: "Cmd+M" },
-			{ role: "performClose", accelerator: "Cmd+W" },
+			{ role: "minimize", accelerator: "Cmd+M" },
+			// Not role "close": closing the main window quits the app. Cmd+W hides it; the Dock icon brings it back.
+			closeWindowMenuItem(text("Close")),
 		],
 	},
 ])
@@ -12993,6 +12996,8 @@ function cleanupAndQuit() {
 mainWindow.on("close", cleanupAndQuit)
 // Cmd+Q / menu Quit run the cleanup; a native quit (Dock, logout, update restart) starts it too.
 wireAppQuit(Electrobun.events, cleanupAndQuit, () => quitting)
+// Cmd+W hides the main window (the app keeps running); a Dock click shows it again.
+wireMainWindowHide(Electrobun.events, () => mainWindow)
 
 // Explicit Cmd+Q / app terminate handler (Electrobun may not fire window "close")
 if (typeof process !== 'undefined') {

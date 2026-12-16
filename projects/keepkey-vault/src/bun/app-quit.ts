@@ -31,3 +31,33 @@ export function wireAppQuit(events: Emitter, cleanupAndQuit: () => void, isQuitt
 		if (!isQuitting()) cleanupAndQuit()
 	})
 }
+
+/**
+ * Cmd+W on macOS (follow-up to KEEPKEY-282). Closing the main window quits the
+ * app (it runs cleanupAndQuit), so Cmd+W must not close it: like a standard
+ * single-window Mac app, Cmd+W hides the window and the app keeps running.
+ * Clicking the Dock icon (Electrobun's `reopen`) brings the window back.
+ */
+export const HIDE_WINDOW_MENU_ACTION = 'keepkey-vault-hide-window'
+
+/** The Window > Close item: hides the main window (label already localized). Not role "close", which closes it and quits. */
+export function closeWindowMenuItem(label: string) {
+	return { label, action: HIDE_WINDOW_MENU_ACTION, accelerator: 'Cmd+W' }
+}
+
+type HideableWindow = { hide(): void; show(): void; isMinimized?(): boolean; unminimize?(): void }
+
+export function wireMainWindowHide(events: Emitter, getWindow: () => HideableWindow | null | undefined): void {
+	events.on('application-menu-clicked', (event: any) => {
+		if (event?.data?.action !== HIDE_WINDOW_MENU_ACTION) return
+		try { getWindow()?.hide() } catch (e: any) { console.warn('[menu] hide main window failed:', e?.message) }
+	})
+	events.on('reopen', () => {
+		const win = getWindow()
+		if (!win) return
+		try {
+			if (win.isMinimized?.()) win.unminimize?.()
+			win.show()
+		} catch (e: any) { console.warn('[menu] show main window on reopen failed:', e?.message) }
+	})
+}
