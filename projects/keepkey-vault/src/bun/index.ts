@@ -41,6 +41,9 @@ import { isEnsName } from '../shared/ens'
 import { resolveEnsContact } from './addressbook-ens'
 import { previewCertificationEntries, selectCertificationContacts } from './addressbook-clearsign'
 import { singleFlight } from './single-flight'
+import { createSolanaSubmissions, readSolanaSignatureStatus, solanaTxSignature, SolanaSubmissionUnknownError } from './solana-submission'
+import { retainHeldSplTokens } from '../shared/solana-retain'
+import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { PasswordBank } from './password-bank'
 import { secretClipboard } from './secret-clipboard'
 import { createDesktopVolumeStore, openExternalVolume, scanVolumeInventory } from './volumes'
@@ -118,6 +121,10 @@ function addressBookCertifyUnsupported(): boolean {
 
 const AUTHENTICATOR_SLOT_COUNT = 10
 const broadcastOnce = singleFlight<{ txid: string; addressBookEntryId?: string; recipientUnsaved?: boolean }>()
+const solanaRpcEndpoint = () => getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
+// KEEPKEY-279: a signed Solana transfer is checked on chain before (re)submission
+// and before a new transfer is built while an earlier one may still land.
+const solanaSubmissions = createSolanaSubmissions({ readStatus: signature => readSolanaSignatureStatus(signature, solanaRpcEndpoint()) })
 const scanVolumesOnce = singleFlight<VolumeInventory>()
 const scanVolumes = () => scanVolumesOnce('mounted-volumes', scanVolumeInventory)
 
@@ -3268,6 +3275,16 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 		// Token discovery failed quietly (not ETH/Base): the native read is verified, the tokens are last known.
 		if (responseMeta?.quietTokenFailures?.length) ({ tokens, balanceUsd } = keepLastKnownTokens({ tokens, balanceUsd }, cachedBalance))
+		// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
+		const solanaOwner = chain.id === 'solana' ? pubkeys[0]?.pubkey : undefined
+		if (solanaOwner && pioneerConfirmed && cachedBalance?.tokens?.length) {
+			const { getSolanaTokenBalance } = await import('./solana-token')
+			const retained = await retainHeldSplTokens(cachedBalance.tokens, tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
+			assertCurrent()
+			tokens = retained.tokens
+			balanceUsd += retained.keptUsd
+			if (retained.unverified.length) { pioneerConfirmed = false; syncState = 'stale' }
+		}
 	} catch (e: any) {
 		assertCurrent()
 		if (bitcoinSelfHost) {
@@ -3368,6 +3385,11 @@ let activitySessionEpoch = 0
 function currentBalanceRefreshScope(): BalanceRefreshScope | null {
 	const scope = getWalletDbScope()
 	return engine.wallet && scope ? { ...scope, epoch: activitySessionEpoch, wallet: engine.wallet } : null
+}
+
+/** The chain's figure predates a transfer that may still land: shown, as pending (KEEPKEY-279). */
+function announceBalanceStale(chainId: string): void {
+	try { rpc.send['balance-stale']({ chainId }) } catch { /* webview not ready */ }
 }
 
 // Local broadcasts refresh directly in Bun. The renderer receives only the
@@ -4682,6 +4704,7 @@ async function buildTxForCurrentWallet(params: BuildTxParams): Promise<BuildTxRe
 	requireOnline('build transaction')
 	const chain = getAllChains().find(c => c.id === params.chainId)
 	if (!chain) throw new Error(`Unknown chain: ${params.chainId}`)
+	if (chain.chainFamily === 'solana') await solanaSubmissions.beforeBuild({ chainId: chain.id })
 	await verifyKnownVaultDestination(chain.networkId, params.to, params.caip || chain.caip)
 
 	// Firmware gate (fund safety): a THORChain/Maya bank-token send is a
@@ -7762,6 +7785,20 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						const result = results.find(row => row.chainId === chainId)
 						if (result) Object.assign(result, keepLastKnownTokens({ tokens: result.tokens, balanceUsd: result.balanceUsd || 0 }, previousSnapshots?.find(row => row.chainId === chainId)))
 					}
+					// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
+					{
+						const solanaResult = results.find(row => row.chainId === 'solana')
+						const solanaOwner = pubkeys.find(p => p.chainId === 'solana')?.pubkey
+						const previousSolana = previousSnapshots?.find(row => row.chainId === 'solana')
+						if (solanaResult && solanaOwner && cacheConfirmed.has('solana') && previousSolana?.tokens?.length) {
+							const { getSolanaTokenBalance } = await import('./solana-token')
+							const retained = await retainHeldSplTokens(previousSolana.tokens, solanaResult.tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
+							assertServerCurrent()
+							solanaResult.tokens = retained.tokens
+							solanaResult.balanceUsd = (solanaResult.balanceUsd || 0) + retained.keptUsd
+							if (retained.unverified.length) { cacheConfirmed.delete('solana'); unconfirmedObservationChainIds.add('solana') }
+						}
+					}
 					for (const result of results) {
 						const previousAt = previousSnapshots?.find(row => row.chainId === result.chainId)?.updatedAt
 						const chain = allChains.find(chain => chain.id === result.chainId)
@@ -7936,7 +7973,20 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						await verifyEvmSigner(serialized, expectedFrom)
 					}
 					const pioneer = await getPioneer()
-					result = await broadcastTx(pioneer, chain, params.signedTx)
+					const solanaSignature = chain.chainFamily === 'solana' && typeof params.signedTx?.serializedTx === 'string'
+						? solanaTxSignature(params.signedTx.serializedTx) : null
+					if (solanaSignature) {
+						try {
+							result = await solanaSubmissions.submit(solanaSignature, { chainId: chain.id, from: params.fromAddress },
+								() => broadcastTx(pioneer, chain, params.signedTx))
+						} catch (error) {
+							// May still land: the figure stays shown, as pending, until a read settles it.
+							if (error instanceof SolanaSubmissionUnknownError) announceBalanceStale(chain.id)
+							throw error
+						}
+					} else {
+						result = await broadcastTx(pioneer, chain, params.signedTx)
+					}
 				}
 
 				// Track broadcast in api_log + notify frontend.
