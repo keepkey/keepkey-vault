@@ -17,7 +17,7 @@ import { rpcRequest } from "../lib/rpc"
  * Style props are spread last, so callers can restyle it (the tutorial cards
  * render it as an accent pill) without a variant enum here.
  */
-export function DocsLink({ href, label, color = "kk.textMuted", ...rest }: { href: string; label?: string } & TextProps) {
+export function DocsLink({ href, label, color = "kk.textMuted", ...rest }: { href: string; label?: React.ReactNode } & TextProps) {
 	const { t } = useTranslation("setup")
 	return (
 		<Text

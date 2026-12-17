@@ -34,7 +34,7 @@ import type { SwapAsset, SwapQuote, ChainBalance, CustomToken, SwapStatusUpdate,
 import { SOLANA_BLIND_SIGNING_REQUIRED, SOLANA_NONCE_SETUP_REQUIRED } from "../../shared/types"
 import { Z } from "../lib/z-index"
 import { providerTrackerUrl } from "../lib/trackers"
-import { ProviderBadge, ProverChip, resolveProvider } from "./ProviderBadge"
+import { ProviderBadge, ProverChip, resolveProvider, resolveSwapRoute } from "./ProviderBadge"
 import { assessSwapRisk } from "../../shared/swap-risk"
 import { swapHealthSummary, swapProviderPresentation, swapHealthQuoteExplanation } from "../../shared/swap-health"
 import { knownSpenderName } from "../../shared/evm-known-spenders"
@@ -56,7 +56,7 @@ import { applyNativeProof, DIRECT_TOKEN_PROOF_MAX_AGE_MS, type DirectNativeProof
 import { sameSwapAsset, swapNetworkIdentity } from "../../shared/swap-network-identity"
 import { AssetPickerDialog } from "./AssetPickerDialog"
 import { DocsLink } from "./DocsLink"
-import { DOCS_LINKS, watch } from "../../shared/docs-links"
+import { DOCS_LINKS, swapProviderDocs, watch } from "../../shared/docs-links"
 import { networkDisplayName } from "../../shared/swap-discovery"
 import { isSymbolSquatter } from "../../shared/symbolSquatter"
 import { retainSwapProgress, shouldRetryCompletedSwapMetadata } from "../../shared/swap-tracker-guards"
@@ -2996,7 +2996,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         {/* ── Header ──────────────────────────────────────────────── */}
         <Flex px="22px" pt="14px" pb={consoleView ? "0" : "10px"} align="center" justify="space-between" gap="3" flexShrink={0}>
           <HStack gap="2.5" align="center" minW="0">
-            {!consoleView && <ProviderBadge swapper={quote?.swapper || liveSwapper || quote?.integration} size={22} variant="compact" />}
+            {!consoleView && <ProviderBadge swapper={quote?.swapper || liveSwapper} integration={quote?.integration} size={22} variant="compact" />}
             <span className="kk-pf-kicker">
               {phase === 'review' ? uiText("Review swap") : phase === 'submitted' ? t("swapSubmitted") : phase === 'blind-signing-required' ? t("blindSignHeader", "Blind Signing") : phase === 'nonce-setup-required' ? t("nonceSetupHeader", "One-time setup") : t("title")}
             </span>
@@ -4282,6 +4282,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             if (isFeeReservedNativeMax && nativeMaxReserveDisplay) rows.push({ key: 'reserve', status: 'ok', title: uiText("Network fee kept aside"),
               detail: t("sendMaxGasReserveNote", { defaultValue: "Keeping ~{{reserve}} {{symbol}} for network fees{{usd}}.", reserve: formatBalance(String(nativeMaxReserveDisplay.reserveAmount)), symbol: fromAsset.symbol, usd: nativeMaxReserveDisplay.reserveUsd > 0 ? ` (${fmtCompact(nativeMaxReserveDisplay.reserveUsd)})` : '' }) })
             const pillBusy = previewLoading || refreshingQuote
+            const { primary: provider, via } = resolveSwapRoute(quote.swapper, quote.integration)
             return (
               <div className="kk-pf kk-pf-sg kk-pf-inset" data-swap-review style={{ animation: 'kkSwapFadeIn 0.2s ease-out' }}>
                 {/* ── Left: the route, the two amounts, the terms ── */}
@@ -4293,7 +4294,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                       <RouteMap
                         from={{ iconUrl: fromAsset.icon, caip: fromAsset.caip, chainCaip: fromNetwork?.chainCaip, color: fromNetwork?.color, glyph: fromAsset.symbol.slice(0, 1) }}
                         to={{ iconUrl: toAsset.icon, caip: toAsset.caip, chainCaip: toNetwork?.chainCaip, color: toNetwork?.color, glyph: toAsset.symbol.slice(0, 1) }}
-                        integration={quote.swapper || quote.integration || resolveProvider(quote.swapper || quote.integration).label}
+                        integration={provider.label}
                         showIntegrationLabel={false}
                         centerImageUrl={getSwapperAnimation(quote.swapper, quote.integration)}
                         centerStillUrl={getSwapperStill(quote.swapper, quote.integration)}
@@ -4334,7 +4335,16 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                               ? t('nonceWindowSetup', 'No expiry after a one-time setup')
                               : t('nonceWindowNormal', '~30 s (normal mode)')}</dd></div>
                       )}
-                      <div><dt>{t("route", "Route")}</dt><dd><ProviderBadge swapper={quote.swapper} integration={quote.integration} size={16} variant="row" /></dd></div>
+                      <div data-trade-route={provider.key} style={{ alignItems: 'center' }}>
+                        <dt>{t("route", "Route")}</dt>
+                        <dd>
+                          <DocsLink href={swapProviderDocs(provider.key)} color="kk.textPrimary" fontSize="16px"
+                            fontWeight="700" gap="2" verticalAlign="middle" textDecoration="none" _hover={{ color: 'var(--gold)' }}
+                            label={<><img src={provider.icon} alt="" width={32} height={32} style={{ borderRadius: '50%', flexShrink: 0 }} />
+                              <span>{provider.label}</span></>} />
+                          {via && <div style={{ color: "var(--text-1)", fontSize: 12 }}>{uiText("via")} {via.label}</div>}
+                        </dd>
+                      </div>
                       {/* Where the output goes, in full, for every route (audit v4 H1). */}
                       <div data-trade-recipient data-custom-recipient={externalRecipient ? 'true' : 'false'}>
                         <dt style={externalRecipient ? { color: 'var(--rose)' } : undefined}>{t("reviewRecipient", "Recipient")}</dt>
@@ -4807,18 +4817,21 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
       {/* ── Route details (provider name click), on the preflight surface ── */}
       {quoteDetailsOpen && quote && fromAsset && toAsset && (() => {
-        const info = resolveProvider(quote.swapper || quote.integration)
+        const { primary: info, via } = resolveSwapRoute(quote.swapper, quote.integration)
         return (
           <div className="kk-sd-overlay" style={{ zIndex: Z.assetPicker }} onClick={() => setQuoteDetailsOpen(false)}>
             <div className="kk-sd-panel kk-sd-narrow" role="dialog" aria-modal="true" aria-label={uiText("Route details")} onClick={e => e.stopPropagation()} data-route-details>
               <div className="kk-sd-head">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <img src={info.icon} alt="" width={32} height={32} style={{ borderRadius: '50%' }} />
-                  <div><div className="kk-pf-kicker">{uiText("Route details")}</div><h2>{info.label}</h2></div>
+                  <div><div className="kk-pf-kicker">{uiText("Route details")}</div><h2>{info.label}</h2>
+                    {via && <span className="kk-pf-detail">{uiText("via")} {via.label}</span>}
+                  </div>
                 </div>
                 <button type="button" className="kk-sd-x" aria-label={uiText("Close")} onClick={() => setQuoteDetailsOpen(false)}>×</button>
               </div>
               <div className="kk-sd-body">
+                <DocsLink href={swapProviderDocs(info.key)} />
                 {quote.executionMode === 'relay-solver-deposit' && quote.relayOrderRecipient && (
                   <p className="kk-pf-detail" role="note" style={{ marginTop: 0 }}>
                     {t('relayDepositRecipient', 'The Relay order pays out to {{address}}. Your KeepKey signs only the deposit; Relay pays out afterwards.', { address: quote.relayOrderRecipient })}

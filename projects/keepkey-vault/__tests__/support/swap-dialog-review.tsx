@@ -22,6 +22,7 @@ const usdt = { ...arbUsdc, asset: 'ETH.USDT', chainId: 'ethereum', name: 'Tether
 const FEE_GATE = 'Swap amount too low: quoted fees (20.79%) meet or exceed the slippage allowance (1.00%), so the protocol would refund this swap on-chain — minus another network fee. Increase the amount or choose Custom slippage above 20.79%.'
 
 let serial = 0
+let viaShapeShift = false
 let nearPreview: { address: string; network: string; verdict: string } | undefined
 let relayOrderRecipient: ((params: any) => string | undefined) | undefined
 const quote = (params: any) => {
@@ -35,6 +36,10 @@ const quote = (params: any) => {
     relayOrder: { recipient: relayOrderRecipient ? relayOrderRecipient(params) : params.toAddress },
     relayOrderRecipient: relayOrderRecipient ? relayOrderRecipient(params) : params.toAddress,
     quoteId: `quote-${n}`, quoteCreatedAt: Date.now(), quoteExpiresAt: Date.now() + 60_000,
+    ...(viaShapeShift ? {
+      integration: 'shapeshiftSwap', swapper: '0x', executionMode: undefined,
+      relayOrder: undefined, relayOrderRecipient: undefined,
+    } : {}),
     ...(nearPreview ? {
       integration: 'nearIntents', swapper: 'NEAR Intents', executionMode: undefined,
       nearIntentsDepositAddress: second, relayOrder: undefined, relayOrderRecipient: undefined,
@@ -176,6 +181,26 @@ try {
   if (count('checkNearDepositAddress')) throw Error('Duplicate 1Click RPC from swap review')
   nearPreview = undefined
 
+  const checkRoute = async (name: string, fragment: string, via?: string) => {
+    const route = container.querySelector('[data-trade-terms] [data-trade-route]')
+    const link = route?.querySelector('a')
+    const icon = link?.querySelector('img')
+    const href = 'https://docs.keepkey.com/docs/desktop/swap#' + fragment
+    if (link?.textContent?.trim() !== name || link.getAttribute('href') !== href ||
+        !icon?.src || icon.width < 32 || icon.height < 32 || via && !route?.textContent?.includes(via)) {
+      throw Error('Missing route name, logo or guide for ' + name)
+    }
+    const prior = count('openUrl')
+    const quoteId = state.quote.quoteId
+    await click(link)
+    if (count('openUrl') !== prior + 1 || calls.filter(c => c.method === 'openUrl').at(-1)?.params.url !== href ||
+        state.phase !== 'review' || state.quote.quoteId !== quoteId || count('executeSwap')) throw Error('Guide changed the swap')
+  }
+  viaShapeShift = true
+  await toReview({ amount: '0.015' })
+  await checkRoute('0x', '0x', 'via ShapeShift')
+  viaShapeShift = false
+
   // A capable device doesn't force NEAR ahead of other providers. On a
   // selected NEAR route the verified proof should flow straight to review.
   const mainnet = { fromAsset: eth.asset, fromAssetDefinition: eth, toAsset: usdt.asset, toAssetDefinition: usdt }
@@ -212,6 +237,7 @@ try {
     throw Error('Missing 1Click minimum, withdrawal or refund fee')
   }
   if (!calls.filter(c => c.method === 'previewSwapBuild').at(-1)?.params.oneClickReview) throw Error('Preview lost the 1Click proof reference')
+  await checkRoute('NEAR Intents', 'near-intents')
   const signedId = state.quote.quoteId
   deviceState.capabilities = []
   await rerender()

@@ -10,7 +10,8 @@ attribution / nominative identification of the actual service routing the swap.
 |---|---|---|
 | `thorchain.png` | pioneers.dev | PNG, downsampled to 64px |
 | `mayachain.png` | pioneers.dev | PNG, downsampled to 64px |
-| `0x.png` | pioneers.dev | PNG, downsampled to 64px |
+| `0x.png` | KeepKey website, public/swap/providers | PNG, 80px, light background |
+| `near.png` | KeepKey website, public/swap/providers | PNG, 80px |
 | `uniswap.png` | pioneers.dev | PNG, downsampled to 64px |
 | `1inch.png` | pioneers.dev | PNG, downsampled to 64px |
 | `cow.png` | pioneers.dev | PNG, downsampled to 64px |
@@ -27,7 +28,7 @@ attribution / nominative identification of the actual service routing the swap.
 
 To swap in an officially-licensed brand asset, drop the file at the same path
 (matching name + extension if SVG, or update the import in `ProviderBadge.tsx`).
-Keep PNGs at 64×64 max — badges render at 12–40 px so anything larger is bloat.
+Use compact PNGs with sufficient resolution for the 44px review logo on high-density screens.
 
 ## Optimization
 
