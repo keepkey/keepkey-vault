@@ -602,6 +602,9 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/swap-amount-precision.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-swap-memo.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-amount-precision.test.ts
+	# KEEPKEY-294: amount entry while the price moves, and the shown/built/reviewed matrix
+	cd $(PROJECT_DIR) && bun test __tests__/send-form-amount-price.test.ts __tests__/swap-dialog-amount-price.test.ts __tests__/amount-field-price.test.ts __tests__/staking-amount-price.test.ts __tests__/send-form-amount-matrix.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/amount-signed-units.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-recipient-guard.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-execution-service.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-ui-control.test.ts

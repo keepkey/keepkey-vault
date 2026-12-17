@@ -23,7 +23,7 @@ import { canonicalSwapAmount, quantizeComputedSwapAmount, swapAmountExceedsPreci
 import { AssetIcon } from "./AssetIcon"
 import { CHAINS, getExplorerTxUrl, getExplorerBlockUrl } from "../../shared/chains"
 import type { ChainDef } from "../../shared/chains"
-import { decimalToBaseUnits, nativeMaxSpendableAmount, normalizeDecimals, tokenMaxSpendableAmount } from "../../shared/max-send"
+import { amountExceeds, decimalToBaseUnits, nativeMaxSpendableAmount, normalizeDecimals, tokenMaxSpendableAmount } from "../../shared/max-send"
 import { getAssetIcon } from "../../shared/assetLookup"
 import { isBurnAddress, sameAddress, validateAddress } from "../../shared/address-validation"
 import { balanceUnverifiedReason, isBalanceUnverified } from "../../shared/balance-display-state"
@@ -1918,11 +1918,23 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     }
   }, [hasFromPrice, fromPriceUsd, locale, i18n.language, fromAmountDecimals])
 
+  // A new price re-converts a typed USD amount, only while editing or quoting:
+  // a quote under review or being signed keeps its amount. An unchanged result
+  // leaves `amount` alone, so a price tick alone does not re-quote.
+  useEffect(() => {
+    if (fiatDraft === null || inputMode !== 'fiat' || !hasFromPrice || fromAmountDecimals === null || (phase !== 'input' && phase !== 'quoting')) return
+    const canonical = normalizeAmountInput(fiatDraft, locale, i18n.language)
+    const next = canonical === null ? '' : usdToCryptoAmount(canonical, fromPriceUsd, fromAmountDecimals)
+    if (next !== amount) setAmount(next)
+  }, [fiatDraft, inputMode, hasFromPrice, fromAmountDecimals, phase, fromPriceUsd, amount, locale, i18n.language])
+
   const selectUnit = (usd: boolean) => {
     // Small balances open on Max. Enter a fixed amount only if the fee-aware
     // value is already known. A raw UTXO balance would spend the fee as well.
     if (isMax) handleCryptoChange(sendIsMax ? quote?.netFromAmount ?? '' : sendAmount)
     if (fromAsset) prevAutoDefaultAsset.current = fromAsset.asset
+    // Switching units keeps the exact amount; only new USD typing re-converts.
+    if (!usd || inputMode !== 'fiat') setFiatAmount(null)
     setInputMode(usd ? 'fiat' : 'crypto')
     selectAmountInput(amountInput)
   }
@@ -1942,14 +1954,15 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const canonicalAmount = normalizeAmountInput(amount, locale, i18n.language)
   const amountNum = canonicalAmount === null ? NaN : Number(canonicalAmount)
   const balanceNum = fromBalance ? parseFloat(fromBalance) : 0
-  const exceedsBalance = !isMax && !isNaN(amountNum) && amountNum > 0 && balanceNum > 0 && amountNum > balanceNum
+  const exceedsBalance = !isMax && !isNaN(amountNum) && amountNum > 0 && balanceNum > 0 && amountExceeds(canonicalAmount!, fromBalance!)
   // Reserve-aware guard: an amount that fits the raw balance but spends into
   // the chain's fee/rent reserve (e.g. leaves < 0.01 SOL) reverts on-chain
   // after ATA rent + fees. Flagged separately from the hard balance error so
   // the message stays actionable ("leave ~X for fees"). For chains without a
   // frontend reserve safeMax == balance, so this never fires beyond exceedsBalance.
-  const safeMaxAmountNum = fromAsset && fromBalance ? parseFloat(maxSpendableAmount(fromAsset, fromBalance, 'safe')) : 0
-  const exceedsSafeMax = !isMax && !exceedsBalance && !isNaN(amountNum) && amountNum > 0 && Number.isFinite(safeMaxAmountNum) && safeMaxAmountNum > 0 && amountNum > safeMaxAmountNum
+  const safeMaxAmount = fromAsset && fromBalance ? maxSpendableAmount(fromAsset, fromBalance, 'safe') : '0'
+  const safeMaxAmountNum = parseFloat(safeMaxAmount)
+  const exceedsSafeMax = !isMax && !exceedsBalance && !isNaN(amountNum) && amountNum > 0 && Number.isFinite(safeMaxAmountNum) && safeMaxAmountNum > 0 && amountExceeds(canonicalAmount!, safeMaxAmount)
   const fromNetwork = fromAsset ? swapNetworkIdentity(fromAsset) : null
   const toNetwork = toAsset ? swapNetworkIdentity(toAsset) : null
   const networkMismatch = !!(fromNetwork?.conflict || toNetwork?.conflict)
