@@ -42,6 +42,11 @@ import { isEnsName } from '../shared/ens'
 import { resolveEnsContact } from './addressbook-ens'
 import { previewCertificationEntries, selectCertificationContacts } from './addressbook-clearsign'
 import { singleFlight } from './single-flight'
+import { createSolanaPendingStore } from './solana-pending-store'
+import { solanaRpc as readSolanaSendRpc } from './solana-effects'
+import { createSolanaSubmissions, solanaSendIdentity, readSolanaSignatureStatus, solanaTxSignature, SolanaSubmissionUnknownError } from './solana-submission'
+import { retainHeldSplTokens } from '../shared/solana-retain'
+import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { PasswordBank } from './password-bank'
 import { secretClipboard } from './secret-clipboard'
 import { createDesktopVolumeStore, openExternalVolume, scanVolumeInventory } from './volumes'
@@ -121,6 +126,24 @@ function addressBookCertifyUnsupported(): boolean {
 
 const AUTHENTICATOR_SLOT_COUNT = 10
 const broadcastOnce = singleFlight<{ txid: string; addressBookEntryId?: string; recipientUnsaved?: boolean }>()
+const solanaRpcEndpoint = () => getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
+// KEEPKEY-279: a signed Solana transfer is checked on chain before (re)submission
+// and before a new transfer is built while an earlier one may still land.
+function solanaSendScope(from?: string) {
+	if (!from) throw new Error('Cannot check pending transfers without a Solana sender')
+	// The signing public key scopes the same wallet across reconnects and replacement devices.
+	return { chainId: 'solana', from, private: engine.isPassphraseWallet }
+}
+const solanaSubmissions = createSolanaSubmissions({
+	store: createSolanaPendingStore(getDb),
+	readStatus: signature => readSolanaSignatureStatus(signature, solanaRpcEndpoint()),
+	checkBlockhash: async (hash, validSlot) => {
+		const config = validSlot === undefined ? { commitment: 'confirmed' } : { commitment: 'finalized', minContextSlot: validSlot }
+		const result = await readSolanaSendRpc(solanaRpcEndpoint(), 'isBlockhashValid', [hash, config])
+		if (!Number.isSafeInteger(result?.context?.slot) || typeof result.value !== 'boolean') throw new Error('Invalid blockhash response')
+		return { slot: result.context.slot, valid: result.value }
+	},
+})
 const scanVolumesOnce = singleFlight<VolumeInventory>()
 const scanVolumes = () => scanVolumesOnce('mounted-volumes', scanVolumeInventory)
 
@@ -3341,6 +3364,16 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 		// Token discovery failed quietly (not ETH/Base): the native read is verified, the tokens are last known.
 		if (responseMeta?.quietTokenFailures?.length) ({ tokens, balanceUsd } = keepLastKnownTokens({ tokens, balanceUsd }, cachedBalance))
+		// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
+		const solanaOwner = chain.id === 'solana' ? pubkeys[0]?.pubkey : undefined
+		if (solanaOwner && pioneerConfirmed && cachedBalance?.tokens?.length) {
+			const { getSolanaTokenBalance } = await import('./solana-token')
+			const retained = await retainHeldSplTokens(cachedBalance.tokens, tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
+			assertCurrent()
+			tokens = retained.tokens
+			balanceUsd += retained.keptUsd
+			if (retained.unverified.length) { pioneerConfirmed = false; syncState = 'stale' }
+		}
 	} catch (e: any) {
 		assertCurrent()
 		if (bitcoinSelfHost) {
@@ -3441,6 +3474,11 @@ let activitySessionEpoch = 0
 function currentBalanceRefreshScope(): BalanceRefreshScope | null {
 	const scope = getWalletDbScope()
 	return engine.wallet && scope ? { ...scope, epoch: activitySessionEpoch, wallet: engine.wallet } : null
+}
+
+/** The chain's figure predates a transfer that may still land: shown, as pending (KEEPKEY-279). */
+function announceBalanceStale(chainId: string): void {
+	try { rpc.send['balance-stale']({ chainId }) } catch { /* webview not ready */ }
 }
 
 // Local broadcasts refresh directly in Bun. The renderer receives only the
@@ -4985,6 +5023,7 @@ async function buildTxForCurrentWallet(params: BuildTxParams, nativeSend?: (owne
 		}
 	}
 
+	if (chain.chainFamily === 'solana') await solanaSubmissions.beforeBuild(solanaSendScope(fromAddress))
 	const rpcUrl = chain.id.startsWith('evm-custom-') ? getEvmRpcSource(chain) : undefined
 	const evmIdx = chain.chainFamily === 'evm' ? (params.evmAddressIndex ?? evmAddresses.getSelectedAddress()?.addressIndex ?? 0) : undefined
 
@@ -7936,6 +7975,20 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						const result = results.find(row => row.chainId === chainId)
 						if (result) Object.assign(result, keepLastKnownTokens({ tokens: result.tokens, balanceUsd: result.balanceUsd || 0 }, previousSnapshots?.find(row => row.chainId === chainId)))
 					}
+					// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
+					{
+						const solanaResult = results.find(row => row.chainId === 'solana')
+						const solanaOwner = pubkeys.find(p => p.chainId === 'solana')?.pubkey
+						const previousSolana = previousSnapshots?.find(row => row.chainId === 'solana')
+						if (solanaResult && solanaOwner && cacheConfirmed.has('solana') && previousSolana?.tokens?.length) {
+							const { getSolanaTokenBalance } = await import('./solana-token')
+							const retained = await retainHeldSplTokens(previousSolana.tokens, solanaResult.tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
+							assertServerCurrent()
+							solanaResult.tokens = retained.tokens
+							solanaResult.balanceUsd = (solanaResult.balanceUsd || 0) + retained.keptUsd
+							if (retained.unverified.length) { cacheConfirmed.delete('solana'); unconfirmedObservationChainIds.add('solana') }
+						}
+					}
 					for (const result of results) {
 						const previousAt = previousSnapshots?.find(row => row.chainId === result.chainId)?.updatedAt
 						const chain = allChains.find(chain => chain.id === result.chainId)
@@ -8134,8 +8187,26 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						await verifyEvmSigner(serialized, expectedFrom)
 					}
 					const pioneer = await getPioneer()
-					if (chain.id === 'solana') await nativeSolanaSends.beforeBroadcast(params, verifySolanaLifetime)
-					result = await broadcastTx(pioneer, chain, params.signedTx)
+					if (chain.chainFamily === 'solana') {
+						const serialized = params.signedTx?.serializedTx
+						const solanaSignature = typeof serialized === 'string' ? solanaTxSignature(serialized) : null
+						if (!solanaSignature) throw new Error('Missing signed Solana wire transaction')
+						const { owner, blockhash } = solanaSendIdentity(serialized, params.fromAddress)
+						const scope = solanaSendScope(owner)
+						try {
+							result = await solanaSubmissions.submit(solanaSignature, { ...scope, blockhash },
+								() => broadcastTx(pioneer, chain, params.signedTx), async () => {
+									if (sessionEpoch !== activitySessionEpoch) throw new Error('Wallet changed before broadcast')
+									await nativeSolanaSends.beforeBroadcast(params, verifySolanaLifetime)
+									if (sessionEpoch !== activitySessionEpoch) throw new Error('Wallet changed before broadcast')
+								})
+						} catch (error) {
+							if (error instanceof SolanaSubmissionUnknownError && sessionEpoch === activitySessionEpoch) announceBalanceStale(chain.id)
+							throw error
+						}
+					} else {
+						result = await broadcastTx(pioneer, chain, params.signedTx)
+					}
 				}
 
 				// Track broadcast in api_log + notify frontend.

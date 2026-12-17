@@ -602,6 +602,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/selected-token-balance.test.ts __tests__/evm-owner-balance.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/evm-addresses-loading.test.ts __tests__/evm-stale-owner-row.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/macos-quit.test.ts __tests__/macos-menu-roles.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/evm-addresses-loading.test.ts __tests__/solana-usdc-retain.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-loading.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-requests.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-safety.test.ts
