@@ -1380,7 +1380,7 @@ export interface SigningRequestInfo {
   data?: string
   chainId?: number
   /** Swap payout bound to the validated quote, separate from the inbound transaction. */
-  swapOutput?: { asset: string; network: string; recipient: string }
+  swapOutput?: { asset: string; network: string; recipient: string; expectedOutput?: string }
   typedDataDecoded?: EIP712DecodedInfo
   calldataDecoded?: CalldataDecodedInfo   // Clear-signing: decoded contract calldata
   /** Clear-signing: decoded EIP-191 personal_sign message. Always set for /eth/sign requests. */

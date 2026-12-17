@@ -12,7 +12,7 @@ import { evmMaxFee, evmNativeValue } from './evmFeePreview'
 import { evmSignedChainId } from './certified-evm-envelope'
 import { signingReviewGuide, signingNetworkName } from './signing-review-guide'
 import { typedDataSpendAmounts } from './typedDataRows'
-import { utxoPreview, type UiMessage } from './utxoPreview'
+import { utxoPreview, UNREADABLE_MEMO, type UiMessage, type UtxoPreview } from './utxoPreview'
 import type { SigningRequestInfo } from './types'
 
 export type ApprovalBadge = 'device' | 'desktop' | 'none'
@@ -30,6 +30,7 @@ export interface ApprovalSummary {
   /** Keep output order, including repeated addresses. A memo is separate from verified output facts. */
   destinations?: ApprovalDestination[]
   memo?: string
+  memos?: UtxoPreview['memos']
   what: ApprovalRow
   atStake: ApprovalRow
   who: ApprovalRow
@@ -390,12 +391,12 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   else if (req.method === '/eth/sign-transaction') rows = evmTransaction(req, risk)
   else if (req.method === '/tron/sign-transaction') rows = tron(req, risk)
   else if (req.swapOutput && req.value) {
-    const { asset, network, recipient } = req.swapOutput
+    const { asset, network, recipient, expectedOutput } = req.swapOutput
     destinations = [{ address: recipient, label: 'Recipient' }]
     if (req.to) destinations.push({ address: req.to, label: 'Router' })
     rows = {
       what: { lines: [msg('Swap')] },
-      atStake: { lines: [req.value, `→ ${asset} (${network})`] },
+      atStake: { lines: [req.value, ...(expectedOutput ? [msg("Expected receive"), `${expectedOutput} ${asset} (${network})`] : [`→ ${asset} (${network})`])] },
       who: { lines: [NOT_IDENTIFIED], addresses: [recipient, ...(req.to ? [req.to] : [])] },
     }
   } else {
@@ -426,20 +427,22 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   const danger = DANGER.find(([kind]) => dangers.has(kind))
   const serious = risk?.reasons.find((r) => !r.danger && (r.level === 'high' || r.level === 'critical') && !SAID_BY_ROWS.test(r.text))
   const expired = !!risk?.reasons.some((r) => /\bEXPIRED\b/.test(r.text))
+  // The card reports unreadable data next to each affected output.
+  const utxoNotice = utxo?.warnings.find(w => w.text !== UNREADABLE_MEMO)
   const notice: ApprovalLine | null = req.firmwareCannotSign ? msg('This KeepKey firmware cannot sign this.')
     : req.safeProxyWarnings?.length ? req.safeProxyWarnings[0]
     : serious ? serious.text
       : expired ? msg('This quote has expired.')
       : signingReviewGuide(req).warnings.some((w) => w.text.includes('hidden or direction-changing')) ? msg('Hidden characters change how this message reads.')
-        : utxo?.warnings[0] ? utxo.warnings[0]
+        : utxoNotice ? utxoNotice
           : req.unverifiedOnDevice ? msg('Not verified: check every screen on your KeepKey.')
             : req.requiresAdvancedMode || req.needsBlindSigning || req.requiresBlindSigningConsent
               ? msg('Your KeepKey cannot show everything in this request.') : null
-  const enterBlocked = !!req.solanaDecoded?.jupiterZ || !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
+  const enterBlocked = !!utxo?.memos.some(m => !m.text) || !!req.solanaDecoded?.jupiterZ || !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
     || Object.values(result).slice(0, 2).some((r) => r.unknown)
   return {
     ...result, danger: danger ? msg(danger[1]) : null, notice, enterBlocked,
     ...(destinations ? { destinations } : {}),
-    ...(utxo?.memo ? { memo: utxo.memo } : {}),
+    ...(utxo?.memos.length ? { memos: utxo.memos, memo: utxo.memo } : {}),
   }
 }

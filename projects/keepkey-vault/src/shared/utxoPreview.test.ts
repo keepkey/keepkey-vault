@@ -21,6 +21,19 @@ describe('UTXO signing preview', () => {
     expect(warningText(preview)).toContain('not independently verified')
   })
 
+  test('multiple data outputs retain indexes, warnings and no inferred swap', () => {
+    const invoice = '=:ETH.ETH:0x1111111111111111111111111111111111111111:1'
+    const review = utxoPreview({ coin: 'Bitcoin', inputs: [{amount: '5000'}], outputs: [
+      { address: 'bc1payment', amount: '3000' },
+      { amount: '0', opReturnData: btoa('\x00\xff') },
+      { amount: '0', opReturnData: btoa(invoice) },
+    ] })
+    expect(review?.memos).toEqual([{ output: 2, text: undefined }, { output: 3, text: invoice }])
+    expect(review?.swap).toBeUndefined()
+    expect(review?.memo).toBeUndefined()
+    expect(warningText(review)).toContain('cannot be shown')
+  })
+
   test('does not invent a fee or readable memo from missing or binary input', () => {
     const preview = utxoPreview({ coin: 'Bitcoin', inputs: [{}], outputs: [
       { address: 'bc1vault', amount: '1' }, { amount: '0', opReturnData: btoa('\x00\x01') },

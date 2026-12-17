@@ -5,6 +5,8 @@ import { pathToString } from '../mainview/lib/bip44'
 /** English UI text with {{placeholders}}; the UI shows uiText(text, values). */
 export interface UiMessage { text: string; values?: Record<string, string | number> }
 
+export const UNREADABLE_MEMO = 'OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.'
+
 /** Review only fields actually present in the UTXO signing request. A swap
  * memo describes claimed intent; it does not authenticate the vault/router. */
 export interface UtxoPreview {
@@ -13,6 +15,9 @@ export interface UtxoPreview {
   sends: { address: string; amount: string; unverified?: boolean }[]
   change: string[]
   fee?: string
+  /** All OP_RETURN outputs, in order. Output numbers include payments and change. */
+  memos: { output: number; text?: string }[]
+  /** Only a unique, readable memo can supply a single set of swap terms. */
   memo?: string
   swap?: { asset: string; destination: string; minimum: string; affiliate?: string }
   warnings: UiMessage[]
@@ -60,17 +65,15 @@ export function utxoPreview(payload: unknown): UtxoPreview | undefined {
   const change: string[] = []
   let totalOut = 0n
   let amountsComplete = true
-  let memo: string | undefined
-  let memoPresent = false
+  const memos: UtxoPreview['memos'] = []
   let unverifiedChange = 0
-  for (const output of tx.outputs) {
+  for (const [index, output] of tx.outputs.entries()) {
     const amount = sats(output?.amount)
     if (amount === undefined) amountsComplete = false
     else totalOut += amount
     const classification = classifyUtxoOutput(output ?? {}).kind
     if (classification === 'memo') {
-      memoPresent = true
-      memo = memoText(output.opReturnData)
+      memos.push({ output: index + 1, text: memoText(output.opReturnData) })
     } else if (classification === 'change') {
       change.push(amount === undefined ? `Unknown ${unit || coin} amount` : display(amount,unit))
     } else {
@@ -84,7 +87,8 @@ export function utxoPreview(payload: unknown): UtxoPreview | undefined {
   const inputs = tx.inputs.map((input: any) => sats(input?.amount))
   const fee = amountsComplete && inputs.every((value: bigint | undefined) => value !== undefined)
     ? inputs.reduce((sum: bigint, value: bigint | undefined) => sum + value!, 0n) - totalOut : undefined
-  const preview: UtxoPreview = { coin, sends, change,
+  const memo = memos.length === 1 ? memos[0].text : undefined
+  const preview: UtxoPreview = { coin, sends, change, memos,
     fee: fee !== undefined && fee >= 0n ? display(fee,unit) : undefined, memo, warnings: [] }
   if (memo) {
     const parts = memo.split(':')
@@ -95,7 +99,7 @@ export function utxoPreview(payload: unknown): UtxoPreview | undefined {
       preview.warnings.push({ text: 'Swap terms come from the signed memo. The {{unit}} vault address and output outcome are not independently verified here.', values: { unit: unit || coin } })
     }
   }
-  if (memoPresent && !memo) preview.warnings.push({ text: 'OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.' })
+  if (memos.some(m => !m.text)) preview.warnings.push({ text: UNREADABLE_MEMO })
   if (unverifiedChange === 1) preview.warnings.push({ text: 'An output is marked as change without a KeepKey path, so it is listed as a send (unverified). Check the address before you sign.' })
   else if (unverifiedChange) preview.warnings.push({ text: '{{n}} outputs are marked as change without a KeepKey path, so they are listed as a send (unverified). Check the address before you sign.', values: { n: unverifiedChange } })
   return preview

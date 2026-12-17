@@ -72,7 +72,7 @@ test('valid native deposit still needs human approval, without a false AdvancedM
 test('headless review identifies the leased payout separately from the router', async () => {
   const result = await exercise({})
   expect(result.cards[0].swapOutput).toEqual({
-    asset: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501', network: 'Solana', recipient: 'SolRecipient',
+    asset: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501', network: 'Solana', recipient: 'SolRecipient', expectedOutput: '0.07',
   })
   expect(result.cards[0].to).toBe('0xDeposit')
   expect(result.signatures).toEqual([])

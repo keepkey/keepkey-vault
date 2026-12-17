@@ -14,7 +14,7 @@ import { evmMaxFee, evmNativeValue } from "../../../shared/evmFeePreview"
 import { CHAINS, evmChainLabel } from "../../../shared/chains"
 import { isRelayBridgeDeposit } from "../../../shared/relayBridgePreview"
 import { decodeAcrossDepositV3 } from "../../../shared/acrossDeposit"
-import { utxoPreview } from "../../../shared/utxoPreview"
+import { utxoPreview, UNREADABLE_MEMO } from "../../../shared/utxoPreview"
 import { cosmosDepositPreview } from "../../../shared/cosmosDepositPreview"
 import { cosmosTxPreview } from "../../../shared/cosmosTxPreview"
 import { typedDataRows } from "../../../shared/typedDataRows"
@@ -1467,6 +1467,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 					{solanaReviewNote}
 					{request.swapOutput && <section aria-label={uiText("You receive")}>
 						<b>{uiText("You receive")}</b>
+						{request.swapOutput.expectedOutput && <Row label={uiText("Expected receive")} value={request.swapOutput.expectedOutput + " " + request.swapOutput.asset} />}
 						<Row label={uiText("Asset")} value={request.swapOutput.asset} />
 						<Row label={uiText("Network")} value={request.swapOutput.network} />
 						<Row label={uiText("Recipient")} value={request.swapOutput.recipient} />
@@ -1601,8 +1602,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 							{utxo.change.map((amount, index) => <Row key={index} label={uiText("Change {{n}}", { n: index + 1 })} value={amount} />)}
 							<Row label={uiText("Network fee")} value={utxo.fee} />
 							{utxo.swap && <><Row label={uiText("Memo output asset")} value={utxo.swap.asset} /><Row label={uiText("Memo destination")} value={utxo.swap.destination} /><Row label={uiText("Memo minimum")} value={utxo.swap.minimum} /><Row label={uiText("Memo affiliate fee")} value={utxo.swap.affiliate} /></>}
-							<Row label={uiText("OP_RETURN memo")} value={utxo.memo} />
-							{utxo.warnings.map((w, i) => <Text key={i} fontSize="2xs" color="var(--rose)">{uiText(w.text, w.values)}</Text>)}
+							{utxo.memos.map(memo => <div key={memo.output} data-approval-memo={memo.output}>
+								<Row label={uiText("OP_RETURN memo") + " · " + uiText("Output") + " " + memo.output} value={memo.text || uiText("OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.")} />
+							</div>)}
+							{utxo.warnings.filter(w => w.text !== UNREADABLE_MEMO).map((w, i) => <Text key={i} fontSize="2xs" color="var(--rose)">{uiText(w.text, w.values)}</Text>)}
 						</VStack>
 					)}
 					{relayBridgeDeposit && (

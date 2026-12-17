@@ -2536,6 +2536,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               signingInfo.from = preview.fromAddressOverride
               signingInfo.swapOutput = {
                 asset: preview.toCaip,
+                expectedOutput: preview.expectedOutput == null ? undefined : String(preview.expectedOutput),
                 network: CHAINS.find(chain => chain.id === preview.toChainId)?.coin || preview.toChainId,
                 recipient: preview.toAddressOverride,
               }

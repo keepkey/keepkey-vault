@@ -70,11 +70,12 @@ expect(approved).toBe(0)
 const swapRequest = {
   id: 'swap-review', appName: 'Example app', method: '/api/v2/swap/execute',
   value: '1 (example-input)', to: 'router-address',
-  swapOutput: { asset: 'example-asset', network: 'Example network', recipient: 'complete-payout-address' },
+  swapOutput: { expectedOutput: '2.750001', asset: 'example-asset', network: 'Example network', recipient: 'complete-payout-address' },
 }
 await render(<SigningApproval key="swap" request={swapRequest} phase="approve" {...callbacks} />)
 const stake = container.querySelector('[data-approval-row="stake"]')
-expect(stake?.textContent).toContain('example-asset')
+expect(stake?.textContent).toContain('Expected receive')
+expect(stake?.textContent).toContain('2.750001 example-asset')
 expect(stake?.textContent).toContain('Example network')
 const destinations = container.querySelectorAll('[data-approval-destination]')
 expect(destinations).toHaveLength(2)
@@ -85,7 +86,8 @@ expect(destinations[1].querySelector('[data-approval-address]')?.textContent).to
 expect(approved).toBe(0)
 await render(<SigningApproval startExpanded key="swap-full" request={swapRequest} phase="approve" {...callbacks} />)
 const payout = container.querySelector('section[aria-label="You receive"]')
-expect(payout?.textContent).toContain('example-asset')
+expect(payout?.textContent).toContain('Expected receive')
+expect(payout?.textContent).toContain('2.750001 example-asset')
 expect(payout?.textContent).toContain('Example network')
 expect(payout?.textContent).toContain('complete-payout-address')
 expect(approved).toBe(0)
@@ -108,6 +110,24 @@ expect(utxoFacts).toEqual([
 ])
 expect(container.querySelector('[data-approval-memo] bdi')?.textContent).toBe('invoice 42')
 expect(approved).toBe(0)
+// Memo numbers count all outputs. A readable memo cannot hide earlier bytes.
+for (const expanded of [false, true]) for (const binary of [false, true]) {
+  await render(<SigningApproval key={'multi-' + expanded + binary} startExpanded={expanded} request={{
+    id: 'review-many', appName: 'Example app', method: '/utxo/sign-transaction', firmwareVersion: '7.14.2',
+    rawRequestBody: { coin: 'Bitcoin', inputs: [{ amount: '5000' }], outputs: [
+      { address: 'same-recipient', amount: '1000' },
+      { amount: '0', opReturnData: btoa(binary ? '\x00\xff' : 'invoice A') },
+      { address: 'same-recipient', amount: '1000' },
+      { amount: '0', opReturnData: btoa('invoice B') },
+    ] },
+  }} phase="approve" {...callbacks} />)
+  const memos = Array.from(container.querySelectorAll('[data-approval-memo]'))
+  expect(memos.map(m => m.getAttribute('data-approval-memo'))).toEqual(['2', '4'])
+  expect(memos[0].textContent).toContain(binary ? 'cannot be shown as readable text' : 'invoice A')
+  expect(memos[1].textContent).toContain('invoice B')
+  if (binary) await React.act(async () => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' })) })
+  expect(approved).toBe(0)
+}
 // Physical signing never polls a display RPC; Cancel still reaches the owner.
 calls.length = 0
 await render(<SigningApproval startExpanded key="physical" request={{ ...base, deviceReview: { emulator: false, deviceId: 'physical' } }} phase="device-confirm" {...callbacks} />)

@@ -121,7 +121,7 @@ test('the approved route presents canonical terms, holds the device lease and co
   expect(result.status).toBe(200)
   expect(result.body.data.txid).toBe('reviewed')
   expect(result.cards[0]).toMatchObject({ method: path, chain: 'solana', from: 'sender', to: 'deposit',
-    swapOutput: { asset: 'eip155:1/slip44:60', network: 'Ethereum', recipient: 'payout' } })
+    swapOutput: { asset: 'eip155:1/slip44:60', network: 'Ethereum', recipient: 'payout', expectedOutput: '0.003' } })
   expect((await result.post()).status).toBe(409)
   expect(result.calls).toEqual(['lease', 'approval', 'review', 'release'])
 })

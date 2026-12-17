@@ -44,12 +44,14 @@ export function ApprovalCard({ summary }: { summary: ApprovalSummary }) {
 				{row('stake', uiText('At stake'), summary.atStake)}
 				{row('who', uiText('Who'), summary.who)}
 			</div>
-			{summary.memo && (
-				<div data-approval-memo style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-					<strong>{uiText('Memo')}</strong>
-					<bdi style={{ display: 'block', whiteSpace: 'pre-wrap' }}>{summary.memo}</bdi>
+			{summary.memos?.map(memo => (
+				<div key={memo.output} data-approval-memo={memo.output} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+					<strong>{uiText('Memo')} · {uiText("Output")} {memo.output}</strong>
+					{memo.text
+						? <bdi style={{ display: 'block', whiteSpace: 'pre-wrap' }}>{memo.text}</bdi>
+						: <div role="alert">{uiText("OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.")}</div>}
 				</div>
-			)}
+			))}
 			{summary.notice && <div data-approval-notice style={box('rgba(233,196,106,0.7)', 'rgba(233,196,106,0.12)')}>{line(summary.notice)}</div>}
 		</div>
 	)
