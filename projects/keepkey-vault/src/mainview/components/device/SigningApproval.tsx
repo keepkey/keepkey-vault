@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { useUiTranslation } from "../../i18n/ui"
 import { ApprovalCard } from './ApprovalCard'
 import { approvalSummary } from '../../../shared/approval-summary'
@@ -105,7 +106,7 @@ function Row({ label, value, mono = true }: { label: string; value?: string; mon
 
 // ── Trust badge (inline) ──────────────────────────────────────────────
 
-function TrustBadge({ level, hasSigned, schemaOnly, label, t }: { level: 'verified' | 'known' | 'unknown'; hasSigned?: boolean; schemaOnly?: boolean; label?: string; t: (k: string, f?: string) => string }) {
+function TrustBadge({ level, hasSigned, schemaOnly, label, t }: { level: 'verified' | 'known' | 'unknown'; hasSigned?: boolean; schemaOnly?: boolean; label?: string; t: TFunction<'device'> }) {
 	const cfg = level === 'verified'
 		? { bg: "rgba(34,197,94,0.12)", border: "rgba(34,197,94,0.3)", color: "var(--teal)", label: schemaOnly ? "Call schema verified" : hasSigned ? t("signing.signedVerified", "Signed & Verified") : t("signing.verified", "Verified Contract") }
 		: level === 'known'
@@ -128,7 +129,7 @@ function TrustBadge({ level, hasSigned, schemaOnly, label, t }: { level: 'verifi
 // ── Blind signing warning ─────────────────────────────────────────────
 
 function BlindSigningBanner({ enabled, confirming, onEnable, onCancel, t, title, description, confirmDescription, enableLabel, error, explainOnly = false }: {
-	enabled: boolean; confirming: boolean; onEnable: () => void; onCancel: () => void; t: (k: string, f?: string) => string
+	enabled: boolean; confirming: boolean; onEnable: () => void; onCancel: () => void; t: TFunction<'device'>
 	title?: string; description?: string; confirmDescription?: string; enableLabel?: string; error?: string | null
 	/** The card's bottom button turns Advanced Mode on; the banner only explains why. */
 	explainOnly?: boolean
@@ -201,7 +202,7 @@ function BlindSigningBanner({ enabled, confirming, onEnable, onCancel, t, title,
 // clear-signing failed and is knowingly approving an opaque payload.
 function SolanaDecodeFailureBanner({
 	error, t,
-}: { error?: string; t: (k: string, f?: string) => string }) {
+}: { error?: string; t: TFunction<'device'> }) {
 	return (
 		<Flex
 			direction="column" gap="1" w="100%"
@@ -230,7 +231,7 @@ function SolanaDecodeFailureBanner({
 // which shows raw bytes — not per-instruction details. The user genuinely
 // cannot verify what they are signing on either side. Stronger warning than
 // the decode-failure banner, which still tells users to "verify on screen."
-function SolanaBlindSignBanner({ t }: { t: (k: string, f?: string) => string }) {
+function SolanaBlindSignBanner({ t }: { t: TFunction<'device'> }) {
 	return (
 		<Flex
 			direction="column" gap="1" w="100%"
@@ -257,7 +258,7 @@ function SolanaBlindSigningConsent({
 }: {
 	granted: boolean
 	onGrant: () => void
-	t: (k: string, f?: string) => string
+	t: TFunction<'device'>
 }) {
 	return (
 		<Flex
@@ -368,7 +369,7 @@ const TIER_STYLE: Record<SigningTier, { color: string; filled: number }> = {
 	red: { color: "var(--rose)", filled: 3 },
 }
 
-function RiskBar({ request, t }: { request: SigningRequestInfo; t: (k: string, f?: string) => string }) {
+function RiskBar({ request, t }: { request: SigningRequestInfo; t: TFunction<'device'> }) {
 	const risk = assessSigningRisk(request)
 	if (!risk) return null
 	const style = TIER_STYLE[risk.tier]
@@ -399,7 +400,7 @@ function RiskBar({ request, t }: { request: SigningRequestInfo; t: (k: string, f
 }
 
 function SolanaUnsafeMessageBanner({ classification, t }: {
-	classification?: SolanaMessageDecodedInfo['classification']; t: (k: string, f?: string) => string
+	classification?: SolanaMessageDecodedInfo['classification']; t: TFunction<'device'>
 }) {
 	const looksLikeTx = classification === 'solana-transaction' || classification === 'solana-transaction-message'
 	return (
@@ -497,7 +498,7 @@ function Erc7730Section({ d }: { d: Erc7730Description }) {
 
 // ── Calldata decoded section ──────────────────────────────────────────
 
-function CalldataSection({ decoded, request, t }: { decoded: CalldataDecodedInfo; request: SigningRequestInfo; t: (k: string, f?: string) => string }) {
+function CalldataSection({ decoded, request, t }: { decoded: CalldataDecodedInfo; request: SigningRequestInfo; t: TFunction<'device'> }) {
   const uiText = useUiTranslation()
 
 	const erc20 = erc20Preview(request.to, request.chainId, request.data, request.recognizedSpender)
@@ -601,7 +602,7 @@ function decodeRawCalldata(data: string): { selector: string; words: CalldataWor
 	return { selector, words, trailing: rest.length ? "0x" + rest : undefined }
 }
 
-function CalldataInspector({ data, t }: { data: string; t: (k: string, f?: string) => string }) {
+function CalldataInspector({ data, t }: { data: string; t: TFunction<'device'> }) {
 	const [view, setView] = useState<"hex" | "decoded">("hex")
 	const parsed = view === "decoded" ? decodeRawCalldata(data) : null
 
@@ -744,7 +745,7 @@ function CertifiedVouch({ certified, appName }: {
 
 function SolanaDecodedSection({ decoded, t, certified }: {
 	decoded: SolanaTxDecodedInfo
-	t: (k: string, f?: string) => string
+	t: TFunction<'device'>
 	/** Present when the device clear-signs this call from a KeepKey-certified schema. */
 	certified?: SigningRequestInfo['solanaCertified']
 }) {
@@ -830,7 +831,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 	)
 }
 
-function solanaClassificationLabel(classification: SolanaMessageDecodedInfo['classification'], t: (k: string, f?: string) => string): string {
+function solanaClassificationLabel(classification: SolanaMessageDecodedInfo['classification'], t: TFunction<'device'>): string {
 	switch (classification) {
 		case 'text-message': return t("signing.solanaMessageText", "Text message")
 		case 'binary-message': return t("signing.solanaMessageBinary", "Binary message")
@@ -840,7 +841,7 @@ function solanaClassificationLabel(classification: SolanaMessageDecodedInfo['cla
 }
 
 function SolanaMessageSection({ decoded, t }: {
-	decoded: SolanaMessageDecodedInfo; t: (k: string, f?: string) => string
+	decoded: SolanaMessageDecodedInfo; t: TFunction<'device'>
 }) {
   const uiText = useUiTranslation()
 
@@ -908,7 +909,7 @@ function SolanaMessageSection({ decoded, t }: {
 // (it's almost always a SIWE login challenge or similar text) and keeps
 // the raw hex as a collapsed fallback for hash verification.
 function EthMessageSection({ decoded, t }: {
-	decoded: EthMessageDecodedInfo; t: (k: string, f?: string) => string
+	decoded: EthMessageDecodedInfo; t: TFunction<'device'>
 }) {
   const uiText = useUiTranslation()
 
@@ -963,7 +964,7 @@ function EthMessageSection({ decoded, t }: {
 
 // ── Typed data section ────────────────────────────────────────────────
 
-function TypedDataSection({ decoded, t }: { decoded: EIP712DecodedInfo; t: (k: string, f?: string) => string }) {
+function TypedDataSection({ decoded, t }: { decoded: EIP712DecodedInfo; t: TFunction<'device'> }) {
   const uiText = useUiTranslation()
 
 	const chainId = Number(decoded.domain.chainId || 0)
@@ -1000,7 +1001,6 @@ function SigningReference({ request }: { request: SigningRequestInfo }) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation('device')
-	const translate = (key: string, fallback?: string): string => t(key, fallback ?? key)
 	return <VStack w="100%" gap="3" maxH="42vh" overflowY="auto" textAlign="left" flexShrink={1} minH="0">
 		<Row label={uiText("Account")} value={request.from} />
 		<Row label={request.swapOutput ? uiText("Router") : uiText("Recipient")} value={request.to} />
@@ -1008,11 +1008,11 @@ function SigningReference({ request }: { request: SigningRequestInfo }) {
 		<Row label={uiText("Value")} value={request.chain === 'eth' ? evmNativeValue(request.value, request.chainId) ?? request.value : request.value} />
 		{request.method === '/eth/sign-transaction' && <Row label={uiText("Max network fee")} value={evmMaxFee(request.rawRequestBody, request.chainId) ?? undefined} />}
 		{request.erc7730 && request.erc7730Description && <Erc7730Section d={request.erc7730Description} />}
-		{request.typedDataDecoded && <TypedDataSection decoded={request.typedDataDecoded} t={translate} />}
-		{request.calldataDecoded && <CalldataSection decoded={request.calldataDecoded} request={request} t={translate} />}
-		{request.ethMessageDecoded && <EthMessageSection decoded={request.ethMessageDecoded} t={translate} />}
-		{request.solanaMessageDecoded && <SolanaMessageSection decoded={request.solanaMessageDecoded} t={translate} />}
-		{request.solanaDecoded && <SolanaDecodedSection decoded={request.solanaDecoded} t={translate} certified={request.solanaCertified} />}
+		{request.typedDataDecoded && <TypedDataSection decoded={request.typedDataDecoded} t={t} />}
+		{request.calldataDecoded && <CalldataSection decoded={request.calldataDecoded} request={request} t={t} />}
+		{request.ethMessageDecoded && <EthMessageSection decoded={request.ethMessageDecoded} t={t} />}
+		{request.solanaMessageDecoded && <SolanaMessageSection decoded={request.solanaMessageDecoded} t={t} />}
+		{request.solanaDecoded && <SolanaDecodedSection decoded={request.solanaDecoded} t={t} certified={request.solanaCertified} />}
 	</VStack>
 }
 

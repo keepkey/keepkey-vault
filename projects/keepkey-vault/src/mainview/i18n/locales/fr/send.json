@@ -38,6 +38,7 @@
 	"signingFailed": "Échec de la signature",
 	"broadcastFailed": "Échec de la diffusion",
 	"switchInput": "Basculer entre saisie crypto et USD",
+	"addressEmpty": "Saisissez l’adresse du destinataire.",
 	"invalidAddress": "Adresse invalide pour ce réseau",
 	"invalidBtcAddress": "Adresse Bitcoin invalide — doit commencer par 1, 3 ou bc1",
 	"invalidLtcAddress": "Adresse Litecoin invalide — doit commencer par L, M, 3 ou ltc1",

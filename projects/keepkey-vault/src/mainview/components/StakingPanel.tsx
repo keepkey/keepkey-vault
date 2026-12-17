@@ -3,7 +3,7 @@ import { useMarketPrice } from '../hooks/useMarketPrice'
 import { normalizeAmountInput } from '../../shared/locale'
 import { useUiTranslation } from "../i18n/ui"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Box, Button, Flex, HStack, IconButton, Input, Spinner, Text, VStack, Badge } from "@chakra-ui/react"
+import { chakra, Box, Button, Flex, HStack, IconButton, Input, Spinner, Text, VStack, Badge } from "@chakra-ui/react"
 import { actionToneProps } from "./ui/ActionButton"
 import { FaCoins, FaExternalLinkAlt, FaMinus, FaPlus, FaSyncAlt, FaCopy, FaCheck } from "react-icons/fa"
 import { useTranslation } from "react-i18next"
@@ -45,7 +45,7 @@ function getValidatorExplorerUrl(chainId: string): string | null {
 	return null
 }
 
-function getUnbondingPeriod(chainId: string): string {
+function getUnbondingPeriod(chainId: string) {
 	if (chainId === "osmosis") return "unbondingPeriod14"
 	if (chainId === "cosmos") return "unbondingPeriod21"
 	return "unbondingPeriod21"
@@ -601,8 +601,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 
 						<Box>
 							<Text fontSize="xs" color="kk.textMuted" mb="1">{t('delegation')}</Text>
-							<Box
-								as="select"
+							<chakra.select
 								w="100%"
 								p="2"
 								bg="kk.bg"
@@ -620,7 +619,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 										{pos.validator || t('unknownValidator')} — {pos.balance} {pos.ticker || chain.symbol}
 									</option>
 								))}
-							</Box>
+							</chakra.select>
 						</Box>
 
 						{selectedPosition && (

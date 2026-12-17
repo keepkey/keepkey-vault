@@ -4,7 +4,7 @@ import { resolveDeviceView } from "../shared/device-view"
 import { useUiTranslation } from "./i18n/ui"
 import { useState, useEffect, useCallback, useRef } from "react"
 import { autoUnlockKey, bootloaderView, deviceLockPresentation, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
-import { Box, Dialog, Flex, Portal, Text, Button } from "@chakra-ui/react"
+import { chakra, Box, Dialog, Flex, Portal, Text, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { DeviceLockCard } from "./components/device/DeviceLockCard"
 import { PassphraseEntry } from "./components/device/PassphraseEntry"
@@ -1265,8 +1265,10 @@ function App() {
 			{(!portfolioLoaded || btcSplashHold) && activeTab === "vault" && (
 				<SplashScreen statusText={t("loadingPortfolio", { ns: "nav" })} variant="connecting" isBitcoinOnly={splashBitcoinOnly} />
 			)}
-			<Flex direction="column" h="100vh" bg="transparent" color="kk.textPrimary" position="relative"
-				{...((!portfolioLoaded || btcSplashHold) && activeTab === "vault" ? { position: "absolute", w: 0, h: 0, overflow: "hidden" } as const : {})}
+			<Flex direction="column" bg="transparent" color="kk.textPrimary"
+				{...((!portfolioLoaded || btcSplashHold) && activeTab === "vault"
+					? { position: "absolute", w: 0, h: 0, overflow: "hidden" } as const
+					: { position: "relative", h: "100vh" } as const)}
 			>
 				{/* Full-screen ambient radial glow — gentler, neutral-warm tint
 				    so the page feels lit but doesn't read as a yellow wash. */}
@@ -1417,8 +1419,7 @@ function App() {
 								<Text fontSize="md" fontWeight="600" color="kk.textPrimary">{uiText("WalletConnect")}</Text>
 							</Flex>
 							<Text fontSize="sm" color="kk.textSecondary" lineHeight="1.6" mb="3">{uiText("WalletConnect is not supported in KeepKey Desktop. Please use the KeepKey Browser Extension instead.")}</Text>
-							<Box
-								as="a"
+							<chakra.a
 								href="#"
 								onClick={(e: React.MouseEvent) => {
 									e.preventDefault()
@@ -1430,7 +1431,7 @@ function App() {
 								_hover={{ textDecoration: "underline" }}
 							>
 								https://keepkey.com/keepkey-browser-extension
-							</Box>
+							</chakra.a>
 						</Box>
 						<Flex
 							px="6"

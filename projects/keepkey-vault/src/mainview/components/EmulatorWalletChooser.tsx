@@ -56,13 +56,13 @@ function NewSeedForm({ existing, onCreate, busy }: { existing: string[]; onCreat
 	return (
 		<Box as="form" onSubmit={(e: React.FormEvent) => { e.preventDefault(); if (!problem && !busy) onCreate(name.trim()) }}>
 			<Flex gap="1.5">
-				<Box as="input" aria-label={uiText("New seed name")} placeholder={uiText("name for a new seed")}
+				<chakra.input aria-label={uiText("New seed name")} placeholder={uiText("name for a new seed")}
 					value={name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value)}
 					flex="1" minW="0" px="2" py="1.5" fontSize="12px" fontFamily="mono" color="var(--text-0)"
 					bg="var(--ink-1)" border="1px solid var(--ink-3)" borderRadius="md" />
-				<Box as="button" type="submit" disabled={!!problem || busy} px="3" py="1.5" fontSize="11px" fontWeight="600"
+				<chakra.button type="submit" disabled={!!problem || busy} px="3" py="1.5" fontSize="11px" fontWeight="600"
 					color="var(--teal)" border="1px solid rgba(139,227,196,0.35)" borderRadius="md"
-					opacity={problem || busy ? 0.45 : 1} cursor={problem || busy ? "not-allowed" : "pointer"}>{uiText("Create")}</Box>
+					opacity={problem || busy ? 0.45 : 1} cursor={problem || busy ? "not-allowed" : "pointer"}>{uiText("Create")}</chakra.button>
 			</Flex>
 			<Text mt="1" fontSize="10px" color={name.trim() && problem ? "var(--rose)" : "var(--text-3)"}>
 				{name.trim() && problem ? problem : uiText("A new seed starts blank: you create or recover its recovery phrase on the emulator.")}

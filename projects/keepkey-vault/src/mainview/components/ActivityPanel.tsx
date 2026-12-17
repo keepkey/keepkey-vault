@@ -9,7 +9,8 @@ import { useUiTranslation } from "../i18n/ui"
  * enable the refresh/scan button. Each tx row shows chain icon + symbol.
  */
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
-import { Box, Text, Flex, VStack, HStack, Image } from "@chakra-ui/react"
+import { ChainImage } from "./ChainImage"
+import { Box, Text, Flex, VStack, HStack } from "@chakra-ui/react"
 import { rpcRequest } from "../lib/rpc"
 import { Z } from "../lib/z-index"
 import { DocsLink } from "./DocsLink"
@@ -409,7 +410,7 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
               <Text fontSize="11px" color="kk.textMuted" minW="100px" flexShrink={0}>{uiText("Chain")}</Text>
               <HStack gap="2">
                 {chainDef && (
-                  <Image src={caipToIcon(chainDef.caip)} w="16px" h="16px" borderRadius="full"
+                  <ChainImage src={caipToIcon(chainDef.caip)} w="16px" h="16px" borderRadius="full"
                     fallback={<Box w="16px" h="16px" borderRadius="full" bg={chainDef.color} />}
                   />
                 )}
@@ -636,7 +637,7 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
       <Flex justify="space-between" align="flex-start" gap="2">
         <HStack gap="2" minW="0" flex="1" align="flex-start">
           {chainDef ? (
-            <Image src={caipToIcon(chainDef.caip)} w="16px" h="16px" mt="1px" borderRadius="full" flexShrink={0}
+            <ChainImage src={caipToIcon(chainDef.caip)} w="16px" h="16px" mt="1px" borderRadius="full" flexShrink={0}
               fallback={<Box w="16px" h="16px" mt="1px" borderRadius="full" bg={chainDef.color} flexShrink={0} />}
             />
           ) : (
@@ -704,7 +705,7 @@ export function ActivityTableRow({ activity, onSelect, nativePrices }: { activit
       onClick={() => onSelect(activity)}
     >
       {chainDef ? (
-        <Image src={caipToIcon(chainDef.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
+        <ChainImage src={caipToIcon(chainDef.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
           fallback={<Box w="18px" h="18px" borderRadius="full" bg={chainDef.color} flexShrink={0} />}
         />
       ) : (
@@ -840,7 +841,7 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
         onClick={() => setDropdownOpen(!dropdownOpen)}
       >
         {selectedDef ? (
-          <Image src={caipToIcon(selectedDef.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
+          <ChainImage src={caipToIcon(selectedDef.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
             fallback={<Box w="18px" h="18px" borderRadius="full" bg={selectedDef.color} flexShrink={0} />}
           />
         ) : (
@@ -920,7 +921,7 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
                   transition="background 0.1s"
                   onClick={() => { onSelect(c.id); setDropdownOpen(false) }}
                 >
-                  <Image src={caipToIcon(c.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
+                  <ChainImage src={caipToIcon(c.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
                     fallback={<Box w="18px" h="18px" borderRadius="full" bg={c.color} flexShrink={0} />}
                   />
                   <Text fontSize="xs" fontWeight="600" color="white">{c.symbol}</Text>

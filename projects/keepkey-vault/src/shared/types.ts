@@ -116,6 +116,8 @@ export interface DeviceStateInfo {
   needsFirmwareUpdate: boolean
   needsInit: boolean
   initialized: boolean
+  /** Device setting, independent of the currently unlocked wallet. */
+  passphraseProtection?: boolean
   isOob: boolean
   /** Firmware variant from device Features. "KeepKeyBTC"/"EmulatorBTC" = bitcoin-only
    *  firmware; "bitcoin-only-locked" = multi-chain firmware refusing a btc-only seed.

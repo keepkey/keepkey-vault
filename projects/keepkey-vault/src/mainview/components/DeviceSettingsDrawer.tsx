@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { SettingsLayout, useSettingsCategory, type SettingsCategory } from "./SettingsLayout"
 import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
@@ -6,7 +7,7 @@ import { supportsMoneroSigning } from "../../shared/monero-capability"
 import { useState, useEffect, useCallback, useRef } from "react"
 import type { SetStateAction } from 'react'
 import { useFiat } from "../lib/fiat-context"
-import { Box, Flex, Text, VStack, Button, Input, IconButton, StackSeparator } from "@chakra-ui/react"
+import { chakra, Box, Flex, Text, VStack, Button, Input, IconButton, StackSeparator } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { LanguageSelector } from "../i18n/LanguageSelector"
 import { CurrencySelector } from "./CurrencySelector"
@@ -140,7 +141,7 @@ function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onCh
 
 // ── Verification Badge ──────────────────────────────────────────────
 
-function VerificationBadge({ verified, t }: { verified?: boolean; t: (key: string) => string }) {
+function VerificationBadge({ verified, t }: { verified?: boolean; t: TFunction<'settings'> }) {
 	if (verified === undefined) return null
 	if (verified) {
 		return (
@@ -970,13 +971,13 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 									{installingEmu ? uiText("Installing…") : uiText("Change Version…")}
 								</Button>
 								{(emuBuilds.length > 0 || !!emuNextBuild?.id) && (
-									<Box as="select" aria-label={uiText("Emulator build")} value={selectedEmuBuild || ""}
+									<chakra.select aria-label={uiText("Emulator build")} value={selectedEmuBuild || ""}
 										disabled={installingEmu || emuBusy}
 										onChange={(e: React.ChangeEvent<HTMLSelectElement>) => activateEmuBuild(e.target.value || null)}
 										fontSize="xs" color="kk.textPrimary" bg="kk.bgSecondary" border="1px solid" borderColor="kk.border" borderRadius="md" p="2">
 										{/* Bundled and unavailable-selected builds are listed too: the select never shows a build that isn't selected. */}
 										<EmulatorBuildOptions builds={emuBuilds} next={emuNextBuild} showId />
-									</Box>
+									</chakra.select>
 								)}
 								{emuInstallMsg && <Text fontSize="xs" color="kk.textSecondary">{emuInstallMsg}</Text>}
 							</Flex>
@@ -987,8 +988,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							{emuWallets.length > 0 && (
 								<Flex align="center" gap="2" mt="3" wrap="wrap">
 									<Text fontSize="xs" color="kk.textMuted">{uiText("Wallet:")}</Text>
-									<Box
-										as="select"
+									<chakra.select
 										value={activeEmuWalletName}
 										onChange={(e: React.ChangeEvent<HTMLSelectElement>) => switchEmuWallet(e.target.value)}
 										disabled={emuBusy}
@@ -998,7 +998,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										{emuWallets.map((w) => (
 											<option key={w.name} value={w.name}>{walletTitle(w)}{walletTitle(w) !== w.name ? ` · ${w.name}` : ""}{w.firmwareVersion ? ` (fw ${w.firmwareVersion})` : ""}</option>
 										))}
-									</Box>
+									</chakra.select>
 								</Flex>
 							)}
 
@@ -1034,8 +1034,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 
 										{/* Import a custom seed */}
 										<VStack align="stretch" gap="1">
-											<Box
-												as="textarea"
+											<chakra.textarea
 												value={importMnemonic}
 												onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setImportMnemonic(e.target.value)}
 												placeholder={uiText("Paste a 12/18/24-word mnemonic to load onto the active wallet")}

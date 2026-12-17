@@ -38,6 +38,7 @@
 	"signingFailed": "İmzalama başarısız oldu",
 	"broadcastFailed": "Yayınlama başarısız oldu",
 	"switchInput": "Kripto ve USD girişi arasında geçiş yap",
+	"addressEmpty": "Alıcı adresini girin.",
 	"invalidAddress": "Bu ağ için geçersiz adres",
 	"invalidBtcAddress": "Geçersiz Bitcoin adresi — 1, 3 veya bc1 ile başlamalıdır",
 	"invalidLtcAddress": "Geçersiz Litecoin adresi — L, M, 3 veya ltc1 ile başlamalıdır",

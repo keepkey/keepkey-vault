@@ -202,7 +202,7 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 						value={query}
 						onChange={(e) => { setQuery(e.target.value); setActiveIdx(0) }}
 						placeholder={uiText("Search chains and tokens — name, symbol, CAIP")}
-						variant="unstyled"
+						unstyled
 						border="0"
 						outline="none"
 						bg="transparent"

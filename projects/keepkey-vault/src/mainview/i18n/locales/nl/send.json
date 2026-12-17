@@ -38,6 +38,7 @@
 	"signingFailed": "Ondertekening mislukt",
 	"broadcastFailed": "Uitzending mislukt",
 	"switchInput": "Wissel tussen crypto- en USD-invoer",
+	"addressEmpty": "Voer een ontvangeradres in.",
 	"invalidAddress": "Ongeldig adres voor dit netwerk",
 	"invalidBtcAddress": "Ongeldig Bitcoin-adres — moet beginnen met 1, 3 of bc1",
 	"invalidLtcAddress": "Ongeldig Litecoin-adres — moet beginnen met L, M, 3 of ltc1",

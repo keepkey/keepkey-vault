@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Box, Button, Flex, HStack, IconButton, Input, Spinner, Text, VStack, Badge } from "@chakra-ui/react"
+import { chakra, Box, Button, Flex, HStack, IconButton, Input, Spinner, Text, VStack, Badge } from "@chakra-ui/react"
 import { actionToneProps } from "./ui/ActionButton"
 import { FaTag, FaExternalLinkAlt, FaCopy, FaCheck } from "react-icons/fa"
 import { useTranslation } from "react-i18next"
@@ -245,8 +245,7 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 
 					<Box>
 						<Text fontSize="xs" color="kk.textMuted" mb="1">{t("duration")}</Text>
-						<Box
-							as="select"
+						<chakra.select
 							w="100%"
 							p="2"
 							bg="kk.bg"
@@ -263,7 +262,7 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 									{y} {t("yearsSuffix")}
 								</option>
 							))}
-						</Box>
+						</chakra.select>
 					</Box>
 
 					<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">

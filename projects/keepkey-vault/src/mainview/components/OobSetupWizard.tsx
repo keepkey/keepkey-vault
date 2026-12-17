@@ -1,7 +1,7 @@
 import { useUiTranslation, firmwareProgressText } from "../i18n/ui"
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, Text, VStack, HStack, Flex, Button, Spinner, Input } from '@chakra-ui/react'
+import { chakra, Box, Text, VStack, HStack, Flex, Button, Spinner, Input } from '@chakra-ui/react'
 import {
   FaDownload,
   FaWallet,
@@ -2146,7 +2146,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {updateState === 'idle' && !inBootloader && !isRebooting && customFwPhase === 'idle' && !firmwareJustFlashed && (
                   <>
                     {showCoinPicker && coinSummary}
-                    <Box maxW="100px" mx="auto" opacity={0.85} dangerouslySetInnerHTML={{ __html: holdAndConnectRaw }} sx={{ '& svg': { width: '100%', height: '100%' } }} />
+                    <Box maxW="100px" mx="auto" opacity={0.85} dangerouslySetInnerHTML={{ __html: holdAndConnectRaw }} css={{ '& svg': { width: '100%', height: '100%' } }} />
                     <Box w="100%" p={3} bg="kk.cardBg" borderRadius="lg" borderWidth="1px" borderColor="kk.cardBgHover">
                       <VStack align="start" gap={1}>
                         <Text fontSize="xs" fontWeight="bold" color="white">
@@ -2423,15 +2423,14 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {wordCount !== 12 && (
                   <Text w="100%" fontSize="12px" color="kk.textMuted" lineHeight="tall" mt={-1}>
                     {t('initChoose.entropyNote', { defaultValue: "Bitcoin's core standard is 128-bit (12 words). 256-bit seeds are supported but not recommended." })}{' '}
-                    <Text
-                      as="a"
+                    <chakra.a
                       href={DOCS_LINKS.seedLengthEntropy}
                       color={HIGHLIGHT}
                       textDecoration="underline"
                       onClick={(e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); rpcRequest('openUrl', { url: DOCS_LINKS.seedLengthEntropy }).catch(() => {}) }}
                     >
                       {t('initChoose.learnMore', { defaultValue: 'Learn more' })}
-                    </Text>
+                    </chakra.a>
                   </Text>
                 )}
 
@@ -3296,8 +3295,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 bg={devAcknowledged ? 'whiteAlpha.50' : 'transparent'}
                 _hover={{ bg: 'whiteAlpha.50' }}
               >
-                <Box
-                  as="input"
+                <chakra.input
                   type="checkbox"
                   checked={devAcknowledged}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDevAcknowledged(e.target.checked)}
@@ -3310,8 +3308,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
               {/* Seed input */}
               <Box mb={4}>
                 <Text fontSize="xs" color="kk.textSecondary" mb={1}>{uiText("BIP-39 Mnemonic (12, 18, or 24 words)")}</Text>
-                <Box
-                  as="textarea"
+                <chakra.textarea
                   value={devSeed}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDevSeed(e.target.value)}
                   placeholder={uiText("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about")}

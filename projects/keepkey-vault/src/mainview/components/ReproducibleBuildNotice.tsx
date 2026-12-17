@@ -4,7 +4,7 @@ import { useUiTranslation } from "../i18n/ui"
  * Describes the download hash check separately from independent reproduction,
  * publisher authentication and checking the installed image.
  */
-import { Box, Text, VStack, HStack } from '@chakra-ui/react'
+import { chakra, Box, Text, VStack, HStack } from '@chakra-ui/react'
 import { rpcRequest } from '../lib/rpc'
 
 const REPRO_DOC_URL = 'https://github.com/keepkey/keepkey-firmware#verifying-published-binaries'
@@ -46,8 +46,7 @@ export function ReproducibleBuildNotice({ version, payloadHash }: Props) {
             </Text>
           )}
           <HStack gap={3} pt={0.5}>
-            <Box
-              as="a"
+            <chakra.a
               href={releaseUrl}
               onClick={(e) => {
                 e.preventDefault()
@@ -57,9 +56,8 @@ export function ReproducibleBuildNotice({ version, payloadHash }: Props) {
               color="green.400"
               textDecoration="underline"
               _hover={{ color: 'green.300' }}
-            >{uiText("Release hashes")}</Box>
-            <Box
-              as="a"
+            >{uiText("Release hashes")}</chakra.a>
+            <chakra.a
               href={REPRO_DOC_URL}
               onClick={(e) => {
                 e.preventDefault()
@@ -69,7 +67,7 @@ export function ReproducibleBuildNotice({ version, payloadHash }: Props) {
               color="green.400"
               textDecoration="underline"
               _hover={{ color: 'green.300' }}
-            >{uiText("Verify it yourself")}</Box>
+            >{uiText("Verify it yourself")}</chakra.a>
           </HStack>
         </VStack>
       </HStack>

@@ -358,7 +358,7 @@ function HistoryCard({ record, onResume }: { record: SwapHistoryRecord; onResume
       )}
 
       {record.error && (
-        <Text fontSize="10px" color="var(--rose)" mt="1" noOfLines={expanded ? undefined : 1}>{record.error}</Text>
+        <Text fontSize="10px" color="var(--rose)" mt="1" lineClamp={expanded ? undefined : 1}>{record.error}</Text>
       )}
       {/* Structured recovery guidance from Pioneer (failed/timed-out swaps).
           Only shown when expanded — keeps collapsed cards compact. */}

@@ -51,6 +51,7 @@
 	"signingFailed": "Signing failed",
 	"broadcastFailed": "Broadcast failed",
 	"switchInput": "Switch between crypto and USD input",
+	"addressEmpty": "Enter a recipient address.",
 	"invalidAddress": "Invalid address for this network",
 	"invalidBtcAddress": "Invalid Bitcoin address — must start with 1, 3, or bc1",
 	"invalidLtcAddress": "Invalid Litecoin address — must start with L, M, 3, or ltc1",

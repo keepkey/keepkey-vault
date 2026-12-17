@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react"
 import { MAX_NEW_BTC_ADDRESSES } from "../lib/btc-receive"
 import { describeVerifyAddressError } from "../lib/verify-address-error"
 import { useTranslation } from "react-i18next"
-import { Box, Text, Flex } from "@chakra-ui/react"
+import { chakra, Box, Text, Flex } from "@chakra-ui/react"
 import { FaCopy, FaCheck, FaEye, FaSpinner, FaPlus, FaMinus } from "react-icons/fa"
 import { generateQRSvg } from "../lib/qr"
 import { rpcRequest } from "../lib/rpc"
@@ -323,8 +323,7 @@ export function ReceiveView({
 					</Box>
 					{/* Verify-on-device requires the device — in watch-only only via onShowOnDevice (matching KeepKey). */}
 					{(!watchOnly || onShowOnDevice) && (
-					<Box
-						as="button"
+					<chakra.button
 						className="electrobun-webkit-app-region-no-drag"
 						onClick={showOnDevice}
 						disabled={showing}
@@ -347,7 +346,7 @@ export function ReceiveView({
 					>
 						<Box as={showing ? FaSpinner : FaEye} fontSize="11px" style={showing ? { animation: "v3-spin 1s linear infinite" } : undefined} />
 						{showing ? t("checkDevice") : t("verifyOnDevice")}
-					</Box>
+					</chakra.button>
 					)}
 					{shownVerifyError && (
 						<Text role="alert" data-verify-error fontSize="11px" color="var(--rose)" maxW="240px" textAlign="center" lineHeight="1.45" letterSpacing="-0.005em">
@@ -387,8 +386,7 @@ export function ReceiveView({
 									<Text fontSize="10px" color="var(--text-3)" textTransform="uppercase" letterSpacing="0.18em" fontWeight="500">
 										{t("index")}
 									</Text>
-									<Box
-										as="button"
+									<chakra.button
 										className="electrobun-webkit-app-region-no-drag"
 										onClick={handlePrevAddress}
 										disabled={btcAddressIndex <= 0}
@@ -405,7 +403,7 @@ export function ReceiveView({
 										transition="all 0.15s"
 									>
 										<Box as={FaMinus} fontSize="9px" />
-									</Box>
+									</chakra.button>
 									<Box
 										bg="var(--ink-0)"
 										border="1px solid var(--line)"
@@ -419,8 +417,7 @@ export function ReceiveView({
 											{btcAddressIndex}
 										</Text>
 									</Box>
-									<Box
-										as="button"
+									<chakra.button
 										className="electrobun-webkit-app-region-no-drag"
 										onClick={handleNextAddress}
 										disabled={remaining <= 0}
@@ -437,7 +434,7 @@ export function ReceiveView({
 										transition="all 0.15s"
 									>
 										<Box as={FaPlus} fontSize="9px" />
-									</Box>
+									</chakra.button>
 									<Text fontSize="10px" fontFamily="mono" color="var(--text-3)" letterSpacing="0.02em">
 										({t("remaining", { remaining })})
 									</Text>

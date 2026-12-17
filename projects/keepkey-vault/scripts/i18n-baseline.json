@@ -960,6 +960,7 @@
     "send:signingFailed": "ac0224524cd79c9d178c5b837119c1b97c597af61c1ad86e5995933d47b09664",
     "send:broadcastFailed": "4aec4948bd15279aaa6e555e69d735819b6f570b072c622a0639ca079cbc6b12",
     "send:switchInput": "02a6463b68c50ea01f281b6b6ef5104c63b597044eacc155a7a523d202186358",
+    "send:addressEmpty": "61b32e8414d74509e5e9c182ae4ab8cdf261167a2212c93707e6c0fe9548dbe5",
     "send:invalidAddress": "4bd5cbc3bc4c08152213b0cf0b2e42ad35cbc359ba2ce17dca03aead18118b25",
     "send:invalidBtcAddress": "1b18ac9a7106939b1c26c6e8fca6d4df3a6368a03d7629d8b72805fe96767991",
     "send:invalidLtcAddress": "b39c07c8aeebcebeb6ca0e67b0ddb7e130141622f72275ebe63e8f9d7b4d75cb",

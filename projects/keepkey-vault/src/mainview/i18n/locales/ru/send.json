@@ -38,6 +38,7 @@
 	"signingFailed": "Ошибка подписи",
 	"broadcastFailed": "Ошибка трансляции",
 	"switchInput": "Переключить между вводом крипто и USD",
+	"addressEmpty": "Введите адрес получателя.",
 	"invalidAddress": "Недействительный адрес для этой сети",
 	"invalidBtcAddress": "Недействительный адрес Bitcoin — должен начинаться с 1, 3 или bc1",
 	"invalidLtcAddress": "Недействительный адрес Litecoin — должен начинаться с L, M, 3 или ltc1",

@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { useUiTranslation } from "../i18n/ui"
 import { useEffect, useRef, useState } from "react"
 import { Box, Flex, Text, Button } from "@chakra-ui/react"
@@ -284,7 +285,7 @@ interface CompactBtcSelectorProps {
   onSelectXpub: (accountIndex: number, scriptType: BtcScriptType) => void
   onAddAccount: () => void
   addingAccount: boolean
-  t: (key: string, opts?: any) => string
+  t: TFunction<'receive'>
 }
 
 function CompactBtcSelector({

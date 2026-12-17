@@ -11,7 +11,7 @@ import { IlliquidMark, illiquidValue, NoPrice } from "./IlliquidMark"
 import { hasNoPrice } from "../../shared/price-state"
 import { canRenameToken, displayTokenSymbol } from "../../shared/token-identity"
 import { assetHeaderFiat } from "../lib/asset-header-fiat"
-import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
+import { chakra, Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
 import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp, FaPen } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { useAppSettingsLoader } from "../hooks/useAppSettingsLoader"
@@ -1488,8 +1488,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 
 					{/* Refresh needs a connected device (bun getBalance derives on-device) —
 					    hide in watch-only mode like the other device-gated actions. */}
-					{!watchOnly && (!shieldedSelected || (zcashPrivacyEnabled && !!zcashShieldedSupported)) && <Box
-						as="button"
+					{!watchOnly && (!shieldedSelected || (zcashPrivacyEnabled && !!zcashShieldedSupported)) && <chakra.button
 						onClick={(shieldedSelected ? zcashScanning : refreshing) ? undefined : shieldedSelected ? () => setZcashScanRequest(n => n + 1) : handleRefresh}
 						disabled={shieldedSelected ? zcashScanning : refreshing}
 						className="electrobun-webkit-app-region-no-drag"
@@ -1514,7 +1513,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 								<path d="M3 22v-6h6" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
 							</svg>
 						)}
-					</Box>}
+					</chakra.button>}
 				</Flex>
 
 				{/* Mobile-only balance row */}
@@ -1789,7 +1788,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 							w="100%"
 							align="center"
 							justify="space-between"
-							onClick={() => setShowNameReg((v) => !v)}
+							onClick={() => setShowNameReg(!showNameReg)}
 							cursor="pointer"
 						>
 							<HStack gap="2">

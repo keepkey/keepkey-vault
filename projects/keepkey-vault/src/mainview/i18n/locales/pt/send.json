@@ -38,6 +38,7 @@
 	"signingFailed": "Falha na assinatura",
 	"broadcastFailed": "Falha na transmissão",
 	"switchInput": "Alternar entre entrada de cripto e USD",
+	"addressEmpty": "Digite o endereço do destinatário.",
 	"invalidAddress": "Endereço inválido para esta rede",
 	"invalidBtcAddress": "Endereço Bitcoin inválido — deve começar com 1, 3 ou bc1",
 	"invalidLtcAddress": "Endereço Litecoin inválido — deve começar com L, M, 3 ou ltc1",

@@ -76,7 +76,7 @@ function ZcashKindBadge({ kind }: { kind: ZcashAddrKind | null }) {
 
 /** Validate Zcash recipient: unified (u1...) or transparent (t1.../t3...) only.
  *  Sapling (zs1...) is explicitly rejected — only Orchard is supported. */
-function validateZcashRecipient(addr: string): { valid: boolean; error?: string } {
+function validateZcashRecipient(addr: string): { valid: boolean; error?: 'invalidZcashRecipient' | 'saplingNotSupported' } {
 	const s = addr.trim()
 	if (!s) return { valid: false }
 	if (s.startsWith('u1') && s.length >= 70) return { valid: true }
@@ -272,7 +272,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, priceUsd, embedde
 		const s = deshieldRecipient.trim()
 		const BASE58 = /^[123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz]+$/
 		if ((s.startsWith('t1') || s.startsWith('t3')) && s.length === 35 && BASE58.test(s)) return { valid: true }
-		return { valid: false, error: 'deshieldRequiresTransparent' }
+		return { valid: false, error: 'deshieldRequiresTransparent' as const }
 	}, [deshieldRecipient])
 
 	const recipientValidation = useMemo(() => {

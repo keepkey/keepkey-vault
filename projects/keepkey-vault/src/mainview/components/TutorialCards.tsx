@@ -4,8 +4,9 @@
  * Pre-tutorial: PIN, Recovery Phrase, Recovery Cipher (before device setup)
  * Post-tutorial: Verify on Device, REST API, Passphrase (after setup)
  */
+import type { ParseKeys } from 'i18next'
 import type { ReactNode } from 'react'
-import { Box, Text, Flex, Spinner } from '@chakra-ui/react'
+import { chakra, Box, Text, Flex, Spinner } from '@chakra-ui/react'
 import { useTranslation } from 'react-i18next'
 import { useUiTranslation } from '../i18n/ui'
 import { DOCS_LINKS } from '../../shared/docs-links'
@@ -45,8 +46,8 @@ function BlurredWord() {
 // ── Card definitions ──────────────────────────────────────────────────
 
 interface TutorialCard {
-  titleKey: string
-  bodyKey: string
+  titleKey: ParseKeys<'setup'>
+  bodyKey: ParseKeys<'setup'>
   /** Short two-sentence lede replacing the long body (pre-setup cards). */
   lede?: string
   /** What the KeepKey screen shows (SpinningDevice `screen` slot). */
@@ -120,8 +121,7 @@ const POST_CARDS: TutorialCard[] = [
 /** Interactive on/off switch for the in-card passphrase opt-in. */
 function CardToggle({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
-    <Box
-      as="button"
+    <chakra.button
       type="button"
       role="switch"
       aria-checked={checked}
@@ -134,7 +134,7 @@ function CardToggle({ checked, onChange, disabled }: { checked: boolean; onChang
     >
       <Box position="absolute" top="2px" left={checked ? '22px' : '2px'} w="20px" h="20px"
         borderRadius="full" bg="white" transition="left 0.2s" boxShadow="0 1px 3px rgba(0,0,0,0.4)" />
-    </Box>
+    </chakra.button>
   )
 }
 

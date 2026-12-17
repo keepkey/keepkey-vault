@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next'
 import { BalanceSyncProgress } from './BalanceSyncProgress'
 import { paidProviderRefreshOptions, type ProviderRefreshReason } from '../../shared/provider-refresh'
 import { getNumberLocale } from "../lib/number-locale"
@@ -181,10 +182,6 @@ function ShieldGlyph({ size = 9 }: { size?: number }) {
 		</svg>
 	)
 }
-
-/* localStorage key for user's preferred portfolio view. */
-const DASHBOARD_VIEW_KEY = 'keepkey.dashboard.view'
-type DashboardView = 'orbital' | 'donut'
 
 /** Orbital portfolio view — chain logos placed on a slowly rotating ring
  *  around a center total. Ported from the design handoff (balances.jsx
@@ -932,7 +929,7 @@ interface DashboardProps {
 const PIONEER_ERROR_GRACE_MS = 5 * 60 * 1000
 
 /** Format a timestamp as a relative "time ago" string (i18n-aware) */
-function formatTimeAgo(ts: number, t: (key: string, opts?: Record<string, unknown>) => string): string {
+function formatTimeAgo(ts: number, t: TFunction<'dashboard'>): string {
 	const diff = Date.now() - ts
 	const mins = Math.floor(diff / 60_000)
 	if (mins < 1) return t('timeJustNow')

@@ -9,7 +9,7 @@ import { swapFeeLabel } from "../lib/swap-copy"
  */
 import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
-import { Box, Flex, Text, VStack, Button, Image, HStack, Spinner } from "@chakra-ui/react"
+import { chakra, Box, Flex, Text, VStack, Button, Image, HStack, Spinner } from "@chakra-ui/react"
 import CountUp from "react-countup"
 import { rpcRequest, rpcFire, onRpcMessage } from "../lib/rpc"
 import { formatBalance } from "../lib/formatting"
@@ -3273,7 +3273,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     </Box>
 
                     {/* Transaction details accordion */}
-                    <Box as="details" open className="kk-acc"
+                    <chakra.details open className="kk-acc"
                       bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="kk.border"
                       borderRadius="lg" overflow="hidden">
                       <Box as="summary" px="3.5" py="2.5"
@@ -3429,11 +3429,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                           ) : null
                         })()}
                       </Box>
-                    </Box>
+                    </chakra.details>
 
                     {/* Balance changes accordion */}
                     {(beforeFromBal || beforeToBal) && (
-                      <Box as="details" open className="kk-acc"
+                      <chakra.details open className="kk-acc"
                         bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="kk.border"
                         borderRadius="lg" overflow="hidden">
                         <Box as="summary" px="3.5" py="2.5"
@@ -3528,7 +3528,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                             </VStack>
                           </Box>
                         </Box>
-                      </Box>
+                      </chakra.details>
                     )}
                   </Box>
                 </Box>
@@ -3796,7 +3796,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   <Button size="xs" flex="1" variant="outline"
                     borderColor="rgba(139,227,196,0.32)" color="var(--teal)"
                     _hover={{ bg: "rgba(139,227,196,0.10)", borderColor: "var(--teal)" }}
-                    isDisabled={rechecking}
+                    disabled={rechecking}
                     onClick={handleRecheck}>
                     <HStack gap="1">
                       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
@@ -4751,8 +4751,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 />
               ) : null /* don't claim a provider before we have a quote */}
             </Box>
-            {/^shapeshift(?:swap)?$/i.test(quote?.integration || '') && <Box
-              as="a"
+            {/^shapeshift(?:swap)?$/i.test(quote?.integration || '') && <chakra.a
               href="https://api.shapeshift.com/docs#description/introduction"
               onClick={(e: React.MouseEvent) => { e.preventDefault(); rpcRequest("openUrl", { url: "https://api.shapeshift.com/docs#description/introduction" }).catch(() => {}) }}
               display="flex"
@@ -4765,7 +4764,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             >
               <Image src={shapeshiftLogo} alt="" w="11px" h="11px" />
               <Text fontSize="9px" color="kk.textMuted" letterSpacing="0.04em">{uiText("Powered by ShapeShift API")}</Text>
-            </Box>}
+            </chakra.a>}
           </Flex>
         )}
       </Box>

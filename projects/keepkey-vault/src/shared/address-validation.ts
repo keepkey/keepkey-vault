@@ -12,13 +12,23 @@ import type { ChainDef } from './chains'
 import { eip55 } from './safe-tx'
 import { evmTokenIdentity } from './evm-contract-identity'
 
+type AddressValidationError =
+  | 'addressEmpty' | 'burnAddress' | 'contactIsOwnAddress' | 'zcashTexNotSupported'
+  | 'ensNotSupported' | 'invalidAddress' | 'invalidBchAddress'
+  | 'invalidBtcAddress' | 'invalidChecksum' | 'invalidCosmosAddress'
+  | 'invalidCosmosLength' | 'invalidCosmosPrefix' | 'invalidDashAddress'
+  | 'invalidDgbAddress' | 'invalidDogeAddress' | 'invalidEvmAddress'
+  | 'invalidEvmChecksum' | 'invalidLtcAddress' | 'invalidSolanaAddress'
+  | 'invalidTonAddress' | 'invalidTronAddress' | 'invalidXrpAddress'
+  | 'invalidZcashShieldedAddress' | 'invalidZecAddress' | 'xrpXAddressNotSupported'
+
 interface ValidationResult {
   valid: boolean
-  error?: string  // i18n key (send namespace)
+  error?: AddressValidationError  // i18n key (send namespace)
 }
 
 const OK: ValidationResult = { valid: true }
-const fail = (error: string): ValidationResult => ({ valid: false, error })
+const fail = (error: AddressValidationError): ValidationResult => ({ valid: false, error })
 /** Right shape for the chain, but the checksum does not match: a typo. */
 const BAD_CHECKSUM = fail('invalidChecksum')
 
@@ -101,7 +111,7 @@ function bech32Payload(addr: string, hrp: string, codec = bech32): Uint8Array | 
 
 // ── UTXO chains ─────────────────────────────────────────────────────────
 
-const result = (check: boolean | 'checksum', error: string): ValidationResult =>
+const result = (check: boolean | 'checksum', error: AddressValidationError): ValidationResult =>
   check === true ? OK : check === 'checksum' ? BAD_CHECKSUM : fail(error)
 
 function validateUtxoAddress(addr: string, chain: ChainDef): ValidationResult {

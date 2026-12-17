@@ -13,7 +13,7 @@
 // preserves the underlying detail but still appends a reconnect hint, since
 // reconnecting is always a safe recovery step for a hardware signer.
 
-type Translate = (key: string, opts?: { defaultValue?: string; ns?: string }) => string
+type Translate = (key: string, opts: { defaultValue: string; ns?: 'send' | 'common' }) => string
 
 // User cancelled / rejected on the device — not a failure, don't nag them.
 const CANCEL_PATTERNS = [/cancel/i, /reject/i, /denied/i]
