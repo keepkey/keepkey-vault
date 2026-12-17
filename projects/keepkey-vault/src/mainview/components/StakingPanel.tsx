@@ -1,8 +1,9 @@
 import { AmountField } from './AmountControls'
 import { useMarketPrice } from '../hooks/useMarketPrice'
+import { baseUnitsToDecimalString, decimalToBaseUnits } from '../../shared/max-send'
 import { normalizeAmountInput } from '../../shared/locale'
 import { useUiTranslation } from "../i18n/ui"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { chakra, Box, Button, Flex, HStack, IconButton, Input, Spinner, Text, VStack, Badge } from "@chakra-ui/react"
 import { actionToneProps } from "./ui/ActionButton"
 import { FaCoins, FaExternalLinkAlt, FaMinus, FaPlus, FaSyncAlt, FaCopy, FaCheck } from "react-icons/fa"
@@ -26,6 +27,173 @@ interface StakingPanelProps {
 }
 
 type TxPhase = "input" | "built" | "signing" | "signed" | "broadcast"
+
+type StakeOperation = { cancelled: boolean; timer?: ReturnType<typeof setTimeout> }
+type StakeAction = 'delegate' | 'undelegate'
+type StakeRequest = { validatorAddress: string; amount: string; isMax: boolean; memo?: string }
+type StakeReview = StakeRequest & { fee: string; unsignedTx: BuildTxResult['unsignedTx'] }
+
+/** Read the same Cosmos message that Sign receives. MAX is resolved after reserving the fee. */
+function reviewStake(result: BuildTxResult, request: StakeRequest, action: StakeAction, chain: ChainDef, address: string): StakeReview | null {
+	const { unsignedTx } = result
+	const tx = unsignedTx?.tx
+	const message = tx?.msg?.[0]
+	const value = message?.value
+	const coin = value?.amount
+	const fee = tx?.fee?.amount?.[0]
+	const type = action === 'delegate' ? 'cosmos-sdk/MsgDelegate' : 'cosmos-sdk/MsgUndelegate'
+	if (unsignedTx?.chain_id !== chain.chainId || !Array.isArray(tx?.msg) || tx.msg.length !== 1 || message?.type !== type ||
+		value?.delegator_address !== address || value.validator_address !== request.validatorAddress ||
+		tx.memo !== (request.memo ?? '') || coin?.denom !== chain.denom || typeof coin?.amount !== 'string' ||
+		!/^\d+$/.test(coin.amount) || !Array.isArray(tx.fee?.amount) || tx.fee.amount.length !== 1 ||
+		fee?.denom !== chain.denom || typeof fee?.amount !== 'string' || !/^\d+$/.test(fee.amount)) return null
+
+	const units = BigInt(coin.amount)
+	if (units <= 0n || (!request.isMax && units !== decimalToBaseUnits(request.amount, chain.decimals))) return null
+	return {
+		unsignedTx, validatorAddress: value.validator_address, memo: tx.memo, isMax: request.isMax,
+		amount: baseUnitsToDecimalString(units, chain.decimals),
+		fee: baseUnitsToDecimalString(BigInt(fee.amount), chain.decimals),
+	}
+}
+
+type StakeDialogProps = {
+	onClose: () => void
+	chain: ChainDef
+	address: string
+	priceUsd?: number
+	onSuccess: () => void
+	watchOnly?: boolean
+}
+
+/** Each dialog mounts for one review. Dismissing it retires its pending request
+ * even when the device replies successfully after cancellation. */
+function useStakeTransaction(action: StakeAction, { chain, address, watchOnly, onSuccess }: StakeDialogProps) {
+	const { t } = useTranslation("staking")
+	const signOnDevice = useDialogSigning()
+	const [phase, setPhase] = useState<TxPhase>("input")
+	const [review, setReview] = useState<StakeReview | null>(null)
+	const [signed, setSigned] = useState<{ review: StakeReview; signedTx: unknown } | null>(null)
+	const [txid, setTxid] = useState("")
+	const [loading, setLoading] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+	const [signStart, setSignStart] = useState<number | null>(null)
+	const active = useRef<StakeOperation | null>(null)
+	useLayoutEffect(() => () => {
+		clearTimeout(active.current?.timer)
+		active.current = null
+	}, [])
+
+	async function build(request: StakeRequest) {
+		if (watchOnly || active.current || phase !== "input") return
+		const op: StakeOperation = { cancelled: false }
+		active.current = op
+		setLoading(true)
+		setError(null)
+		const failure = action === 'delegate' ? t('failedToBuildDelegation') : t('failedToBuildUndelegation')
+		try {
+			const { isMax, ...fields } = request
+			const params = { chainId: chain.id, ...fields }
+			const result = action === 'delegate'
+				? await rpcRequest<BuildTxResult>('buildDelegateTx', { ...params, isMax }, 60000)
+				: await rpcRequest<BuildTxResult>('buildUndelegateTx', params, 60000)
+			if (active.current !== op) return
+			const built = reviewStake(result, request, action, chain, address)
+			if (!built) throw new Error(failure)
+			setReview(built)
+			setPhase("built")
+		} catch (e: any) {
+			if (active.current !== op) return
+			setError(describeBalanceError(e.message || '', t, getNumberLocale()) || e.message || failure)
+		}
+		active.current = null
+		setLoading(false)
+	}
+
+	async function handleSign() {
+		if (!review || watchOnly || active.current || phase !== "built") return
+		const op: StakeOperation = { cancelled: false }
+		op.timer = setTimeout(() => {
+			if (active.current === op && !op.cancelled) setError(t('signingTimeout'))
+		}, 120000)
+		active.current = op
+		setLoading(true)
+		setError(null)
+		setPhase("signing")
+		setSignStart(Date.now())
+		try {
+			const signedTx = await signOnDevice(chain.signMethod, review.unsignedTx)
+			if (active.current !== op) return
+			if (op.cancelled) throw new Error('KeepKey request cancelled')
+			if (!signedTx) throw new Error(t('signingFailed'))
+			setError(null)
+			setSigned({ review, signedTx })
+			setPhase("signed")
+		} catch (e) {
+			if (active.current !== op) return
+			setError(describeSigningError(e, t))
+			setPhase("built")
+		}
+		clearTimeout(op.timer)
+		active.current = null
+		setLoading(false)
+	}
+
+	function cancelSigning() {
+		if (phase !== "signing" || !active.current || active.current.cancelled) return
+		active.current.cancelled = true
+		void cancelDeviceSigning()
+	}
+
+	async function handleBroadcast() {
+		if (!signed?.signedTx || signed.review !== review || watchOnly || active.current || phase !== "signed") return
+		const op: StakeOperation = { cancelled: false }
+		active.current = op
+		setLoading(true)
+		setError(null)
+		try {
+			const result = await rpcRequest<BroadcastResult>('broadcastTx', {
+				chainId: chain.id, signedTx: signed.signedTx,
+			}, 60000)
+			if (active.current !== op) return
+			setTxid(result.txid)
+			setPhase("broadcast")
+			onSuccess()
+		} catch (e: any) {
+			if (active.current !== op) return
+			setError(e.message || t('broadcastFailed'))
+		}
+		active.current = null
+		setLoading(false)
+	}
+
+	return { review, phase, loading, error, txid, signStart, build, handleSign, cancelSigning, handleBroadcast }
+}
+
+/** Review rows for a built request; a long memo or address wraps. */
+function BuiltRequestRows({ request, symbol }: { request: StakeReview; symbol: string }) {
+	const { t } = useTranslation("staking")
+	return (
+		<>
+			<HStack justify="space-between">
+				<Text fontSize="xs" color="kk.textMuted">{t('amount')}</Text>
+				<Text fontSize="sm" color="kk.textPrimary">{request.amount} {symbol}{request.isMax && ` (${t('max')})`}</Text>
+			</HStack>
+			<HStack justify="space-between" mt="1">
+				<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
+				<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
+					{request.validatorAddress}
+				</Text>
+			</HStack>
+			{request.memo && (
+				<HStack justify="space-between" align="start" mt="1">
+					<Text fontSize="xs" color="kk.textMuted">{t('memoLabelShort', { ns: 'send' })}</Text>
+					<Text fontSize="xs" color="kk.textPrimary" textAlign="right" overflowWrap="anywhere" whiteSpace="pre-wrap" minW="0">{request.memo}</Text>
+				</HStack>
+			)}
+		</>
+	)
+}
 
 function getExplorerTxUrl(chain: ChainDef, txid: string): string | null {
 	if (chain.id === "cosmos") return `https://www.mintscan.io/cosmos/tx/${txid}`
@@ -51,20 +219,16 @@ function getUnbondingPeriod(chainId: string) {
 	return "unbondingPeriod21"
 }
 
-interface DelegateDialogProps {
-	isOpen: boolean
-	onClose: () => void
-	chain: ChainDef
-	priceUsd?: number
+interface DelegateDialogProps extends StakeDialogProps {
 	availableBalance: string
 	rewardAmount?: string
 	rewardUsd?: number
-	onSuccess: () => void
-	watchOnly?: boolean
 }
 
-function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance, rewardAmount, rewardUsd, onSuccess, watchOnly }: DelegateDialogProps) {
-  const uiText = useUiTranslation()
+function DelegateDialog(props: DelegateDialogProps) {
+	const { onClose, chain, priceUsd = 0, availableBalance, rewardAmount, rewardUsd, watchOnly } = props
+	const { review, phase, loading, error, txid, signStart, build, handleSign, cancelSigning, handleBroadcast } = useStakeTransaction('delegate', props)
+	const uiText = useUiTranslation()
 
 	const { t, i18n } = useTranslation("staking")
 	const { fmtCompact, locale } = useFiat()
@@ -72,37 +236,9 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 	const [amount, setAmount] = useState("")
 	const [isMax, setIsMax] = useState(false)
 	const [memo, setMemo] = useState(t('defaultDelegationMemo'))
-	const signOnDevice = useDialogSigning(isOpen)
-	const [phase, setPhase] = useState<TxPhase>("input")
-	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
-	const [signedTx, setSignedTx] = useState<any>(null)
-	const [txid, setTxid] = useState("")
-	const [loading, setLoading] = useState(false)
-	const [error, setError] = useState<string | null>(null)
 	const [txidCopied, setTxidCopied] = useState(false)
-	const [signStart, setSignStart] = useState<number | null>(null)
-	const [signTimeout, setSignTimeout] = useState<NodeJS.Timeout | null>(null)
-
 	const expectedPrefix = getValidatorPrefix(chain.id)
 	const isValidValidator = validatorAddress.startsWith(expectedPrefix)
-
-	useEffect(() => {
-		if (!isOpen) return
-		setValidatorAddress("")
-		setAmount("")
-		setIsMax(false)
-		setMemo(t('defaultDelegationMemo'))
-		setPhase("input")
-		setBuildResult(null)
-		setSignedTx(null)
-		setTxid("")
-		setError(null)
-		setLoading(false)
-		setTxidCopied(false)
-		setSignStart(null)
-		if (signTimeout) clearTimeout(signTimeout)
-		setSignTimeout(null)
-	}, [isOpen])
 
 	const canonicalAmount = normalizeAmountInput(amount, locale, i18n.language)
 	const numericAmount = canonicalAmount === null ? NaN : Number(canonicalAmount)
@@ -112,69 +248,9 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 			: Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= Number(availableBalance)
 	)
 
-	const handleBuild = useCallback(async () => {
-		if (!canBuild || watchOnly) return
-		setLoading(true)
-		setError(null)
-		try {
-			const result = await rpcRequest<BuildTxResult>('buildDelegateTx', {
-				chainId: chain.id,
-				validatorAddress: validatorAddress.trim(),
-				amount: isMax ? '0' : canonicalAmount!,
-				memo: memo || undefined,
-				isMax,
-			}, 60000)
-			setBuildResult(result)
-			setPhase("built")
-		} catch (e: any) {
-			setError(describeBalanceError(e.message || '', t, getNumberLocale()) || e.message || t('failedToBuildDelegation'))
-		}
-		setLoading(false)
-	}, [canBuild, watchOnly, chain.id, validatorAddress, canonicalAmount, isMax, memo, t])
-
-	const handleSign = useCallback(async () => {
-		if (!buildResult || watchOnly) return
-		setLoading(true)
-		setError(null)
-		setPhase("signing")
-		const start = Date.now()
-		setSignStart(start)
-		if (signTimeout) clearTimeout(signTimeout)
-		const timeout = setTimeout(() => {
-			setError(t('signingTimeout'))
-		}, 120000)
-		setSignTimeout(timeout)
-		try {
-			const result = await signOnDevice(chain.signMethod, buildResult.unsignedTx)
-			setError(null) // the "still waiting" notice, if the user took a while
-			setSignedTx(result)
-			setPhase("signed")
-		} catch (e: any) {
-			setError(describeSigningError(e, t))
-			setPhase("built")
-		}
-		setLoading(false)
-		if (timeout) clearTimeout(timeout)
-		setSignTimeout(null)
-	}, [buildResult, watchOnly, chain, t])
-
-	const handleBroadcast = useCallback(async () => {
-		if (!signedTx || watchOnly) return
-		setLoading(true)
-		setError(null)
-		try {
-			const result = await rpcRequest<BroadcastResult>('broadcastTx', {
-				chainId: chain.id,
-				signedTx,
-			}, 60000)
-			setTxid(result.txid)
-			setPhase("broadcast")
-			onSuccess()
-		} catch (e: any) {
-			setError(e.message || t('broadcastFailed'))
-		}
-		setLoading(false)
-	}, [signedTx, watchOnly, chain.id, onSuccess, t])
+	const handleBuild = () => {
+		if (canBuild) void build({ validatorAddress: validatorAddress.trim(), amount: isMax ? '0' : canonicalAmount!, isMax, memo: memo || undefined })
+	}
 
 	const handleOpenExplorer = useCallback(async (txidValue: string) => {
 		const url = getExplorerTxUrl(chain, txidValue)
@@ -191,8 +267,6 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 			// ignore
 		}
 	}, [])
-
-	if (!isOpen) return null
 
 	return (
 		<Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" onClick={onClose}>
@@ -223,6 +297,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 							<Input
 								placeholder={`${expectedPrefix}...`}
 								value={validatorAddress}
+								disabled={loading}
 								onChange={(e) => setValidatorAddress(e.target.value)}
 								bg="kk.bg"
 								borderColor={!validatorAddress || isValidValidator ? "kk.border" : "red.500"}
@@ -248,6 +323,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 											p="0"
 											h="auto"
 											_hover={{ color: "kk.gold" }}
+											disabled={loading}
 											onClick={() => setValidatorAddress("osmovaloper1q5xvvmf03dx8amz66ku6z0x4u39f0aphqf42wc")}
 										>{uiText("osmovaloper1q5xvvmf03dx8amz66ku6z0x4u39f0aphqf42wc (Meria)")}</Button>
 										<Button
@@ -259,6 +335,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 											p="0"
 											h="auto"
 											_hover={{ color: "kk.gold" }}
+											disabled={loading}
 											onClick={() => setValidatorAddress("osmovaloper1pxphtfhqnx9ny27d53z4052e3r76e7qq495ehm")}
 										>{uiText("osmovaloper1pxphtfhqnx9ny27d53z4052e3r76e7qq495ehm (AutoStake)")}</Button>
 									</VStack>
@@ -274,6 +351,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 											p="0"
 											h="auto"
 											_hover={{ color: "kk.gold" }}
+											disabled={loading}
 											onClick={() => setValidatorAddress("cosmosvaloper1sjllsnramtg3ewxqwwrwjxfgc4n4ef9u2lcnj0")}
 										>{uiText("cosmosvaloper1sjllsnramtg3ewxqwwrwjxfgc4n4ef9u2lcnj0 (Stake.fish)")}</Button>
 										<Button
@@ -285,6 +363,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 											p="0"
 											h="auto"
 											_hover={{ color: "kk.gold" }}
+											disabled={loading}
 											onClick={() => setValidatorAddress("cosmosvaloper14lultfckehtszvzw4ehu0apvsr77afvyju5zzy")}
 										>{uiText("cosmosvaloper14lultfckehtszvzw4ehu0apvsr77afvyju5zzy (DokiaCapital)")}</Button>
 									</VStack>
@@ -324,6 +403,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 							<Input
 								placeholder={t('defaultDelegationMemo')}
 								value={memo}
+								disabled={loading}
 								onChange={(e) => setMemo(e.target.value)}
 								bg="kk.bg"
 								borderColor="kk.border"
@@ -337,20 +417,11 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 				{phase !== "input" && (
 					<VStack align="stretch" gap="2" mb="3">
 						<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">
-							<HStack justify="space-between">
-								<Text fontSize="xs" color="kk.textMuted">{t('amount')}</Text>
-								<Text fontSize="sm" color="kk.textPrimary">{isMax ? 'MAX' : amount} {chain.symbol}</Text>
-							</HStack>
-							<HStack justify="space-between" mt="1">
-								<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
-								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
-									{validatorAddress}
-								</Text>
-							</HStack>
+							{review && <BuiltRequestRows request={review} symbol={chain.symbol} />}
 						</Box>
 						<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">
 							<Text fontSize="xs" color="kk.textMuted">{t('fee')}</Text>
-							<Text fontSize="sm" color="kk.textPrimary">{buildResult?.fee} {chain.symbol}</Text>
+							<Text fontSize="sm" color="kk.textPrimary">{review?.fee} {chain.symbol}</Text>
 						</Box>
 					</VStack>
 				)}
@@ -416,7 +487,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 				)}
 
 				<Flex justify="flex-end" gap="2" mt="4">
-					<Button size="sm" variant="ghost" color="kk.textSecondary" px="4" py="2" onClick={phase === "signing" ? cancelDeviceSigning : onClose}>
+					<Button size="sm" variant="ghost" color="kk.textSecondary" px="4" py="2" onClick={phase === "signing" ? cancelSigning : onClose}>
 						{phase === "broadcast" ? t('done', { ns: 'common' }) : t('cancel', { ns: 'common' })}
 					</Button>
 					{phase === "input" && (
@@ -448,119 +519,29 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 	)
 }
 
-interface UndelegateDialogProps {
-	isOpen: boolean
-	onClose: () => void
-	chain: ChainDef
-	priceUsd?: number
+interface UndelegateDialogProps extends StakeDialogProps {
 	delegations: StakingPosition[]
-	onSuccess: () => void
-	watchOnly?: boolean
 }
 
-function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, onSuccess, watchOnly }: UndelegateDialogProps) {
-  const { locale } = useFiat()
+function UndelegateDialog(props: UndelegateDialogProps) {
+	const { onClose, chain, priceUsd = 0, delegations, watchOnly } = props
+	const { review, phase, loading, error, txid, signStart, build, handleSign, cancelSigning, handleBroadcast } = useStakeTransaction('undelegate', props)
+	const { locale } = useFiat()
 	const { t, i18n } = useTranslation("staking")
 	const [selected, setSelected] = useState("")
 	const [amount, setAmount] = useState("")
 	const [memo, setMemo] = useState(t('defaultUndelegationMemo'))
-	const signOnDevice = useDialogSigning(isOpen)
-	const [phase, setPhase] = useState<TxPhase>("input")
-	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
-	const [signedTx, setSignedTx] = useState<any>(null)
-	const [txid, setTxid] = useState("")
-	const [loading, setLoading] = useState(false)
-	const [error, setError] = useState<string | null>(null)
 	const [txidCopied, setTxidCopied] = useState(false)
-	const [signStart, setSignStart] = useState<number | null>(null)
-	const [signTimeout, setSignTimeout] = useState<NodeJS.Timeout | null>(null)
-
 	const selectedPosition = delegations.find(d => d.validatorAddress === selected)
 	const unbondingPeriodKey = getUnbondingPeriod(chain.id)
-
-	useEffect(() => {
-		if (!isOpen) return
-		setSelected("")
-		setAmount("")
-		setMemo(t('defaultUndelegationMemo'))
-		setPhase("input")
-		setBuildResult(null)
-		setSignedTx(null)
-		setTxid("")
-		setError(null)
-		setLoading(false)
-		setTxidCopied(false)
-		setSignStart(null)
-		if (signTimeout) clearTimeout(signTimeout)
-		setSignTimeout(null)
-	}, [isOpen])
 
 	const canonicalAmount = normalizeAmountInput(amount, locale, i18n.language)
 	const numericAmount = canonicalAmount === null ? NaN : Number(canonicalAmount)
 	const canBuild = selectedPosition && Number.isFinite(numericAmount) && numericAmount > 0 && numericAmount <= Number(selectedPosition.balance || '0')
 
-	const handleBuild = useCallback(async () => {
-		if (!canBuild || watchOnly || !selectedPosition) return
-		setLoading(true)
-		setError(null)
-		try {
-			const result = await rpcRequest<BuildTxResult>('buildUndelegateTx', {
-				chainId: chain.id,
-				validatorAddress: selectedPosition.validatorAddress || selected,
-				amount: canonicalAmount!,
-				memo: memo || undefined,
-			}, 60000)
-			setBuildResult(result)
-			setPhase("built")
-		} catch (e: any) {
-			setError(describeBalanceError(e.message || '', t, getNumberLocale()) || e.message || t('failedToBuildUndelegation'))
-		}
-		setLoading(false)
-	}, [canBuild, watchOnly, chain.id, selectedPosition, selected, canonicalAmount, memo, t])
-
-	const handleSign = useCallback(async () => {
-		if (!buildResult || watchOnly) return
-		setLoading(true)
-		setError(null)
-		setPhase("signing")
-		const start = Date.now()
-		setSignStart(start)
-		if (signTimeout) clearTimeout(signTimeout)
-		const timeout = setTimeout(() => {
-			setError(t('signingTimeout'))
-		}, 120000)
-		setSignTimeout(timeout)
-		try {
-			const result = await signOnDevice(chain.signMethod, buildResult.unsignedTx)
-			setError(null) // the "still waiting" notice, if the user took a while
-			setSignedTx(result)
-			setPhase("signed")
-		} catch (e: any) {
-			setError(describeSigningError(e, t))
-			setPhase("built")
-		}
-		setLoading(false)
-		if (timeout) clearTimeout(timeout)
-		setSignTimeout(null)
-	}, [buildResult, watchOnly, chain, t])
-
-	const handleBroadcast = useCallback(async () => {
-		if (!signedTx || watchOnly) return
-		setLoading(true)
-		setError(null)
-		try {
-			const result = await rpcRequest<BroadcastResult>('broadcastTx', {
-				chainId: chain.id,
-				signedTx,
-			}, 60000)
-			setTxid(result.txid)
-			setPhase("broadcast")
-			onSuccess()
-		} catch (e: any) {
-			setError(e.message || t('broadcastFailed'))
-		}
-		setLoading(false)
-	}, [signedTx, watchOnly, chain.id, onSuccess, t])
+	const handleBuild = () => {
+		if (canBuild && selectedPosition) void build({ validatorAddress: selectedPosition.validatorAddress || selected, amount: canonicalAmount!, isMax: false, memo: memo || undefined })
+	}
 
 	const handleOpenExplorer = useCallback(async (txidValue: string) => {
 		const url = getExplorerTxUrl(chain, txidValue)
@@ -577,8 +558,6 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 			// ignore
 		}
 	}, [])
-
-	if (!isOpen) return null
 
 	return (
 		<Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" onClick={onClose}>
@@ -611,6 +590,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 								color="white"
 								fontSize="sm"
 								value={selected}
+								disabled={loading}
 								onChange={(e: any) => { setSelected(e.target.value); setAmount("") }}
 							>
 								<option value="">{t('selectDelegation')}</option>
@@ -638,6 +618,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 							<Input
 								placeholder={t('defaultUndelegationMemo')}
 								value={memo}
+								disabled={loading}
 								onChange={(e) => setMemo(e.target.value)}
 								bg="kk.bg"
 								borderColor="kk.border"
@@ -651,22 +632,11 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 				{phase !== "input" && (
 					<VStack align="stretch" gap="2" mb="3">
 						<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">
-							<HStack justify="space-between">
-								<Text fontSize="xs" color="kk.textMuted">{t('amount')}</Text>
-								<Text fontSize="sm" color="kk.textPrimary">{amount} {chain.symbol}</Text>
-							</HStack>
-							{selectedPosition && (
-								<HStack justify="space-between" mt="1">
-									<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
-									<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
-										{selectedPosition.validatorAddress || ''}
-									</Text>
-								</HStack>
-							)}
+							{review && <BuiltRequestRows request={review} symbol={chain.symbol} />}
 						</Box>
 						<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">
 							<Text fontSize="xs" color="kk.textMuted">{t('fee')}</Text>
-							<Text fontSize="sm" color="kk.textPrimary">{buildResult?.fee} {chain.symbol}</Text>
+							<Text fontSize="sm" color="kk.textPrimary">{review?.fee} {chain.symbol}</Text>
 						</Box>
 					</VStack>
 				)}
@@ -732,7 +702,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 				)}
 
 				<Flex justify="flex-end" gap="2" mt="4">
-					<Button size="sm" variant="ghost" color="kk.textSecondary" px="4" py="2" onClick={phase === "signing" ? cancelDeviceSigning : onClose}>
+					<Button size="sm" variant="ghost" color="kk.textSecondary" px="4" py="2" onClick={phase === "signing" ? cancelSigning : onClose}>
 						{phase === "broadcast" ? t('done', { ns: 'common' }) : t('cancel', { ns: 'common' })}
 					</Button>
 					{phase === "input" && (
@@ -764,7 +734,12 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 	)
 }
 
-export function StakingPanel({ chain, address, availableBalance, priceUsd, watchOnly }: StakingPanelProps) {
+export function StakingPanel(props: StakingPanelProps) {
+	// Changing the wallet or network must discard pending dialogs and old positions.
+	return <WalletStakingPanel key={`${props.chain.id}:${props.address}:${!!props.watchOnly}`} {...props} />
+}
+
+function WalletStakingPanel({ chain, address, availableBalance, priceUsd, watchOnly }: StakingPanelProps) {
 	const { t } = useTranslation("staking")
 	// fmtCompact is used at the totals row and per-position values below; only
 	// the nested DelegateDialog called useFiat(), so any NON-EMPTY positions
@@ -915,8 +890,8 @@ export function StakingPanel({ chain, address, availableBalance, priceUsd, watch
 				</>
 			)}
 
-			<DelegateDialog
-				isOpen={showDelegate}
+			{showDelegate && address && <DelegateDialog
+				address={address}
 				priceUsd={quote}
 				onClose={() => setShowDelegate(false)}
 				chain={chain}
@@ -925,17 +900,17 @@ export function StakingPanel({ chain, address, availableBalance, priceUsd, watch
 				rewardUsd={rewardUsd || undefined}
 				onSuccess={loadPositions}
 				watchOnly={watchOnly}
-			/>
+			/>}
 
-			<UndelegateDialog
-				isOpen={showUndelegate}
+			{showUndelegate && address && <UndelegateDialog
+				address={address}
 				priceUsd={quote}
 				onClose={() => setShowUndelegate(false)}
 				chain={chain}
 				delegations={delegationPositions}
 				onSuccess={loadPositions}
 				watchOnly={watchOnly}
-			/>
+			/>}
 		</Box>
 	)
 }

@@ -1,5 +1,6 @@
 // Real Staking and Name registration panels with deferred RPCs. No device, network, or wallet storage.
 import { JSDOM } from 'jsdom'
+import { stakingBuild } from './staking-build'
 import { expect, mock } from 'bun:test'
 import * as React from 'react'
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/' })
@@ -32,7 +33,8 @@ mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: st
   if (method === 'getStakingPositions') return []
   if (method === 'getNameQuote') return { registerFeeBase: '1000000000', feePerBlockBase: '2', blocksPerYear: 5256000, currentBlockHeight: 1 }
   if (method === 'lookupName') return { found: false, name: 'fixture' }
-  if (method === 'buildDelegateTx' || method === 'buildNameRegistrationTx') return { unsignedTx: { fixture: 'transaction' }, fee: '0' }
+  if (method === 'buildDelegateTx') return stakingBuild({ method, params: _params }, 'cosmos1fixture')
+  if (method === 'buildNameRegistrationTx') return { unsignedTx: { fixture: 'transaction' }, fee: '0' }
   if (method === 'cancelForegroundDeviceOperation') {
     // Bun aborts the Desktop operation; the waiting sign rejects with its 499.
     calls.findLast(call => SIGNERS.includes(call.method))?.pending.reject(new Error('KeepKey request cancelled'))
