@@ -4,7 +4,7 @@ import { CHAINS } from '../src/shared/chains'
 // KEEPKEY-276: without wallet watches, History scans the same Bitcoin accounts as the
 // balance. In-memory provider; no USB, DB writes or network.
 const scanned: string[] = []
-mock.module('../src/bun/db', () => ({ apiLogScanTxidExists: () => false, insertApiLog: () => { throw new Error('No DB writes in dry run') }, updateApiLogTxMeta: () => { throw new Error('No DB writes in dry run') } }))
+mock.module('../src/bun/db', () => ({ apiLogScanTxidExists: () => false, getApiLogScanMeta: () => null, insertApiLog: () => { throw new Error('No DB writes in dry run') }, updateApiLogTxMeta: () => { throw new Error('No DB writes in dry run') } }))
 mock.module('../src/bun/engine-controller', () => ({ withTimeout: async (promise: Promise<any>) => promise }))
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => ({ GetTransactionHistory: async (body: any) => {
   scanned.push(...body.queries.map((query: any) => query.pubkey))

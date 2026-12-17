@@ -10,7 +10,7 @@
  */
 import type { BtcBackend, BtcUtxo, BtcFeeRates, BtcHistoryTx } from './types'
 import { utxoDiscoveryKey } from './types'
-import { addressIndicesFromTokens } from './address-discovery'
+import { addressIndicesFromTokens, usedTokenListComplete } from './address-discovery'
 
 export interface BlockbookConfig {
   url: string                          // base, no trailing slash — e.g. http://host:9130
@@ -149,6 +149,9 @@ export function makeBlockbookBackend(cfg: BlockbookConfig): BtcBackend {
     async transactionHistory({ xpub, scriptType }) {
       const key = utxoDiscoveryKey(xpub, scriptType)
       const transactions: BtcHistoryTx[] = []
+      // Shared by every row of this xpub; absent when an answer had no address list.
+      const ownPaths = new Map<string, string>()
+      let listed = true
       let page = 1
       let totalPages = 1
       do {
@@ -156,19 +159,23 @@ export function makeBlockbookBackend(cfg: BlockbookConfig): BtcBackend {
           cfg,
           `/api/v2/xpub/${encodeURIComponent(key)}?details=txs&tokens=used&page=${page}&pageSize=1000`,
         )
-        const ownAddresses = new Set<string>(
-          (Array.isArray(data?.tokens) ? data.tokens : [])
-            .filter((token: any) => token?.type === 'XPUBAddress' || token?.standard === 'XPUBAddress')
-            .map((token: any) => String(token?.name || ''))
-            .filter(Boolean),
-        )
+        if (!Array.isArray(data?.tokens)) listed = false
+        const tokens = (Array.isArray(data?.tokens) ? data.tokens : [])
+          .filter((token: any) => token?.type === 'XPUBAddress' || token?.standard === 'XPUBAddress')
+          .filter((token: any) => String(token?.name || ''))
+        // Same checks as the Pioneer list: a token without a path, or fewer used tokens than the
+        // answer counts, means the list may be incomplete, so it proves nothing.
+        if (tokens.some((token: any) => !String(token?.path || '').trim()) || !usedTokenListComplete(data, tokens)) listed = false
+        for (const token of tokens) ownPaths.set(String(token.name), String(token?.path || ''))
+        const ownAddresses = new Set<string>(tokens.map((token: any) => String(token.name)))
         for (const tx of Array.isArray(data?.transactions) ? data.transactions : []) {
           const normalized = normalizeBlockbookHistoryTx(tx, ownAddresses)
-          if (normalized) transactions.push(normalized)
+          if (normalized) transactions.push({ ...normalized, detail: tx })
         }
         totalPages = Math.max(1, Number(data?.totalPages) || 1)
         page++
       } while (page <= totalPages)
+      if (listed) for (const tx of transactions) tx.ownAddresses = ownPaths
       return transactions
     },
 

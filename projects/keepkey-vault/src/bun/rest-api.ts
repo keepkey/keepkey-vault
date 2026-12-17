@@ -146,6 +146,8 @@ export interface RestApiCallbacks {
   onApiLog: (entry: ApiLogEntry) => void
   /** Activity rows changed outside onApiLog (e.g. a REST history rebuild). */
   onActivityChanged?: () => void
+  /** A history rebuild is starting for this wallet: background work that writes the same rows stops. */
+  beforeActivityRebuild?: (walletId: string) => void
   /** Current wallet-session stamp. Captured at request start and carried on the
   *  log entry, so a request that outlives its session (unplug, passphrase
   *  switch) is never attributed to the next wallet. */
@@ -5295,6 +5297,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (unknown.length > 0) {
             return json({ error: `Unknown chain id(s): ${unknown.join(', ')}` }, 400)
           }
+          callbacks?.beforeActivityRebuild?.(scope.walletId)
           const result = await rebuildActivityHistory({
             wallet,
             scope,

@@ -31,3 +31,17 @@ export function addressIndicesFromTokens(tokens: unknown, source: BtcBackendKind
     source,
   }
 }
+
+/**
+ * Whether an xpub's address list is complete, from the answer's own counts. A used
+ * xpub must list at least `usedTokens` addresses with transfers. A never-used one has
+ * none, and the indexer then reports its whole look-ahead list as `usedTokens`: that
+ * is complete only when it says it has no transactions (`txs` 0) and lists them all.
+ * No used address with transactions, or without `txs`, is not proven.
+ */
+export function usedTokenListComplete(data: any, tokens: any[]): boolean {
+  const used = tokens.filter(token => Number(token?.transfers) > 0).length
+  const usedTokens = typeof data?.usedTokens === 'number' ? data.usedTokens : undefined
+  if (used === 0) return data?.txs != null && Number(data.txs) === 0 && (usedTokens === undefined || tokens.length >= usedTokens)
+  return usedTokens === undefined || used >= usedTokens
+}

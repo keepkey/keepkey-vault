@@ -3,7 +3,19 @@ import {paidProviderRefreshOptions,isColdProviderCache,createColdCacheEscalation
 const coldCacheEscalation = createColdCacheEscalation()
 import { withTimeout } from './engine-controller'
 import { getPioneer } from './pioneer'
-import { apiLogScanTxidExists, insertApiLog, updateApiLogTxMeta } from './db'
+import { apiLogScanTxidExists, getApiLogScanMeta, insertApiLog, updateApiLogTxMeta } from './db'
+import { btcFlowMissingSummary, btcOwnershipKey, pioneerBtcFlowSources, resolveBtcFlows, type BtcFlowCandidate, type BtcFlowResolution } from './btc-history-flow'
+
+/** Lookups a Bitcoin scan left over its cap, for the caller to continue in the background
+ *  (continueBtcFlows). `write` stores one proven amount the way the scan does (RAM row only
+ *  for a hidden wallet) and returns its row. */
+export type BtcFlowContinuationJob = {
+  candidates: BtcFlowCandidate[]
+  own: Map<string, string>
+  owners: string
+  lookup: (txid: string) => Promise<any | null>
+  write: (txid: string, resolution: BtcFlowResolution) => RecentActivity | undefined
+}
 import { btcTaprootSupported, type ChainDef } from '../shared/chains'
 import { isHistoryScanChain } from './history-scan-eligibility'
 import { utxoAccountScriptPaths } from './chain-scan'
@@ -380,6 +392,12 @@ export async function rebuildActivityHistory(params: {
     *  wallet's addresses — nothing derived or fetched then may be cached or
     *  written. Not part of options: REST passes options straight from the body. */
     isCurrent?: () => boolean
+    /** Every Bitcoin xpub of the wallet (discovery key, account path when known), or null while a saved
+     *  account failed to load. A Bitcoin amount is shown only when the scan covered all of them;
+     *  without this list (or with part of it) ownership is not proven and amounts stay empty. */
+    btcWalletXpubs?: () => Array<{ pubkey: string; path?: string }> | null
+    /** Receives the lookups left over the per-scan cap. Without it they wait for the next scan. */
+    btcContinue?: (job: BtcFlowContinuationJob) => void
   }): Promise<ActivityHistoryRebuildResult> {
   const options = params.options || {}
   const dryRun = !!options.dryRun
@@ -421,6 +439,92 @@ export async function rebuildActivityHistory(params: {
       skippedDuplicate: 0,
     }
     const seenTxids = new Set<string>()
+    // Bitcoin: every xpub's rows first, then one amount per txid from the wallet's own side (KEEPKEY-276).
+    const btcRows: Array<{ tx: any; txid: string; partial: boolean; queryPubkey: string }> | null = chain.id === 'bitcoin' ? [] : null
+
+    const writeRow = (tx: any, txid: string, partial: boolean, queryPubkey: string, flow?: BtcFlowResolution, continuation = false): RecentActivity => {
+      const ownAddress = historyOwnAddress(chain, queryPubkey)
+      let { type: activityType, walletPaidFee } = classifyHistoryTx(tx, ownAddress, chain.caip)
+      let source = tx
+      if (flow?.kind === 'flow') {
+        activityType = flow.activityType
+        walletPaidFee = flow.walletPaidFee
+        source = { ...tx, value: flow.value, fee: flow.fee }
+      }
+      const timestamp = normalizeTimestamp(tx)
+      const route = `history/${chain.id}`
+      const meta: Record<string, any> = {
+        ...normalizeMeta(source, activityType, chain, walletPaidFee),
+        nativeReceiveVerified: verifiedNativeReceive(tx, chain.caip),
+        chainId: chain.id,
+        chainSymbol: chain.symbol,
+        networkId: chain.networkId,
+      }
+      if (flow?.kind === 'unknown') meta.value = undefined
+      else if (flow) meta.btcFlow = flow.marker
+      const exists = apiLogScanTxidExists(txid, params.scope.deviceId, params.scope.walletId)
+      // Same shape getRecentActivityFromLog produces for SCAN rows, so
+      // the frontend renders session rows identically to persisted ones.
+      const row: RecentActivity = {
+          id: `live-${chain.id}-${txid}`,
+          deviceId: params.scope.deviceId,
+          walletId: params.scope.walletId,
+          txid,
+          chain: chain.symbol,
+          chainId: chain.id,
+          type: activityType,
+          nativeReceiveVerified: meta.nativeReceiveVerified,
+          source: 'scan',
+          status: 'broadcast',
+          createdAt: timestamp,
+          confirmations: meta.confirmations,
+          blockHeight: meta.blockHeight,
+          amount: meta.value,
+          fee: meta.fee,
+          to: meta.to,
+          from: meta.from,
+          asset: meta.asset,
+          assetCaip: meta.assetCaip,
+          assetDecimals: meta.assetDecimals,
+          txKind: meta.txKind,
+      }
+      if (collected && !continuation) collected.push(row)
+      if (!dryRun) {
+        if (params.isCurrent && !params.isCurrent()) throw new Error('Wallet session changed during scan')
+        if (exists) {
+          // A partial answer keeps the stored row, but a Bitcoin amount is replaced by this scan's
+          // proof, or removed without one: a stored figure is never left looking proven.
+          const replace = !flow ? undefined : flow.kind === 'flow'
+            ? { keys: ['value', 'btcFlow', 'fee', 'walletPaidFee', 'direction'], activityType }
+            : { keys: ['value', 'btcFlow'] }
+          updateApiLogTxMeta(txid, meta, params.scope.deviceId, params.scope.walletId, {
+            activityType,
+            chain: chain.symbol,
+            route,
+            timestamp,
+          }, { noRegress: partial, replace })
+        } else {
+          insertApiLog({
+            ...params.scope,
+            method: 'SCAN',
+            route,
+            timestamp,
+            durationMs: 0,
+            status: 200,
+            appName: 'vault',
+            txid,
+            chain: chain.symbol,
+            activityType,
+            responseBody: meta,
+          })
+        }
+      }
+      if (!continuation) {
+        if (exists) chainResult.updated++
+        else chainResult.inserted++
+      }
+      return row
+    }
 
     try {
       let queries = params.cachedQueries ? (params.cachedQueries[chain.id] || []) : undefined
@@ -496,73 +600,57 @@ export async function rebuildActivityHistory(params: {
             continue
           }
           seenTxids.add(txid)
+          if (btcRows) btcRows.push({ tx, txid, partial, queryPubkey: query.pubkey })
+          else writeRow(tx, txid, partial, query.pubkey)
+        }
+      }
 
-          const ownAddress = historyOwnAddress(chain, query.pubkey)
-          const { type: activityType, walletPaidFee } = classifyHistoryTx(tx, ownAddress, chain.caip)
-          const timestamp = normalizeTimestamp(tx)
-          const route = `history/${chain.id}`
-          const meta = {
-            ...normalizeMeta(tx, activityType, chain, walletPaidFee),
-            nativeReceiveVerified: verifiedNativeReceive(tx, chain.caip),
-            chainId: chain.id,
-            chainSymbol: chain.symbol,
-            networkId: chain.networkId,
-          }
-          const exists = apiLogScanTxidExists(txid, params.scope.deviceId, params.scope.walletId)
-          if (collected) {
-            // Same shape getRecentActivityFromLog produces for SCAN rows, so
-            // the frontend renders session rows identically to persisted ones.
-            collected.push({
-              id: `live-${chain.id}-${txid}`,
-              deviceId: params.scope.deviceId,
-              walletId: params.scope.walletId,
-              txid,
-              chain: chain.symbol,
-              chainId: chain.id,
-              type: activityType,
-              nativeReceiveVerified: meta.nativeReceiveVerified,
-              source: 'scan',
-              status: 'broadcast',
-              createdAt: timestamp,
-              confirmations: meta.confirmations,
-              blockHeight: meta.blockHeight,
-              amount: meta.value,
-              fee: meta.fee,
-              to: meta.to,
-              from: meta.from,
-              asset: meta.asset,
-              assetCaip: meta.assetCaip,
-              assetDecimals: meta.assetDecimals,
-              txKind: meta.txKind,
-            })
-          }
-          if (!dryRun) {
-            if (params.isCurrent && !params.isCurrent()) throw new Error('Wallet session changed during scan')
-            if (exists) {
-              updateApiLogTxMeta(txid, meta, params.scope.deviceId, params.scope.walletId, {
-                activityType,
-                chain: chain.symbol,
-                route,
-                timestamp,
-              }, { noRegress: partial })
-            } else {
-              insertApiLog({
-                ...params.scope,
-                method: 'SCAN',
-                route,
-                timestamp,
-                durationMs: 0,
-                status: 200,
-                appName: 'vault',
-                txid,
-                chain: chain.symbol,
-                activityType,
-                responseBody: meta,
-              })
+      if (btcRows?.length) {
+        const blockbook = btcRows.some(row => row.tx?.detail !== undefined || row.tx?.ownAddresses !== undefined)
+        const pioneerSources = blockbook ? null : pioneerBtcFlowSources(pioneer, chain.networkId)
+        const walletXpubs = params.btcWalletXpubs?.() ?? null
+        const scanned = new Set(queries.map(query => utxoDiscoveryKey(query.pubkey, query.scriptType)))
+        const { resolutions, deferred, deferredCandidates, own, missing } = await resolveBtcFlows({
+          candidates: btcRows.map(({ tx, txid }) => ({
+            txid,
+            confirmed: typeof tx.confirmations === 'number' && tx.confirmations > 0,
+            serverProof: verifiedNativeReceive(tx, chain.caip),
+            detail: tx.detail,
+            recency: Number(tx.blockHeight || tx.block_height || tx.height) || normalizeTimestamp(tx),
+          })),
+          // Unknown xpubs (none passed, or a saved account failed to load): stored proofs are kept as they are.
+          owners: walletXpubs?.length ? btcOwnershipKey(walletXpubs.map(xpub => xpub.pubkey)) : null,
+          accountsComplete: !!walletXpubs?.length && walletXpubs.every(xpub => scanned.has(xpub.pubkey)),
+          ownership: async () => {
+            if (pioneerSources) return pioneerSources.ownership(walletXpubs!)
+            // Blockbook: every row carries its xpub's address list; one missing list proves nothing.
+            const own = new Map<string, string>()
+            for (const { tx } of btcRows) {
+              if (!(tx.ownAddresses instanceof Map)) return null
+              for (const [address, path] of tx.ownAddresses) own.set(address, path)
             }
-          }
-          if (exists) chainResult.updated++
-          else chainResult.inserted++
+            return own
+          },
+          lookup: pioneerSources?.lookup,
+          stored: dryRun ? undefined : txid => getApiLogScanMeta(txid, params.scope.deviceId, params.scope.walletId),
+          isCurrent: params.isCurrent,
+        })
+        const missingLine = btcFlowMissingSummary(missing)
+        if (missingLine) console.warn(`[history] bitcoin: ${missingLine}`)
+        if (deferred) console.log(`[history] bitcoin: ${deferred} transaction amount(s) left for the next scan (lookup limit)`)
+        for (const { tx, txid, partial, queryPubkey } of btcRows) writeRow(tx, txid, partial, queryPubkey, resolutions.get(txid) || { kind: 'unknown' })
+        if (deferredCandidates.length && own && pioneerSources && params.btcContinue && walletXpubs?.length) {
+          const byTxid = new Map(btcRows.map(row => [row.txid, row]))
+          params.btcContinue({
+            candidates: deferredCandidates,
+            own,
+            owners: btcOwnershipKey(walletXpubs.map(xpub => xpub.pubkey)),
+            lookup: pioneerSources.lookup,
+            write: (txid, resolution) => {
+              const row = byTxid.get(txid)
+              return row ? writeRow(row.tx, txid, row.partial, row.queryPubkey, resolution, true) : undefined
+            },
+          })
         }
       }
     } catch (err: any) {
