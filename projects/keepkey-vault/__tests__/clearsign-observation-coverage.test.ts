@@ -203,7 +203,8 @@ describe('vault-rpc: Desktop signers record a row at the level the device shows'
 
 describe('REST: every signing route records a row', () => {
   test('every route without its own observer maps to a chain', () => {
-    const own = new Set(['/eth/sign-transaction', '/eth/sign-typed-data', '/solana/sign-transaction', '/api/v2/swap/execute'])
+    const own = new Set(['/eth/sign-transaction', '/eth/sign-typed-data', '/solana/sign-transaction', '/solana/sign-transfer-two-step',
+      '/api/v2/swap/execute', '/api/v2/swap/execute-solana-two-step'])
     for (const route of SIGNING_ROUTES) {
       if (own.has(route)) continue
       expect(observeSigningInfo({ id: 'x', method: route } as any)?.chain, route).toBeDefined()

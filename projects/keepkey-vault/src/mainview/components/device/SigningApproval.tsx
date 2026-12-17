@@ -53,6 +53,7 @@ const METHOD_LABEL_KEYS: Record<string, string> = {
 	"/mayachain/sign-amino-deposit": "signing.methodMayaDeposit",
 	"/osmosis/sign-amino": "signing.methodOsmosisSign",
 	"/solana/sign-transaction": "signing.methodSolanaSignTx",
+	"/solana/sign-transfer-two-step": "signing.methodSolanaSignTx",
 	"/solana/sign-transaction-blind": "signing.methodSolanaSignTx",
 	"/solana/sign-and-send": "signing.methodSolanaSignTx",
 	"/solana/sign-and-send-blind": "signing.methodSolanaSignTx",
@@ -64,6 +65,7 @@ const METHOD_LABEL_KEYS: Record<string, string> = {
 	"/ton/sign-message": "signing.methodTonSignMessage",
 	"/solana/sign-offchain-message": "signing.methodSolanaSignOffchainMessage",
 	"/api/v2/swap/execute": "signing.methodSwapExecute",
+	"/api/v2/swap/execute-solana-two-step": "signing.methodSwapExecute",
 }
 
 const SIGNING_ANIMATIONS = `
@@ -1118,6 +1120,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 	// safe off-chain Solana domain separator supported by the firmware.
 	const isSolanaSignTx =
 		request.method === '/solana/sign-transaction' ||
+		request.method === '/solana/sign-transfer-two-step' ||
 		request.method === '/solana/sign-transaction-blind' ||
 		request.method === '/solana/sign-and-send' ||
 		request.method === '/solana/sign-and-send-blind'
@@ -1239,6 +1242,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		: CHAINS.find(c => c.id === chainKey || c.symbol.toLowerCase() === chainKey || c.coin.toLowerCase() === chainKey)
 			?? (utxo ? CHAINS.find(c => c.symbol.toUpperCase() === utxo.coin.toUpperCase() || c.coin === utxo.coin) : undefined)
 	const consoleBox = { width: 'min(1080px, 95vw)', maxHeight: '92vh', animation: 'signingCardIn 0.18s ease-out' }
+	const solanaReviewNote = request.method === "/solana/sign-transfer-two-step"
+		? <p className="kk-pf-lede">{uiText("Review the SOL transfer on KeepKey. Desktop refreshes the blockhash before your final hold. The recipient, amount and fee must stay the same.")}</p>
+		: request.method === "/api/v2/swap/execute-solana-two-step" &&
+		<p className="kk-pf-lede">{uiText("For eligible Solana deposits, Vault refreshes only the blockhash after you review the transaction on KeepKey. Confirm on the device to sign. Other deposits use standard review.")}</p>
 	const whoLine = (
 		<div className="kk-pf-vers kk-pf-who" aria-label={uiText("From {{from}} to {{to}}", { from: safeAppName, to: account || networkName || '' })}>
 			<span className="kk-pf-app"><span className="kk-pf-appic">{safeAppName.slice(0, 2).toUpperCase()}</span>{safeAppName}</span>
@@ -1282,6 +1289,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 									: t("signing.confirmOnDeviceDescription", "Check your KeepKey screen and press the button to approve the transaction.")}
 							</p>
 						</Box>
+						{solanaReviewNote}
 						{summary && <Box>
 							<Text fontSize="13px" fontWeight="600" color="var(--text-1)">{uiText("Check these on your KeepKey")}</Text>
 							<ApprovalCard summary={summary} />
@@ -1377,6 +1385,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 							</Flex>
 							{account && <Text fontSize="11px" fontFamily="var(--font-mono)" color="var(--text-2)" wordBreak="break-all">{account}</Text>}
 							<ApprovalCard summary={summary} />
+							{solanaReviewNote}
 							{advancedModeError && <Text fontSize="12px" color="var(--rose)">{advancedModeError}</Text>}
 							<Button size="xs" variant="ghost" alignSelf="flex-start" color="kk.gold" data-approval-expand onClick={() => setExpandedRequestId(request.id)}>{uiText("Expand")}</Button>
 						</div>
@@ -1429,6 +1438,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 					</Flex>
 					{whoLine}
 					<p className="kk-pf-lede">{uiText(guide.purpose)}</p>
+					{solanaReviewNote}
 					{request.swapOutput && <section aria-label={uiText("You receive")}>
 						<b>{uiText("You receive")}</b>
 						<Row label={uiText("Asset")} value={request.swapOutput.asset} />

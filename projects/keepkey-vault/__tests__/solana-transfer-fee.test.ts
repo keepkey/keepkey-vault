@@ -26,23 +26,31 @@ describe('solanaTransferLamportsForAmount', () => {
   test('regular native SOL max send uses live balance instead of stale cached balance', async () => {
     let transferParams: any
     const pioneer = {
-      GetBalanceAddressByNetwork: async () => ({ data: { balance: '0.23438859' } }),
       BuildSolanaTransfer: async (params: any) => {
         transferParams = params
         return { data: { serialized: 'solana-max-transfer' } }
       },
     }
 
-    const result = await buildTx(pioneer, solana, {
-      chainId: 'solana',
-      to: solanaAddress,
-      amount: '0',
-      isMax: true,
-      fromAddress: solanaAddress,
-      nativeBalance: '999',
-    })
+    const previous = globalThis.fetch
+    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
+      const { method, params } = JSON.parse(String(init.body))
+      expect(method).toBe('getBalance')
+      expect(params).toEqual([solanaAddress, { commitment: 'confirmed' }])
+      return Response.json({ result: { value: 234388590 } })
+    }) as typeof fetch
+    try {
+      const result = await buildTx(pioneer, solana, {
+        chainId: 'solana',
+        to: solanaAddress,
+        amount: '0',
+        isMax: true,
+        fromAddress: solanaAddress,
+        nativeBalance: '999',
+      })
 
-    expect(transferParams.amount).toBe('234383590')
-    expect(result.fee).toBe('0.000005')
+      expect(transferParams.amount).toBe('234383590')
+      expect(result.fee).toBe('0.000005')
+    } finally { globalThis.fetch = previous }
   })
 })

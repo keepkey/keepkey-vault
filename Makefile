@@ -472,6 +472,10 @@ test-solana:
 	cd $(PROJECT_DIR) && bun test __tests__/solana-tx.test.ts __tests__/solana-nonce-rewrite.test.ts __tests__/solana-nonce-swap.test.ts __tests__/solana-message-parser.test.ts __tests__/solana-instruction-decoder.test.ts __tests__/solana-alt.test.ts __tests__/solana-certified-match.test.ts __tests__/solana-certified-routing.test.ts __tests__/solana-simulated-outflow.test.ts __tests__/swap-parsing.test.ts src/bun/solana-outflow.test.ts src/bun/solana-nonce.test.ts src/bun/solana-blockhash.test.ts src/bun/solana-certified-schema.test.ts __tests__/rest-tx-build-solana.test.ts
 	# own process: mock.module in this file must not leak into the others
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-execute.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/solana-two-step.test.ts src/bun/solana-two-step-swap.test.ts src/bun/solana-native-send.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-two-step-swap.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/rest-solana-two-step.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-two-step-swap-rest.test.ts
 
 test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/solana-signing.test.ts

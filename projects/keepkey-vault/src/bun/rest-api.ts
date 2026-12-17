@@ -43,7 +43,7 @@ import { isSidecarReady, getCachedFvk } from './zcash-sidecar'
 import { swaggerJson } from './api-docs-spec'
 import * as S from './schemas'
 import { parseRequest, validateResponse, validationErrorMessage } from './validate'
-import { SIGNING_ROUTES, requiredSigningFields } from './signing-routes'
+import { SIGNING_ROUTES, SOLANA_SWAP_TWO_STEP_ROUTE, requiredSigningFields } from './signing-routes'
 import {
   bitcoinOnlyActivityList,
   bitcoinOnlyBalanceList,
@@ -76,7 +76,8 @@ import { applyRestSolanaSigningGates, buildRestSolanaSignRequest, type Certified
 import { requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode, solanaFirmwareCannotSign } from './solana-consent'
 import { certifiedTokenIdentities, describeCertifiedSolanaTransaction } from './solana-certified-describe'
 import { simulateSolanaHoldings } from './solana-outflow'
-import { solanaSigningVerdict } from './solana-consent'
+import { SolanaTransferReviews, solanaRestSupport, checkContext as checkSolanaContext } from './solana-rest-two-step'
+import { applySolanaSigningGates, solanaSigningVerdict } from './solana-consent'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { utxoDiscoveryKey } from './btc-backend/types'
 import {
@@ -175,6 +176,8 @@ export interface RestApiCallbacks {
   /** After local approval of the quote, sign on the device, broadcast and track.
    *  Used by POST /api/v2/swap/execute. */
   executeSwapHeadless?: (params: import('../shared/types').ExecuteSwapParams) => Promise<import('../shared/types').SwapResult>
+  /** Separate approved entry point. The session check is created locally before the overlay opens. */
+  executeSolanaSwapHeadless?: (params: import('../shared/types').ExecuteSwapParams, checkSession: () => void) => Promise<import('../shared/types').SwapResult>
   /** Demand-only provider status refresh for a previously scoped swap. */
   refreshSwapStatus?: (txid: string, scope: { deviceId: string; walletId: string }, rescan: boolean) => Promise<import('../shared/types').PendingSwap | null>
   /** Build a native send for POST /api/v2/tx/build with the same body the RPC
@@ -1334,6 +1337,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
   // What this vault signed over REST, per wallet session — /api/v2/tx/broadcast
   // lists only those as activity (see signed-tx-registry.ts).
   const signedTxs = createSignedTxRegistry()
+  const solanaTransferReviews = new SolanaTransferReviews()
   const swapStatusReads = new Map<string, Promise<import('../shared/types').PendingSwap | null>>()
   const getWalletDbScope = (): { deviceId: string; walletId: string } | null => {
     const deviceId = engine.getDeviceState().deviceId
@@ -1520,7 +1524,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // and the audit log is the only place to retrieve a prior signature for
           // regression debugging (recover-and-compare) without re-issuing the sign.
           const SENSITIVE_OUTPUT_KEYS = new Set([
-            'apiKey', 'serialized', 'serializedTx', 'signedTx', 'signed', 'signedPayload',
+            'apiKey', 'reviewId', 'serialized', 'serializedTx', 'signedTx', 'signed', 'signedPayload',
           ])
           const trimOutputs = (obj: any, depth = 0): any => {
             if (!obj || typeof obj !== 'object' || depth > 8) return obj
@@ -1541,7 +1545,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             durationMs: Date.now() - requestStart,
             status, appName, imageUrl: imageUrl || undefined,
             // Request body kept as-is so the user can see what they signed.
-            requestBody: reqBody,
+            requestBody: path === '/solana/sign-transfer-two-step' || path === '/solana/two-step/prepare'
+              ? undefined : reqBody,
             // Response body trims large or sensitive output blobs but leaves compact
             // fields intact for local debugging.
               responseBody: resolvedActivity?.meta ? { ...trimOutputs(data), ...resolvedActivity.meta } : trimOutputs(data),
@@ -1771,6 +1776,20 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       let activeSolanaCertified: { rawTx: string; proof: CertifiedSolanaProof } | undefined
       // The prepared Monero send this request's approval card showed.
       let moneroSendReview: MoneroSendReview | undefined
+      let solanaTransfer: ReturnType<SolanaTransferReviews['claim']> | undefined
+      const solanaContext = () => {
+        const client = auth.requireAuth(req)
+        assertSession()
+        const state = engine.getDeviceState()
+        return {
+          client, epoch: sessionEpoch, wallet: engine.wallet, connection: engine.wallet?.transport,
+          deviceId: state.deviceId, transport: state.activeTransport,
+          capabilities: state.capabilities, ready: state.state === 'ready' && !engine.isLocked &&
+            !engine.wipeInProgress && !engine.wipeOnReconnect && !!callbacks?.onSigningRequest,
+          hidden: engine.isPassphraseWallet, seed: engine.currentSeedEthAddress,
+          endpoint: getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT, emulator: engine.isEmulator,
+        }
+      }
 
       try {
         // ═══════════════════════════════════════════════════════════════
@@ -1948,7 +1967,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
         let validatedUtxoRequest: ReturnType<typeof S.UtxoSignTransactionRequest.parse> | undefined
         let validatedSwapPreview: import('../shared/types').ExecuteSwapParams | undefined
-        if (method === 'POST' && path === '/api/v2/swap/execute') {
+        const isSwapExecution = path === '/api/v2/swap/execute' || path === SOLANA_SWAP_TWO_STEP_ROUTE
+        let checkSolanaSwapSession: (() => void) | undefined
+        if (method === 'POST' && isSwapExecution) {
           auth.requireAuth(req)
           // Preserve the existing empty-probe response while moving quote
           // admission ahead of wallet acquisition, including headless setups.
@@ -1966,6 +1987,22 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             return json({ error: 'Zcash swap signing over REST is not supported. Use KeepKey Vault Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
           }
           if (!callbacks.onSigningRequest) return json({ error: 'Local swap review unavailable' }, 503)
+          if (path === SOLANA_SWAP_TWO_STEP_ROUTE) {
+            const initial = solanaContext()
+            const { available, network } = solanaRestSupport(initial)
+            if (![swapBody, validatedSwapPreview].every(p => p.fromChainId === 'solana' && p.fromCaip.startsWith(network + '/'))) {
+              return json({ error: 'This route requires a Solana mainnet input asset' }, 400)
+            }
+            if (!callbacks.executeSolanaSwapHeadless) return json({ error: 'Solana swap review unavailable' }, 503)
+            if (!available) return json({ error: 'Solana two-step signing requires a ready, supported physical KeepKey' }, 409)
+            // Bind the original paired client, wallet and transport across the
+            // wait for the device, user approval, signing and final submission.
+            checkSolanaSwapSession = () => {
+              const current = solanaContext()
+              try { checkSolanaContext(initial, current) }
+              catch { throw new HttpError(409, 'The KeepKey wallet or Solana connection changed. Review a new quote.') }
+            }
+          }
           if (!validatedSwapPreview.toCaip?.trim() || !validatedSwapPreview.toChainId?.trim() || !validatedSwapPreview.toAddressOverride?.trim()) {
             return json({ error: 'The quote is missing the payout asset, network, or recipient. Get a new quote.' }, 409)
           }
@@ -2000,6 +2037,28 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (!firmwareSupportsHiveOperations(fw)) {
             return json({ error: `Hive ${path === '/hive/sign-message' ? 'message' : 'operation'} signing requires firmware ≥ ${HIVE_OPERATIONS_MIN_FIRMWARE} (device has ${fw ?? 'unknown'})` }, 501)
           }
+        }
+
+        // Discovery and preparation never acquire the device or grant approval.
+        // The existing raw transaction endpoint always keeps exact-byte semantics.
+        if (path === '/solana/two-step' && method === 'GET') {
+          const resp = json(solanaRestSupport(solanaContext()))
+          resp.headers.set('Cache-Control', 'no-store')
+          return resp
+        }
+        if (path === '/solana/two-step/prepare' && method === 'POST') {
+          auth.requireAuth(req)
+          if (!solanaRestSupport(solanaContext()).available) return json({ error: 'Two-step SOL review unavailable' }, 409)
+          try {
+            return json(await solanaTransferReviews.prepare(reqBody, solanaContext))
+          } catch (error) {
+            if (error instanceof HttpError || error instanceof WalletSessionChangedError) throw error
+            return json({ error: 'Could not verify the native SOL transfer, network and fee' }, 400)
+          }
+        }
+        if (path === '/solana/sign-transfer-two-step' && method === 'POST') {
+          auth.requireAuth(req)
+          if (!callbacks?.onSigningRequest) return json({ error: 'Local signing review unavailable' }, 503)
         }
 
         // Reject unsendable v1 requests before the approval gate can unlock the device.
@@ -2120,7 +2179,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             moneroSendReview = moneroReview
           }
 
+          if (path === '/solana/sign-transfer-two-step') {
+            try {
+              solanaTransfer = solanaTransferReviews.claim(probeCheckBody, solanaContext)
+            } catch (error) {
+              if (error instanceof HttpError || error instanceof WalletSessionChangedError) throw error
+              return json({ error: 'Invalid or expired SOL transfer. Prepare a new review.' }, 409)
+            }
+          }
           const gateWallet = await requireWallet(engine)
+          checkSolanaSwapSession?.()
 
           if (path === '/eth/sign-transaction') {
             const body = await parseRequest(req.clone(), S.EthSignTransactionRequest)
@@ -2148,11 +2216,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // Try to extract useful details from the body without consuming it
           // (we'll parse body again in the handler below — Bun caches it)
           try {
-            const preview = preparedEvm?.preview ?? validatedSwapPreview ?? validatedUtxoRequest ?? await req.clone().json() as any
+            const preview = solanaTransfer?.transfer ?? preparedEvm?.preview ?? validatedSwapPreview ?? validatedUtxoRequest ?? await req.clone().json() as any
             signingInfo.chain = path.split('/')[1] // e.g. "eth", "cosmos"
             signingInfo.rawRequestBody = preview    // full payload for UI transparency
 
-            console.log(`[REST] Signing request ${path}:`, JSON.stringify(preview, null, 2))
+            if (!solanaTransfer) console.log(`[REST] Signing request ${path}:`, JSON.stringify(preview, null, 2))
 
             if (path === '/eth/sign-typed-data') {
               // EIP-712: address + typedData structure (no from/to/value/data)
@@ -2224,6 +2292,26 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               const plainText = signingInfo.solanaMessageDecoded.plainText === true
               signingInfo.needsBlindSigning = !plainText
               signingInfo.requiresAdvancedMode = !plainText
+            } else if (path === '/solana/sign-transfer-two-step' && solanaTransfer) {
+              solanaTransfer.checkSession()
+              const transfer = solanaTransfer.transfer
+              const derived = await gateWallet.solanaGetAddress({ addressNList: [...transfer.address_n], showDisplay: false })
+              if ((typeof derived === 'string' ? derived : derived?.address) !== transfer.owner) {
+                throw new HttpError(409, 'The prepared transfer belongs to a different SOL account')
+              }
+              signingInfo.from = transfer.owner
+              signingInfo.to = transfer.recipient
+              signingInfo.value = transfer.lamports + ' lamports'
+              signingInfo.solanaDecoded = await buildSolanaDecodedInfo(
+                transfer.raw_tx, createRpcAltFetcher(solanaContext().endpoint), signingInfo.firmwareVersion,
+              )
+              applySolanaSigningGates(signingInfo, transfer.raw_tx, signingInfo.firmwareVersion)
+              if (signingInfo.needsBlindSigning || signingInfo.requiresAdvancedMode || signingInfo.firmwareCannotSign ||
+                signingInfo.requiresBlindSigningConsent || !signingInfo.solanaDecoded) {
+                throw new HttpError(400, 'SOL transfer requires native device review')
+              }
+              signingInfo.clearSignReport = solanaTransfer.report
+              solanaTransfer.checkSession()
             } else if (path === '/solana/sign-transaction') {
               const firmwareVersion = engine.getDeviceState().firmwareVersion
               // Solana clear-signing: parse the transaction message, resolve ALTs,
@@ -2392,7 +2480,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 `TIP-712 hashes (blind)\n` +
                 `domainSeparator: ${preview.domain_separator_hash || '(none)'}\n` +
                 `message: ${preview.message_hash || '(EIP712Domain only)'}`
-            } else if (path === '/api/v2/swap/execute') {
+            } else if (isSwapExecution) {
               // Headless swap. The on-chain tx is a plain send to the swap
               // router/inbound vault with an opaque memo carrying the intent —
               // the device can only render "send X to <addr>". Surface the swap
@@ -2498,7 +2586,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               await contractFacts
             }
           } catch (e: any) {
-            if (e instanceof HttpError || preparedEvm || validatedUtxoRequest || validatedSwapPreview) throw e
+            if (e instanceof HttpError || solanaTransfer || preparedEvm || validatedUtxoRequest || validatedSwapPreview) throw e
             console.warn('[REST] Signing preview extraction failed:', e?.message || e)
           }
 
@@ -2547,7 +2635,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // Track before waiting so rejection, timeout, or a malformed approval
           // decision still dismisses the Vault overlay in the request finally.
           activeSigningId = id
-          if (!engine.isPassphraseWallet && (path === '/eth/sign-transaction' || path === '/eth/sign-typed-data' || path === '/solana/sign-transaction')) {
+          if (!engine.isPassphraseWallet && (path === '/eth/sign-transaction' || path === '/eth/sign-typed-data' || path === '/solana/sign-transaction' || solanaTransfer)) {
             const report = signingInfo.clearSignReport
             let draft = path === '/eth/sign-transaction'
               ? observeEvmCall({
@@ -2566,13 +2654,15 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                     hostDecoded: Boolean(signingInfo.typedDataDecoded),
                     ...(report?.descriptor.source === 'erc7730' ? { source: 'erc7730' as const } : {}),
                   })
+              : solanaTransfer
+                ? observeRestSolanaSigningPreview(solanaTransfer.transfer.raw_tx, signingInfo)
               : path === '/solana/sign-transaction' && typeof probeCheckBody?.raw_tx === 'string'
                 ? observeRestSolanaSigningPreview(probeCheckBody.raw_tx, signingInfo)
                 : undefined
             if (draft) {
               // An ERC-7730 definition reaches P4 only when the device accepts
               // it (authenticateClearSignObservation); until then the host level.
-              if (path !== '/solana/sign-transaction' && report && report.descriptor.source !== 'erc7730') {
+              if (!solanaTransfer && path !== '/solana/sign-transaction' && report && report.descriptor.source !== 'erc7730') {
                 draft.protectionLevel = report.protectionLevel
               }
               activeClearSignObservationId = insertClearSignObservation(draft, {
@@ -2584,7 +2674,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 solana: getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT,
               })
             }
-          } else if (!engine.isPassphraseWallet && path !== '/api/v2/swap/execute') {
+          } else if (!engine.isPassphraseWallet && !isSwapExecution) {
             // Every other route: messages, and transactions that are not EVM or
             // Solana. A headless swap is recorded per signature (vault-swap).
             const draft = observeSigningInfo(signingInfo, probeCheckBody?.signDoc?.msgs)
@@ -2597,6 +2687,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'policy-blocked', 'btc-multisig-disabled')
             throw new HttpError(403,BTC_MULTISIG_DISABLED)
           }
+          checkSolanaSwapSession?.()
           const approvalStartedAt = Date.now()
           const approval = await callbacks.onSigningRequest(signingInfo, req.signal)
           if (!approval.approved) {
@@ -3791,6 +3882,18 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         }
 
         // ── SOLANA SIGNING (1 endpoint) ────────────────────────────────
+        if (path === '/solana/sign-transfer-two-step' && method === 'POST') {
+          auth.requireAuth(req)
+          if (!solanaTransfer || !activeSigningInfo || activeSigningInfo.method !== path || activeAllowBlindSigning) {
+            throw new HttpError(403, 'An approved two-step SOL transfer is required')
+          }
+          // The central gate holds the device lease across approval and both
+          // phases. Derive again and recheck the original effects before Start.
+          solanaTransfer.checkSession()
+          const signed = await solanaTransfer.sign()
+          return json(signed)
+        }
+
         if (path === '/solana/sign-transaction' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
@@ -5727,7 +5830,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             if (req.headers.get('X-KeepKey-Device-Access') === 'foreground') await requireWallet(engine)
             else requestContext.cachedOnly = true
           }
-          const resp = await handleSwapRoute(path, method, req, auth, json, callbacks)
+          const resp = await handleSwapRoute(path, method, req, auth, json, callbacks,
+            activeSigningInfo?.method === SOLANA_SWAP_TWO_STEP_ROUTE && validatedSwapPreview ? checkSolanaSwapSession : undefined)
           if (resp) return resp
         }
 

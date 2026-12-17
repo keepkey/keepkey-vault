@@ -58,7 +58,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({ onRpcMessage: () => () => {},
   if (method === 'isEvmContract') return false
   // Zcash: the host says this session can send (a 7.17 signer), as it does on a real one.
   if (method === 'getZcashNu7Support') return { available: true, requiredFirmware: '7.17.0', emulatorOnly: false, alphaOnly: true, signerKind: 'physical-alpha', sessionId: 'fixture-session' }
-  if (!['buildTx', 'ethSignTx', 'broadcastTx'].includes(method)) throw new Error(`Unexpected RPC: ${method}`)
+  if (!['buildTx', 'ethSignTx', 'solanaSignTx', 'broadcastTx'].includes(method)) throw new Error(`Unexpected RPC: ${method}`)
   const pending = deferred(); calls.push({ method, params, pending }); return pending.promise
 } }))
 globalThis.fetch = (() => { throw new Error('Network forbidden in SendForm fixture') }) as typeof fetch

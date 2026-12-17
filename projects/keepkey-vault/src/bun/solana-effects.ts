@@ -36,7 +36,7 @@ const SEMANTICALLY_BOUNDED_PROGRAMS = new Set([
   'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
 ])
 
-async function rpc(endpoint: string, method: string, params: unknown[]): Promise<any> {
+export async function solanaRpc(endpoint: string, method: string, params: unknown[]): Promise<any> {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -201,7 +201,7 @@ export function normalizeSolanaSimulation(
  * fails (the original stays valid until it expires). */
 export async function withFreshBlockhash(rawTxBase64: string, endpoint = DEFAULT_SOLANA_RPC_ENDPOINT): Promise<string> {
   try {
-    const result = await rpc(endpoint, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
+    const result = await solanaRpc(endpoint, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
     const original = Buffer.from(rawTxBase64, 'base64')
     const fresh = replaceSolanaBlockhash(original, bs58.decode(result.value.blockhash))
     if (!fresh) {
@@ -227,17 +227,28 @@ export async function simulateSolanaEffects(
   rawTxBase64: string,
   owner: string,
   endpoint = DEFAULT_SOLANA_RPC_ENDPOINT,
+  replaceRecentBlockhash = true,
+  expectedLookupAccounts?: string[],
 ): Promise<EffectReport> {
   const fingerprint = createHash('sha256').update(Buffer.from(rawTxBase64, 'base64')).digest('hex')
   try {
-    const result = await rpc(endpoint, 'simulateTransaction', [rawTxBase64, {
+    const result = await solanaRpc(endpoint, 'simulateTransaction', [rawTxBase64, {
       encoding: 'base64',
       sigVerify: false,
-      replaceRecentBlockhash: true,
+      replaceRecentBlockhash,
       commitment: 'confirmed',
       innerInstructions: true,
     }])
     if (!result?.value) throw new Error('simulation returned no value')
+    if (expectedLookupAccounts) {
+      const { loadedAddresses, preBalances, postBalances, err } = result.value
+      const loaded = [...(loadedAddresses?.writable ?? []), ...(loadedAddresses?.readonly ?? [])]
+      if (err !== null || !Number.isSafeInteger(preBalances?.[0]) || !Number.isSafeInteger(postBalances?.[0]) ||
+        loaded.length !== expectedLookupAccounts.length ||
+        loaded.some((key, index) => key !== bs58.encode(Uint8Array.from(Buffer.from(expectedLookupAccounts[index], 'base64'))))) {
+        throw new Error('Could not reconcile the simulation with the reviewed Solana accounts')
+      }
+    }
     return normalizeSolanaSimulation(rawTxBase64, owner, endpoint, result.context?.slot, result.value)
   } catch (error: any) {
     return {

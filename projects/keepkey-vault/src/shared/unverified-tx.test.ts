@@ -14,6 +14,8 @@ describe('unverified-tx-confirm (capability 33)', () => {
       expect(marked(blind(m), [])).toBe(false)
     }
     expect(marked(blind('/api/v2/swap/execute', { chain: 'eip155:1' }))).toBe(true)
+    expect(marked(blind('/api/v2/swap/execute-solana-two-step', { chain: 'solana' }), [33, 36])).toBe(true)
+    expect(marked(blind('/api/v2/swap/execute-solana-two-step', { chain: 'solana' }), [36])).toBe(false)
     for (const m of ['/ton/sign-transaction', '/solana/sign-message', '/eth/sign-typed-data', '/eth/sign', '/tron/sign-typed-hash']) {
       expect(marked(blind(m))).toBe(false)
     }

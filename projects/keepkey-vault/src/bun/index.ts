@@ -274,6 +274,8 @@ import { supportsMoneroSigning } from "../shared/monero-capability"
 import { desktopRestStartDeps, startRestApiOrReport } from "./rest-api-startup"
 import { instanceSocketPath, startupInstanceGate } from "./single-instance"
 import { signSolanaWireTransaction } from "./solana-signing"
+import { NativeSolanaSends } from "./solana-native-send"
+import { signSolanaTwoStep, solanaTwoStepAvailable, verifySolanaLifetime } from "./solana-two-step"
 import { AuthStore, HttpError } from "./auth"
 import { txBuildParams } from "./rest-tx-build"
 import { ensurePioneerQueryKeyRegistered, getPioneer, getPioneerApiBase, resetPioneer, setPioneerOffline, DEFAULT_API_BASE, getQueryKey as getPioneerQueryKey } from "./pioneer"
@@ -2438,6 +2440,7 @@ const restCallbacks: RestApiCallbacks = {
 	// review before execution, and the device approves each signature.
 	getSwapQuoteHeadless: (params) => headlessSwapQuote(params),
 	executeSwapHeadless: (params) => headlessExecuteSwap(params, () => { /* headless: no WebView substage */ }),
+	executeSolanaSwapHeadless: (params, checkSession) => headlessExecuteSwap(params, () => {}, true, checkSession),
 	refreshSwapStatus: async (txid, scope, rescan) => {
 		requireOnline('swap refresh')
 		const { refreshSwap } = await import('./swap-tracker')
@@ -4263,7 +4266,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	return swapQuoteLeases.issue(params, quote, fromAsset, toAsset, sessionEpoch, risk)
 }
 
-async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (stage: SwapSubStage, tx?: SwapSigningTx) => void): Promise<SwapResult> {
+async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (stage: SwapSubStage, tx?: SwapSigningTx) => void, allowSolanaTwoStep = false, checkRestSession?: () => void): Promise<SwapResult> {
 	const sessionEpoch = activitySessionEpoch // the wallet session this swap belongs to
 	requireOnline('swap execution')
 	if (!engine.wallet) throw new Error('No device connected')
@@ -4305,14 +4308,44 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 		}, { getDeviceId: () => getWalletDbScope()?.deviceId, getWalletId: () => getWalletDbScope()?.walletId })
 	}
 	if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet or API session changed. Get a new quote.')
+	checkRestSession?.()
 	const lease = swapQuoteLeases.claim(params, sessionEpoch)
 	const cachedQuote = lease.quote
 	const execParams = lease.params
 	// The step names the prompt: an approval carries no rate, the swap needs a fresh quote.
-	const beforeSign = (step: string) => lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step)
+	const beforeSign = (step: string) => {
+		checkRestSession?.()
+		lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step)
+	}
+	const device = engine.getDeviceState()
+	const endpoint = nativeSolanaEndpoint()
+	const seed = engine.currentSeedEthAddress
+	const hidden = engine.isPassphraseWallet
+	const solanaSwapReview = allowSolanaTwoStep && execParams.fromChainId === 'solana' && device.deviceId &&
+		solanaTwoStepAvailable(wallet, device.capabilities, engine.isEmulator) ? {
+			endpoint,
+			checkRestSession,
+			relayDeposit: cachedQuote.relayOrderRecipient ? cachedQuote.relayOrder?.solanaDeposit ?? undefined : undefined,
+			checkSession: () => {
+				beforeSign('swap')
+				deviceOperationContext.getStore()?.assertCurrent()
+				requireOnline('sign Solana swap')
+				const current = engine.getDeviceState()
+				if (current.state !== 'ready' || current.deviceId !== device.deviceId || current.activeTransport !== device.activeTransport ||
+					seed !== engine.currentSeedEthAddress || hidden !== engine.isPassphraseWallet || endpoint !== nativeSolanaEndpoint() ||
+					!solanaTwoStepAvailable(wallet, current.capabilities, engine.isEmulator)) {
+					throw new Error('The KeepKey wallet or Solana connection changed. Review a new quote.')
+				}
+			},
+		} : undefined
+	if (checkRestSession && !solanaSwapReview) {
+		lease.finish(false)
+		throw new Error('Solana swap review unavailable. Review a new quote.')
+	}
 	let executionSucceeded = false
 
 	const result = await executeSwap(execParams, {
+		solanaSwapReview,
 		wallet,
 		getAllChains,
 		getEvmRpcSource,
@@ -4673,10 +4706,13 @@ const vaultImporter = new VaultImportService({
 	},
 })
 
+const nativeSolanaSends = new NativeSolanaSends()
+const nativeSolanaEndpoint = () => getSetting('solana_rpc_endpoint') || 'https://api.mainnet-beta.solana.com'
+
 /** The RPC buildTx body, shared with REST POST /api/v2/tx/build so the two
  *  can never drift: every pre-build check (online, known-vault destination,
  *  THOR bank-token firmware gate, seed staleness) and the sender derivation. */
-async function buildTxForCurrentWallet(params: BuildTxParams): Promise<BuildTxResult> {
+async function buildTxForCurrentWallet(params: BuildTxParams, nativeSend?: (owner: string, tx: any) => any): Promise<BuildTxResult> {
 	console.debug(`[buildTx] isMax=${params.isMax} chainId=${params.chainId}`)
 	if (!engine.wallet) throw new Error('No device connected')
 	requireOnline('build transaction')
@@ -4905,7 +4941,9 @@ async function buildTxForCurrentWallet(params: BuildTxParams): Promise<BuildTxRe
 		pioneerBaseUrl: getPioneerApiBase(),
 	})
 
-	return { unsignedTx: result.unsignedTx, fee: result.fee }
+	const unsignedTx = nativeSend && chain.id === 'solana' && fromAddress
+		? nativeSend(fromAddress, result.unsignedTx) : result.unsignedTx
+	return { unsignedTx, fee: result.fee }
 }
 
 // ── NFTs (KEEPKEY-215) ──────────────────────────────────────────────────
@@ -6394,6 +6432,32 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 				if (!params.rawTx) {
 					throw new Error('[solanaSignTx] rawTx is required')
+				}
+				const review = nativeSolanaSends.claim(params)
+				if (review) {
+					let observationId: string | undefined
+					try {
+						const result = await signSolanaTwoStep({
+							wallet: engine.wallet, unsignedTx: review.unsignedTx, owner: review.owner,
+							endpoint: review.endpoint, checkSession: review.checkSession,
+							reviewFinal: async tx => {
+								review.checkSession()
+								observationId = await recordVaultRpcSolanaTransaction(vaultRpcObservation, {
+									rawTx: tx.rawTx, source: 'none', definitionResolution: 'not-checked',
+									solanaEndpoint: review.endpoint,
+								})
+							},
+						})
+						const signed = nativeSolanaSends.complete(review, result)
+						if (observationId) finalizeClearSignObservation(observationId, 'signed')
+						return signed
+					} catch (cause) {
+						if (observationId) {
+							const rejected = /reject|cancel|denied/i.test(deviceErrorMessage(cause))
+							finalizeClearSignObservation(observationId, rejected ? 'rejected' : 'failed', rejected ? 'user-rejected' : 'device-or-transport')
+						}
+						throw cause
+					}
 				}
 				const promotedResolution = (params as any)?.schema
 					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), engine.getDeviceState().firmwareVersion)
@@ -7891,7 +7955,30 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { balance: readPioneerTokenBalance(resp, `${caip} balance`) }
 			},
 
-			buildTx: (params) => buildTxForCurrentWallet(params),
+			buildTx: (params) => {
+				if (params.chainId !== 'solana' || params.caip || params.isSwapDeposit) return buildTxForCurrentWallet(params)
+				const wallet = engine.wallet
+				const device = engine.getDeviceState()
+				if (!wallet || !device.deviceId || !solanaTwoStepAvailable(wallet, device.capabilities, engine.isEmulator)) {
+					return buildTxForCurrentWallet(params)
+				}
+				const epoch = activitySessionEpoch
+				const hidden = engine.isPassphraseWallet
+				const seed = engine.currentSeedEthAddress
+				const endpoint = nativeSolanaEndpoint()
+				const checkSession = () => {
+					deviceOperationContext.getStore()?.assertCurrent()
+					requireOnline('send Solana transaction')
+					const current = engine.getDeviceState()
+					if (engine.wallet !== wallet || epoch !== activitySessionEpoch || hidden !== engine.isPassphraseWallet || seed !== engine.currentSeedEthAddress ||
+						current.state !== 'ready' || device.deviceId !== current.deviceId || device.activeTransport !== current.activeTransport ||
+						endpoint !== nativeSolanaEndpoint() || !solanaTwoStepAvailable(wallet, current.capabilities, engine.isEmulator)) {
+						throw new Error('The KeepKey wallet or Solana connection changed. Rebuild and review the transfer again.')
+					}
+				}
+				return buildTxForCurrentWallet(params, (owner, tx) =>
+					nativeSolanaSends.issue(params, tx, { owner, endpoint, checkSession }))
+			},
 
 			// The same signed tx sent again while its broadcast is in flight joins it:
 			// one broadcast, one activity row, one address-book entry (V12).
@@ -7901,6 +7988,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!params.signedTx) throw new Error('Missing signedTx payload')
 				const chain = getAllChains().find(c => c.id === params.chainId)
 				if (!chain) throw new Error(`Unknown chain: ${params.chainId}`)
+				if (params.signedTx.solanaSendId !== undefined && chain.id !== 'solana') throw new Error('Wrong network for a signed Solana send')
 				if (chain.chainFamily === 'evm') {
 					const serialized = params.signedTx?.serializedTx || params.signedTx?.serialized || (typeof params.signedTx === 'string' ? params.signedTx : undefined)
 					if (!serialized || typeof serialized !== 'string') throw new Error('Missing serialized EVM transaction')
@@ -7936,6 +8024,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						await verifyEvmSigner(serialized, expectedFrom)
 					}
 					const pioneer = await getPioneer()
+					if (chain.id === 'solana') await nativeSolanaSends.beforeBroadcast(params, verifySolanaLifetime)
 					result = await broadcastTx(pioneer, chain, params.signedTx)
 				}
 
@@ -10172,7 +10261,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				: restRequest.run({ whileLocked: false, cachedOnly: true }, () => headlessSwapQuote(params)),
 			executeSwap: (params) => headlessExecuteSwap(params, (stage, tx) => {
 				try { rpc.send["swap-substage"]({ stage, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
-			}),
+			}, true),
 			// One-time durable-nonce account for opaque Solana swaps. The UI shows
 			// the rent and gets consent first; the device still signs (blind).
 			setupSolanaNonce: async (params) => {

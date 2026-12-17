@@ -2234,7 +2234,7 @@ export interface SwapAsset {
 
 /** A Solana deposit step from Relay's /quote body, as Relay ships it. */
 export interface RelaySolanaDeposit {
-  instructions: Array<{ programId: string; keys: Array<{ pubkey: string }>; data: string }>
+  instructions: Array<{ programId: string; keys: Array<{ pubkey: string; isSigner?: boolean; isWritable?: boolean }>; data: string }>
   addressLookupTableAddresses: string[]
 }
 

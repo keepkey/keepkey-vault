@@ -831,7 +831,7 @@ export function nearIntentsDepositFindings(
  * routes loads some from lookup tables, which only the tables Relay named
  * may supply. Anything unreadable does not match.
  */
-export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null | undefined, serializedTx: string | undefined): boolean {
+export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null | undefined, serializedTx: string | undefined, resolvedAccounts?: readonly string[]): boolean {
   if (!deposit || !Array.isArray(deposit.instructions) || deposit.instructions.length === 0 || !serializedTx) return false
   try {
     const wire = Uint8Array.from(Buffer.from(serializedTx, 'base64'))
@@ -840,6 +840,38 @@ export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null |
     const tables = new Set(deposit.addressLookupTableAddresses ?? [])
     if (!message.altEntries.every(entry => tables.has(bs58.encode(entry.accountKey)))) return false
     const loaded = message.altEntries.reduce((n, entry) => n + entry.writableIndices.length + entry.readonlyIndices.length, 0)
+    // The quote-time check may only know the table IDs. At review, match
+    // each actual loaded key from the device-verifiable LUT proof as well.
+    if (resolvedAccounts) {
+      if (resolvedAccounts.length !== loaded) return false
+      for (const account of resolvedAccounts) {
+        const key = Buffer.from(account, 'base64')
+        if (key.length !== 32 || key.toString('base64') !== account) return false
+        keys.push(bs58.encode(Uint8Array.from(key)))
+      }
+      // A compiler merges every use of a key, including the writable fee
+      // payer. Compare effective privileges, even for repeated accounts.
+      const privileges = new Map<string, { signer: boolean; writable: boolean }>()
+      privileges.set(keys[0], { signer: true, writable: true })
+      for (const ix of deposit.instructions) {
+        if (!privileges.has(ix.programId)) privileges.set(ix.programId, { signer: false, writable: false })
+        for (const key of ix.keys ?? (ix as any).accounts) {
+          if (typeof key.isSigner !== 'boolean' || typeof key.isWritable !== 'boolean') return false
+          const prior = privileges.get(key.pubkey)
+          privileges.set(key.pubkey, { signer: !!prior?.signer || key.isSigner, writable: !!prior?.writable || key.isWritable })
+        }
+      }
+      const { numRequiredSignatures, numReadonlySignedAccounts, numReadonlyUnsignedAccounts } = message.header
+      const count = message.staticAccounts.length
+      const writableLoaded = message.altEntries.reduce((n, entry) => n + entry.writableIndices.length, 0)
+      if (keys.length !== privileges.size || new Set(keys).size !== keys.length || keys.some((key, i) => {
+        const want = privileges.get(key)
+        const signer = i < numRequiredSignatures
+        const writable = signer ? i < numRequiredSignatures - numReadonlySignedAccounts
+          : i < count ? i < count - numReadonlyUnsignedAccounts : i < count + writableLoaded
+        return !want || want.signer !== signer || want.writable !== writable
+      })) return false
+    }
     if (message.instructions.length !== deposit.instructions.length) return false
     return message.instructions.every((ix, i) => {
       const want = deposit.instructions[i]
@@ -852,7 +884,7 @@ export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null |
         && ix.accountIndices.length === wantKeys.length
         && ix.accountIndices.every((index, j) => index < keys.length
           ? keys[index] === wantKeys[j]?.pubkey
-          : index < keys.length + loaded)
+          : !resolvedAccounts && index < keys.length + loaded)
     })
   } catch {
     return false

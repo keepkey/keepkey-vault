@@ -16,6 +16,7 @@ const TX_METHOD = /^\/(eth|solana|tron)\/(sign-transaction|sign-and-send)(-blind
  *  Messages, typed data, hashes and TON keep their gates. */
 export function markUnverifiedTx(info: SigningRequestInfo, capabilities: readonly number[] | undefined): void {
   const isTx = TX_METHOD.test(info.method)
+    || (info.method === '/api/v2/swap/execute-solana-two-step' && info.chain === 'solana')
     || (info.method === '/api/v2/swap/execute' && /^(eip155|solana|tron):/.test(info.chain ?? ''))
   if (!isTx || !confirmsUnverifiedTx(capabilities)) return
   // On this firmware the only EVM "cannot sign" is a Safe call whose definition

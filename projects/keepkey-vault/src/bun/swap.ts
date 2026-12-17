@@ -26,7 +26,10 @@ import { resolveSwapEvmSchema } from './swap-evm-review'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
 import { assertNearIntentsPlainDeposit } from './near-intents-deposit'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
+import bs58 from 'bs58'
 import { SOLANA_V1_PREFIX } from './solana-tx'
+import { planSolanaSwapReview, type SolanaSwapReview } from './solana-two-step-swap'
+import { signSolanaTwoStep, verifySolanaLifetime } from './solana-two-step'
 import { withFreshBlockhash } from './solana-effects'
 import { validateSolanaV1SigningRequest } from './solana-signing'
 import { requiresSolanaBlindSigningConsent, solanaFirmwareCannotSign } from './solana-consent'
@@ -664,6 +667,7 @@ export interface SwapContext {
   getDeviceCapabilities?: () => number[] | undefined
   /** User's configured Solana RPC, for the host-side outflow check. */
   getSolanaRpcEndpoint?: () => string | undefined
+  solanaSwapReview?: SolanaSwapReview
   /** Test seams for the Solana durable nonce (RPC, lookup-table fetcher, clock). Production leaves this unset. */
   solanaNonceDeps?: { rpc?: NonceRpc; altFetcher?: AltAccountFetcher; hold?: NonceHoldDeps }
   /** Durable ClearSign evidence sink owned by Vault (no-op for callers that do not persist). */
@@ -1316,18 +1320,32 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   let clearSignSentToDevice = false
   // What the device signed: without its description after a refusal of it.
   let signedUnsignedTx: any = unsignedTx
+  const review = fromChain.chainFamily === 'solana'
+    ? planSolanaSwapReview(ctx.solanaSwapReview, params, unsignedTx, fromAddress, firmwareVersion, !!solanaNonce?.active)
+    : undefined
   const signOnDevice = (tx: any) => wrapSign(
     () => {
       clearSignSentToDevice = true
       signedUnsignedTx = tx
-      return protectSign(tx, 'swap', () => txb.signTx(wallet, fromChain, tx))
+      return protectSign(tx, 'swap', () => {
+        if (!review) return txb.signTx(wallet, fromChain, tx)
+        return signSolanaTwoStep({
+          wallet, unsignedTx: tx, owner: fromAddress!, endpoint: review.endpoint,
+          checkSession: review.checkSession, refreshEvidence: review.refreshEvidence,
+          reviewFinal: async finalTx => {
+            if (!review.matches(finalTx)) throw new Error('The refreshed Solana deposit changed during review')
+            signedUnsignedTx = finalTx
+          },
+        })
+      })
     },
     { operation: 'swap', chain: fromChain.coin, to: params.inboundAddress, value: params.amount, memo: params.memo },
   )
   try {
     try {
-      signedTx = await signWithErc7730Fallback(unsignedTx, signOnDevice, stopSwapAfterErc7730Refusal(assertEvmSignable), TAG, undefined, ctx.getDeviceCapabilities?.())
+      signedTx = review ? await signOnDevice(unsignedTx) : await signWithErc7730Fallback(unsignedTx, signOnDevice, stopSwapAfterErc7730Refusal(assertEvmSignable), TAG, undefined, ctx.getDeviceCapabilities?.())
     } catch (e: any) {
+      if (review) throw e // A two-step refusal is terminal. Never re-prompt or downgrade.
       // The device refused the SCHEMA, not the transaction. Firmware validates
       // schema material BEFORE it draws any confirm screen (fsm_msg_solana.h),
       // so this failure cost the user nothing and they saw nothing. The schema
@@ -1414,12 +1432,23 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       }
     }
   } else {
+    if (review) {
+      review.checkSession()
+      await verifySolanaLifetime(review.endpoint, signedTx.lifetime)
+      review.checkSession()
+    } else {
+      ctx.solanaSwapReview?.checkRestSession?.()
+    }
     try {
       const result = await txb.broadcastTx(pioneer, fromChain, signedTx)
+      if (review && result.txid !== bs58.encode(signedTx.signature)) {
+        throw new Error('Solana provider returned an unexpected transaction ID')
+      }
       txid = result.txid
     } catch (e: any) {
       console.error(`${TAG} BROADCAST FAILED: ${e.message}`)
       console.error(`${TAG}   signedTx keys: ${signedTx ? Object.keys(signedTx).join(', ') : 'null'}`)
+      if (review) throw new Error('Solana submission could not be confirmed. Check transaction history before starting another swap.')
       // A Solana transaction is only valid for ~30 s after its blockhash was fetched (as signing starts). Resending the same
       // signed bytes can never succeed, and the network refused it before anything moved.
       if (fromChain.chainFamily === 'solana' && /blockhash not found/i.test(e.message || ''))

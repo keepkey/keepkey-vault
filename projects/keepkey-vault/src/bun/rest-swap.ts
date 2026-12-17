@@ -15,12 +15,14 @@
  *    vault only for the engine + the device signature:
  *   - GET  /assets   → firmware-filtered SwapAsset[] for the picker
  *   - POST /quote    → SwapQuote (no GUI; wraps getSwapQuote + reserve re-quote)
+ *   - POST /execute-solana-two-step → same quote gate, refresh eligible deposits only
  *   - POST /execute  → SwapResult{txid} (signs on the device, then trackSwap)
  *
  * The REST signing gate reviews the validated headless quote in Vault before
  * /execute can request a device signature. All endpoints require bearer-token auth.
  */
 import type { AuthStore } from './auth'
+import { SOLANA_SWAP_TWO_STEP_ROUTE } from './signing-routes'
 import type { RestApiCallbacks } from './rest-api'
 import { parseRequest } from './validate'
 import * as S from './schemas'
@@ -41,6 +43,7 @@ export async function handleSwapRoute(
   auth: AuthStore,
   json: JsonFn,
   callbacks: RestApiCallbacks | undefined,
+  approvedSolanaSession?: () => void,
 ): Promise<Response | null> {
   if (!path.startsWith('/api/v2/swap/') && path !== '/api/v2/swap') return null
 
@@ -76,6 +79,19 @@ export async function handleSwapRoute(
       const quote = await callbacks.getSwapQuoteHeadless({ ...body,
         fromCaip: resolved.fromAssetDefinition!.caip!, toCaip: resolved.toAssetDefinition!.caip! } as any)
       return json({ data: quote })
+    }
+
+    if (path === SOLANA_SWAP_TWO_STEP_ROUTE && method === 'POST') {
+      auth.requireAuth(req)
+      // Only the central approval gate can supply this callback. A request
+      // flag can neither enable two-step nor authorize a retry via /execute.
+      if (!approvedSolanaSession || !callbacks?.executeSolanaSwapHeadless) {
+        return json({ error: 'Local Solana swap review unavailable' }, 503)
+      }
+      const body = await parseRequest(req, S.SwapExecuteHeadlessRequest)
+      approvedSolanaSession()
+      const result = await callbacks.executeSolanaSwapHeadless({ solanaNonceMode: 'off', ...body } as any, approvedSolanaSession)
+      return json({ data: result })
     }
 
     if (path === '/api/v2/swap/execute' && method === 'POST') {
