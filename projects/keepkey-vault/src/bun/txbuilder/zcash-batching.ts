@@ -5,6 +5,7 @@
  * disjoint UTXOs, so they are signed and broadcast one after another
  * without waiting for confirmations.
  */
+import { balanceErrorMessage } from "../../shared/send-balance-errors"
 
 /** Firmware 7.15: transparent inputs per Zcash transaction. */
 export const MAX_TRANSPARENT_INPUTS = 8
@@ -66,9 +67,7 @@ export function planShieldBatches<U extends { value: number }>(utxos: U[], amoun
 		}
 		const fee = shieldFee(MAX_TRANSPARENT_INPUTS)
 		if (rest.length <= MAX_TRANSPARENT_INPUTS || sum <= fee) {
-			throw new Error(
-				`Insufficient transparent balance: can shield at most ${maxShieldable(utxos)} ZAT after fees, asked for ${amount} ZAT`
-			)
+			throw new Error(balanceErrorMessage('zcashShieldInsufficient', { max: maxShieldable(utxos), amount }))
 		}
 		batches.push({ inputs: rest.slice(0, MAX_TRANSPARENT_INPUTS), amount: sum - fee, fee, change: 0 })
 		remaining -= sum - fee

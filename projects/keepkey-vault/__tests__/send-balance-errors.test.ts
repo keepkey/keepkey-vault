@@ -1,7 +1,7 @@
 // KEEPKEY-177 (Audit v7 S11): send builders' balance errors reached the UI in
 // English ("Insufficient OSMO spendable balance for amount and transaction fee"),
 // and nothing warned while the amount was typed that it did not cover the fee.
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BALANCE_ERRORS, balanceErrorMessage, describeBalanceError, parseBalanceError, type BalanceErrorKind } from '../src/shared/send-balance-errors'
@@ -9,6 +9,16 @@ import { amountPlusFeeExceedsBalance, cosmosDisplayFee, cosmosSendFee } from '..
 import { dustErrorMessage } from '../src/shared/utxo-dust-errors'
 import { buildCosmosNameRegTx, buildCosmosStakingTx, readCosmosBalance } from '../src/bun/txbuilder/cosmos'
 import { solanaTransferLamportsForAmount } from '../src/bun/txbuilder/solana'
+import { buildEvmTx, parseUnits } from '../src/bun/txbuilder/evm'
+import { buildXrpTx } from '../src/bun/txbuilder/xrp'
+import { buildHiveTransfer } from '../src/bun/txbuilder/hive'
+import { parseTonAddress, tonV4R2Address } from '../src/bun/txbuilder/ton'
+import { buildUtxoTx } from '../src/bun/txbuilder/utxo'
+import { buildTx } from '../src/bun/txbuilder'
+import { CHAINS } from '../src/shared/chains'
+import { planShieldBatches } from '../src/bun/txbuilder/zcash-batching'
+import { EPHEMERAL_GAP_LIMIT, decodeTexAddress, emptyTexState, reserveEphemeral, texPayout } from '../src/bun/txbuilder/zcash-tex'
+import { fakeTronGrid } from './fixtures/fake-trongrid'
 
 const t = (key: string, options: Record<string, unknown> = {}) =>
   [key, ...Object.entries(options).filter(([k]) => k !== 'ns').map(([k, v]) => `${k}=${v}`)].join('|')
@@ -40,6 +50,47 @@ const SAMPLES: Record<BalanceErrorKind, Record<string, string | number>> = {
   invalidName: {},
   nameYears: {},
   registrationZero: {},
+  tooManyDecimals: { decimals: 6 },
+  evmRecipientIncomplete: {},
+  evmRecipientChecksum: {},
+  recipientIsTokenContract: {},
+  tokenBalanceZero: {},
+  tokenBalanceZeroMax: {},
+  invalidTokenAmount: {},
+  trxAmountTooLarge: {},
+  tronNotActivated: { address: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax' },
+  invalidTronAddress: { address: 'Tbad' },
+  xrpTagRange: { tag: '4294967296' },
+  xrpTagNotNumber: {},
+  xrpAmountDecimals: {},
+  hiveMaxZero: {},
+  hiveAmountZero: {},
+  hiveNoAccount: {},
+  zcashMemo: {},
+  noConfirmedUtxos: { coin: 'Bitcoin', symbol: 'BTC' },
+  tonAddressFormat: {},
+  tonAddressChecksum: { expected: 'ab12', got: 'cd34' },
+  tonAmountNotPositive: {},
+  zcashShieldedBusy: {},
+  zcashWalletNotLoaded: {},
+  texUnsupportedBuild: {},
+  texTooManyFundingTxs: { count: 9, max: 8 },
+  texFundingStopped: { zat: 12000, count: 2, txids: 'aa, bb', reason: 'Broadcast failed: timeout' },
+  texNoDeviceDisplay: {},
+  texPaymentWaiting: { index: 3, reason: 'Broadcast failed. Try again' },
+  texBelowShieldFee: {},
+  texGapLimit: { count: 5 },
+  texBelowStep2Fee: {},
+  texChecksum: {},
+  zcashDeshieldBusy: {},
+  zcashInvalidTransparentAddress: {},
+  zcashShieldBusy: {},
+  zcashDeviceAddressFailed: {},
+  zcashNoTransparentFunds: {},
+  zcashUtxosUnconfirmed: { count: 4, confirmations: 10 },
+  zcashShieldPartial: { done: 1, total: 3, txids: 'aa', failed: 2, reason: 'Broadcast rejected: bad-txns' },
+  zcashShieldFirmware: { version: '7.15.0' },
+  zcashShieldInsufficient: { max: 90000, amount: 100000 },
 }
 
 describe('send balance errors', () => {
@@ -73,15 +124,12 @@ describe('send balance errors', () => {
     expect(parseBalanceError('Insufficient ETH for gas: have 1, need ~2 BNB')).toBeNull()
   })
 
-  // Zcash shielding has its own screen and messages.
-  const OTHER_FLOWS = /Insufficient transparent balance/
-
   test('no send builder throws a balance error text of its own', () => {
     const dir = join(import.meta.dir, '../src/bun/txbuilder')
     const offenders: string[] = []
     for (const file of readdirSync(dir).filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
       readFileSync(join(dir, file), 'utf8').split('\n').forEach((line, i) => {
-        if (/Error\(\s*[`'"](Insufficient|Coin selection failed)/.test(line) && !OTHER_FLOWS.test(line)) offenders.push(`${file}:${i + 1}`)
+        if (/Error\(\s*[`'"](Insufficient|Coin selection failed)/.test(line) ) offenders.push(`${file}:${i + 1}`)
       })
     }
     expect(offenders).toEqual([])
@@ -162,4 +210,112 @@ describe('Cosmos amount + fee while typing', () => {
       buildError: true,
     })
   }, 35000)
+})
+
+// KEEPKEY-208 (Audit v8 S11): the EVM, TRON, XRP, Hive, UTXO and TON builders
+// threw English of their own for recipient, amount, memo and balance checks,
+// which the send form showed as is.
+describe('the other builders\' errors are translated (KEEPKEY-208)', () => {
+  const thrown = async (fn: () => unknown) => { try { await fn() } catch (e) { return (e as Error).message } return 'did not throw' }
+  const chain = (id: string) => CHAINS.find(c => c.id === id)!
+  const noPioneer = new Proxy({}, { get: () => () => { throw new Error('Pioneer must not be called') } })
+  const originalFetch = globalThis.fetch
+  afterEach(() => { globalThis.fetch = originalFetch })
+  const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+
+  test('each message the builders throw reads back as a known kind', async () => {
+    const eth = chain('ethereum')
+    const tonAddress = tonV4R2Address('11'.repeat(32))
+    const badTonChecksum = tonAddress.slice(0, 20) + (tonAddress[20] === 'A' ? 'B' : 'A') + tonAddress.slice(21)
+    const xrpPioneer = { GetAccountInfo: async () => ({ data: { Sequence: 7, ledger_index_current: 900, Balance: '50000000', OwnerCount: 0 } }) }
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/hive/tx-params')) return json({ success: true, ref_block_num: 1, ref_block_prefix: 2, expiration: '2026-12-09T00:00:00' })
+      if (url.includes('/hive/account/')) return json(url.includes('/STMnone') ? { success: true, noAccount: true } : { success: true, account: { name: 'alice', hive: '0.000 HIVE' } })
+      return json({ result: { state: { validated_ledger: { reserve_base: 1000000, reserve_inc: 200000 } } } })
+    }) as unknown as typeof fetch
+    const hive = { fromPublicKey: 'STM1', to: 'bob', pioneerBaseUrl: 'http://pioneer.test', addressNList: [] }
+    const messages = {
+      tooManyDecimals: await thrown(() => parseUnits('1.1234567', 6)),
+      evmRecipientIncomplete: await thrown(() => buildEvmTx(noPioneer as any, eth, { to: '0x1234', amount: '1', fromAddress: '0x0000000000000000000000000000000000000001' } as any)),
+      evmRecipientChecksum: await thrown(() => buildEvmTx(noPioneer as any, eth, { to: '0x52908400098527886e0F7030069857D2E4169EE7', amount: '1', fromAddress: '0x0000000000000000000000000000000000000001' } as any)),
+      xrpTagNotNumber: await thrown(() => buildXrpTx(xrpPioneer, chain('ripple'), { to: 'rRecipient', amount: '1', fromAddress: 'rSender', memo: 'tag 12' })),
+      xrpTagRange: await thrown(() => buildXrpTx(xrpPioneer, chain('ripple'), { to: 'rRecipient', amount: '1', fromAddress: 'rSender', memo: '4294967296' })),
+      xrpAmountDecimals: await thrown(() => buildXrpTx(xrpPioneer, chain('ripple'), { to: 'rRecipient', amount: '1.0000001', fromAddress: 'rSender' })),
+      hiveMaxZero: await thrown(() => buildHiveTransfer({ ...hive, amount: '0', isMax: true })),
+      hiveAmountZero: await thrown(() => buildHiveTransfer({ ...hive, amount: '0.0004' })),
+      hiveNoAccount: await thrown(() => buildHiveTransfer({ ...hive, fromPublicKey: 'STMnone', amount: '1' })),
+      zcashMemo: await thrown(() => buildUtxoTx(noPioneer as any, chain('zcash'), { to: 't1x', amount: '1', memo: 'hi' } as any)),
+      tonAddressFormat: await thrown(() => parseTonAddress('not-a-ton-address')),
+      tonAddressChecksum: await thrown(() => parseTonAddress(badTonChecksum)),
+    }
+    for (const [kind, message] of Object.entries(messages)) expect([kind, parseBalanceError(message!)?.kind]).toEqual([kind, kind])
+    expect(describeBalanceError(messages.xrpTagRange!, t)).toBe('xrpDestinationTagRange|tag=4294967296')
+  })
+
+  test('a TRON account that is not activated is not hidden behind "Tron tx build failed"; server text keeps the prefix', async () => {
+    const tron = chain('tron')
+    const from = 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax'
+    const grid = fakeTronGrid({ balanceSun: 50_000_000 })
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith('/createtransaction')
+      ? json({ Error: 'class org.tron.core.exception.ContractValidateException : Validate TransferContract error, no OwnerAccount.' })
+      : grid.handler(input, init)) as typeof fetch
+    const message = await thrown(() => buildTx({}, tron, { chainId: 'tron', to: from, amount: '1', fromAddress: from }))
+    expect(message).toBe(balanceErrorMessage('tronNotActivated', { address: from }))
+    expect(describeBalanceError(message, t)).toBe(`tronAccountNotActivated|address=${from}`)
+
+    // A server error that happens to read like one of ours is not shown as ours.
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith('/createtransaction')
+      ? json({ Error: 'Amount must be greater than zero' })
+      : grid.handler(input, init)) as typeof fetch
+    const serverMessage = await thrown(() => buildTx({}, tron, { chainId: 'tron', to: from, amount: '1', fromAddress: from }))
+    expect(serverMessage).toBe('Tron tx build failed: Amount must be greater than zero')
+    expect(describeBalanceError(serverMessage, t)).toBeNull()
+  })
+
+  test('the Zcash shield and TEX builders throw known kinds; a wrapped reason stays readable', async () => {
+    // Reserve unfunded one-time addresses until the gap limit refuses one.
+    let state = emptyTexState(), gapError = 'did not throw'
+    for (let i = 0; i < EPHEMERAL_GAP_LIMIT + 2 && gapError === 'did not throw'; i++) {
+      try { state = reserveEphemeral(state, { tex: 'tex1x', amount: 1000, account: 0, now: i }).state } catch (e) { gapError = (e as Error).message }
+    }
+    const messages = {
+      zcashShieldInsufficient: await thrown(() => planShieldBatches(Array.from({ length: 9 }, () => ({ value: 1000 })), 1_000_000)),
+      texGapLimit: gapError,
+      texBelowStep2Fee: await thrown(() => texPayout({ funding: [{ value: 1 } as any] })),
+      texChecksum: await thrown(() => decodeTexAddress('tex1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq')),
+    }
+    for (const [kind, message] of Object.entries(messages)) expect([kind, parseBalanceError(message!)?.kind]).toEqual([kind, kind])
+    // The outer message is matched whole, even when its reason has its own ". ".
+    const waiting = balanceErrorMessage('texPaymentWaiting', { index: 3, reason: 'Broadcast failed. Try again' })
+    expect(describeBalanceError(waiting, t)).toBe('texPaymentWaiting|index=3|reason=Broadcast failed. Try again')
+    // A reason that is itself one of ours is translated too, not left in English.
+    const nested = balanceErrorMessage('texPaymentWaiting', { index: 3, reason: balanceErrorMessage('texBelowStep2Fee') })
+    expect(describeBalanceError(nested, t)).toBe('texPaymentWaiting|index=3|reason=texBelowStep2Fee')
+  })
+
+  test('the Privacy tab shows builder errors through the same table', () => {
+    const source = readFileSync(join(import.meta.dir, '../src/mainview/components/ZcashPrivacyTab.tsx'), 'utf8')
+    for (const setter of ['setTexError', 'setSendError', 'setShieldError', 'setDeshieldError']) {
+      expect([setter, new RegExp(`catch \\(e: any\\) \\{ ${setter}\\(builderError\\(e,`).test(source)]).toEqual([setter, true])
+    }
+  })
+
+  test('no builder throws one of these texts of its own, on one line or across lines', () => {
+    // The fixed part of each template, before its first value. Short or generic
+    // ones (e.g. "Invalid amount: ") are skipped: other, unrelated errors share them.
+    const fixed = (Object.keys(BALANCE_ERRORS) as BalanceErrorKind[])
+      .map(kind => BALANCE_ERRORS[kind].split('{')[0]!)
+      .filter(text => text.length >= 20 && !/^Insufficient/.test(text))
+    const dir = join(import.meta.dir, '../src/bun/txbuilder')
+    const offenders: string[] = []
+    for (const file of readdirSync(dir).filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'))) {
+      const source = readFileSync(join(dir, file), 'utf8')
+      // Up to the quote that opened the string, so "recipient's" does not end it early.
+      for (const match of source.matchAll(/Error\(\s*([`'"])((?:(?!\1)[^\\]|\\.)*)/g)) {
+        if (fixed.some(text => match[2]!.replace(/\\(.)/g, '$1').startsWith(text))) offenders.push(`${file}:${source.slice(0, match.index).split('\n').length}`)
+      }
+    }
+    expect(offenders).toEqual([])
+  })
 })
