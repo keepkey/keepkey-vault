@@ -105,6 +105,7 @@ export async function getSolanaTokenBalance(
   mint: string,
   endpoint: string = DEFAULT_SOLANA_RPC_ENDPOINT,
   fetchImpl: typeof fetch = fetch,
+  spendFrom?: string,
 ): Promise<SolanaTokenBalance> {
   if (!SOLANA_MINT_RE.test(mint)) throw new Error(`Invalid Solana mint: ${mint}`)
   const res = await fetchImpl(endpoint, {
@@ -161,6 +162,9 @@ export async function getSolanaTokenBalance(
       throw new Error(`Solana RPC returned inconsistent decimals for ${mint}`)
     }
     decimals = tokenAmount.decimals
+    if (spendFrom && entry.pubkey !== spendFrom && BigInt(tokenAmount.amount) > 0n) {
+      throw new Error('SPL balance includes a different token account. Send a specific amount instead of MAX.')
+    }
     total += BigInt(tokenAmount.amount!)
   }
 
@@ -176,7 +180,7 @@ export async function getSolanaTokenBalance(
 
 /** On-chain validation + decimals. Returns null when the address isn't a real
  *  SPL/Token-2022 mint. Surfaces Token-2022 inline metadata when present. */
-async function getMintInfo(endpoint: string, mint: string, fetchImpl: typeof fetch = fetch): Promise<{
+export async function getMintInfo(endpoint: string, mint: string, fetchImpl: typeof fetch = fetch): Promise<{
   /** The token program that owns the mint: SPL Token or Token-2022. */
   owner: string
   decimals: number

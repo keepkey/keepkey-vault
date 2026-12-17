@@ -23,6 +23,16 @@ describe('solanaTransferLamportsForAmount', () => {
     expect(solanaTransferLamportsForAmount('1.1234567899')).toBe(1123456789n)
   })
 
+  test.each([{}, {value: null}, {value: -1}, {value: 1.2}, {value: '10000000'}])('SOL max refuses incomplete data %o', async result => {
+    const previous = globalThis.fetch
+    globalThis.fetch = (async () => Response.json({ result })) as typeof fetch
+    try {
+      await expect(buildTx({}, solana, {
+        chainId: 'solana', to: solanaAddress, amount: '0', isMax: true, fromAddress: solanaAddress,
+      })).rejects.toThrow('no valid lamport balance')
+    } finally { globalThis.fetch = previous }
+  })
+
   test('regular native SOL max send uses live balance instead of stale cached balance', async () => {
     let transferParams: any
     const pioneer = {
@@ -53,6 +63,7 @@ describe('solanaTransferLamportsForAmount', () => {
       })
 
       expect(transferParams.amount).toBe('234383590')
+      expect(result.sentAmount).toBe('0.23438359')
       expect(result.fee).toBe('0.000005')
       expect(reads).toBe(1)
     } finally {

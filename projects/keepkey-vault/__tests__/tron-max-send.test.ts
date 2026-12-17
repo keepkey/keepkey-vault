@@ -25,8 +25,8 @@ describe('TRON max send', () => {
     expect(result.fee).toBe('1.1')
   })
 
-  test('TRC-20 max sends the whole balance of a token with 8 or fewer decimals', async () => {
-    const grid = fakeTronGrid()
+  test('TRC-20 max reads the exact owner balance even with a nonzero cached amount', async () => {
+    const grid = fakeTronGrid({ tokenBalance: 9_500_000n })
     globalThis.fetch = grid.handler
 
     const result = await buildTx({}, tron, {
@@ -37,7 +37,10 @@ describe('TRON max send', () => {
     const req = grid.requests.triggersmartcontract[0]
     expect(req.contract_address).toBe(usdtContract)
     expect(req.function_selector).toBe('transfer(address,uint256)')
-    expect(BigInt(`0x${req.parameter.slice(64)}`)).toBe(123_450_000n)
+    expect(BigInt('0x' + req.parameter.slice(64))).toBe(9_500_000n)
+    expect(result.sentAmount).toBe('9.5')
+    expect(grid.requests.triggerconstantcontract.filter(r => r.function_selector === 'balanceOf(address)'))
+      .toMatchObject([{ owner_address: tronAddress, contract_address: usdtContract }])
     expect(result.unsignedTx.tronGridTx.txID).toBe('trc20')
     expect(Number(result.fee)).toBeGreaterThan(0)
   })

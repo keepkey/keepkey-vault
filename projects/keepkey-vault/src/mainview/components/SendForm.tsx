@@ -327,6 +327,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	// what the device shows.
 	const maxSentAmount = useMemo(() => {
 		if (!isMax) return null
+		if (buildResult?.sentAmount != null) return buildResult.sentAmount
 		const tx = buildResult?.unsignedTx
 		if (chain.chainFamily === 'utxo') {
 			const out = tx?.outputs?.find((o: any) => o.addressType === 'spend' && isSameAddress(o.address, recipient, chain))
@@ -541,10 +542,12 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		setLoading(true)
 		setError(null)
 
-		// History needs a real amount even for MAX sends (BuildTxResult has none):
-		// token MAX = full token balance; native MAX = balance − network fee.
+		// The amount reviewed for this signed transaction survives background
+		// refreshes and retries. Use estimates only for legacy builders.
 		let sendAmount: string | undefined
-		if (!context.isMax) {
+		if (buildResult?.sentAmount != null) {
+			sendAmount = buildResult.sentAmount
+		} else if (!context.isMax) {
 			sendAmount = context.amount || undefined
 		} else if (maxSentAmount) {
 			sendAmount = maxSentAmount
@@ -668,7 +671,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 
 	// Fee > 25% of what is sent. Token amounts are in other units, so compare in USD
 	// (only when both prices are known; never claim it without them).
-	const reviewAmount = currentSigningContext?.isMax ? maxSentAmount : currentSigningContext?.amount
+	const reviewAmount = buildResult?.sentAmount ?? (currentSigningContext?.isMax ? maxSentAmount : currentSigningContext?.amount)
 	// The review amount in the KeepKey's own format, only where the firmware's text is known.
 	const deviceReviewAmount = reviewAmount && currentSigningContext
 		? deviceAmountText(reviewAmount, { chainFamily: chain.chainFamily, chain: chain.id, decimals: currentSigningContext.isTokenSend ? Number(token?.decimals ?? chain.decimals) : chain.decimals, isToken: currentSigningContext.isTokenSend, symbol: currentSigningContext.displaySymbol, chainId: chain.chainId })

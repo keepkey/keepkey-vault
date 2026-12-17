@@ -1042,6 +1042,9 @@ export interface EvmAddressSet {
 }
 
 export interface BuildTxResult {
+  /** Exact human-readable transfer quantity derived from built base units,
+   * without display rounding. Fixed for the lifetime of a signed retry. */
+  sentAmount?: string
   unsignedTx: any
   fee: string
 }

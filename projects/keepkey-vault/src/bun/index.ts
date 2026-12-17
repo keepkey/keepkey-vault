@@ -4890,7 +4890,7 @@ const nativeSolanaEndpoint = () => getSetting('solana_rpc_endpoint') || 'https:/
 /** The RPC buildTx body, shared with REST POST /api/v2/tx/build so the two
  *  can never drift: every pre-build check (online, known-vault destination,
  *  THOR bank-token firmware gate, seed staleness) and the sender derivation. */
-async function buildTxForCurrentWallet(params: BuildTxParams, nativeSend?: (owner: string, tx: any) => any): Promise<BuildTxResult> {
+async function buildTxForCurrentWallet(params: BuildTxParams, nativeSend?: (owner: string, tx: any, sentAmount?: string) => any): Promise<BuildTxResult> {
 	console.debug(`[buildTx] isMax=${params.isMax} chainId=${params.chainId}`)
 	if (!engine.wallet) throw new Error('No device connected')
 	requireOnline('build transaction')
@@ -5121,8 +5121,8 @@ async function buildTxForCurrentWallet(params: BuildTxParams, nativeSend?: (owne
 	})
 
 	const unsignedTx = nativeSend && chain.id === 'solana' && fromAddress
-		? nativeSend(fromAddress, result.unsignedTx) : result.unsignedTx
-	return { unsignedTx, fee: result.fee }
+		? nativeSend(fromAddress, result.unsignedTx, result.sentAmount) : result.unsignedTx
+	return { unsignedTx, fee: result.fee, ...(result.sentAmount !== undefined ? { sentAmount: result.sentAmount } : {}) }
 }
 
 // ── NFTs (KEEPKEY-215) ──────────────────────────────────────────────────
@@ -7704,8 +7704,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						const parent = networkToChain.get(f.caip.split('/')[0].toLowerCase())
 						if (parent) incompleteTokenChains.add(parent)
 					}
+					// A failed chunk must not turn a multi-owner request into an apparent single-owner request.
 					const ownersByChain = new Map<string, string[]>()
-					for (const pk of effectivePubkeys) {
+					for (const pk of pubkeys) {
 						const owners = ownersByChain.get(pk.chainId) ?? []
 						owners.push(pk.pubkey)
 						ownersByChain.set(pk.chainId, owners)
@@ -8175,8 +8176,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						throw new Error('The KeepKey wallet or Solana connection changed. Rebuild and review the transfer again.')
 					}
 				}
-				return buildTxForCurrentWallet(params, (owner, tx) =>
-					nativeSolanaSends.issue(params, tx, { owner, endpoint, checkSession }))
+				return buildTxForCurrentWallet(params, (owner, tx, sentAmount) =>
+					nativeSolanaSends.issue(params.isMax && sentAmount ? { ...params, isMax: false, amount: sentAmount } : params, tx, { owner, endpoint, checkSession }))
 			},
 
 			// The same signed tx sent again while its broadcast is in flight joins it:
