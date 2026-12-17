@@ -9,7 +9,7 @@
  * "Transaction History" sections stored in the report.
  */
 
-import type { ReportData, ReportSection } from '../shared/types'
+import type { ReportData } from '../shared/types'
 import { SECTION_TITLES, UNKNOWN_BTC_FEE } from './reports'
 import { csvCell } from './csv'
 

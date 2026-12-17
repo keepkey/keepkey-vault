@@ -8,7 +8,7 @@ import { HttpError, OAUTH_CLIENT_PREFIX } from './auth'
 import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, WIPE_AFTER_REPLUG_MESSAGE } from './device-wipe'
 import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
 import { WalletCacheSession, WalletSessionChangedError, WalletSessionMap } from './wallet-session-cache'
-import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo, MoneroSendReview, MoneroStatus } from '../shared/types'
+import type { SigningRequestInfo, ApiLogEntry, MoneroSendReview, MoneroStatus } from '../shared/types'
 import { MoneroError } from './monero-wire'
 import { MoneroWalletPolicyError } from '../shared/monero-wallet-policy'
 import { formatXmrAtomic } from '../shared/monero-address'
@@ -48,7 +48,6 @@ import {
   bitcoinOnlyActivityList,
   bitcoinOnlyBalanceList,
   bitcoinOnlyChainList,
-  bitcoinOnlyCoinAllowed,
   bitcoinOnlyCoinList,
   bitcoinOnlyPublicKeyPathAllowed,
   bitcoinOnlyRejection,
@@ -62,7 +61,7 @@ import { isOfflineNetworkRoute } from './offline-policy'
 import { handleLedgerRoute } from './rest-ledger'
 import { listDashboards, savedDeviceLabel, listDashboardTiles, getSetting, findApiLogs, getApiLogById, getRecentActivityFromLog, getSwapHistory, getSwapHistoryByTxid, getSwapHistoryStats, getCachedBalances, getCachedPubkeys, getAllTokenVisibility, getTokensByVisibility, setTokenVisibility, removeTokenVisibility, insertClearSignEvent, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getLegacyClearSignRows, getClearSignAuditJobs, getClearSignAuditJob, getClearSignAuditEvidence, enqueueClearSignAuditDemand, saveClearSignPromotionBundle, addClearSignPromotionReview, getClearSignPromotion, revokeClearSignPromotion, saveVerifiedClearSignArtifact, getVerifiedClearSignArtifacts, revokeVerifiedClearSignArtifact } from './db'
 import { dashboardsSnapshot } from './dashboard-snapshot'
-import { detectSpamToken, categorizeTokens } from '../shared/spamFilter'
+import { detectSpamToken } from '../shared/spamFilter'
 import { rebuildActivityHistory, type ActivityHistoryRebuildOptions } from './activity-history'
 import type { SwapTrackingStatus } from '../shared/types'
 import { checkJupiterZRequest, readJupiterZOrder, type JupiterZOrder } from '../shared/solana-jupiterz'
@@ -106,7 +105,7 @@ import { compilePromotedClearSignArtifact } from './clearsign-artifact-compiler'
 import { createClearSignFixturePlan } from './clearsign-fixture-plan'
 import { replayLegacyClearSignRows } from './clearsign-legacy-replay'
 import { importPromotedClearSignArtifact } from './clearsign-artifact-import'
-import { findPromotedEvmArtifact, findPromotedSolanaArtifact, resolvePromotedSolanaArtifact } from './clearsign-artifact-resolver'
+import { resolvePromotedSolanaArtifact } from './clearsign-artifact-resolver'
 import { deviceFingerprint, trustRuntimeSigner, type RuntimeEvmSigner } from './evm-runtime-metadata'
 import { nameProviderOnCard, resolveProviderTxMetadata } from './clearsign-providers'
 import { supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'

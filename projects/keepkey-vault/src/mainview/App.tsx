@@ -51,7 +51,7 @@ import { UpdateBanner } from "./components/UpdateBanner"
 import { IncomingTxToast, type IncomingTx } from "./components/IncomingTxToast"
 import { useDeviceState } from "./hooks/useDeviceState"
 import { useUpdateState } from "./hooks/useUpdateState"
-import { rpcRequest, onRpcMessage, rpcFire } from "./lib/rpc"
+import { rpcRequest, onRpcMessage } from "./lib/rpc"
 import { useAppSettingsLoader } from "./hooks/useAppSettingsLoader"
 import { dispatchBackendSettingsChanged } from "./lib/app-settings-loader"
 import { CHAINS, customChainToChainDef, findChainByNetwork, isChainSupported, type ChainDef } from "../shared/chains"
@@ -60,7 +60,7 @@ import { Z } from "./lib/z-index"
 import { ActivityTracker } from "./components/ActivityTracker"
 import { SwapRpcMount } from "./components/SwapRpcMount"
 import { NAV_CONTENT_OFFSET, NAV_CONTENT_OFFSET_WITH_BANNER } from "./layout"
-import type { PinRequestType, PairingRequestInfo, SigningRequestInfo, ApiLogEntry, AppSettings, EmulatorStatus, EmulatorWalletInfo, CustomChain } from "../shared/types"
+import type { PinRequestType, PairingRequestInfo, SigningRequestInfo, ApiLogEntry, AppSettings, EmulatorWalletInfo, CustomChain } from "../shared/types"
 
 type SigningPhase = "approve" | "sending-payload" | "device-confirm"
 
@@ -197,11 +197,9 @@ function App() {
 	const [wcNotSupportedOpen, setWcNotSupportedOpen] = useState(false)
 
 	// ── Watch-only mode ──────────────────────────────────────────
-	const [watchOnlyAvailable, setWatchOnlyAvailable] = useState(false)
 	const [watchOnlyMode, setWatchOnlyMode] = useState(false)
 	const [watchOnlyDeviceId, setWatchOnlyDeviceId] = useState<string | undefined>(undefined)
 	const [watchOnlyLabel, setWatchOnlyLabel] = useState("")
-	const [watchOnlyLastSynced, setWatchOnlyLastSynced] = useState(0)
 	// A KeepKey connected while watching that does not hold the watched wallet ("other"), or could not be asked ("unchecked").
 	const [watchOnlyOtherDevice, setWatchOnlyOtherDevice] = useState<"other" | "unchecked" | null>(null)
 	const [watchOnlyScope, setWatchOnlyScope] = useState<{ deviceId?: string; bitcoinOnly: boolean }>({ bitcoinOnly: true })
@@ -816,12 +814,10 @@ function App() {
 	useEffect(() => { setWatchOnlyOtherDevice(null) }, [watchOnlyMode, watchOnlyDeviceId])
 	useEffect(() => {
 		if (deviceState.state === "disconnected") {
-			rpcRequest<{ available: boolean; deviceLabel?: string; lastSynced?: number }>("checkWatchOnlyCache")
+			rpcRequest<{ available: boolean; deviceLabel?: string }>("checkWatchOnlyCache")
 				.then((res) => {
 					if (res.available) {
-						setWatchOnlyAvailable(true)
 						setWatchOnlyLabel(res.deviceLabel || "")
-						setWatchOnlyLastSynced(res.lastSynced || 0)
 						// Unplugging returns to the home screen. Watch-only opens only when
 						// the user picks a wallet tile there (owner decision 2026-10-06).
 					}
@@ -829,7 +825,6 @@ function App() {
 				.catch(() => {})
 			return
 		}
-		setWatchOnlyAvailable(false)
 	}, [deviceState.state])
 	// Re-checked when the watched wallet changes too (picked or imported while a KeepKey is connected).
 	useEffect(() => {
@@ -1067,11 +1062,6 @@ function App() {
 		/>
 	) : null
 
-	const handleViewPortfolio = useCallback(() => setWatchOnlyMode(true), [])
-	const handleConnectWallet = useCallback(() => {
-		setWatchOnlyAvailable(false)
-		setWatchOnlyMode(false)
-	}, [])
 
 	// ── Firmware drop zone (always active) + the PSBT/broadcast dialogs it dispatches to ──
 	const firmwareDropZone = <><FirmwareDropZone /><PsbtSignDialog /><MultisigPolicyDialog /><BroadcastSignedDialog /><BitcoinQrImport />

@@ -512,7 +512,6 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
   const settlementVerified = isSwapFullySettled({ status: s.status, integration: s.integration, swapper: s.swapper,
     payouts: s.payouts, receivedOutput: s.receivedOutput, minimumOutput: s.minimumOutput })
   const displayStatus = s.status === 'completed' && !settlementVerified ? 'output_confirming' : s.status
-  const isFinal = settlementVerified || s.status === 'failed' || s.status === 'refunded'
   const showReceived = s.receivedOutput && (!/thor|maya/i.test(`${s.integration || ''} ${s.swapper || ''}`) || !!s.payouts?.length)
 
   return (

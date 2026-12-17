@@ -539,7 +539,6 @@ export async function generateReport(opts: GenerateReportOptions): Promise<Repor
 	// ── Pre-flight: Ensure BTC balance is in the balances array ──
 	// The cached balances may have BTC at $0 because GetPortfolio (charts/portfolio)
 	// doesn't return BTC data. Fetch it directly before building overview sections.
-	let btcSectionsResult: ReportSection[] = []
 	if (btcXpubs && btcXpubs.length > 0) {
 		const btcEntry = balances.find(b => b.chainId === 'bitcoin' || b.symbol === 'BTC')
 		const btcHasBalance = btcEntry && parseFloat(btcEntry.balance) > 0
@@ -703,7 +702,7 @@ const TEXT_COLOR = { r: 0.2, g: 0.2, b: 0.2 }
 const MUTED_COLOR = { r: 0.6, g: 0.6, b: 0.6 }
 
 export async function reportToPdfBuffer(data: ReportData): Promise<Buffer> {
-	const { PDFDocument, rgb, degrees } = await import('pdf-lib')
+	const { PDFDocument, rgb } = await import('pdf-lib')
 	const reportLocale = getSetting('number_locale') || 'en-US'
 	// Stored values are always USD — use USD currency label with user's number locale for separators
 	const reportCurrency = 'USD'

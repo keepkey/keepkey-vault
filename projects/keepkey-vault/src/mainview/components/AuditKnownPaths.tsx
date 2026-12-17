@@ -11,7 +11,7 @@ import { useUiTranslation } from "../i18n/ui"
  * only tracks the standard scheme).
  */
 import { useState } from "react"
-import { Box, Flex, Text, Button, VStack, HStack, Spinner } from "@chakra-ui/react"
+import { Box, Flex, Text, Button, VStack, HStack } from "@chakra-ui/react"
 import { rpcRequest } from "../lib/rpc"
 import { AuditSweepButton } from "./AuditSweepButton"
 import { EVM_KNOWN_SCHEMES } from "../../shared/evm-paths"

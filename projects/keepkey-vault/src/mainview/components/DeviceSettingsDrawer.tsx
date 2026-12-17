@@ -166,7 +166,7 @@ function VerificationBadge({ verified, t }: { verified?: boolean; t: (key: strin
 
 // ── Main Component ──────────────────────────────────────────────────
 
-export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpdate, onDownloadUpdate, onApplyUpdate, updatePhase, updateVersion, appVersion, onOpenAuditLog, onOpenPairedApps, onOpenMobilePairing, onChooseNetworks, onRestApiChanged, onNodeConnected, onWordCountChange }: DeviceSettingsDrawerProps) {
+export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpdate, onDownloadUpdate, onApplyUpdate, updatePhase, appVersion, onOpenAuditLog, onOpenPairedApps, onOpenMobilePairing, onChooseNetworks, onRestApiChanged, onNodeConnected, onWordCountChange }: DeviceSettingsDrawerProps) {
   const uiText = useUiTranslation()
 
 	const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>("general")
@@ -738,10 +738,6 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 		setSwitchingServer("")
 	}, [])
 
-	const securityValue = (val: boolean | undefined): string => {
-		if (featuresError || features === null) return "—"
-		return val ? t("enabled", { ns: "common" }) : t("disabled", { ns: "common" })
-	}
 
 	return (
 		<>

@@ -16,7 +16,6 @@ import { isLocalDeviceAccessError } from "../../shared/device-access-error"
 import { versionCompare } from "../../shared/firmware-versions"
 import { formatBalance, formatCompactBalance, hasNonZeroBalance } from "../lib/formatting"
 import { splitDustTokens } from "../lib/token-dust"
-import { AnimatedUsd } from "./AnimatedUsd"
 import { getAssetIcon, registerCustomAsset } from "../../shared/assetLookup"
 import { moneroChainVisible } from "../../shared/monero-asset"
 import { MoneroChainRow, useMoneroView } from "./MoneroAssetSections"
@@ -186,12 +185,6 @@ function ShieldGlyph({ size = 9 }: { size?: number }) {
 /* localStorage key for user's preferred portfolio view. */
 const DASHBOARD_VIEW_KEY = 'keepkey.dashboard.view'
 type DashboardView = 'orbital' | 'donut'
-function readSavedView(): DashboardView {
-	try {
-		const v = localStorage.getItem(DASHBOARD_VIEW_KEY)
-		return v === 'donut' ? 'donut' : 'orbital'
-	} catch { return 'orbital' }
-}
 
 /** Orbital portfolio view — chain logos placed on a slowly rotating ring
  *  around a center total. Ported from the design handoff (balances.jsx

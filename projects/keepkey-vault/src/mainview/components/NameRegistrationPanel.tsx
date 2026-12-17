@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next"
 import type { ChainDef } from "../../shared/chains"
 import type { BuildTxResult, BroadcastResult, NameInfo, NameQuote } from "../../shared/types"
 import { rpcRequest } from "../lib/rpc"
-import { Z } from "../lib/z-index"
 import { describeSigningError } from "../lib/signing-errors"
 import { describeBalanceError } from "../../shared/send-balance-errors"
 import { getNumberLocale } from '../lib/number-locale'

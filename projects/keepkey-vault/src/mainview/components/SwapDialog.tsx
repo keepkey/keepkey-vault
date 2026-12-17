@@ -72,7 +72,7 @@ import {
   parseCustomSlippagePercent,
   slippageAfterSwap,
 } from "../../shared/slippage"
-import { KeepKeyDevice, OledText, RouteMap, SpinningDevice } from "./v3"
+import { OledText, RouteMap, SpinningDevice } from "./v3"
 import { DeviceMirrorPanel } from "./device/SigningReviewCompanion"
 import { ethSignTxMirror, ethTxFromBody } from "../../shared/eth-device-screens"
 import { getSwapperAnimation, getSwapperStill } from "../lib/swapper-animations"
@@ -101,7 +101,6 @@ const chainBadgeCaip = (asset: SwapAsset): string | undefined =>
 
 // ERC-20 approve(spender,amount) selector
 const ERC20_APPROVE_SELECTOR = '0x095ea7b3'
-const UINT256_MAX = (1n << 256n) - 1n
 
 /** Conservative fee reserve (in native units) for native MAX swaps.
  *  Token swaps spend the token, not the native asset, and UTXO/Cosmos MAX is
@@ -223,23 +222,6 @@ function parseApproveCalldata(data?: string | null): { spender: string; amount: 
     const amount = BigInt('0x' + hex.slice(74, 138))
     return { spender, amount }
   } catch { return null }
-}
-
-// Friendly name for the underlying swap protocol, e.g. "Relay", "0x",
-// "ButterSwap". Returns the raw swapper string for unknown providers so the
-// UI can still show *something* truthful instead of swallowing it.
-function protocolLabel(swapper: string | undefined | null): string | null {
-  if (!swapper) return null
-  const s = swapper.toLowerCase()
-  if (s === 'relay') return 'Relay'
-  if (s === 'thorchain' || s === 'thor') return 'THORChain'
-  if (s === 'mayachain' || s === 'maya') return 'Maya'
-  if (s === '0x' || s === 'zeroex') return '0x'
-  if (s === 'uniswap' || s.startsWith('univ')) return 'Uniswap'
-  if (s === 'cowswap' || s === 'cow') return 'CoW Swap'
-  if (s === 'lifi' || s === 'li.fi') return 'LI.FI'
-  if (s === 'oneinch' || s === '1inch') return '1inch'
-  return swapper
 }
 
 // Friendly hint for a known spender contract address: Desktop's per-chain
@@ -435,16 +417,6 @@ function EvmTxSummaryCard({
   )
 }
 
-const ETHERSCAN_BY_CHAIN: Record<string, string> = {
-  ethereum: 'https://etherscan.io',
-  arbitrum: 'https://arbiscan.io',
-  optimism: 'https://optimistic.etherscan.io',
-  polygon: 'https://polygonscan.com',
-  base: 'https://basescan.org',
-  bsc: 'https://bscscan.com',
-  avalanche: 'https://snowtrace.io',
-}
-
 // Default "to" asset when swapping from a given chain — BTC-like default to ETH, others to BTC
 const DEFAULT_OUTPUT: Record<string, string> = {
   bitcoin: 'ETH.ETH',
@@ -468,35 +440,6 @@ const DEFAULT_OUTPUT: Record<string, string> = {
   tron: 'ETH.ETH',
   ton: 'ETH.ETH',
 }
-
-// ── Icons ───────────────────────────────────────────────────────────
-const SwapArrowIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4" />
-  </svg>
-)
-
-
-const ThorchainIcon = ({ size = 14 }: { size?: number }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-    <circle cx="12" cy="12" r="10" fill="var(--teal)" fillOpacity="0.15" />
-    <path d="M12 4l-6 8 6 8 6-8-6-8z" fill="var(--teal)" fillOpacity="0.6" />
-  </svg>
-)
-
-const CheckIcon = () => (
-  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-)
-
-
-const SwapInputIcon = () => (
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-    <polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" />
-    <polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" />
-  </svg>
-)
 
 // ── External link icon ──────────────────────────────────────────────
 const ExternalLinkIcon = () => (

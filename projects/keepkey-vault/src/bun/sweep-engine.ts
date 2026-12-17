@@ -390,7 +390,7 @@ export async function buildSweepTx(
   }
 
   // Build hdwallet btcSignTx payload with per-input path/scriptType
-  const inputs = allUtxos.map((u, i) => ({
+  const inputs = allUtxos.map((u) => ({
     addressNList: u.entry.path,
     scriptType: u.entry.scriptType,
     amount: String(u.utxo.value),

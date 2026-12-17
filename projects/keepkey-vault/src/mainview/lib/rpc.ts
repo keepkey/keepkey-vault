@@ -72,7 +72,7 @@ function handlePacket(packet: RPCPacket) {
 
 /** Reject all pending requests (called on socket close/error) */
 function rejectAllPending(reason: string) {
-  for (const [id, pending] of pendingRequests) {
+  for (const pending of pendingRequests.values()) {
     clearTimeout(pending.timer)
     pending.reject(new Error(reason))
   }

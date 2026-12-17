@@ -23,7 +23,7 @@ import { DeviceEvents, reportError } from './device-events'
 import { createReconnectBudget, resyncKeepKey, watchTransportTimeouts, type TransportTimeoutInfo } from './device-timeout'
 import { forceReleaseWebUsb, isUnreleasable } from './webusb-recovery'
 import type { DeviceFailure } from './device-refusal'
-import { flushRingBuffers, getActiveFlashName, getEmulatorStatus } from './emulator'
+import { flushRingBuffers, getActiveFlashName } from './emulator'
 import { wipeOwningDevice, WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, type WipeHost } from './device-wipe'
 import { awaitingInput, DEVICE_NOT_ASKING_MESSAGE, gateRestWrites, guardInputWait, restRequest } from './device-gate'
 import { DeviceOperationCoordinator, backgroundDeviceRead, deviceOperationContext, type DeviceOperationOptions } from './device-operation'
@@ -2522,7 +2522,6 @@ export class EngineController extends EventEmitter {
   async verifySeed(opts: { wordCount: 12 | 18 | 24 }): Promise<{ success: boolean; message: string }> {
     if (!this.wallet) throw new Error('No device connected')
     if (!this.wallet.transport) throw new Error('No transport available')
-    const wallet = this.wallet
     this.verifyInProgress = true
     this.lastFailure = null
     this.pinAwaitingResult = false

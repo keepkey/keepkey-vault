@@ -372,9 +372,6 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	const evmTotalChainBalance = showEvmMultiTotal
 		? evmAddressesWithChainBalance.reduce((sum, a) => sum + parseFloat(a.chainBalances![chain.id]!.balance), 0)
 		: 0
-	const evmTotalChainUsd = showEvmMultiTotal
-		? evmAddressesWithChainBalance.reduce((sum, a) => sum + (ownerUsdAtAggregatePrice(balance, a.chainBalances![chain.id]!).balanceUsd || 0), 0)
-		: 0
 
 	// BTC address index state: change (0=receive, 1=change) and address index
 	const [btcChangeIndex, setBtcChangeIndex] = useState<0 | 1>(0)

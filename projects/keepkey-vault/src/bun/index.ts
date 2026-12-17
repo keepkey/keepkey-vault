@@ -1442,7 +1442,6 @@ evmAddresses.canPersist = () => !engine.isPassphraseWallet
 
 // ── Deferred: DB + chains loaded AFTER window is created ─────────────
 let customChainDefs: ChainDef[] = []
-let dbReady = false
 
 async function initSwapTrackerIfAllowed(): Promise<void> {
 	if (offlineMode) return
@@ -1463,7 +1462,6 @@ async function initSwapTrackerIfAllowed(): Promise<void> {
 function deferredInit() {
 	perf('deferredInit start')
 	initDb()
-	dbReady = true
 	{
 		const db = getDb()
 		if (db) seedClearSignProviderFromEnv(db).catch((e: any) => console.warn(`[clearsign] CLEARSIGN_RUNTIME_URL seed skipped: ${e?.message || e}`))
@@ -4019,14 +4017,6 @@ function rearmPendingWatches(scannedWalletId: string): void {
 	}
 }
 
-/** A chain push (SSE / Pioneer socket) names a tx on a watched address: follow
-*  it so it shows in activity and its confirmations tick up. */
-function followPushedTx(networkId: string | undefined, caip: string | undefined, txid: string | undefined): void {
-	const chain = findChainByNetwork(networkId, caip, getAllChains())
-	if (!chain) return
-	if (txid) txWatch.watch(chain.id, txid)
-	else txWatch.poke(chain.id)
-}
 
 // Race engine.getEmulatorMnemonic() against a 3s deadline. The DebugLink
 // read can hang on the dylib path (documented in emu-7.15-debugging.md),
@@ -7509,14 +7499,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					)
 					assertServerCurrent()
 					progress.phase('finalizing')
-                    const failedChunkCount = chunkResults.filter(r => r.error).length
-					let hadChunkFailures = false
-					// effectivePubkeys: pubkeys whose chunk succeeded — chains from failed chunks show 0
+					const failedChunkCount = chunkResults.filter(r => r.error).length
+					// effectivePubkeys: pubkeys whose chunk succeeded — exclude failed chunks from verified updates
 					let effectivePubkeys = pubkeys
 					if (failedChunkCount > 0) {
-						hadChunkFailures = true
 						const succeeded = pubkeyChunks.length - failedChunkCount
-						console.warn(`[getBalances] Partial portfolio response: ${succeeded}/${pubkeyChunks.length} chunks succeeded — failed chains will show 0`)
+						console.warn(`[getBalances] Partial portfolio response: ${succeeded}/${pubkeyChunks.length} chunks succeeded — failed balances remain unverified`)
 						for (let i = 0; i < chunkResults.length; i++) {
 							if (chunkResults[i].error) {
 								const chains = (chunkResults[i].failed ?? pubkeyChunks[i]).map((p: any) => p.chainId || String(p.caip).split(':')[0]).join(', ')
@@ -13102,7 +13090,7 @@ uiWatchdog.start()
 // mainWindow.ptr is the HWND, so we call user32.dll directly.
 if (process.platform === 'win32') {
 	try {
-		const { dlopen, FFIType, ptr: ffiPtr } = require("bun:ffi")
+		const { dlopen, FFIType } = require("bun:ffi")
 		const path = require("path")
 		const appRoot = path.resolve(import.meta.dir, "..", "..", "..")
 		const { existsSync } = require("fs")

@@ -2164,7 +2164,6 @@ async function buildRelaySwapTx(
   // the THORChain router path (Audit v10 V10-4).
   const approveCount = [pendingResetApproveTx, pendingApproveTx].filter(Boolean).length
   const approveGasReserve = isErc20Source && !params.oneClickReview ? 80000n * BigInt(Math.max(1, approveCount)) * signedFeePerGas : 0n
-  const relayNativeRequired = relayValue + relayGasReserve + approveGasReserve
   console.log(`${TAG} relay fee: quoted=${relay.maxFeePerGas} liveBumped=${relayFeePerGas} signedCap=${signedFeePerGas}`)
   let nativeBalance: bigint | undefined
   if (rpcUrl) {
