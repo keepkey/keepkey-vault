@@ -51,7 +51,7 @@ function frame(type: number, body: Uint8Array = new Uint8Array()): Uint8Array {
   f.set(body, 9)
   return f
 }
-const failure = (code: number, message: string) => {
+const failure = (code: Parameters<Messages.Failure['setCode']>[0], message: string) => {
   const m = new Messages.Failure(); m.setCode(code); m.setMessage(message)
   return frame(T.MESSAGETYPE_FAILURE, m.serializeBinary())
 }
@@ -753,7 +753,7 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     const old = new ScriptedKeepKey(fw)
     const { engine } = await engineWith(old)
     Object.assign(engine, { cachedFeatures: { initialized: true, pinProtection: true, deviceId: 'test-original' } })
-    const sendWipe = mock(async () => {})
+    const sendWipe = mock(async () => 'wiped' as const)
     engine.wipeDevice = sendWipe
     const handle = { deviceDescriptor: { idVendor: 0x2b24 } }
     Object.assign(engine, { activeWebUsbHandle: handle, fetchFirmwareManifest: async () => {}, syncState: async () => {} })
@@ -887,7 +887,7 @@ for (const { message, code, rejectPin } of [
   { message: 'Aborted', code: 4, rejectPin: false },
   { message: 'Not in Recovery mode', code: 1, rejectPin: false },
   { message: 'Invalid PIN', code: 7, rejectPin: true },
-]) {
+] as const) {
   test('KEEPKEY-296: PIN result is scoped to its challenge / ' + message, async () => {
     const device = new ReviewVerificationDevice(rejectPin)
     const transport = await Transport.create(new core.Keyring(), device)

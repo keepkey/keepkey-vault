@@ -29,7 +29,7 @@ function frame(type: number, body: Uint8Array = new Uint8Array()): Uint8Array {
   f.set(body, 9)
   return f
 }
-const failure = (code: number, message: string) => {
+const failure = (code: Parameters<Messages.Failure['setCode']>[0], message: string) => {
   const m = new Messages.Failure(); m.setCode(code); m.setMessage(message)
   return frame(T.MESSAGETYPE_FAILURE, m.serializeBinary())
 }
@@ -230,9 +230,9 @@ describe('a KeepKey request that times out', () => {
     const device = new ScriptedKeepKey()
     const { engine, transport } = await readyEngine(device)
     engine.timeoutReconnectDelayMs = 60_000
-    const warn = mock(() => {})
+    const warn = mock((..._args: unknown[]) => {})
     const original = console.warn
-    console.warn = warn as any
+    console.warn = warn
     try {
       device.hangNext = true
       await Promise.all([getPublicKey(transport), getPublicKey(transport), getPublicKey(transport)])
