@@ -19,6 +19,7 @@ import { supportsCertifiedClearSign } from '../src/bun/solana-certified-policy'
 import { evmCallRequiresAdvancedMode } from '../src/bun/evm-signing-policy'
 import noAltFixture from './fixtures/solana/relay-deposit-native-no-alt.json'
 import { emulatorClearSignTestRoot, libraryReadsClearSignTestRoot } from '../src/bun/emulator-library'
+import { ALPHA_SHA256, pinnedAlphaRoot } from '../src/bun/alpha-emulator'
 import { certifiedEmulatorClearSignRoot } from '../src/shared/emulator-receipt'
 import { CAPABILITY_ERC7730_RUNTIME_REVIEW, supportsErc7730Transport } from '../src/shared/erc7730-support'
 import emulatorManifest from '../emulator-bundle/manifest.json'
@@ -128,7 +129,17 @@ describe('an emulator trusts the root its certified library declares', () => {
     expect(index).toContain('const emulatorTestRoot = emulatorClearSignTestRoot(process.env, DEFAULT_CLEARSIGN_SERVICE_URL)')
     const emulator = readFileSync(new URL('../src/bun/emulator.ts', import.meta.url), 'utf8')
     expect(emulator).toContain('readsTestRoot = libraryReadsClearSignTestRoot(dylibPath)')
-    expect(emulator).toContain('declaredClearSignRoot = certifiedEmulatorClearSignRoot(librarySha256, reviewedBundledEmulatorSourceSha256(dylibPath, librarySha256))')
+    expect(emulator).toContain('declaredClearSignRoot = pinnedAlphaRoot(library.id, librarySha256, process.env.KK_CLEARSIGN_TEST_ROOT) ??')
+    expect(emulator).toContain('certifiedEmulatorClearSignRoot(librarySha256, reviewedBundledEmulatorSourceSha256(dylibPath, librarySha256))')
+  })
+
+  test('the separate alpha requires explicit selection, pinned bytes and no root override', () => {
+    expect(pinnedAlphaRoot(ALPHA_SHA256, ALPHA_SHA256)).toBe('production')
+    expect(pinnedAlphaRoot(null, ALPHA_SHA256)).toBeNull()
+    expect(pinnedAlphaRoot('b'.repeat(64), ALPHA_SHA256)).toBeNull()
+    expect(pinnedAlphaRoot(ALPHA_SHA256, 'b'.repeat(64))).toBeNull()
+    expect(pinnedAlphaRoot(ALPHA_SHA256, ALPHA_SHA256, 'override')).toBeNull()
+    expect(certifiedEmulatorClearSignRoot(ALPHA_SHA256, null)).toBeNull()
   })
 
   test('the declared root is the manifest\'s, and only for the certified library bytes', () => {

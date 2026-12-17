@@ -2065,7 +2065,8 @@ export interface UpdateInfo {
   hash: string
   updateAvailable: boolean
   updateReady: boolean
-  error: string
+  error?: string
+  preRelease?: boolean
 }
 
 export interface UpdateStatus {

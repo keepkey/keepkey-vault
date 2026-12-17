@@ -9,6 +9,13 @@ export const ALPHA_SHA256 = '3d00049450e8f9d86cfc6e70cc55e74bc22f99c01209288264f
 export const ALPHA_LABEL = '7.17.0 alpha · 007881311 · NEAR 1Click'
 export const ALPHA_FILE = 'libkkemu-macos-arm64.dylib'
 
+/** The picker resolves this ID only from the audited build locations. An
+ * imported library or a different build cannot opt itself into root trust. */
+export function pinnedAlphaRoot(selectedId: string | null, loadedSha256: string, override?: string) {
+  if (selectedId !== ALPHA_SHA256 || loadedSha256 !== ALPHA_SHA256 || override) return null
+  return 'production' as const
+}
+
 export function assertAlphaEmulator(file: string) {
   if (!lstatSync(file).isFile() ||
     createHash('sha256').update(new Uint8Array(readFileSync(file))).digest('hex') !== ALPHA_SHA256) {

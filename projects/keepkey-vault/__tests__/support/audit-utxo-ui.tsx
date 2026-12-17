@@ -80,7 +80,7 @@ try {
       assert.ok(text().includes('Portfolio refreshed for account #1'))
     }
     await click('Scan uncommon paths')
-    await click('Scan uncommon paths (older Vault versions)')
+    await click('Scan uncommon paths (older KeepKey Desktop versions)')
     for (let i = 0; i < 2; i++) await click('Check the next addresses')
     if (hidden) assert.ok(!button('Track account') && !button('track account'))
     else {

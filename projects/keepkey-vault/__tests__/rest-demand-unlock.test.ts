@@ -203,7 +203,7 @@ describe('API availability is separate from device access', () => {
 // scheduled for the replug: engine.wipeDevice() returns 'deferred'. REST callers
 // must still get the explanation as an error, never { success: true }.
 describe('wipe-device while locked', () => {
- test.each([['deferred', 500, { error: WIPE_AFTER_REPLUG_MESSAGE }], ['wiped', 200, { success: true }]] as const)('%s wipe answers %d', async (outcome, status, data) => {
+ test.each([['deferred', 500, { error: WIPE_AFTER_REPLUG_MESSAGE }], ['wiped', 200, { success: true }], [undefined, 500, { error: 'The device did not confirm the wipe.' }]] as const)('%s wipe answers %d', async (outcome, status, data) => {
   const f = fixture(); let wipes = 0
   f.engine.wipeDevice = async () => { wipes++; return outcome }
   const response = await f.request('/system/wipe-device', {})

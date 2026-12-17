@@ -5,7 +5,7 @@ import { takeDeviceRefusal } from './device-refusal'
 import { withPermit2SpenderName } from './permit2-spender-name'
 import type { AuthStore } from './auth'
 import { HttpError, OAUTH_CLIENT_PREFIX } from './auth'
-import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE } from './device-wipe'
+import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, WIPE_AFTER_REPLUG_MESSAGE } from './device-wipe'
 import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
 import { WalletCacheSession, WalletSessionChangedError, WalletSessionMap } from './wallet-session-cache'
 import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo, MoneroSendReview, MoneroStatus } from '../shared/types'
@@ -5459,8 +5459,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/system/wipe-device' && method === 'POST') {
           auth.requireAuth(req)
           await requireWallet(engine, { whileLocked: true })
-          await engine.wipeDevice()
+          const outcome = await engine.wipeDevice()
           featuresCache = null
+          if (outcome === 'deferred') return json({ error: WIPE_AFTER_REPLUG_MESSAGE }, 500)
+          if (outcome !== 'wiped') return json({ error: 'The device did not confirm the wipe.' }, 500)
           return json({ success: true })
         }
 
@@ -5479,7 +5481,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const wallet = await requireWallet(engine, { whileLocked: engine.getDeviceState().state === 'needs_init' })
           const body = await parseRequest(req, S.ResetDeviceRequest)
           await wallet.reset({
-            entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, number>)[body.word_count] || 128 : 128,
+            entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, 128 | 192 | 256>)[body.word_count] || 128 : 128,
             label: body.label || 'KeepKey',
             pin: body.pin_protection ?? true,
             passphrase: body.passphrase_protection ?? false,
@@ -5512,7 +5514,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               }
             }
             await wallet.recover({
-              entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, number>)[body.word_count] || 128 : 128,
+              entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, 128 | 192 | 256>)[body.word_count] || 128 : 128,
               label: body.label || 'KeepKey',
               pin: body.pin_protection ?? true,
               passphrase: body.passphrase_protection ?? false,

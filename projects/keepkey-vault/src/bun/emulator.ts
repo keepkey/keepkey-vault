@@ -17,7 +17,7 @@ import { dlopen, FFIType, ptr } from 'bun:ffi'
 import { join } from 'path'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { createHash } from 'node:crypto'
-import { ALPHA_SHA256 } from './alpha-emulator'
+import { ALPHA_SHA256, pinnedAlphaRoot } from './alpha-emulator'
 import { homedir } from 'os'
 import {
   isMacOS, isEmulatorSupported, getOrCreateKey, getPairingStatus,
@@ -209,7 +209,7 @@ export function initEmulator(flashName = 'default'): EmulatorStatus {
     readsTestRoot = libraryReadsClearSignTestRoot(dylibPath)
     // 007881311 embeds the same production public key. A test root
     // override was rejected before loading the pinned bytes above.
-    declaredClearSignRoot = librarySha256 === ALPHA_SHA256 ? 'production' :
+    declaredClearSignRoot = pinnedAlphaRoot(library.id, librarySha256, process.env.KK_CLEARSIGN_TEST_ROOT) ??
       certifiedEmulatorClearSignRoot(librarySha256, reviewedBundledEmulatorSourceSha256(dylibPath, librarySha256))
 
     // 3. Pass flash buffer to firmware

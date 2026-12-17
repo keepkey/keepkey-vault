@@ -8,7 +8,7 @@ export type SolanaSignatureStatus =
 
 export function solanaTxSignature(serializedBase64: string): string | null {
   try {
-    const bytes = Buffer.from(serializedBase64, 'base64')
+    const bytes = new Uint8Array(Buffer.from(serializedBase64, 'base64'))
     const { sigStart } = parseSolanaTx(bytes)
     const signature = bytes.subarray(sigStart, sigStart + 64)
     return signature.length === 64 && signature.some(b => b !== 0) ? bs58.encode(signature) : null
@@ -17,7 +17,7 @@ export function solanaTxSignature(serializedBase64: string): string | null {
 
 /** Only the Desktop send path. Sponsored swaps have a separate signing flow. */
 export function solanaSendIdentity(serialized: string, expectedOwner?: string) {
-  const bytes = Buffer.from(serialized, 'base64')
+  const bytes = new Uint8Array(Buffer.from(serialized, 'base64'))
   const wire = parseSolanaTx(bytes)
   const parsed = parseSolanaMessage(solanaMessageSlice(bytes, wire), true)
   if (wire.sigCount !== 1 || parsed.header.numRequiredSignatures !== 1 || !parsed.staticAccounts.length) {
@@ -44,7 +44,7 @@ export async function readSolanaSignatureStatus(signature: string, endpoint: str
   const status = values[0]
   const slot = body?.result?.context?.slot
   if (status === null) return Number.isSafeInteger(slot) && slot >= 0 ? { state: 'unknown', slot } : { state: 'unknown' }
-  if (!status || !Object.hasOwn(status, 'err') ||
+  if (!status || !Object.prototype.hasOwnProperty.call(status, 'err') ||
       !['processed', 'confirmed', 'finalized'].includes(status.confirmationStatus) ||
       (status.err !== null && typeof status.err !== 'string' && typeof status.err !== 'object')) {
     throw new Error('Incomplete Solana signature status')

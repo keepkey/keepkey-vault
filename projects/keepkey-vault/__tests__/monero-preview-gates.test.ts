@@ -137,7 +137,7 @@ describe('Monero preview gates', () => {
 		expect(dashboard).toContain('<MoneroChainRow chain={moneroChain}')
 		expect(dashboard).toContain('onOpen={() => openChainPage(moneroChain)}')
 		const page = src('src/mainview/components/AssetPage.tsx')
-		expect(page).toContain('? <MoneroSendSection monero={monero} client={rpcMoneroClient} privateMode={privateModeEnabled} />')
+		expect(page).toContain('? <MoneroSendSection monero={monero} priceUsd={xmrPrice} client={rpcMoneroClient} privateMode={privateModeEnabled} />')
 		expect(page).toContain(': <MoneroReceiveSection chain={chain} monero={monero}')
 	})
 

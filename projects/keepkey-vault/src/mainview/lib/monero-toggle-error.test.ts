@@ -45,7 +45,7 @@ test("the texts read as expected in Portuguese", () => {
 	expect(moneroToggleError(new Error(MONERO_SIDECAR_START_FAILED), uiText)).toBe("Não foi possível iniciar o Monero.")
 	expect(moneroToggleError(new Error(MONERO_ERRORS.offlineEnable), uiText)).toBe("Desative o modo offline antes de ativar o Monero")
 	expect(moneroNodeError(new Error(moneroNodeHttpError(503)), uiText)).toBe("O nó respondeu HTTP 503.")
-	expect(moneroNodeError(new Error(OFFLINE), uiText)).toBe("O Vault está no modo offline. Desative-o para usar o Monero.")
+	expect(moneroNodeError(new Error(OFFLINE), uiText)).toBe("O KeepKey Desktop está no modo offline. Desative-o para usar o Monero.")
 	expect(moneroNodeError(new Error(MONERO_ERRORS.restoreHeight), uiText)).toBe("A altura de restauração deve ser um número inteiro não negativo")
 	expect(moneroNodeError(new Error(MONERO_ERRORS.heightUnreachable), uiText)).toBe("Não foi possível conectar ao nó Monero para ler a altura atual")
 	expect(moneroNodeError("not an error", uiText, uiText("Unable to read the node height"))).toBe("Não foi possível ler a altura do nó")

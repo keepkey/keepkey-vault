@@ -303,8 +303,8 @@ describe('CLEARSIGN_RUNTIME_URL is only a migration seed', () => {
     expect(swap).toContain('named: params.runtimeProvider }')
     // The preview names the provider from /signer only; the transaction is
     // POSTed to it only by the execute build, after the user confirms.
-    expect(swap).toContain('const runtimeProvider = previewMode ? await nameRuntimeProvider(unsignedTx, runtimeGate) : undefined')
-    expect(swap).toContain('const runtime = previewMode ? undefined : await resolveProviderTxMetadata(unsignedTx, runtimeGate, undefined, { named: runtimeGate.named })')
+    expect(swap).toContain('const runtimeProvider = previewMode && !params.oneClickReview ? await nameRuntimeProvider(unsignedTx, runtimeGate) : undefined')
+    expect(swap).toContain('const runtime = previewMode || params.oneClickReview ? undefined : await resolveProviderTxMetadata(unsignedTx, runtimeGate, undefined, { named: runtimeGate.named })')
     expect(swap.match(/resolveProviderTxMetadata\(/g)).toHaveLength(1)
     expect(swap).toContain('runtimeProvider: result.runtimeProvider,')
     // The dialog sends back what its card showed (null: it showed none).

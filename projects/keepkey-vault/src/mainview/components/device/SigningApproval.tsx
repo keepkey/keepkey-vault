@@ -40,7 +40,7 @@ interface SigningApprovalProps {
 	onCancel: () => void
 }
 
-const METHOD_LABEL_KEYS: Record<string, string> = {
+const METHOD_LABEL_KEYS = {
 	"/eth/sign-transaction": "signing.methodEthSignTx",
 	"/eth/sign-typed-data": "signing.methodEthSignTypedData",
 	"/eth/sign": "signing.methodEthSignMessage",
@@ -66,7 +66,7 @@ const METHOD_LABEL_KEYS: Record<string, string> = {
 	"/solana/sign-offchain-message": "signing.methodSolanaSignOffchainMessage",
 	"/api/v2/swap/execute": "signing.methodSwapExecute",
 	"/api/v2/swap/execute-solana-two-step": "signing.methodSwapExecute",
-}
+} as const
 
 const SIGNING_ANIMATIONS = `
   @media (prefers-reduced-motion: reduce) { [data-signing-overlay] *, [data-signing-overlay] { animation: none !important; } }
@@ -1225,7 +1225,9 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 	}, [phase, orderDeadline])
 
 	const safeAppName = (request.appName || 'Unknown').replace(/[^\w\s\-.:()]/g, '').slice(0, 50)
-	const labelKey = METHOD_LABEL_KEYS[request.method]
+	const labelKey = Object.prototype.hasOwnProperty.call(METHOD_LABEL_KEYS, request.method)
+		? METHOD_LABEL_KEYS[request.method as keyof typeof METHOD_LABEL_KEYS]
+		: undefined
 	const evmChainName = request.method === '/eth/sign-transaction'
 		? evmChainLabel(request.chainId)?.name
 		: undefined

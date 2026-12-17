@@ -2041,7 +2041,7 @@ function notifySettingsChanged() {
 	try { rpc.send['settings-changed'](getAppSettings()) } catch { /* webview not ready: it reads settings when it mounts */ }
 }
 
-function getAppSettings() {
+function getAppSettings(): import('../shared/types').AppSettings {
 	const servers = getPioneerServers()
 	const activeBase = getPioneerApiBase()
 	const activePioneerServer = activeBase
@@ -2829,8 +2829,8 @@ function notifyActivityChanged(): void {
 
 const chainBalanceReadGenerations = new Map<string, number>()
 
-function sendPortfolioFault(payload: VaultRPCSchema['bun']['messages']['pioneer-error']): void {
-	const send = rpc.send['pioneer-error'] as (value: VaultRPCSchema['bun']['messages']['pioneer-error']) => void
+function sendPortfolioFault(payload: VaultRPCSchema['webview']['messages']['pioneer-error']): void {
+	const send = rpc.send['pioneer-error'] as (value: VaultRPCSchema['webview']['messages']['pioneer-error']) => void
 	send(payload)
 }
 
@@ -3505,7 +3505,7 @@ const postTxBalances = createPostTxBalanceRefresh({
 			evmAddresses.markChainStale(chainId)
 			try { rpc.send['evm-addresses-update'](evmAddresses.toAddressSet()) } catch { /* webview not ready */ }
 		}
-		try { rpc.send['balance-stale']({ chainId }) } catch { /* webview not ready */ }
+		announceBalanceStale(chainId)
 	},
 })
 
@@ -5151,7 +5151,7 @@ function dashboardNameOf(tile: { config: { kind: string; deviceId?: string; vaul
 }
 
 /** refreshWatchOnlyBalances, kept so a refresh pressed on a locked KeepKey can run from the saved inventory. */
-let savedBalanceRefresh: ((params: { deviceId?: string; refreshReason?: ProviderRefreshReason }) => Promise<ChainBalance[] | null>) | undefined
+let savedBalanceRefresh: ((params?: { deviceId?: string; refreshReason?: ProviderRefreshReason } | void) => Promise<ChainBalance[] | null>) | undefined
 
 /** A pressed refresh on a locked KeepKey: the saved accounts (cached_pubkeys, balances) go to the gateway, no device, no PIN.
  *  null (-> the PIN dialog as before) for passphrase/hidden wallets (nothing is saved on purpose), a seed never verified on this
@@ -10709,40 +10709,41 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// outboundConfirmations / required / swapper that the DB row doesn't
 				// store, and IS the only source for in-memory-only hidden swaps.
 				const live = getPendingSwaps(scope.deviceId, scope.walletId).find(s => s.txid === params.txid)
-				if (!record && !live) return null
+				const swap = record ?? live
+				if (!swap) return null
 				// Lazy CAIP backfill for swaps inserted before the from_caip/to_caip
 				// columns existed — derive on the fly from the THORChain asset id.
 				let fromCaip = record?.fromCaip ?? live?.fromCaip
 				let toCaip = record?.toCaip ?? live?.toCaip
-				const fromAssetId = record?.fromAsset ?? live?.fromAsset
-				const toAssetId = record?.toAsset ?? live?.toAsset
+				const fromAssetId = swap.fromAsset
+				const toAssetId = swap.toAsset
 				if (!fromCaip || !toCaip) {
 					const { assetToCaip } = await import('./swap-parsing')
 					if (!fromCaip && fromAssetId) try { fromCaip = assetToCaip(fromAssetId) } catch { /* unknown chain */ }
 					if (!toCaip && toAssetId) try { toCaip = assetToCaip(toAssetId) } catch { /* unknown chain */ }
 				}
-				const status = record?.status ?? live!.status
+				const status = swap.status
 				return {
 					deviceId: record?.deviceId ?? live?.deviceId,
 					walletId: record?.walletId ?? live?.walletId,
-					txid: record?.txid ?? live!.txid,
-					fromAsset: fromAssetId!,
-					toAsset: toAssetId!,
-					fromSymbol: record?.fromSymbol ?? live?.fromSymbol,
-					toSymbol: record?.toSymbol ?? live?.toSymbol,
-					fromChainId: record?.fromChainId ?? live?.fromChainId,
-					toChainId: record?.toChainId ?? live?.toChainId,
+					txid: swap.txid,
+					fromAsset: fromAssetId,
+					toAsset: toAssetId,
+					fromSymbol: swap.fromSymbol,
+					toSymbol: swap.toSymbol,
+					fromChainId: swap.fromChainId,
+					toChainId: swap.toChainId,
 					fromCaip,
 					toCaip,
-					fromAmount: record?.fromAmount ?? live?.fromAmount,
-					expectedOutput: record?.quotedOutput ?? live?.expectedOutput,
+					fromAmount: swap.fromAmount,
+					expectedOutput: 'quotedOutput' in swap ? swap.quotedOutput : swap.expectedOutput,
 					payouts: live?.payouts ?? record?.payouts,
 					minimumOutput: record?.minimumOutput ?? live?.minimumOutput,
 					receivedOutput: live?.receivedOutput ?? record?.receivedOutput,
-					memo: record?.memo ?? live?.memo,
-					inboundAddress: record?.inboundAddress ?? live?.inboundAddress,
+					memo: swap.memo,
+					inboundAddress: swap.inboundAddress,
 					router: record?.router ?? live?.router,
-					integration: record?.integration ?? live?.integration,
+					integration: swap.integration,
 					swapper: record?.swapper || live?.swapper,
 					status,
 					confirmations: live?.confirmations ?? inferConfirmationsFromStatus(status),
@@ -10750,10 +10751,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					outboundRequiredConfirmations: live?.outboundRequiredConfirmations,
 					outboundTxid: record?.outboundTxid ?? live?.outboundTxid,
 					error: record?.error ?? live?.error,
-					createdAt: record?.createdAt ?? live?.createdAt,
-					updatedAt: record?.updatedAt ?? live?.updatedAt,
+					createdAt: swap.createdAt,
+					updatedAt: swap.updatedAt,
 					completedAt: record?.completedAt ?? live?.completedAt,
-					estimatedTime: record?.estimatedTimeSeconds ?? live?.estimatedTime,
+					estimatedTime: 'estimatedTimeSeconds' in swap ? swap.estimatedTimeSeconds : swap.estimatedTime,
 					slippageBps: record?.slippageBps ?? live?.slippageBps,
 					relayRequestId: live?.relayRequestId ?? record?.relayRequestId,
 					nearTxHash: live?.nearTxHash ?? record?.nearTxHash,
@@ -12182,7 +12183,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const { displaySeedWords } = await import('./emulator-window')
 					await displaySeedWords(mnemonic)
 
-					return { seedDisplayed: true }
+					return { seedDisplayed: true as const }
 				} catch (err) {
 					// Rollback: a saved mnemonic + initialized firmware would let
 					// connectEmulator's auto-reload silently resurrect the wallet
@@ -12773,8 +12774,8 @@ engine.on('seed-changed', ({ deviceId, oldAddress, newAddress }) => {
 engine.on('firmware-progress', (progress) => {
 	try { rpc.send['firmware-progress'](progress) } catch { /* webview not ready yet */ }
 })
-function sendWalletEvent<K extends keyof VaultRPCSchema['bun']['messages']>(name: K, payload: VaultRPCSchema['bun']['messages'][K]) {
-	const send = rpc.send[name] as (value: VaultRPCSchema['bun']['messages'][K]) => void
+function sendWalletEvent<K extends keyof VaultRPCSchema['webview']['messages']>(name: K, payload: VaultRPCSchema['webview']['messages'][K]) {
+	const send = rpc.send[name] as (value: VaultRPCSchema['webview']['messages'][K]) => void
 	try { send(payload) } catch { /* webview not ready yet */ }
 }
 onScanProgress(progress => sendWalletEvent('scan-progress', progress), result => {
@@ -13172,7 +13173,7 @@ Updater.localInfo.channel().then(ch => {
 				if (versionCompare(remoteVer, localVer) > 0) {
 					console.log(`[Vault] Update available: ${remoteVer} > ${localVer}`)
 					pendingUpdateVersion = remoteVer
-					rpc.send['update-status']({ status: 'update-available', message: `Version ${remoteVer} available` })
+					rpc.send['update-status']({ status: 'update-available', timestamp: Date.now(), message: `Version ${remoteVer} available` })
 				} else {
 					console.log(`[Vault] Up to date: ${remoteVer} <= ${localVer}`)
 				}

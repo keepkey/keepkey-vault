@@ -48,7 +48,7 @@ describe('emulator release library resolution', () => {
       writeFileSync(secondPath, 'second')
       selectEmulatorBuild(second, home)
       expect(emulatorBuildFlashName(second)).toBe(`build-${'b'.repeat(16)}`)
-      expect(listEmulatorBuilds('darwin', home).map(b => [b.id, b.selected])).toEqual([[first, false], [second, true]])
+      expect(listEmulatorBuilds('darwin', home, { importDir: join(home, 'app/bun'), cwd: home }).map(b => [b.id, b.selected])).toEqual([[first, false], [second, true]])
       const bundled = '/app/Resources/app/emulator/libkkemu.dylib'
       const options = { importDir: '/app/Resources/app/bun', home, platform: 'darwin' as const,
         exists: (path: string) => path === bundled || existsSync(path) }

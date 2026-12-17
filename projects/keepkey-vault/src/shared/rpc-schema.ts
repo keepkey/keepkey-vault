@@ -6,7 +6,6 @@ import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBui
 import type { MultisigPolicyPreview,MultisigCosignerExport,BtcPsbtSigned } from "./multisig-policy"
 import type { PasswordBankView } from './password-bank'
 import type { VolumeDeleteTarget, VolumeDestination, VolumeDeviceStatus, VolumeImage, VolumeImageTarget, VolumeInventory, VolumeProgress } from './volumes'
-import type { ElectrobunRPCSchema } from 'electrobun/main'
 import type { SafeAccount, SafeContext, SafeCreateParams, SafeProposal, SafeTransfer, SafeTxReview, VaultAddParams, VaultAddReview } from './safe-multisig'
 import type { VaultIdentity } from './vault-identity'
 import type { MoneroNodeStatus } from './monero-node'
@@ -24,11 +23,13 @@ import type { TokenBalance, DeviceStateInfo, FirmwareProgress, FirmwareAnalysis,
  * RPC Schema for Bun ↔ WebView communication.
  *
  * - bun.requests: Methods the WebView can call on Bun (incoming to Bun)
- * - bun.messages: Messages Bun sends to the WebView (outgoing from Bun)
+ * - bun.messages: Messages received by Bun
  * - webview.requests: Methods Bun can call on WebView (incoming to WebView)
- * - webview.messages: Messages WebView sends to Bun (outgoing from WebView)
+ * - webview.messages: Messages received by the WebView (rpc.send from Bun)
  */
-export type VaultRPCSchema = ElectrobunRPCSchema & {
+// BrowserView.defineRPC checks this schema. Keep the exact method names and
+// parameter types instead of adding a catch-all request for unknown payloads.
+export type VaultRPCSchema = {
   bun: {
     requests: {
       // ── Device lifecycle ──────────────────────────────────────────
@@ -682,6 +683,10 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       windowSetPosition: { params: { x: number; y: number }; response: void }
       windowSetFrame: { params: { x: number; y: number; width: number; height: number }; response: void }
     }
+    messages: Record<string, never>
+  }
+  webview: {
+    requests: Record<string, never>
     messages: {
       'balance-sync-progress': SyncProgress
       'device-state': DeviceStateInfo
@@ -828,9 +833,5 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       'fatal': FatalEvent
       'window-focus-changed': { refs: number; alwaysOnTop: boolean }
     }
-  }
-  webview: {
-    requests: Record<string, never>
-    messages: Record<string, never>
   }
 }

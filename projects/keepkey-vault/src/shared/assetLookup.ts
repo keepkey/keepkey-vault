@@ -168,7 +168,7 @@ export function isAssetMapReady(): boolean {
  *  unknown/unverified token wearing a well-known ticker. */
 export function isKnownAsset(caip: string): boolean {
   if (!assetMap) return false
-  return Object.hasOwn(assetMap, caip) || Object.hasOwn(assetMap, normalizeAssetCaip(caip))
+  return Object.prototype.hasOwnProperty.call(assetMap, caip) || Object.prototype.hasOwnProperty.call(assetMap, normalizeAssetCaip(caip))
 }
 
 /** Look up just the icon URL for a CAIP */

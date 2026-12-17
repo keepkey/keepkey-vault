@@ -31,17 +31,18 @@ test('health, cache-only reads and a foreground read waiting for PIN never eleva
 })
 
 test.each(['approve', 'reject', 'abort', 'timeout'])('signing approval owns focus only until %s', outcome => {
-  expect(results[`sign-${outcome}`]).toEqual({ pending: { refs: 1, alwaysOnTop: true }, approved: outcome === 'approve', done: { refs: 0, alwaysOnTop: false }, calls: [true, 'focus', false] })
+  expect(results[`sign-${outcome}`]).toEqual({ pending: { refs: 1, alwaysOnTop: true }, approved: outcome === 'approve', done: { refs: 0, alwaysOnTop: false }, calls: [true, 'show', 'focus', false] })
 })
 
 test.each(['approve', 'reject', 'timeout'])('pairing dialog releases focus on %s', outcome => {
-  expect(results[`pair-${outcome}`]).toEqual({ pending: { refs: 1, alwaysOnTop: true }, status: outcome === 'approve' ? 200 : 500, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'focus', false] })
+  expect(results[`pair-${outcome}`]).toEqual({ pending: { refs: 1, alwaysOnTop: true }, status: outcome === 'approve' ? 200 : 500, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'show', 'focus', false] })
 })
 
+// A second request may arrive after Hide. Restore it without toggling always-on-top twice.
 test('overlapping signing and pairing approvals keep the remaining dialog elevated', () => {
-  expect(results.overlap).toEqual({ both: { refs: 2, alwaysOnTop: true }, afterSign: { refs: 1, alwaysOnTop: true }, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'focus', false] })
+  expect(results.overlap).toEqual({ both: { refs: 2, alwaysOnTop: true }, afterSign: { refs: 1, alwaysOnTop: true }, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'show', 'focus', 'show', 'focus', false] })
 })
 
 test('WalletConnect signing and pairing use the same balanced approval ownership', () => {
-  expect(results.walletConnect).toEqual({ both: { refs: 2, alwaysOnTop: true }, afterPair: { refs: 1, alwaysOnTop: true }, approved: false, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'focus', false] })
+  expect(results.walletConnect).toEqual({ both: { refs: 2, alwaysOnTop: true }, afterPair: { refs: 1, alwaysOnTop: true }, approved: false, done: { refs: 0, alwaysOnTop: false }, calls: [true, 'show', 'focus', 'show', 'focus', false] })
 })

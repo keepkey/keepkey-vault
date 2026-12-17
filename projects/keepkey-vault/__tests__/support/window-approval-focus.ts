@@ -1,5 +1,6 @@
 /** Production approval callbacks/router, without GUI, sockets or saved profile. */
 import { mock } from 'bun:test'
+import { focusMainWindow } from '../../src/bun/app-quit'
 import ts from 'typescript'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -92,7 +93,7 @@ const windowInitializer = expression(required(variable('mainWindow').initializer
 const unlockCallback = expression(required(rpcProperty('requestDeviceUnlock')?.initializer, 'unlock RPC'))
 const restCallbackNames = ['onDeviceRequest', 'onSigningRequest', 'onSigningDismissed', 'onPairRequest', 'onPairDismissed']
 const code = transpiler.transformSync(`
-  const {mainWindow, rpc, auth, engine, BrowserWindow, initialWindowFrame, pkg, url, attachSigningPolicySnapshot,
+  const {mainWindow, focusMainWindow, rpc, auth, engine, BrowserWindow, initialWindowFrame, pkg, url, attachSigningPolicySnapshot,
     attachSafeKnownAddresses, attachSafeCallPreviews, attachSafeProxyWarnings, attachSafeMessagePreimage, reviewTapeRecording, recordReviewCard, deviceOperationContext,
     signingReviewSessions, activitySessionEpoch} = dependencies;
   let _alwaysOnTopRefs = 0;
@@ -125,7 +126,7 @@ function harness() {
   })
   Object.defineProperty(engine, 'isLocked', { get: () => device.locked })
   const dependencies = {
-    auth, engine, mainWindow: { setAlwaysOnTop: (value: boolean) => calls.push(value), focus: () => calls.push('focus') },
+    auth, engine, focusMainWindow, mainWindow: { show: () => calls.push('show'), setAlwaysOnTop: (value: boolean) => calls.push(value), focus: () => calls.push('focus') },
     rpc: { send: new Proxy({}, { get: (_target, name: string) => () => { events.push(name) } }) },
     BrowserWindow: class { options: any; constructor(options: any) { this.options = options } }, initialWindowFrame: { x: 100, y: 100, width: 1200, height: 800 }, pkg: { version: 'synthetic' }, url: 'about:blank',
     attachSigningPolicySnapshot() {}, attachSafeKnownAddresses() {}, attachSafeCallPreviews: async () => {}, attachSafeProxyWarnings: async () => {}, attachSafeMessagePreimage: async () => {},
