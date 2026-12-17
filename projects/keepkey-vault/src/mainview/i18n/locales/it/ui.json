@@ -876,5 +876,19 @@
   "m48be44d6": "L’indirizzo schermato apparirà dopo la verifica di questo portafoglio da parte del KeepKey.",
   "m7f3879b8": "Restano {{seconds}} s",
   "mbae41139": "{{words}} parole · Mantieni riservata la copia scritta.",
-  "mdb09a1ad": "Per i depositi Solana compatibili, KeepKey Desktop aggiorna solo il blockhash dopo la verifica sul KeepKey. Conferma sul dispositivo per firmare. Gli altri depositi seguono la verifica standard."
+  "mdb09a1ad": "Per i depositi Solana compatibili, KeepKey Desktop aggiorna solo il blockhash dopo la verifica sul KeepKey. Conferma sul dispositivo per firmare. Gli altri depositi seguono la verifica standard.",
+  "m435faf9a": "Copia salvata. Il file originale rimane invariato.",
+  "m5c429765": "Controlla il file, le dimensioni e il portafoglio collegato. Nessuna copia salvata.",
+  "mebdb3b99": "Esiste già un file con questo nome. Scegli un’altra cartella.",
+  "mc896b632": "Collega e sblocca lo stesso KeepKey fisico.",
+  "m903d9ed3": "Completa prima la richiesta corrente.",
+  "ma62b09bc": "Annullato",
+  "mcd53ae27": "La cassaforte dei file è disattivata.",
+  "m7634d6f": "Impossibile salvare la copia. Controlla la cartella e riprova.",
+  "m23d3ec9b": "Cassaforte dei file",
+  "m176984ab": "Scegli un file fino a 64 MiB e una cartella di destinazione. Conferma su KeepKey e verifica entrambi i percorsi prima di salvare.",
+  "m24646589": "Conserva l’originale. La decifratura richiede lo stesso portafoglio e crea una copia leggibile.",
+  "m3d15af1": "Cifra un file",
+  "m242c9256": "Decifra una copia",
+  "m889861da": "Segui le istruzioni sul computer e sul tuo KeepKey."
 }

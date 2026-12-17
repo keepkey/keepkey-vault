@@ -3181,5 +3181,19 @@
   "m48be44d6": "Seu endereço blindado aparecerá quando o KeepKey verificar esta carteira.",
   "m7f3879b8": "Restam {{seconds}} s",
   "mbae41139": "{{words}} palavras · Mantenha sua cópia escrita em sigilo.",
-  "mdb09a1ad": "Nos depósitos Solana compatíveis, o KeepKey Desktop atualiza apenas o blockhash depois que você revisa a transação no KeepKey. Confirme no dispositivo para assinar. Os demais depósitos seguem a revisão padrão."
+  "mdb09a1ad": "Nos depósitos Solana compatíveis, o KeepKey Desktop atualiza apenas o blockhash depois que você revisa a transação no KeepKey. Confirme no dispositivo para assinar. Os demais depósitos seguem a revisão padrão.",
+  "m435faf9a": "Cópia salva. O arquivo original permanece intacto.",
+  "m5c429765": "Verifique o arquivo, o tamanho e a carteira conectada. Nenhuma cópia foi salva.",
+  "mebdb3b99": "Já existe um arquivo com esse nome. Escolha outra pasta.",
+  "mc896b632": "Conecte e desbloqueie o mesmo KeepKey físico.",
+  "m903d9ed3": "Conclua a solicitação atual primeiro.",
+  "ma62b09bc": "Cancelado",
+  "mcd53ae27": "O cofre de arquivos está desativado.",
+  "m7634d6f": "Não foi possível salvar a cópia. Verifique a pasta e tente novamente.",
+  "m23d3ec9b": "Cofre de arquivos",
+  "m176984ab": "Escolha um arquivo de até 64 MiB e uma pasta de destino. Confirme no KeepKey e confira os dois caminhos antes de salvar.",
+  "m24646589": "Guarde o original. A descriptografia exige a mesma carteira e cria uma cópia legível.",
+  "m3d15af1": "Criptografar arquivo",
+  "m242c9256": "Descriptografar cópia",
+  "m889861da": "Siga as instruções no computador e no KeepKey."
 }

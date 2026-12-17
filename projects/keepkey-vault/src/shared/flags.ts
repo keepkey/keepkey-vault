@@ -79,3 +79,6 @@ export const AUTO_LOCK_CHOICES: ReadonlyArray<{ ms: number; labelKey: string }> 
 	{ ms: 14_400_000, labelKey: '4 hours' },
 	{ ms: 86_400_000, labelKey: '24 hours' },
 ]
+
+// Source-only opt-ins for disposable development and QA builds.
+export const FILE_VAULT = false

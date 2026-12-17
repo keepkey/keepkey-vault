@@ -878,5 +878,19 @@
   "m48be44d6": "Chroniony adres pojawi się, gdy KeepKey zweryfikuje ten portfel.",
   "m7f3879b8": "Pozostało {{seconds}} s",
   "mbae41139": "{{words}} słów · Zachowaj pisemną kopię w tajemnicy.",
-  "mdb09a1ad": "W przypadku obsługiwanych wpłat Solana KeepKey Desktop odświeża tylko blockhash po sprawdzeniu transakcji na KeepKey. Potwierdź na urządzeniu, aby podpisać. Inne wpłaty przechodzą zwykłą weryfikację."
+  "mdb09a1ad": "W przypadku obsługiwanych wpłat Solana KeepKey Desktop odświeża tylko blockhash po sprawdzeniu transakcji na KeepKey. Potwierdź na urządzeniu, aby podpisać. Inne wpłaty przechodzą zwykłą weryfikację.",
+  "m435faf9a": "Zapisano kopię. Oryginalny plik pozostaje bez zmian.",
+  "m5c429765": "Sprawdź plik, jego rozmiar i podłączony portfel. Nie zapisano kopii.",
+  "mebdb3b99": "Plik o tej nazwie już istnieje. Wybierz inny folder.",
+  "mc896b632": "Podłącz i odblokuj ten sam fizyczny KeepKey.",
+  "m903d9ed3": "Najpierw dokończ bieżące żądanie.",
+  "ma62b09bc": "Anulowano",
+  "mcd53ae27": "Sejf plików jest wyłączony.",
+  "m7634d6f": "Nie udało się zapisać kopii. Sprawdź folder i spróbuj ponownie.",
+  "m23d3ec9b": "Sejf plików",
+  "m176984ab": "Wybierz plik do 64 MiB i folder docelowy. Potwierdź na KeepKey i sprawdź obie ścieżki przed zapisem.",
+  "m24646589": "Zachowaj oryginał. Odszyfrowanie wymaga tego samego portfela i tworzy czytelną kopię.",
+  "m3d15af1": "Zaszyfruj plik",
+  "m242c9256": "Odszyfruj kopię",
+  "m889861da": "Postępuj zgodnie z instrukcjami na tym komputerze i KeepKey."
 }

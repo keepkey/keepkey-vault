@@ -7,32 +7,32 @@ import { Z } from '../lib/z-index'
 import { Bip85VaultDialog } from './Bip85VaultDialog'
 import { PasswordBankView } from './PasswordBankView'
 import { PasskeysView } from './PasskeysView'
-import { VolumesView } from './VolumesView'
+import { FileVaultView } from './FileVaultView'
 
 /** One entry for password and seed tools; feature switches never add
  * another global navigation tab. */
 import { inSupportDialog } from '../lib/support-dialog'
 
-export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvailable = true, passkeysAvailable = false, volumesAvailable = false }: {
-  isEmulator?: boolean; seedVaultAvailable: boolean; passwordsAvailable?: boolean; passkeysAvailable?: boolean; volumesAvailable?: boolean
+export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvailable = true, passkeysAvailable = false, filesAvailable = false }: {
+  isEmulator?: boolean; seedVaultAvailable: boolean; passwordsAvailable?: boolean; passkeysAvailable?: boolean; filesAvailable?: boolean
 }) {
   const uiText = useUiTranslation()
   const passwordFlag = usePasswordManagerEnabled()
   const passwords = passwordFlag && passwordsAvailable
   const [open, setOpen] = useState(false)
   const passkeys = usePasskeysEnabled() && passkeysAvailable
-  const firstSection = passwords ? 'passwords' : passkeys ? 'passkeys' : seedVaultAvailable ? 'seeds' : 'volumes'
-  const [section, setSection] = useState<'passwords' | 'passkeys' | 'seeds' | 'volumes'>(firstSection)
+  const firstSection = passwords ? 'passwords' : passkeys ? 'passkeys' : seedVaultAvailable ? 'seeds' : 'files'
+  const [section, setSection] = useState<'passwords' | 'passkeys' | 'seeds' | 'files'>(firstSection)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const close = () => { setOpen(false); trigger.current?.focus() }
   useEffect(() => {
-    const available = { passwords, passkeys, seeds: seedVaultAvailable, volumes: volumesAvailable }
+    const available = { passwords, passkeys, seeds: seedVaultAvailable, files: filesAvailable }
     if (!available[section]) {
       if (available[firstSection]) setSection(firstSection)
       else setOpen(false)
     }
-  }, [firstSection, passwords, passkeys, section, seedVaultAvailable, volumesAvailable])
+  }, [firstSection, passwords, passkeys, section, seedVaultAvailable, filesAvailable])
   useEffect(() => {
     if (!open) return
     panel.current?.focus()
@@ -47,8 +47,8 @@ export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvai
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
   }, [open])
-  if (!seedVaultAvailable && !passwords && !passkeys && !volumesAvailable) return null
-  const label = volumesAvailable ? uiText('Vault tools') : passwords || passkeys ? uiText('Passwords and seed vault') : uiText('BIP-85 Seed Vault')
+  if (!seedVaultAvailable && !passwords && !passkeys && !filesAvailable) return null
+  const label = filesAvailable ? uiText('Vault tools') : passwords || passkeys ? uiText('Passwords and seed vault') : uiText('BIP-85 Seed Vault')
   return <>
     {/* Room at the end of the dashboard so its last rows scroll clear of this
         button and the Activity pill under it, which overlap the centred column
@@ -88,13 +88,13 @@ export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvai
           {passwords && <Button size="sm" color={section === 'passwords' ? 'kk.textPrimary' : 'kk.textSecondary'} variant={section === 'passwords' ? 'solid' : 'ghost'} aria-pressed={section === 'passwords'} onClick={() => setSection('passwords')}>{uiText('Passwords')}</Button>}
           {passkeys && <Button size="sm" color={section === 'passkeys' ? 'kk.textPrimary' : 'kk.textSecondary'} variant={section === 'passkeys' ? 'solid' : 'ghost'} aria-pressed={section === 'passkeys'} onClick={() => setSection('passkeys')}>{uiText('Passkeys')}</Button>}
           {seedVaultAvailable && <Button size="sm" color={section === 'seeds' ? 'kk.textPrimary' : 'kk.textSecondary'} variant={section === 'seeds' ? 'solid' : 'ghost'} aria-pressed={section === 'seeds'} onClick={() => setSection('seeds')}>{uiText('Seed vault (BIP-85)')}</Button>}
-          {volumesAvailable && <Button size="sm" color={section === 'volumes' ? 'kk.textPrimary' : 'kk.textSecondary'} variant={section === 'volumes' ? 'solid' : 'ghost'} aria-pressed={section === 'volumes'} onClick={() => setSection('volumes')}>{uiText('Volumes')}</Button>}
+          {filesAvailable && <Button size="sm" color={section === 'files' ? 'kk.textPrimary' : 'kk.textSecondary'} variant={section === 'files' ? 'solid' : 'ghost'} aria-pressed={section === 'files'} onClick={() => setSection('files')}>{uiText('File vault')}</Button>}
         </Flex>
         <Box overflow="auto" minH="0">
           {section === 'passwords' && passwords && <PasswordBankView />}
           {section === 'passkeys' && passkeys && <PasskeysView />}
           {section === 'seeds' && seedVaultAvailable && <Bip85VaultDialog embedded isEmulator={isEmulator} onClose={close} />}
-          {section === 'volumes' && volumesAvailable && <VolumesView />}
+          {section === 'files' && filesAvailable && <FileVaultView />}
         </Box>
       </Box>
     </>}

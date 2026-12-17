@@ -871,5 +871,19 @@
   "m48be44d6": "Je afgeschermde adres verschijnt zodra je KeepKey deze wallet heeft gecontroleerd.",
   "m7f3879b8": "Nog {{seconds}} s",
   "mbae41139": "{{words}} woorden · Houd je papieren kopie geheim.",
-  "mdb09a1ad": "Bij geschikte Solana-stortingen vernieuwt KeepKey Desktop na je controle op de KeepKey alleen de blockhash. Bevestig op het apparaat om te ondertekenen. Voor andere stortingen geldt de normale controle."
+  "mdb09a1ad": "Bij geschikte Solana-stortingen vernieuwt KeepKey Desktop na je controle op de KeepKey alleen de blockhash. Bevestig op het apparaat om te ondertekenen. Voor andere stortingen geldt de normale controle.",
+  "m435faf9a": "Kopie opgeslagen. Het originele bestand is ongewijzigd.",
+  "m5c429765": "Controleer het bestand, de grootte en de verbonden wallet. Er is geen kopie opgeslagen.",
+  "mebdb3b99": "Er bestaat al een bestand met deze naam. Kies een andere map.",
+  "mc896b632": "Sluit dezelfde fysieke KeepKey aan en ontgrendel deze.",
+  "m903d9ed3": "Rond eerst het huidige verzoek af.",
+  "ma62b09bc": "Geannuleerd",
+  "mcd53ae27": "De bestandskluis is uitgeschakeld.",
+  "m7634d6f": "Kan de kopie niet opslaan. Controleer de map en probeer het opnieuw.",
+  "m23d3ec9b": "Bestandskluis",
+  "m176984ab": "Kies een bestand van maximaal 64 MiB en een doelmap. Bevestig op de KeepKey en controleer beide paden voordat je opslaat.",
+  "m24646589": "Bewaar het origineel. Ontsleutelen vereist dezelfde wallet en maakt een leesbare kopie.",
+  "m3d15af1": "Bestand versleutelen",
+  "m242c9256": "Kopie ontsleutelen",
+  "m889861da": "Volg de aanwijzingen op deze computer en je KeepKey."
 }

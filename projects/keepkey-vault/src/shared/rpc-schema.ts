@@ -5,7 +5,7 @@ import type { NftView } from './nfts'
 import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBuild } from './types'
 import type { MultisigPolicyPreview,MultisigCosignerExport,BtcPsbtSigned } from "./multisig-policy"
 import type { PasswordBankView } from './password-bank'
-import type { VolumeDeleteTarget, VolumeDestination, VolumeDeviceStatus, VolumeImage, VolumeImageTarget, VolumeInventory, VolumeProgress } from './volumes'
+import type { FileVaultAction, FileVaultResult } from './file-vault'
 import type { SafeAccount, SafeContext, SafeCreateParams, SafeProposal, SafeTransfer, SafeTxReview, VaultAddParams, VaultAddReview } from './safe-multisig'
 import type { VaultIdentity } from './vault-identity'
 import type { MoneroNodeStatus } from './monero-node'
@@ -392,16 +392,7 @@ export type VaultRPCSchema = {
       passkeysDelete: { params: { pin: string; credentialId: string }; response: { ok: true } }
       passkeysSetLabel: { params: { rpHash: string; label: string }; response: { ok: true } }
       passwordBankStatus: { params: void; response: PasswordBankView }
-      getVolumeInventory: { params: void; response: VolumeInventory }
-      volumeDeviceStatus: { params: void; response: VolumeDeviceStatus }
-      listVolumeImages: { params: void; response: VolumeImage[] }
-      createVolumeImage: { params: { name: string; sizeMiB: number; destination?: VolumeDestination; operationId?: string }; response: void }
-      unlockVolumeImage: { params: VolumeImageTarget & { operationId?: string }; response: void }
-      openVolumeImage: { params: VolumeImageTarget; response: void }
-      lockVolumeImage: { params: VolumeImageTarget; response: void }
-      deleteVolumeImage: { params: VolumeDeleteTarget; response: void }
-      openExternalVolume: { params: { id: string; uuid: string | null }; response: void }
-      openVolumeEncryptionSettings: { params: void; response: void }
+      fileVault: { params: { action: FileVaultAction }; response: FileVaultResult }
       passwordBankUnlock: { params: { create?: boolean; recoverLegacy?: boolean }; response: PasswordBankView }
       passwordBankLock: { params: void; response: PasswordBankView }
       passwordBankGenerate: { params: { count: number; ttlMinutes: number }; response: PasswordBankView }
@@ -731,7 +722,6 @@ export type VaultRPCSchema = {
       'signing-updated': SigningRequestInfo
       'api-log': ApiLogEntry
       'report-progress': { id: string; message: string; percent: number }
-      'volume-progress': VolumeProgress
       // Live per-path progress for the audit "unusual paths" (sweep) scan, so the
       // panel can stream what it's checking. scanId scopes it to one scan.
       'audit-sweep-progress': {

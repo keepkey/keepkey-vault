@@ -877,5 +877,19 @@
   "m48be44d6": "Tu dirección blindada aparecerá cuando el KeepKey verifique esta cartera.",
   "m7f3879b8": "Quedan {{seconds}} s",
   "mbae41139": "{{words}} palabras · Mantén tu copia escrita en privado.",
-  "mdb09a1ad": "Para los depósitos de Solana compatibles, KeepKey Desktop solo actualiza el blockhash después de revisar la transacción en el KeepKey. Confirma en el dispositivo para firmar. Los demás depósitos siguen la revisión habitual."
+  "mdb09a1ad": "Para los depósitos de Solana compatibles, KeepKey Desktop solo actualiza el blockhash después de revisar la transacción en el KeepKey. Confirma en el dispositivo para firmar. Los demás depósitos siguen la revisión habitual.",
+  "m435faf9a": "Copia guardada. El archivo original sigue intacto.",
+  "m5c429765": "Comprueba el archivo, su tamaño y la cartera conectada. No se guardó ninguna copia.",
+  "mebdb3b99": "Ya existe un archivo con ese nombre. Elige otra carpeta.",
+  "mc896b632": "Conecta y desbloquea el mismo KeepKey físico.",
+  "m903d9ed3": "Finaliza primero la solicitud actual.",
+  "ma62b09bc": "Cancelado",
+  "mcd53ae27": "La caja fuerte de archivos está desactivada.",
+  "m7634d6f": "No se pudo guardar la copia. Comprueba la carpeta e inténtalo de nuevo.",
+  "m23d3ec9b": "Caja fuerte de archivos",
+  "m176984ab": "Elige un archivo de hasta 64 MiB y una carpeta de destino. Confirma en KeepKey y revisa ambas rutas antes de guardar.",
+  "m24646589": "Conserva el original. El descifrado requiere la misma cartera y crea una copia legible.",
+  "m3d15af1": "Cifrar un archivo",
+  "m242c9256": "Descifrar una copia",
+  "m889861da": "Sigue las indicaciones en este equipo y en tu KeepKey."
 }

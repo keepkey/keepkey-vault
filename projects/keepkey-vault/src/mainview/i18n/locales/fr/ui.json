@@ -872,5 +872,19 @@
   "m48be44d6": "Votre adresse protégée apparaîtra après vérification du portefeuille par votre KeepKey.",
   "m7f3879b8": "Encore {{seconds}} s",
   "mbae41139": "{{words}} mots · Gardez votre copie écrite confidentielle.",
-  "mdb09a1ad": "Pour les dépôts Solana compatibles, KeepKey Desktop actualise uniquement le blockhash après votre vérification sur le KeepKey. Confirmez sur l’appareil pour signer. Les autres dépôts suivent la vérification habituelle."
+  "mdb09a1ad": "Pour les dépôts Solana compatibles, KeepKey Desktop actualise uniquement le blockhash après votre vérification sur le KeepKey. Confirmez sur l’appareil pour signer. Les autres dépôts suivent la vérification habituelle.",
+  "m435faf9a": "Copie enregistrée. Le fichier original reste intact.",
+  "m5c429765": "Vérifiez le fichier, sa taille et le portefeuille connecté. Aucune copie enregistrée.",
+  "mebdb3b99": "Ce nom de fichier existe déjà. Choisissez un autre dossier.",
+  "mc896b632": "Connectez et déverrouillez le même KeepKey physique.",
+  "m903d9ed3": "Terminez d’abord la demande en cours.",
+  "ma62b09bc": "Annulé",
+  "mcd53ae27": "Le coffre de fichiers est désactivé.",
+  "m7634d6f": "Impossible d’enregistrer la copie. Vérifiez le dossier et réessayez.",
+  "m23d3ec9b": "Coffre de fichiers",
+  "m176984ab": "Choisissez un fichier de 64 Mio maximum et un dossier de destination. Confirmez sur KeepKey et vérifiez les deux chemins avant d’enregistrer.",
+  "m24646589": "Conservez l’original. Le déchiffrement nécessite le même portefeuille et crée une copie lisible.",
+  "m3d15af1": "Chiffrer un fichier",
+  "m242c9256": "Déchiffrer une copie",
+  "m889861da": "Suivez les instructions sur cet ordinateur et sur votre KeepKey."
 }

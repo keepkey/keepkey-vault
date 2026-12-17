@@ -870,5 +870,19 @@
   "m48be44d6": "Deine abgeschirmte Adresse erscheint, sobald der KeepKey diese Wallet geprüft hat.",
   "m7f3879b8": "Noch {{seconds}} s",
   "mbae41139": "{{words}} Wörter · Bewahre deine Abschrift vertraulich auf.",
-  "mdb09a1ad": "Bei geeigneten Solana-Einzahlungen aktualisiert KeepKey Desktop nach deiner Prüfung am KeepKey nur den Blockhash. Bestätige die Signatur am Gerät. Für andere Einzahlungen gilt die übliche Prüfung."
+  "mdb09a1ad": "Bei geeigneten Solana-Einzahlungen aktualisiert KeepKey Desktop nach deiner Prüfung am KeepKey nur den Blockhash. Bestätige die Signatur am Gerät. Für andere Einzahlungen gilt die übliche Prüfung.",
+  "m435faf9a": "Kopie gespeichert. Die Originaldatei bleibt unverändert.",
+  "m5c429765": "Prüfe Datei, Größe und verbundene Wallet. Es wurde keine Kopie gespeichert.",
+  "mebdb3b99": "Eine Datei mit diesem Namen ist bereits vorhanden. Wähle einen anderen Ordner.",
+  "mc896b632": "Schließe denselben physischen KeepKey an und entsperre ihn.",
+  "m903d9ed3": "Schließe zuerst die aktuelle Anfrage ab.",
+  "ma62b09bc": "Abgebrochen",
+  "mcd53ae27": "Der Dateitresor ist deaktiviert.",
+  "m7634d6f": "Kopie konnte nicht gespeichert werden. Prüfe den Ordner und versuche es erneut.",
+  "m23d3ec9b": "Dateitresor",
+  "m176984ab": "Wähle eine Datei bis 64 MiB und einen Zielordner aus. Bestätige auf dem KeepKey und prüfe beide Pfade vor dem Speichern.",
+  "m24646589": "Bewahre das Original auf. Die Entschlüsselung erfordert dieselbe Wallet und erstellt eine lesbare Kopie.",
+  "m3d15af1": "Datei verschlüsseln",
+  "m242c9256": "Kopie entschlüsseln",
+  "m889861da": "Folge den Anweisungen auf dem Computer und deinem KeepKey."
 }

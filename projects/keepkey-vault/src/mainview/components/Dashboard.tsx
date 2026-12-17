@@ -28,6 +28,7 @@ import { DonutChart, SelectedSlice, type DonutChartItem } from "./DonutChart"
 import { AddChainDialog } from "./AddChainDialog"
 import { ReportDialog } from "./ReportDialog"
 import { AuditDialog } from "./AuditDialog"
+import { FILE_VAULT } from '../../shared/flags'
 import { VaultToolsButton } from "./VaultToolsButton"
 import { PassphraseIntroDialog } from "./PassphraseIntroDialog"
 import { DogeEasterEgg } from "./DogeEasterEgg"
@@ -3696,7 +3697,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 				seedVaultAvailable={supportsSeedAndPasskeys}
 				passwordsAvailable={deviceToolsAvailable && !btcOnly}
 				passkeysAvailable={supportsSeedAndPasskeys}
-				volumesAvailable={import.meta.env.VITE_ENABLE_VOLUMES === 'true'} />
+				filesAvailable={FILE_VAULT && deviceToolsAvailable && !btcOnly && !isEmulator} />
 
 			</Flex>
 		</Flex>

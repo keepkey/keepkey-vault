@@ -881,5 +881,19 @@
   "m48be44d6": "Địa chỉ được bảo vệ sẽ xuất hiện sau khi KeepKey xác minh ví này.",
   "m7f3879b8": "Còn {{seconds}} giây",
   "mbae41139": "{{words}} từ · Giữ kín bản ghi tay của bạn.",
-  "mdb09a1ad": "Với các khoản nạp Solana đủ điều kiện, KeepKey Desktop chỉ cập nhật mã băm khối sau khi bạn kiểm tra giao dịch trên KeepKey. Xác nhận trên thiết bị để ký. Các khoản nạp khác dùng quy trình kiểm tra tiêu chuẩn."
+  "mdb09a1ad": "Với các khoản nạp Solana đủ điều kiện, KeepKey Desktop chỉ cập nhật mã băm khối sau khi bạn kiểm tra giao dịch trên KeepKey. Xác nhận trên thiết bị để ký. Các khoản nạp khác dùng quy trình kiểm tra tiêu chuẩn.",
+  "m435faf9a": "Đã lưu bản sao. Tệp gốc vẫn giữ nguyên.",
+  "m5c429765": "Kiểm tra tệp, kích thước và ví đã kết nối. Chưa lưu bản sao.",
+  "mebdb3b99": "Đã có tệp cùng tên. Chọn thư mục khác.",
+  "mc896b632": "Kết nối và mở khóa đúng thiết bị KeepKey vật lý đã dùng.",
+  "m903d9ed3": "Hoàn tất yêu cầu hiện tại trước.",
+  "ma62b09bc": "Đã hủy",
+  "mcd53ae27": "Kho tệp đã bị tắt.",
+  "m7634d6f": "Không lưu được bản sao. Kiểm tra thư mục và thử lại.",
+  "m23d3ec9b": "Kho tệp",
+  "m176984ab": "Chọn một tệp tối đa 64 MiB rồi chọn thư mục đích. Xác nhận trên KeepKey và kiểm tra cả hai đường dẫn trước khi lưu.",
+  "m24646589": "Giữ tệp gốc. Cần dùng cùng một ví để giải mã và tạo bản sao có thể đọc được.",
+  "m3d15af1": "Mã hóa tệp",
+  "m242c9256": "Giải mã bản sao",
+  "m889861da": "Làm theo hướng dẫn trên máy tính này và KeepKey."
 }

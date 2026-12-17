@@ -3181,5 +3181,19 @@
   "m1e063432": "Withdrawal fee included",
   "m48be44d6": "Your shielded address will appear after your KeepKey verifies this wallet.",
   "m7f3879b8": "{{seconds}}s left",
-  "mbae41139": "{{words}} words · Keep your written copy private."
+  "mbae41139": "{{words}} words · Keep your written copy private.",
+  "m435faf9a": "Copy saved. The original file is unchanged.",
+  "m5c429765": "Check the file, its size, and the connected wallet. No copy was saved.",
+  "mebdb3b99": "A file with this name already exists. Choose another folder.",
+  "mc896b632": "Connect and unlock the same physical KeepKey.",
+  "m903d9ed3": "Finish the current request first.",
+  "ma62b09bc": "Cancelled",
+  "mcd53ae27": "File vault is disabled.",
+  "m7634d6f": "Could not save the copy. Check the folder and try again.",
+  "m23d3ec9b": "File vault",
+  "m176984ab": "Choose one file up to 64 MiB, then choose a destination folder. Confirm on KeepKey and check both paths before saving.",
+  "m24646589": "Keep the original. Decryption requires the same wallet and creates a readable copy.",
+  "m3d15af1": "Encrypt a file",
+  "m242c9256": "Decrypt a copy",
+  "m889861da": "Follow the prompts on this computer and your KeepKey."
 }

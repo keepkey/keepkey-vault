@@ -881,5 +881,19 @@
   "m48be44d6": "KeepKey bu cüzdanı doğruladığında korumalı adresiniz görünecek.",
   "m7f3879b8": "{{seconds}} sn kaldı",
   "mbae41139": "{{words}} kelime · Yazılı kopyanızı gizli tutun.",
-  "mdb09a1ad": "Uygun Solana yatırımlarında, işlemi KeepKey’de inceledikten sonra KeepKey Desktop yalnızca blok özetini yeniler. İmzalamak için cihazda onaylayın. Diğer yatırımlarda standart inceleme kullanılır."
+  "mdb09a1ad": "Uygun Solana yatırımlarında, işlemi KeepKey’de inceledikten sonra KeepKey Desktop yalnızca blok özetini yeniler. İmzalamak için cihazda onaylayın. Diğer yatırımlarda standart inceleme kullanılır.",
+  "m435faf9a": "Kopya kaydedildi. Asıl dosya değişmedi.",
+  "m5c429765": "Dosyayı, boyutunu ve bağlı cüzdanı kontrol edin. Kopya kaydedilmedi.",
+  "mebdb3b99": "Bu adda bir dosya zaten var. Başka bir klasör seçin.",
+  "mc896b632": "Aynı fiziksel KeepKey cihazını bağlayıp kilidini açın.",
+  "m903d9ed3": "Önce mevcut isteği tamamlayın.",
+  "ma62b09bc": "İptal edildi",
+  "mcd53ae27": "Dosya kasası devre dışı.",
+  "m7634d6f": "Kopya kaydedilemedi. Klasörü kontrol edin ve yeniden deneyin.",
+  "m23d3ec9b": "Dosya kasası",
+  "m176984ab": "En fazla 64 MiB boyutunda bir dosya ve bir hedef klasör seçin. KeepKey’de onaylayın ve kaydetmeden önce iki yolu da kontrol edin.",
+  "m24646589": "Asıl dosyayı saklayın. Şifre çözme aynı cüzdanı gerektirir ve okunabilir bir kopya oluşturur.",
+  "m3d15af1": "Dosyayı şifrele",
+  "m242c9256": "Kopyanın şifresini çöz",
+  "m889861da": "Bu bilgisayardaki ve KeepKey cihazınızdaki yönergeleri izleyin."
 }

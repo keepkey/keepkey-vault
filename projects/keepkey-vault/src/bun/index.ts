@@ -50,11 +50,6 @@ import { retainHeldSplTokens } from '../shared/solana-retain'
 import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { PasswordBank } from './password-bank'
 import { secretClipboard } from './secret-clipboard'
-import { createDesktopVolumeStore, openExternalVolume, scanVolumeInventory } from './volumes'
-import { openVolumeEncryptionSettings } from './volume-finder'
-import { deriveVolumePassword } from './volume-key'
-import { volumeCipherKey } from '../shared/volume-key'
-import type { VolumeInventory, VolumeDeviceStatus, VolumeProgress, VolumeProgressEvent } from '../shared/volumes'
 import { withKeepKeyFido, readStatus, runReset, waitForReplug } from './passkeys'
 import { setFidoPin, listPasskeys, deletePasskey } from './passkeys-manage'
 import { resolveLabels, cleanLabel } from './passkey-labels'
@@ -145,8 +140,6 @@ const solanaSubmissions = createSolanaSubmissions({
 		return { slot: result.context.slot, valid: result.value }
 	},
 })
-const scanVolumesOnce = singleFlight<VolumeInventory>()
-const scanVolumes = () => scanVolumesOnce('mounted-volumes', scanVolumeInventory)
 
 function normalizeAuthenticatorLabel(value: unknown, field: string): string {
 	const normalized = String(value || '').trim()
@@ -311,7 +304,8 @@ import { AuthStore, HttpError } from "./auth"
 import { txBuildParams } from "./rest-tx-build"
 import { cachedPioneerEvmReadSupport, ensurePioneerQueryKeyRegistered, getPioneer, getPioneerApiBase, resetPioneer, setPioneerOffline, DEFAULT_API_BASE, getQueryKey as getPioneerQueryKey } from "./pioneer"
 import { setBtcBackendOffline, setBtcNodeConfig, setBtcNodeDeviceEligible, setBtcNodeWatchOnlyEligible, isBtcNodeActive, getBtcBackend, getWatchOnlyBtcBackend, getPsbtBroadcastRoute, broadcastBtcTx } from "./btc-backend"
-import { isBitcoinOnlyVariant } from "../shared/flags"
+import { FILE_VAULT, isBitcoinOnlyVariant } from "../shared/flags"
+import { createFileVault } from './file-vault'
 import { fitWindowFrame } from "../shared/window-frame"
 import { bitcoinOnlyActivityList, bitcoinOnlyAddressBookHistoryList, bitcoinOnlyBalanceList, bitcoinOnlyChainList, bitcoinOnlyLedgerJournalList, bitcoinOnlyLedgerSummaryList, bitcoinOnlyPendingSigningRejection, bitcoinOnlyReportAllowed, bitcoinOnlyWatchOnlyScope, enforceBitcoinOnlyRpcBoundary } from "./bitcoin-only-boundary"
 import { assertOnline } from "./offline-policy"
@@ -1202,31 +1196,40 @@ let watchOnlyViewRevision = 0
 let pendingPsbt: { id: string; stem: string; analysis: PsbtAnalysis | MultisigAnalysis; deviceId: string; hidden: boolean; epoch: number; wallet: unknown; signing: boolean } | null = null
 let lastSignedPsbtPath: string | null = null
 const multisigFeature = new MultisigFeature(getSetting,setSetting)
-function volumeDeviceStatus(): VolumeDeviceStatus {
-	const state = engine.getDeviceState()
-	if (!engine.wallet || state.state !== 'ready') return { available: false, reason: 'disconnected' }
-	if (engine.isEmulator) return { available: false, reason: 'emulator' }
-	if (isBitcoinOnlyVariant(state.firmwareVariant) || !supportsDeviceCipher(engine.wallet)) {
-		return { available: false, reason: 'unsupported' }
-	}
-	return { available: true, reason: 'ready' }
-}
-const volumes = createDesktopVolumeStore(async record => {
-	const wallet = engine.wallet
-	const state = engine.getDeviceState()
-	const epoch = activitySessionEpoch
-	const hidden = engine.isPassphraseWallet
-	return deriveVolumePassword(record, supportsDeviceCipher(wallet) ? wallet : null, {
-		state: state.state, firmwareVariant: state.firmwareVariant, isEmulator: engine.isEmulator,
-		isCurrent: () => wallet === engine.wallet && activitySessionEpoch === epoch && hidden === engine.isPassphraseWallet
-			&& state.deviceId === engine.getDeviceState().deviceId && volumeDeviceStatus().available,
-	})
+const fileVault = createFileVault({
+	enabled: () => FILE_VAULT,
+	session() {
+		const wallet = engine.wallet
+		const state = engine.getDeviceState()
+		if (!supportsDeviceCipher(wallet) || engine.isEmulator || state.state !== 'ready' || isBitcoinOnlyVariant(state.firmwareVariant)) return null
+		const epoch = activitySessionEpoch
+		const hidden = engine.isPassphraseWallet
+		const current = () => wallet === engine.wallet && activitySessionEpoch === epoch && hidden === engine.isPassphraseWallet &&
+			!engine.isEmulator && state.deviceId === engine.getDeviceState().deviceId && engine.getDeviceState().state === 'ready'
+		return {
+			current,
+			wallet: { cipherKeyValue: params => engine.withDeviceOperation(async () => {
+				if (!current()) throw new Error('KeepKey changed')
+				return wallet.cipherKeyValue(params)
+			}, { rejectIfBusy: true, origin: 'desktop' }) },
+		}
+	},
+	pick: (directory, action) => Utils.openFileDialog({
+		startingFolder: os.homedir(), canChooseDirectory: directory, canChooseFiles: !directory,
+		allowsMultipleSelection: false, allowedFileTypes: !directory && action === 'decrypt' ? 'kkvault' : '*',
+	}),
+	confirm: async (action, input, output) => {
+		const plain = action === 'decrypt'
+		const { response } = await Utils.showMessageBox({
+			type: plain ? 'warning' : 'question', title: 'KeepKey Desktop',
+			message: plain ? 'Save a readable copy of this file?' : 'Save the encrypted file?',
+			detail: [input, '→', output].join('\n'), buttons: ['Cancel', plain ? 'Save readable copy' : 'Save encrypted copy'],
+			defaultId: 0, cancelId: 0,
+		})
+		return response === 1
+	},
 })
-function volumeProgress(operationId: string | undefined, event: VolumeProgressEvent): void {
-	if (typeof operationId !== 'string' || !operationId.length || operationId.length > 128) return
-	const send = rpc.send['volume-progress'] as (progress: VolumeProgress) => void
-	try { send({ operationId, ...event }) } catch { /* Webview closed during storage operation. */ }
-}
+
 function passwordBankDeviceSession(state: ReturnType<EngineController['getDeviceState']>) {
 	return `${activitySessionEpoch}:${state.deviceId}:${state.activeTransport}`
 }
@@ -9683,20 +9686,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { ok: true as const }
 			},
 			passwordBankStatus: async () => passwordBank.view(),
-			getVolumeInventory: scanVolumes,
-			volumeDeviceStatus,
-			listVolumeImages: async () => volumes.listVolumeImages(await scanVolumes()),
-			createVolumeImage: params => volumes.createVolumeImage(params,
-				() => volumeProgress(params.operationId, { phase: 'creating' }),
-				record => volumeProgress(params.operationId, { phase: 'approval', keyLabel: volumeCipherKey(record) })),
-			unlockVolumeImage: params => volumes.unlockVolumeImage(params,
-				() => volumeProgress(params.operationId, { phase: 'unlocking' }),
-				record => volumeProgress(params.operationId, { phase: 'approval', keyLabel: volumeCipherKey(record) })),
-			openVolumeImage: params => volumes.openVolumeImage(params),
-			lockVolumeImage: params => volumes.lockVolumeImage(params),
-			deleteVolumeImage: params => volumes.deleteVolumeImage(params),
-			openExternalVolume: params => openExternalVolume(params),
-			openVolumeEncryptionSettings: () => openVolumeEncryptionSettings(),
+			fileVault: params => fileVault(params?.action),
 			passwordBankUnlock: async (params) => passwordBank.unlock(params?.create === true, undefined, params?.recoverLegacy === true),
 			passwordBankLock: async () => { passwordBank.lock(); passwordClipboard.clear(); return passwordBank.view() },
 			passwordBankGenerate: async (params) => passwordBank.generate(params.count, params.ttlMinutes),
