@@ -132,5 +132,6 @@
   "multisig": "Multisig",
   "cached": "Z pamięci podręcznej",
   "defiManagePosition": "Zarządzaj w {{protocol}}",
-  "defiFindPool": "Znajdź tę pulę w {{protocol}}"
+  "defiFindPool": "Znajdź tę pulę w {{protocol}}",
+  "zcashEnablePrivacy": "Synchronizacja chronionych transakcji wymaga wersji KeepKey Desktop z modułem Zcash."
 }

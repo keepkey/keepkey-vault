@@ -127,5 +127,6 @@
   "multisig": "มัลติซิก",
   "cached": "แคช",
   "defiManagePosition": "จัดการบน {{protocol}}",
-  "defiFindPool": "ค้นหาพูลนี้บน {{protocol}}"
+  "defiFindPool": "ค้นหาพูลนี้บน {{protocol}}",
+  "zcashEnablePrivacy": "การซิงค์แบบปกปิดต้องใช้ KeepKey Desktop รุ่นที่มีตัวช่วย Zcash"
 }

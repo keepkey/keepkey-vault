@@ -219,7 +219,7 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 								</Box>
 								<Text fontSize="sm" fontWeight="600" color="kk.gold" textAlign="center">{uiText("Finished displaying seed")} #{displayedSeed.index}</Text>
 								<Text fontSize="xs" color="kk.textMuted" textAlign="center">
-									{displayedSeed.wordCount}{uiText(" words · Keep your written copy private.")}</Text>
+									{uiText("{{words}} words · Keep your written copy private.", { words: displayedSeed.wordCount })}</Text>
 							</Flex>
 							<Flex gap="2" mt="3" justify="center">
 								<Button size="xs" variant="outline" borderColor="kk.border" color="kk.textSecondary" _hover={{ bg: "rgba(255,255,255,0.06)" }} onClick={clearDisplay}>

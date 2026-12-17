@@ -127,5 +127,6 @@
   "multisig": "マルチシグ",
   "cached": "キャッシュ",
   "defiManagePosition": "{{protocol}}で管理",
-  "defiFindPool": "{{protocol}}でこのプールを探す"
+  "defiFindPool": "{{protocol}}でこのプールを探す",
+  "zcashEnablePrivacy": "シールド同期には Zcash 補助プログラムを含む KeepKey Desktop が必要です。"
 }

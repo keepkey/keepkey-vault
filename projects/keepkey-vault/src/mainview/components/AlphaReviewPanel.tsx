@@ -1,3 +1,4 @@
+import { useUiTranslation } from '../i18n/ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AlphaReviewCommand, AlphaReviewStatus, AlphaReport, PublicReview, ReviewScope } from '../../shared/alpha-review'
 import { rpcRequest, onRpcMessage } from '../lib/rpc'
@@ -24,6 +25,7 @@ function Oled({ screen }: { screen: PublicReview['screens'][number] }) {
 }
 
 export function AlphaResults({ report, showProfiles }: { report: AlphaReport; showProfiles: boolean }) {
+  const uiText = useUiTranslation()
   const [index, setIndex] = useState(0)
   const [page, setPage] = useState(0)
   const selected = report.fixtures[index]
@@ -31,37 +33,37 @@ export function AlphaResults({ report, showProfiles }: { report: AlphaReport; sh
   const total = report.profiles.reduce((sum, p) => sum + p.requests, 0)
   return <>
     {showProfiles && report.profiles.length > 0 && <div className="kk-alpha-history">
-      <strong>{total} signing requests</strong>
-      <p>Saved requests are declined at the first prompt. Reaching a screen does not confirm clear signing. Solana probes use disposable signer accounts and are counted separately.</p>
+      <strong>{uiText("Signing requests")} · {total}</strong>
+      <p>{uiText("Saved requests are declined at the first prompt. Reaching a screen does not confirm clear signing. Solana probes use disposable signer accounts and are counted separately.")}</p>
       {report.profiles.map(p => <details key={p.channel}>
-        <summary>{p.channel} · {p.requests} requests</summary>
+        <summary>{p.channel} · {uiText("Requests")} · {p.requests}</summary>
         {Object.entries(p.outcomes).map(([k,n]) => <div className="kk-alpha-line" key={k}><span>{k}</span><b>{n}</b></div>)}
-        {!!Object.keys(p.fixtureProbes).length && <strong>Solana fixture probes</strong>}
+        {!!Object.keys(p.fixtureProbes).length && <strong>{uiText("Solana fixture probes")}</strong>}
         {Object.entries(p.fixtureProbes).map(([k,n]) => <div className="kk-alpha-line" key={k}><span>{k}</span><b>{n}</b></div>)}
-        <details><summary>Request types and outcomes</summary>
+        <details><summary>{uiText("Request types and outcomes")}</summary>
           {p.groups.map((g,i) => <div className="kk-alpha-line" key={i}><span>{g.family} · {g.profile}
             <small>{g.description} · {g.outcome}</small></span><b>{g.count}</b></div>)}
         </details>
-        <details><summary>Other records and historical coverage</summary>
-          <p>These tables overlap. They do not represent additional signing requests.</p>
+        <details><summary>{uiText("Other records and historical coverage")}</summary>
+          <p>{uiText("These tables overlap. They do not represent additional signing requests.")}</p>
           {[p.evidence, p.recordedChecks, p.historicalSources, p.swapProviders, p.cachedDescriptions].map((t, i) =>
             <div key={i}>{Object.entries(t).map(([k,n]) => <div className="kk-alpha-line" key={k}><span>{k}</span><b>{n}</b></div>)}</div>)}
         </details>
       </details>)}
     </div>}
     {selected && screen && <div className="kk-alpha-screens">
-      <div className="kk-alpha-line"><strong>Public fixtures</strong><span>{report.fixtures.length} cases · {report.fixtures.reduce((sum, f) => sum + f.screens.length, 0)} screens</span></div>
-      <select aria-label="Review a fixture" value={index} onChange={e => { setPage(0); setIndex(Number(e.target.value)) }}>
+      <div className="kk-alpha-line"><strong>{uiText("Public fixtures")}</strong><span>{uiText("Cases")} · {report.fixtures.length} · {uiText("Screens")} · {report.fixtures.reduce((sum, f) => sum + f.screens.length, 0)}</span></div>
+      <select aria-label={uiText("Review a fixture")} value={index} onChange={e => { setPage(0); setIndex(Number(e.target.value)) }}>
         {report.fixtures.map((f, i) => <option value={i} key={f.id}>{f.id}</option>)}
       </select>
       <p data-warning={selected.trust === 'No production certificate'}>{selected.trust} · {selected.outcome}</p>
       <Oled screen={screen} />
       <div className="kk-alpha-line">
-        <button type="button" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button>
-        <span aria-live="polite">{page + 1} of {selected.screens.length}</span>
-        <button type="button" disabled={page + 1 === selected.screens.length} onClick={() => setPage(page + 1)}>Next</button>
+        <button type="button" disabled={!page} onClick={() => setPage(page - 1)}>{uiText("Previous")}</button>
+        <span aria-live="polite">{page + 1} / {selected.screens.length}</span>
+        <button type="button" disabled={page + 1 === selected.screens.length} onClick={() => setPage(page + 1)}>{uiText("Next")}</button>
       </div>
-      <details><summary>Screen text and SHA-256</summary>
+      <details><summary>{uiText("Screen text and SHA-256")}</summary>
         <b>{screen.title}</b><pre>{screen.body}</pre><code>{screen.sha256}</code>
       </details>
     </div>}
@@ -69,6 +71,7 @@ export function AlphaResults({ report, showProfiles }: { report: AlphaReport; sh
 }
 
 export function AlphaReviewPanel({ history = false }: { history?: boolean }) {
+  const uiText = useUiTranslation()
   const [state, setState] = useState<AlphaReviewStatus>({ state: 'unavailable' })
   const [scope, setScope] = useState<ReviewScope>(history ? 'current' : 'fixtures')
   const [pending, setPending] = useState(false)
@@ -102,28 +105,28 @@ export function AlphaReviewPanel({ history = false }: { history?: boolean }) {
     return () => clearTimeout(timer)
   }, [state, request, pending])
   if (state.state === 'unavailable') return null
-  return <section className="kk-alpha" aria-label="Offline ClearSign review">
-    <div className="kk-alpha-line"><strong>Offline ClearSign review</strong><span>7.17 alpha · 007881311</span></div>
-    <p>Uses a disposable emulator. No hardware, network requests or broadcasts.</p>
+  return <section className="kk-alpha" aria-label={uiText("Offline ClearSign review")}>
+    <div className="kk-alpha-line"><strong>{uiText("Offline ClearSign review")}</strong><span>{'7.17 alpha · 007881311'}</span></div>
+    <p>{uiText("Uses a disposable emulator. No hardware, network requests or broadcasts.")}</p>
     {state.state === 'running' ? <>
       <div className="kk-alpha-line" role="status"><span>{state.phase} · {state.done} / {state.total}</span>
-        <button type="button" disabled={pending} onClick={() => void request({ action: 'cancel' })}>Cancel</button>
+        <button type="button" disabled={pending} onClick={() => void request({ action: 'cancel' })}>{uiText("Cancel")}</button>
       </div>
       <progress max={state.total || 1} value={state.done} />
     </> : <>
       <div className="kk-alpha-actions">
-        {history && <select aria-label="Review scope" value={scope} onChange={e => setScope(e.target.value as ReviewScope)}>
-          <option value="current">This profile and fixtures</option>
-          <option value="all">Dev, stable and canary</option>
-          <option value="fixtures">Public fixtures only</option>
+        {history && <select aria-label={uiText("Review scope")} value={scope} onChange={e => setScope(e.target.value as ReviewScope)}>
+          <option value="current">{uiText("This profile and fixtures")}</option>
+          <option value="all">{uiText("Dev, stable and canary")}</option>
+          <option value="fixtures">{uiText("Public fixtures only")}</option>
         </select>}
         <button type="button" disabled={pending} onClick={() => void request({ action: 'start', scope })}>
-          {scope === 'fixtures' ? 'Check fixture screens' : 'Review history'}
+          {scope === 'fixtures' ? uiText("Check fixture screens") : uiText("Review history")}
         </button>
       </div>
-      {scope !== 'fixtures' && <small>Reads signing history for every account in the selected profiles. Declines each saved request and retains counts only.</small>}
+      {scope !== 'fixtures' && <small>{uiText("Reads signing history for every account in the selected profiles. Declines each saved request and retains counts only.")}</small>}
     </>}
-    {state.state === 'failed' && <p role="alert">Review stopped. Check the alpha build and profile access, then retry.</p>}
+    {state.state === 'failed' && <p role="alert">{uiText("Review stopped. Check the alpha build and profile access, then retry.")}</p>}
     {state.state === 'complete' && <AlphaResults key={state.report.created} report={state.report} showProfiles={history} />}
   </section>
 }

@@ -126,5 +126,6 @@
   "multisig": "Đa chữ ký",
   "cached": "Đã lưu đệm",
   "defiManagePosition": "Quản lý trên {{protocol}}",
-  "defiFindPool": "Tìm nhóm thanh khoản này trên {{protocol}}"
+  "defiFindPool": "Tìm nhóm thanh khoản này trên {{protocol}}",
+  "zcashEnablePrivacy": "Đồng bộ được bảo vệ cần bản KeepKey Desktop có trình hỗ trợ Zcash."
 }

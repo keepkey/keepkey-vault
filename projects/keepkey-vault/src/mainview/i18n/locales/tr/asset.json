@@ -127,5 +127,6 @@
   "multisig": "Çoklu imza",
   "cached": "Önbellekte",
   "defiManagePosition": "{{protocol}} üzerinde yönet",
-  "defiFindPool": "Bu havuzu {{protocol}} üzerinde bul"
+  "defiFindPool": "Bu havuzu {{protocol}} üzerinde bul",
+  "zcashEnablePrivacy": "Korumalı eşitleme için Zcash yardımcısını içeren bir KeepKey Desktop sürümü gerekir."
 }

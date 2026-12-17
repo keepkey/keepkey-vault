@@ -159,7 +159,7 @@
   "zcashUnshieldAction": "Desblindar para um endereço público",
   "zcashSyncShielded": "Escanear saldo blindado",
   "zcashConnectForPrivacy": "Conecte esta carteira para verificar o saldo privado.",
-  "zcashEnablePrivacy": "Ative a privacidade do Zcash nas Configurações para verificar ZEC blindado.",
+  "zcashEnablePrivacy": "A sincronização blindada requer uma versão do KeepKey Desktop com o auxiliar do Zcash.",
   "zcashPrivacyFirmware": "Atualize o firmware da sua KeepKey para usar ZEC blindado.",
   "zcashPrivateUnavailable": "Saldo privado indisponível. Abra a sincronização blindada para verificá-lo.",
   "zcashPrivateScanning": "Escaneando pagamentos privados…",

@@ -2305,10 +2305,10 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     previewBalanceBlocked ? t("insufficientBalanceButton", "Insufficient balance") :
     null
 
-  const oneClickDisabled = !capabilities?.includes(ONE_CLICK_CAPABILITY) ? 'Connect a KeepKey with NEAR 1Click support.'
+  const oneClickDisabled = !capabilities?.includes(ONE_CLICK_CAPABILITY) ? uiText('Connect a KeepKey with NEAR 1Click support.')
     : effectiveEvmIndex || !fromAddress || !toAddress || fromAddress.toLowerCase() !== toAddress.toLowerCase()
-      ? 'Use Ethereum account 1 for both sides.'
-      : slippageBps > 500 ? 'Set slippage to 5% or less.' : undefined
+      ? uiText('Use Ethereum account 1 for both sides.')
+      : slippageBps > 500 ? uiText('Set slippage to 5% or less.') : undefined
   const oneClickChoice = oneClickPair && (capabilities?.includes(ONE_CLICK_CAPABILITY) || preferNearOneClick)
     ? <OneClickChoice checked={preferNearOneClick} disabledReason={oneClickDisabled}
         onChange={enabled => { setQuote(null); setError(null); setPreferNearOneClick(enabled) }} />
@@ -4593,7 +4593,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         placeholder={inputMode === 'fiat' ? '0.00' : t("amountPlaceholder")}
                         disabled={busy} />
                       {hasFromPrice && (inputMode === 'crypto' && amountUsdPreview !== null && !!fmtCompact(amountUsdPreview)
-                          ? <button type="button" className="kk-pf-link kk-sw-alt" title={t("switchToFiat") || "Switch to USD input"} onClick={toggleInputMode}>≈ {fmtCompact(amountUsdPreview)}</button>
+                          ? <button type="button" className="kk-pf-link kk-sw-alt" title={t("switchToFiat")} onClick={toggleInputMode}>≈ {fmtCompact(amountUsdPreview)}</button>
                           : inputMode === 'fiat' && amount
                             ? <button type="button" className="kk-pf-link kk-sw-alt" title={t("switchToCrypto") || `Switch to ${fromAsset.symbol} input`} onClick={toggleInputMode}>≈ {formatBalance(amount)} {fromAsset.symbol}</button>
                             : null)}
