@@ -1,4 +1,5 @@
 import type { PendingSwap } from './types'
+import { isNearIntentsRoute } from './swap-deposit-routing'
 
 // Legacy Pioneer accepts the aggregator enum; the underlying protocol remains
 // explicit in swapper so both old and gateway trackers select the right watcher.
@@ -36,7 +37,7 @@ export function buildPioneerSwapRegistration(swap: PendingSwap): Record<string, 
   // For NEAR Intents ERC-20, the address that actually receives the funds is the 1Click
   // depositAddress — NOT the token contract stored in inboundAddress.
   const near = swap.trackingContext?.nearIntents
-  const isNear = swap.swapper === 'NEAR Intents' || swap.integration === 'nearIntents'
+  const isNear = isNearIntentsRoute(swap)
   const sellAddress = near?.depositAddress || swap.nearIntentsDepositAddress || swap.inboundAddress || ''
   const sender = swap.trackingContext?.fromAddress || ''
   const minimumAmountOut = swap.minimumOutput || near?.minimumAmountOut

@@ -16,11 +16,12 @@ const usdc = { asset: 'BASE.USDC', chainId: 'base', symbol: 'USDC', name: 'USD C
 const eth = { asset: 'BASE.ETH', chainId: 'base', symbol: 'ETH', name: 'Ethereum', chainFamily: 'evm', decimals: 18, caip: 'eip155:8453/slip44:60' }
 const spender = '0x0000000000001ff3684f28c67538d4d072c22734'
 let serial = 0
+let reducedOutput: string | undefined
 const quote = () => {
   const n = ++serial
   return {
     quoteId: `quote-${n}`, quoteCreatedAt: Date.now(), quoteExpiresAt: Date.now() + 60_000,
-    expectedOutput: (0.04 + n / 10_000).toFixed(4), minimumOutput: '0.039', inboundAddress: spender, memo: '',
+    expectedOutput: reducedOutput ?? (0.04 + n / 10_000).toFixed(4), minimumOutput: '0.039', inboundAddress: spender, memo: '',
     fees: { affiliate: '0', outbound: '0', totalBps: 0 }, estimatedTime: 30, slippageBps: 100,
     integration: 'zeroex', swapper: '0x', relayTx: { to: spender, data: `0x2213bc0b${String(n).padStart(8, '0')}`, value: '0', chainId: 8453 },
     risk: { tier: 'small', blocked: false, warning: false, requiresAcknowledgment: false, quoteMaxAgeMs: 60_000, allowancePct: 1 },
@@ -35,6 +36,7 @@ const preview = (params: any) => ({
 
 const calls: { method: string; params: any; at: number }[] = []
 let previewBusy = 0
+let previewGate: Promise<void> | undefined
 let execute: Array<() => Promise<unknown>> = []
 let state: any = null
 const listeners: Record<string, ((message: any) => void) | undefined> = {}
@@ -47,7 +49,10 @@ const reply = async (method: string, params: any) => {
       case 'getCachedBalances': return null
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
       case 'getSwapQuote': return quote()
-      case 'previewSwapBuild': if (previewBusy > 0) { previewBusy--; throw new Error(BUSY) } return preview(params)
+      case 'previewSwapBuild':
+        if (previewBusy > 0) { previewBusy--; throw new Error(BUSY) }
+        if (previewGate) await previewGate
+        return preview(params)
       case 'executeSwap': { const next = execute.shift(); if (!next) throw new Error('unexpected executeSwap'); return next() }
       default: return {}
     }
@@ -82,8 +87,16 @@ const until = async (condition: () => boolean, label: string, ms = 15_000) => {
   }
 }
 const command = async (cmd: any) => { await act(async () => { listeners['swap-cmd']!(cmd) }); await settle() }
+const reviewButton = () => container.querySelector<HTMLButtonElement>('[data-swap-review] .kk-pf-foot button.kk-pf-go')
+const updatedQuoteReady = () => {
+  const button = reviewButton()
+  return !!button && button.hasAttribute('data-confirm-updated-quote') && button.textContent?.trim() === 'Confirm updated quote'
+    && !button.disabled && button.getAttribute('aria-disabled') === 'false'
+    && button.getAttribute('aria-busy') !== 'true' && !button.querySelector('.kk-pf-spin')
+    && !state.error && !/Dismiss/i.test(text())
+}
 const confirmLocally = async () => {
-  const button = container.querySelector<HTMLButtonElement>('button.kk-pf-go')
+  const button = reviewButton()
   if (!button || button.disabled) throw new Error('Local swap confirmation is unavailable')
   await act(async () => { button.click() })
   await settle()
@@ -127,15 +140,18 @@ try {
   result.agedQuoteRequotedOnce = count('getSwapQuote') - quotesBefore === 1
   const rebuilt = calls.filter(call => call.method === 'previewSwapBuild' && call.at >= executes[1].at)
   result.payloadBuiltOnlyForFreshQuote = rebuilt.length === 1 && rebuilt[0].params.relayTx.data === state.quote.relayTx.data
-  result.reviewAsksForOneConfirm = /Quote refreshed\. Review the rebuilt payload before confirming\./.test(String(state.error))
+  result.reviewAsksForOneConfirm = updatedQuoteReady()
   result.expiryAndBusyNeverShown = !shown(/quote expired|quote has expired|busy with another request/i)
 
   // 3. Cancel while waiting for a busy KeepKey: no execution starts afterwards.
+  const updatedId = state.quote.quoteId
   execute = Array.from({ length: 50 }, () => async () => { throw new Error(BUSY) })
   const executesBeforeCancel = count('executeSwap')
   seen.length = 0
   await confirmLocally()
   await until(() => state?.phase === 'approving' && count('executeSwap') - executesBeforeCancel >= 2, 'an execution waiting on the KeepKey')
+  result.localClickUsesUpdatedQuote = calls.filter(call => call.method === 'executeSwap').slice(executesBeforeCancel)
+    .every(call => call.params.quoteId === updatedId)
   const cancel = container.querySelector('button[aria-label="Cancel"]')
   await act(async () => { cancel?.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await until(() => state?.phase === 'review', 'the cancelled review')
@@ -144,19 +160,30 @@ try {
   result.cancelEndsDeviceWait = !!cancel && count('executeSwap') === afterCancel
   result.cancelMessageKept = /Swap cancelled/.test(String(state.error)) && !shown(/busy with another request/)
 
-  // 4. Cancel aged the quote: Confirm refreshes it for review and executes nothing.
+  // 4. Cancel aged the quote. The replacement pays less and needs its own preview and click.
   await until(() => !!state?.previewBuild?.unsignedTx, 'the rebuilt payload after cancel')
   execute = []
   const staleQuote = state.quote, executesBeforeStale = count('executeSwap')
+  reducedOutput = '0.0392'
+  let releasePreview!: () => void
+  previewGate = new Promise<void>(resolve => { releasePreview = resolve })
   await confirmLocally()
+  await until(() => state?.quote?.quoteId !== staleQuote.quoteId && !!reviewButton()?.querySelector('.kk-pf-spin'), 'the rebuilding quote')
+  const rebuilding = reviewButton()!
+  result.lockedDuringRebuild = rebuilding.disabled && rebuilding.getAttribute('aria-busy') === 'true'
+  await act(async () => { rebuilding.click(); releasePreview() })
   await until(() => state?.phase === 'review' && state?.quote?.quoteId !== staleQuote.quoteId && !!state?.previewBuild?.unsignedTx, 'a refreshed quote')
   result.agedConfirmRefreshesWithoutExecuting = count('executeSwap') === executesBeforeStale
+  const drop = ((1 - Number(reducedOutput) / Number(staleQuote.expectedOutput)) * 100).toFixed(2)
+  result.dropRequiresNewConfirm = updatedQuoteReady() && text().includes(`dropped ${drop}%`)
 
   // 5. Other failures are still reported and never retried.
+  const reducedId = state.quote.quoteId
   execute = [async () => { throw new Error('Insufficient funds for gas') }]
   await confirmLocally()
   await until(() => state?.phase === 'review' && /Not enough gas/.test(String(state?.error)), 'the gas error')
   result.otherErrorsSurface = count('executeSwap') - executesBeforeStale === 1
+    && calls.filter(call => call.method === 'executeSwap').at(-1)?.params.quoteId === reducedId
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

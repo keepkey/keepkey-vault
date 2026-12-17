@@ -2,17 +2,19 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { nearNetwork, sameNearDeposit, type NearDepositIdentity } from '../../shared/near-deposit'
 import type { SwapQuote } from '../../shared/types'
+import { isNearIntentsRoute } from '../../shared/swap-deposit-routing'
 import { rpcRequest } from '../lib/rpc'
 
 type Verdict = NearDepositIdentity['verdict'] | 'checking'
 
-function DepositLabel({ verdict, address, networkName }: {
-  verdict: Verdict; address?: string; networkName: string
+function DepositLabel({ verdict, address, networkName, swap }: {
+  verdict: Verdict; address?: string; networkName: string; swap?: boolean
 }) {
   const { t } = useTranslation('common')
+  const { t: swapText } = useTranslation('swap')
   const text = {
     checking: t('nearDeposit.checking', 'Checking with NEAR Intents…'),
-    verified: t('nearDeposit.verified', 'NEAR Intents deposit'),
+    verified: swap ? swapText('nearAddressVerified') : t('nearDeposit.verified', 'NEAR Intents deposit'),
     'not-found': t('nearDeposit.unknown', 'Address not recognized by NEAR 1Click'),
     mismatch: t('nearDeposit.mismatch', 'NEAR Intents address or network mismatch'),
     unverified: t('nearDeposit.unverified', 'Could not verify with NEAR Intents'),
@@ -20,12 +22,13 @@ function DepositLabel({ verdict, address, networkName }: {
   const color = verdict === 'verified' ? 'var(--teal)' : verdict === 'checking' ? 'var(--text-1)'
     : verdict === 'unverified' ? 'var(--gold)' : 'var(--rose)'
   return (
-    <div role="status" data-near-deposit={verdict} style={{ minWidth: 0, fontSize: 12, lineHeight: 1.5 }}>
-      <span style={{ color, fontWeight: 600 }}>{text}</span>
-      <span style={{ color: 'var(--text-1)' }}> · {networkName}</span>
-      {address && <bdi dir="ltr" style={{ display: 'block', color: 'var(--text-0)', fontFamily: 'var(--font-mono, monospace)', fontSize: 12, overflowWrap: 'anywhere', userSelect: 'text' }}>{address}</bdi>}
-      {verdict === 'verified' && <div style={{ fontSize: 11, color: 'var(--text-1)' }}>
-        {t('nearDeposit.scope', '1Click signed this address. Check the order separately.')}
+    <div role="status" data-near-deposit={verdict} style={{ minWidth: 0, fontSize: swap ? 14 : 12, lineHeight: 1.5 }}>
+      <span style={{ color, fontWeight: 600 }}>{swap && verdict === 'verified' && <span aria-hidden="true">✓ </span>}{text}</span>
+      {swap && <div style={{ marginTop: 5, color: 'var(--text-1)', fontSize: 12 }}>{swapText('nearDepositAddress')} · {networkName}</div>}
+      {!swap && <span style={{ color: 'var(--text-1)' }}> · {networkName}</span>}
+      {address && <bdi dir="ltr" style={{ display: 'block', color: 'var(--text-0)', fontFamily: 'var(--font-mono, monospace)', fontSize: 13, overflowWrap: 'anywhere', userSelect: 'text' }}>{address}</bdi>}
+      {verdict === 'verified' && <div style={{ fontSize: swap ? 12 : 11, color: 'var(--text-1)' }}>
+        {swap ? swapText('nearAddressScope') : t('nearDeposit.scope', '1Click signed this address. Check the order separately.')}
       </div>}
     </div>
   )
@@ -59,25 +62,45 @@ export function CheckNearRecipient({ chainId, network, networkName, address }: {
   )
 }
 
-export function SwapNearDeposit({ quote, network, networkName, preview, loading }: {
-  quote: SwapQuote; network: string; networkName: string; preview?: NearDepositIdentity; loading: boolean
-}) {
-  if (quote.swapper !== 'NEAR Intents' && quote.integration !== 'nearIntents') return null
+export function swapDepositReview(quote: SwapQuote, network: string, preview: NearDepositIdentity | undefined, loading: boolean) {
+  if (!isNearIntentsRoute(quote)) return null
   const evm = network.startsWith('eip155:')
   // For ERC-20 the inbound address may be the token contract. Only display
   // the recipient decoded by Bun from the actual transaction preview.
   const result = evm ? preview : quote.nearDepositIdentity
   const expected = evm ? quote.nearIntentsDepositAddress : quote.inboundAddress
+  const nativePayment = evm && quote.relayTx && (!quote.relayTx.data || quote.relayTx.data === '0x')
+    ? quote.relayTx.to : undefined
   const address = !loading && result && /^[A-Za-z0-9:]{1,160}$/.test(result.address) ? result.address : undefined
   let verdict: Verdict = 'unverified'
   if (loading) verdict = 'checking'
   else if (result && address && nearNetwork(network)) {
     verdict = nearNetwork(network) !== nearNetwork(result.network)
-      || (expected && !sameNearDeposit(network, address, expected)) ? 'mismatch' : result.verdict
+      || (expected && !sameNearDeposit(network, address, expected))
+      || (nativePayment && !sameNearDeposit(network, address, nativePayment)) ? 'mismatch' : result.verdict
   }
+  return { verdict, address }
+}
+
+export function SwapNearDeposit({ review, networkName, device, pairSupported }: {
+  review: NonNullable<ReturnType<typeof swapDepositReview>>
+  networkName: string
+  device: boolean
+  pairSupported: boolean
+}) {
+  const { t } = useTranslation('swap')
+  const verified = review.verdict === 'verified'
   return (
-    <div style={{ padding: '10px 12px', border: '1px solid var(--line-2)', borderRadius: 12, margin: '8px 0' }}>
-      <DepositLabel verdict={verdict} address={address} networkName={networkName} />
-    </div>
+    <section data-near-review style={{
+      padding: '12px 14px', borderRadius: 12, marginBottom: 12, overflowWrap: 'anywhere',
+      background: verified ? 'rgba(106,224,184,.06)' : 'rgba(233,196,106,.05)',
+      border: '1px solid ' + (verified ? 'rgba(106,224,184,.36)' : 'var(--line-2)'),
+    }}>
+      <DepositLabel swap verdict={review.verdict} address={review.address} networkName={networkName} />
+      {verified && <div data-near-device={device ? 'clearsign' : 'vault-only'}
+        style={{ marginTop: 7, color: device ? 'var(--teal)' : 'var(--gold)', fontSize: 12, lineHeight: 1.5 }}>
+        {device ? t('nearDeviceReview') : pairSupported ? t('nearDeviceUnsupportedFirmware') : t('nearDeviceUnsupportedPair')}
+      </div>}
+    </section>
   )
 }

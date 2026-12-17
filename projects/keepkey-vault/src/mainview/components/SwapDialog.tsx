@@ -45,9 +45,9 @@ import { shouldWarnHighSlippage, computeEffectiveSlippageBps, isSmallSwapQuoteWa
 import { useEvmAddresses } from "../hooks/useEvmAddresses"
 import { useDeviceState } from "../hooks/useDeviceState"
 import { ClearSignReportCard } from "./ClearSignReportCard"
-import { SwapNearDeposit } from './NearDeposit'
+import { SwapNearDeposit, swapDepositReview } from './NearDeposit'
 import { OneClickSummary } from './OneClickReview'
-import { supportsOneClick } from '../../shared/near-oneclick'
+import { ONE_CLICK_TOKENS, oneClickDirection, supportsOneClick } from '../../shared/near-oneclick'
 import { isNearIntentsRoute } from '../../shared/swap-deposit-routing'
 import { namedProviderLine, swapReportNeedsAttention } from "../../shared/clearsign-report"
 import { versionCompare } from "../../shared/firmware-versions"
@@ -619,6 +619,10 @@ const DIALOG_CSS = `
   .kk-sw-live:empty { position: absolute; }
   .kk-sw-foot { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
   .kk-sw-slip { display: flex; align-items: center; gap: 12px; }
+  .kk-pf-go[data-confirm-updated-quote]:enabled {
+    background: linear-gradient(180deg, #97edcc, #55cd9c); color: #081d16;
+    white-space: normal; overflow-wrap: anywhere;
+  }
   .kk-sw-foot > .kk-pf-go { margin-left: auto; font-family: var(--font-mono); font-size: 12.5px; border: 0; cursor: pointer; border-radius: 999px; padding: 12px 18px; white-space: nowrap; }
   .kk-sw-foot > .kk-pf-go:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
   @media (max-height: 820px) {
@@ -770,6 +774,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // ts when the current quote was received — used to detect staleness on Confirm
   const [quoteFetchedAt, setQuoteFetchedAt] = useState<number>(0)
   const [refreshingQuote, setRefreshingQuote] = useState(false)
+  // Only the replacement quote can own the second confirmation.
+  const [updatedQuote, setUpdatedQuote] = useState<{ quote: SwapQuote; dropPct?: string } | null>(null)
   // Manual fallback quote in flight (the "Get Quote" button in the empty
   // receive slot) — re-derives a missing destination address then requotes.
   const [manualQuoting, setManualQuoting] = useState(false)
@@ -940,6 +946,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // hdwallet payload is visible in the Details expand BEFORE signing starts.
   const [previewBuild, setPreviewBuild] = useState<SwapPreviewBuild | null>(null)
   const previewQuote = useRef<SwapQuote | null>(null)
+  const [signingDeposit, setSigningDeposit] = useState<ReturnType<typeof swapDepositReview>>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
 
@@ -1128,6 +1135,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     prevEffectiveEvmIndexRef.current = effectiveEvmIndex
     if (fromAsset?.chainFamily !== 'evm') return
     if (phase === 'review' || phase === 'quoting') {
+      executionUiGeneration.current++
+      setRefreshingQuote(false)
       setPhase('input')
       setQuote(null)
       setError(null)
@@ -2218,7 +2227,19 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     if (!settling && heldHeight === null) settledHeight.current = dialogPanel.current?.offsetHeight ?? settledHeight.current
   })
 
-  const auditPayloadReady = !!previewBuild?.unsignedTx
+  const auditPayloadReady = !!previewBuild?.unsignedTx && previewQuote.current === quote
+  // Address provenance belongs to the payment on the source network. The
+  // device's full order review has a narrower, independent pair allowlist.
+  const nearDeposit = useMemo(() => quote && fromNetwork
+    ? swapDepositReview(quote, fromNetwork.networkId, auditPayloadReady ? previewBuild?.nearDepositIdentity : undefined,
+        refreshingQuote || (fromAsset?.chainFamily === 'evm' && (previewLoading || (!previewError && !auditPayloadReady))))
+    : null, [quote, fromNetwork?.networkId, fromAsset?.chainFamily, auditPayloadReady, previewBuild, refreshingQuote, previewLoading, previewError])
+  const nearPairSupported = !!oneClickDirection(fromAsset?.caip ?? '', toAsset?.caip ?? '')
+  const nearDeviceReview = !!quote?.oneClickReview && oneClickAvailable
+  const nearDepositBlocked = !!nearDeposit && (nearDeposit.verdict === 'mismatch' || nearDeposit.verdict === 'not-found' ||
+    !!previewBuild?.clearSignReports?.transaction?.findings.some(line =>
+      line.code.startsWith('NEAR_INTENTS_') && line.severity === 'danger') ||
+    ((fromAsset?.caip === ONE_CLICK_TOKENS.eth || !!quote?.oneClickReview) && nearDeposit.verdict !== 'verified'))
   const previewBalanceBlocked = !!previewBuild?.balance && !previewBuild.balance.sufficient
   const outputAssetIdentified = !!(toAsset?.caip?.trim() && toAsset.symbol?.trim() && toNetwork?.name?.trim())
   const reviewConfirmLocked =
@@ -2233,6 +2254,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       previewLoading ||
       !!previewError ||
       !auditPayloadReady ||
+      nearDepositBlocked ||
       previewBalanceBlocked
     )
   const reviewConfirmLockLabel =
@@ -2246,6 +2268,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     previewLoading ? t("buildingPayload", "Building payload...") :
     previewError ? t("payloadUnavailableButton", "Payload unavailable") :
     !auditPayloadReady ? t("payloadRequiredButton", "Waiting for payload") :
+    nearDepositBlocked ? t("nearDeviceMismatch") :
     previewBalanceBlocked ? t("insufficientBalanceButton", "Insufficient balance") :
     null
 
@@ -2393,10 +2416,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       setError(t("payloadBuildFailed", "Transaction payload is not available: {{error}}", { error: describeBalanceError(previewError, t, getNumberLocale()) || previewError }))
       return
     }
-    if (!previewBuild?.unsignedTx) {
+    if (!previewBuild?.unsignedTx || previewQuote.current !== quote || refreshingQuote) {
       setError(t("payloadRequired", "Transaction payload is required before confirming."))
       return
     }
+    if (nearDepositBlocked) return
     if (previewBuild.balance && !previewBuild.balance.sufficient) {
       setError(t("insufficientBalanceButton", "Insufficient balance"))
       return
@@ -2407,6 +2431,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     // between when the user saw the numbers and when the swap is signed.
     const refreshForReview = async () => {
       setRefreshingQuote(true)
+      setUpdatedQuote(null)
+      setError(null)
+      setQuoteFetchedAt(0) // a failed refresh cannot make the old order executable again
       try {
         const refreshed = await rpcRequest<SwapQuote>('getSwapQuote', {
           fromCaip: fromAsset.caip!,
@@ -2426,9 +2453,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         setQuote(refreshed)
         setQuoteFetchedAt(Date.now())
         setPreviewBuild(null)
-        setError(dropped
-          ? t("quoteShiftedReReview", "Quote refreshed and dropped {{pct}}% — please review the new numbers and confirm again", { pct: dropPct })
-          : t("quoteRefreshedReviewPayload", "Quote refreshed. Review the rebuilt payload before confirming."))
+        setSentAmount(null)
+        setUpdatedQuote({ quote: refreshed, dropPct: dropped ? dropPct : undefined })
       } catch (e: any) {
         if (generation !== executionUiGeneration.current) return
         setError(`Failed to refresh stale quote: ${e?.message || 'unknown error'}`)
@@ -2443,6 +2469,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       return
     }
 
+    setUpdatedQuote(null)
+    setSigningDeposit(nearDeposit)
     setPhase(isErc20 && !liveQuote.oneClickReview ? 'approving' : 'signing')
     setError(null)
 
@@ -2605,7 +2633,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Require a fresh quote and review before another execute request.
       setQuoteFetchedAt(0)
     }
-  }, [quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, slippageBps, balances, phase, previewLoading, previewError, previewBuild, solanaNonceMode, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
+  }, [quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, slippageBps, balances, phase, refreshingQuote, previewLoading, previewError, previewBuild, nearDeposit, nearDepositBlocked, solanaNonceMode, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
 
   // ── Reset ─────────────────────────────────────────────────────────
   const reset = useCallback(() => {
@@ -2613,6 +2641,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setRefreshingQuote(false)
     setManualQuoting(false)
     setRechecking(false)
+    setUpdatedQuote(null)
+    setSigningDeposit(null)
     setPhase('input')
     setFromAsset(null)
     setToAsset(null)
@@ -4003,12 +4033,16 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   <div className="kk-pf-body kk-pf-scroll" ref={rightScroll}>
                     <div className="kk-pf-top">
                       <h3 className="kk-pf-h" style={{ fontSize: 20 }}>{headline}</h3>
-                      {fromAsset.contractAddress && <em className="kk-pf-tag" style={{ color: 'var(--gold)' }}>{approvingStep ? '1/2' : '2/2'}</em>}
+                      {fromAsset.contractAddress && !quote?.oneClickReview && <em className="kk-pf-tag" style={{ color: 'var(--gold)' }}>{approvingStep ? '1/2' : '2/2'}</em>}
                     </div>
                     <div className="kk-pf-amt kk-pf-ends">
                       <div><b>{displayAmount} {fromAsset.symbol}</b>{hasFromPrice && <small>{fmtCompact(parseFloat(displayAmount) * fromPriceUsd)}</small>}</div>
                       <div><b>~{expected} {toAsset.symbol}</b>{hasToPrice && quote?.expectedOutput && <small>{fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd)}</small>}</div>
                     </div>
+                    {signingDeposit && fromNetwork && !approvingStep && phase === 'signing' && subStage !== 'swap-broadcasting' && (
+                      <SwapNearDeposit review={signingDeposit} networkName={fromNetwork.name}
+                        device={nearDeviceReview} pairSupported={nearPairSupported} />
+                    )}
                     {/* The device is showing nonce bytes: say the payoff plainly. */}
                     {subStage === 'swap-signing-nonce' && (
                       <Box bg="rgba(35,220,200,0.08)" border="1px solid rgba(35,220,200,0.35)" borderRadius="lg" px="3.5" py="2.5" w="full" data-solana-nonce-signing>
@@ -4023,8 +4057,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     {/* Every step of this swap; the gold one is where it is now. */}
                     {(() => {
                       const steps = [
-                        ...(fromAsset.contractAddress ? [{ key: 'approve', title: t("approveOnDevice", "Approve on device"), text: t("approvalRequired"), on: approvingStep && !subStage?.endsWith('-broadcasting') && subStage !== 'approve-waiting-receipt' }] : []),
-                        { key: 'sign', title: t("confirmOnDevice"), text: t("confirmOnDeviceDesc"), on: !approvingStep && phase === 'signing' && subStage !== 'swap-broadcasting' },
+                        ...(fromAsset.contractAddress && !quote?.oneClickReview ? [{ key: 'approve', title: t("approveOnDevice", "Approve on device"), text: t("approvalRequired"), on: approvingStep && !subStage?.endsWith('-broadcasting') && subStage !== 'approve-waiting-receipt' }] : []),
+                        { key: 'sign', title: t("confirmOnDevice"), text: nearDeviceReview ? t("nearDeviceInstruction") : t("confirmOnDeviceDesc"), on: !approvingStep && phase === 'signing' && subStage !== 'swap-broadcasting' },
                         { key: 'send', title: t("broadcasting"), text: t("broadcastingDesc"), on: phase === 'broadcasting' || !!subStage?.endsWith('-broadcasting') || subStage === 'approve-waiting-receipt' },
                       ]
                       return <div className="kk-pf-tl" data-swap-steps>
@@ -4282,6 +4316,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             if (isFeeReservedNativeMax && nativeMaxReserveDisplay) rows.push({ key: 'reserve', status: 'ok', title: uiText("Network fee kept aside"),
               detail: t("sendMaxGasReserveNote", { defaultValue: "Keeping ~{{reserve}} {{symbol}} for network fees{{usd}}.", reserve: formatBalance(String(nativeMaxReserveDisplay.reserveAmount)), symbol: fromAsset.symbol, usd: nativeMaxReserveDisplay.reserveUsd > 0 ? ` (${fmtCompact(nativeMaxReserveDisplay.reserveUsd)})` : '' }) })
             const pillBusy = previewLoading || refreshingQuote
+            const updated = updatedQuote?.quote === quote ? updatedQuote : null
+            const confirmUpdated = !!updated && !reviewConfirmLocked
             const { primary: provider, via } = resolveSwapRoute(quote.swapper, quote.integration)
             return (
               <div className="kk-pf kk-pf-sg kk-pf-inset" data-swap-review style={{ animation: 'kkSwapFadeIn 0.2s ease-out' }}>
@@ -4316,6 +4352,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 {/* ── Right: the checklist right above the decision, ids under Technical details ── */}
                 <div className="kk-pf-right kk-pf-split">
                   <div className="kk-pf-body kk-pf-scroll" ref={rightScroll}>
+                    {nearDeposit && fromNetwork && <SwapNearDeposit review={nearDeposit} networkName={fromNetwork.name}
+                      device={nearDeviceReview} pairSupported={nearPairSupported} />}
+                    {nearDeviceReview && quote.oneClickReview && nearDeposit?.verdict === 'verified' &&
+                      <OneClickSummary review={quote.oneClickReview} input={fromAsset.symbol}
+                        output={toAsset.symbol} expires={quote.quoteExpiresAt} />}
                     <PreflightList rows={rows} />
                     {/* The terms, read with the checks before the decision. */}
                     <dl className="kk-pf-facts" data-trade-terms>
@@ -4363,11 +4404,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         {t('nonceNormalMode', 'Normal mode: {{reason}}', { reason: previewBuild.solanaNonce.reason.replace(/^Durable nonce not used: /, '') })}
                       </p>
                     )}
-                    {quote.oneClickReview && <OneClickSummary review={quote.oneClickReview} input={fromAsset.symbol}
-                      output={toAsset.symbol} expires={quote.quoteExpiresAt} />}
-                    {fromNetwork && <SwapNearDeposit quote={quote} network={fromNetwork.networkId} networkName={fromNetwork.name}
-                      preview={previewQuote.current === quote ? previewBuild?.nearDepositIdentity : undefined}
-                      loading={refreshingQuote || (fromAsset.chainFamily === 'evm' && previewLoading)} />}
                     {/* Our own swap is assumed clear: the report shows only when it is
                         not what was quoted (swapReportNeedsAttention). */}
                     {previewBuild?.clearSignReports?.approval && swapReportNeedsAttention(previewBuild.clearSignReports.approval) && <ClearSignReportCard report={previewBuild.clearSignReports.approval} title={uiText("Approval ClearSign Report")} />}
@@ -4444,15 +4480,19 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   </div>
                   {/* ── Decision: pinned under the checklist, outside the scroll ── */}
                   <div className="kk-pf-foot">
+                    {updated?.dropPct && <p role="alert" className="kk-pf-note" style={{ color: 'var(--rose)', marginBottom: 8 }}>
+                      {t("quoteShiftedReReview", "Quote refreshed and dropped {{pct}}% — please review the new numbers and confirm again", { pct: updated.dropPct })}
+                    </p>}
                     <div className="kk-pf-actions">
                       <button type="button" className="kk-pf-cancel" onClick={handleBackToInput}>{t("back")}</button>
-                      <button type="button" className="kk-pf-go"
+                      <button type="button" className="kk-pf-go" data-confirm-updated-quote={confirmUpdated || undefined}
+                        aria-live="polite"
                         onClick={() => { if (!reviewConfirmLocked) handleExecuteSwap() }}
                         disabled={reviewConfirmLocked}
                         aria-disabled={reviewConfirmLocked}
                         aria-busy={pillBusy || undefined}>
                         {pillBusy && <span className="kk-pf-spin" aria-hidden="true" />}
-                        {reviewConfirmLockLabel || uiText("Swap on KeepKey")}
+                        {reviewConfirmLockLabel || (confirmUpdated ? t("confirmUpdatedQuote", "Confirm updated quote") : uiText("Swap on KeepKey"))}
                       </button>
                     </div>
                   </div>

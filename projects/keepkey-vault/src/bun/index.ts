@@ -38,6 +38,7 @@ import * as path from "path"
 import { createHash, randomUUID } from "crypto"
 import { createSwapQuoteLeases } from './swap-quote-lease'
 import { assessSwapRisk } from '../shared/swap-risk'
+import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
 import { validateContactOnNetwork } from '../shared/address-validation'
 import { isEnsName } from '../shared/ens'
 import { resolveEnsContact } from './addressbook-ens'
@@ -4361,7 +4362,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	// only delivers `balance - miner_fee`. NEAR Intents hard-fails on any
 	// shortfall. Fix: re-quote with the actual net delivery amount.
 	if (
-		quote.swapper === 'NEAR Intents'
+		isNearIntentsRoute(quote)
 		&& params.isMax
 		&& params.fromCaip.startsWith('bip122:')
 		&& engine.wallet
@@ -10643,7 +10644,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const from = params.fromAddressOverride
 				// Address recognition is independent of simulation. Start both together
 				// and reuse the one provider response for the existing safety report.
-				const nearIntents = params.swapper === 'NEAR Intents' || params.integration === 'nearIntents'
+				const nearIntents = isNearIntentsRoute(params)
 				const nearCheck = fromChain?.chainFamily === 'evm' && nearIntents && !params.oneClickReview
 					? import('./near-deposit-identity').then(({ readNearEvmDeposit }) =>
 						readNearEvmDeposit(preview.unsignedTx, params.fromCaip, fromChain.networkId)).catch(() => undefined)

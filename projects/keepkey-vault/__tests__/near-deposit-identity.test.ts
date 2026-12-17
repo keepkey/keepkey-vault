@@ -162,3 +162,35 @@ test('EVM review takes only the canonical payment recipient, including ERC-20 tr
   expect(swapDepositAddressFromTx({ to: 'bad' }, eth.caip)).toBeUndefined()
   expect(swapDepositAddressFromTx({ ...tx, to: address }, caip)).toBeUndefined()
 })
+
+test('native ETH deposit identity is independent of the payout asset and rechecked before signing', async () => {
+  const { oneClickFixture } = await import('./fixtures/near-oneclick')
+  const { assertNearEthDeposit } = await import('../src/bun/near-intents-deposit')
+  const { status, tx, spec, now } = oneClickFixture('eth')
+  const originalNow = Date.now
+  try {
+    // A public, expired ETH-input order. Only its historical time is used here.
+    Date.now = () => now
+    const calls = reply(200, status)
+    const payment = { ...tx, to: spec.deposit }
+    const preview = await readNearEvmDeposit(payment, spec.fromCaip, eth.networkId)
+    expect(preview?.identity).toEqual({ address: spec.deposit, network: eth.networkId, verdict: 'verified' })
+    await assertNearEthDeposit(payment, spec.from, spec.recipient)
+    expect(calls).toHaveLength(2)
+    // No other payout can reuse that order, even though the ETH address is genuine.
+    await expect(assertNearEthDeposit(payment, spec.from, 't1Rv7QGamKCVGQgUvJNLYYaxPMq5t4cBgua')).rejects.toThrow(/match this swap/)
+    await expect(assertNearEthDeposit(payment, second, spec.recipient)).rejects.toThrow(/match this swap/)
+    for (const changed of [{ to: second }, { chainId: 8453 }, { data: '0x12345678' }]) {
+      await expect(assertNearEthDeposit({ ...payment, ...changed }, spec.from, spec.recipient)).rejects.toThrow(/signature/)
+    }
+    reply(200, { ...status, status: 'SUCCESS' })
+    await expect(assertNearEthDeposit(payment, spec.from, spec.recipient)).rejects.toThrow(/pending/)
+    status.quoteResponse.quote.depositAddress = second
+    reply(200, status)
+    await expect(assertNearEthDeposit({ ...payment, to: second }, spec.from, spec.recipient)).rejects.toThrow(/signature/)
+    reply(503, {})
+    await expect(assertNearEthDeposit(payment, spec.from, spec.recipient)).rejects.toThrow(/signature/)
+  } finally {
+    Date.now = originalNow
+  }
+})

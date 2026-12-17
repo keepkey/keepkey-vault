@@ -1,5 +1,29 @@
 import { nearIntentsDepositFindings } from './swap-parsing'
-import { readNearDeposit } from './near-deposit-identity'
+import { readNearDeposit, readNearEvmDeposit } from './near-deposit-identity'
+import { ONE_CLICK_TOKENS } from '../shared/near-oneclick'
+
+/** Source-side verification for a NEAR native ETH payment. This does not
+ * grant hardware 1Click review or certify the destination asset or rate. */
+export async function assertNearEthDeposit(
+  tx: { to?: string; data?: string; value?: string; chainId?: number }, from: string, recipient: string,
+) {
+  const record = await readNearEvmDeposit(tx, ONE_CLICK_TOKENS.eth, 'eip155:1')
+  if (record?.identity.verdict !== 'verified') {
+    throw new Error('NEAR Intents: could not verify the 1Click signature for this Ethereum deposit address. Get a new quote.')
+  }
+  const { status, identity } = record
+  // Checking a signed deposit alone cannot distinguish another user's order.
+  // Reuse the preview checks for pending status, payout, refund and deadline.
+  const { findings } = nearIntentsDepositFindings(status, { depositAddress: identity.address, from, recipient })
+  const { quoteRequest, quote } = status.quoteResponse
+  if (quote.deadline != null && !(Date.parse(quote.deadline) > Date.now())) {
+    throw new Error('NEAR Intents: quote expired. Get a new quote.')
+  }
+  if (!from || !recipient || quoteRequest.originAsset !== 'nep141:eth.omft.near' ||
+      findings.some(f => f.severity === 'danger')) {
+    throw new Error('NEAR Intents: the ETH deposit is no longer pending or does not match this swap. Get a new quote.')
+  }
+}
 
 /** A plain deposit has no on-chain swap instruction. Check its independently
  * registered refund and payout before returning a quote AND before building

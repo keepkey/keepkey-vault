@@ -17,9 +17,12 @@ test('a busy KeepKey is waited out and an aged quote never interrupts the approv
     payloadBuiltOnlyForFreshQuote: true,
     reviewAsksForOneConfirm: true,
     expiryAndBusyNeverShown: true,
+    localClickUsesUpdatedQuote: true,
     cancelEndsDeviceWait: true,
     cancelMessageKept: true,
+    lockedDuringRebuild: true,
     agedConfirmRefreshesWithoutExecuting: true,
+    dropRequiresNewConfirm: true,
     otherErrorsSurface: true,
   })
 }, 95000)

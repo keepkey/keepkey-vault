@@ -19,8 +19,12 @@ const arbUsdc = { asset: 'ARB.USDC', chainId: 'arbitrum', symbol: 'USDC', name: 
 const eth = { ...baseEth, asset: 'ETH.ETH', chainId: 'ethereum', caip: 'eip155:1/slip44:60' }
 const usdt = { ...arbUsdc, asset: 'ETH.USDT', chainId: 'ethereum', name: 'Tether', symbol: 'USDT',
   contractAddress: '0xdac17f958d2ee523a2206206994597c13d831ec7', caip: 'eip155:1/erc20:0xdac17f958d2ee523a2206206994597c13d831ec7' }
+const zec = { asset: 'ZEC.ZEC', chainId: 'zcash', name: 'Zcash', symbol: 'ZEC', chainFamily: 'utxo', decimals: 8,
+  caip: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133' }
+const zecPayout = 't1Rv7QGamKCVGQgUvJNLYYaxPMq5t4cBgua'
 const FEE_GATE = 'Swap amount too low: quoted fees (20.79%) meet or exceed the slippage allowance (1.00%), so the protocol would refund this swap on-chain — minus another network fee. Increase the amount or choose Custom slippage above 20.79%.'
 
+let signingGate: Promise<void> | undefined
 let serial = 0
 let viaShapeShift = false
 let nearPreview: { address: string; network: string; verdict: string } | undefined
@@ -43,7 +47,7 @@ const quote = (params: any) => {
     ...(nearPreview ? {
       integration: 'nearIntents', swapper: 'NEAR Intents', executionMode: undefined,
       nearIntentsDepositAddress: second, relayOrder: undefined, relayOrderRecipient: undefined,
-      relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: 8453 },
+      relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: params.fromCaip === eth.caip ? 1 : 8453 },
     } : {}),
     // The backend binds the signed order only after selecting NEAR.
     ...(nearPreview && params.fromCaip === eth.caip && params.toCaip === usdt.caip && deviceState.capabilities.includes(37) ? {
@@ -63,13 +67,14 @@ mock.module('../../src/mainview/lib/rpc', () => ({
   rpcRequest: async (method: string, params: any) => {
     calls.push({ method, params })
     switch (method) {
-      case 'getSwapAssets': return [baseEth, arbEth, arbUsdc, eth, usdt]
+      case 'getSwapAssets': return [baseEth, arbEth, arbUsdc, eth, usdt, zec]
+      case 'btcGetAddress': return { address: zecPayout }
       case 'getBalances': case 'getCustomTokens': return []
       case 'getCachedBalances': return null
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
       case 'getSwapQuote': return quote(params)
       case 'previewSwapBuild': return { nearDepositIdentity: nearPreview, unsignedTx: { chainId: params.relayTx?.chainId, to: params.relayTx?.to, data: params.relayTx?.data, value: '0x2386f26fc10000', gasLimit: '0x7fb9', nonce: '0x1' } }
-      case 'executeSwap': return { txid: '0x' + 'e'.repeat(64) }
+      case 'executeSwap': if (signingGate) await signingGate; return { txid: '0x' + 'e'.repeat(64) }
       // The on-chain native read (Pioneer EvmReadRpc in the real handler).
       case 'verifyTokenBalance': return { balance: params.owner.toLowerCase() === owner.toLowerCase() ? '0.5' : '0.25' }
       default: return {}
@@ -178,6 +183,7 @@ try {
   nearPreview = { ...nearPreview, address: external }
   await toReview()
   await until(() => !!container.querySelector('[data-near-deposit="mismatch"]'), 'a changed paid address')
+  if (!container.querySelector<HTMLButtonElement>('.kk-pf-go')?.disabled) throw Error('Mismatched deposit was executable')
   if (count('checkNearDepositAddress')) throw Error('Duplicate 1Click RPC from swap review')
   nearPreview = undefined
 
@@ -237,6 +243,7 @@ try {
     throw Error('Missing 1Click minimum, withdrawal or refund fee')
   }
   if (!calls.filter(c => c.method === 'previewSwapBuild').at(-1)?.params.oneClickReview) throw Error('Preview lost the 1Click proof reference')
+  if (!container.querySelector('[data-near-device="clearsign"]') || !text().includes('Ed25519')) throw Error('Missing device and signature evidence')
   await checkRoute('NEAR Intents', 'near-intents')
   const signedId = state.quote.quoteId
   deviceState.capabilities = []
@@ -312,6 +319,30 @@ try {
     && signed?.quoteId === preparedQuote && signed?.toCaip === arbEth.caip
     && signed?.toChainId === arbEth.chainId && signed?.toAddressOverride === external
 
+
+  // ETH → ZEC uses the same source-address proof even though firmware cannot
+  // review the destination. Keep both addresses visible and separate.
+  await command({ kind: 'close' })
+  await rerender()
+  deviceState.capabilities = [37]
+  const zecFields = { ...mainnet, toAssetDefinition: zec, toAsset: zec.asset }
+  nearPreview = { address: second, network: 'eip155:1', verdict: 'unverified' }
+  await toReview(zecFields)
+  const go = () => container.querySelector<HTMLButtonElement>('[data-swap-review] button.kk-pf-go')
+  if (!go()?.disabled || !container.querySelector('[data-near-deposit="unverified"]') ||
+      container.querySelector('[data-near-device]')) throw Error('Unverified ETH deposit did not block signing')
+  nearPreview = { ...nearPreview, verdict: 'verified' }
+  await toReview({ ...zecFields, amount: '0.012' })
+  const visibleProof = () => !!container.querySelector('[data-near-device="vault-only"]') &&
+    container.querySelector('[data-near-deposit="verified"] bdi')?.textContent === second &&
+    text().includes('Ed25519') && !container.querySelector('[data-near-device="clearsign"]')
+  if (!visibleProof() || !recipientRow()?.textContent?.includes(zecPayout) ||
+      go()?.disabled || state.quote.oneClickReview) throw Error('Missing separate ETH deposit and ZEC payout')
+  let release!: () => void
+  signingGate = new Promise<void>(resolve => { release = resolve })
+  await click(go())
+  result.nearEthZec = state.phase === 'signing' && visibleProof()
+  await act(async () => { release() })
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

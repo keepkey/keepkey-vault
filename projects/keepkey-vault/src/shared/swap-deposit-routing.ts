@@ -4,7 +4,10 @@ export const ZCASH_SWAP_MEMO_UNSUPPORTED = 'This Zcash swap route requires an on
 
 // Pioneer can return a direct integration or a swapper behind an aggregator.
 export function isNearIntentsRoute(route: { swapper?: string; integration?: string }): boolean {
-  return route.swapper === 'NEAR Intents' || route.integration === 'nearIntents'
+  // Keep the accepted labels in sync with the provider badge. A provider
+  // name only selects the verification path. It is never proof of identity.
+  return [route.swapper, route.integration].some(label => typeof label === 'string' &&
+    /^(near|nearintents|near1click)$/.test(label.toLowerCase().replace(/[\s_.-]/g, '')))
 }
 
 /** Source chains whose NEAR Intents deposit is a plain transfer to a registered

@@ -23,11 +23,11 @@ import { nameRuntimeProvider, resolveProviderTxMetadata } from './clearsign-prov
 import { evmCallRequiresAdvancedMode } from './evm-signing-policy'
 import { selectSwapRoute, isRelaySolverDeposit } from './swap-route-selection'
 import { resolveSwapEvmSchema } from './swap-evm-review'
-import { supportsOneClick, oneClickDirection, ONE_CLICK_USDT } from '../shared/near-oneclick'
+import { supportsOneClick, oneClickDirection, ONE_CLICK_TOKENS, ONE_CLICK_USDT } from '../shared/near-oneclick'
 import { bindOneClickQuote, quoteOneClick, requireOneClick, oneClickExpectation } from './near-oneclick'
 import { oneClickRoute, previewOneClickPayment, signOneClickSwap } from './near-oneclick-sign'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
-import { assertNearIntentsPlainDeposit } from './near-intents-deposit'
+import { assertNearEthDeposit, assertNearIntentsPlainDeposit } from './near-intents-deposit'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
 import bs58 from 'bs58'
 import { SOLANA_V1_PREFIX } from './solana-tx'
@@ -1084,7 +1084,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     // before the device is ever asked to sign. params.amount is the amount 1Click
     // committed to receive; if the built tx delivers less, that's PARTIAL_DEPOSIT.
     // No network call needed — we already know both numbers locally.
-    const isNearDeposit = params.swapper === 'NEAR Intents' || params.integration === 'nearIntents'
+    const isNearDeposit = isNearIntentsRoute(params)
     if (isNearDeposit && params.inboundAddress) {
       // The UTXO builder emits { address, amount: String(sat) }; reading `.value`
       // here made this guard dead (Audit v10 V10-1).
@@ -1305,11 +1305,16 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
         maxPriorityFeePerGas: unsignedTx.maxPriorityFeePerGas,
       })
     }
+    if (!oneClick && isNearIntentsRoute(params) && params.fromCaip === ONE_CLICK_TOKENS.eth) {
+      // The destination can be ZEC or another asset outside the device's
+      // 1Click profile. Recheck the final ETH payment independently of the UI.
+      await assertNearEthDeposit(unsignedTx, fromAddress, toAddress)
+    }
     assertEvmSignable(unsignedTx)
   }
 
   // 4. Sign on device (user confirms tx details on hardware wallet)
-  console.info(`${TAG} policy passed; signing ${fromChain.chainFamily} via ${fromChain.signMethod} (advancedMode=${ctx.isAdvancedModeEnabled?.() ?? 'unknown'}, metadataKey=${unsignedTx?.txMetadata?.keyId ?? 'none'})`)
+  console.info(`${TAG} policy passed; signing ${fromChain.chainFamily} via ${oneClick ? 'EthereumSignNearDeposit' : fromChain.signMethod} (advancedMode=${ctx.isAdvancedModeEnabled?.() ?? 'unknown'}, metadataKey=${unsignedTx?.txMetadata?.keyId ?? 'none'})`)
   stage(solanaNonce?.active ? 'swap-signing-nonce' : 'swap-signing', fromChain.chainFamily === 'evm' ? swapSigningTx(unsignedTx, oneClick) : undefined)
   let signedTx: any
   const clearSignMaterial = oneClick
@@ -1404,7 +1409,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       error: reason,
     })
     console.error(`${TAG} SIGN FAILED: ${reason}`)
-    console.error(`${TAG}   chain=${fromChain.id}, method=${fromChain.signMethod}`)
+    console.error(`${TAG}   chain=${fromChain.id}, method=${oneClick ? 'EthereumSignNearDeposit' : fromChain.signMethod}`)
     if (e instanceof Error && e.stack) console.error(`${TAG}   stack: ${e.stack.split('\n').slice(0, 5).join('\n')}`)
     throw toDeviceError(e)
   }

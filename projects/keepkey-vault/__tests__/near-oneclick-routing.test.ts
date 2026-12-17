@@ -112,3 +112,11 @@ test('a token payment differing from the signed deposit is refused', async () =>
   await expect(request()).rejects.toThrow(/differs from the signed deposit/)
   expect(calls).toEqual([lookup])
 })
+
+test('the NEAR 1Click display alias also requires a verified order for a supported pair', async () => {
+  const { request, quote, status } = fixture('eth')
+  quote.swapper = 'NEAR 1Click'
+  expect((await request()).oneClickReview).toBeDefined()
+  status.quoteResponse.quote.amountOut = '1'
+  await expect(request()).rejects.toThrow(/Invalid manager signature/)
+})
