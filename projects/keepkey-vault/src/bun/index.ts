@@ -802,7 +802,9 @@ function writeZcashMemory(m: ZcashBalanceMemory): void {
 let shieldedRead: { epoch: number; key: string | null; result: Promise<ZcashShieldedBalance> } | null = null
 async function refreshShieldedBalance(): Promise<ZcashShieldedBalance> {
 	if (!hasFvkLoaded() || !zcashDeviceVerified) throw new Error('Zcash wallet verification is pending')
-	if (getScanState().scanning) throw new Error('Zcash scan in progress')
+	const scan = getScanState()
+	if (scan.scanning) throw new Error('Zcash scan in progress')
+	if (scan.scanFailed) throw new Error('Zcash scan failed. Scan again to refresh the balance.')
 	const epoch = activitySessionEpoch
 	const key = zcashMemoryKey()
 	if (shieldedRead?.epoch === epoch && shieldedRead.key === key) return shieldedRead.result
@@ -873,7 +875,8 @@ async function fetchShieldedZecToken(zecPriceUsd: number): Promise<TokenBalance 
 	const epoch = activitySessionEpoch
 	const key = zcashMemoryKey()
 	let live: ZcashShieldedBalance | null = null
-	if (zcashPrivacyEnabled && hasFvkLoaded() && zcashDeviceVerified && !getScanState().scanning) {
+	const scan = getScanState()
+	if (zcashPrivacyEnabled && hasFvkLoaded() && zcashDeviceVerified && !scan.scanning && !scan.scanFailed) {
 		try {
 			live = await Promise.race([
 				refreshShieldedBalance(),
@@ -4184,12 +4187,12 @@ function maybeStartBackgroundWalletVerification(): void {
 			const result = await scanOrchardNotes()
 			if (epoch !== activitySessionEpoch) return
 			zcashVerifiedThisSession = true
-			console.log(`[zcash] Device-verified + scan caught up: synced_to=${result?.synced_to ?? '?'}, new_notes=${result?.notes_found ?? 0}`)
+			console.log(`[zcash] Device-verified + scan caught up: synced_to=${result?.synced_to ?? '?'}`)
 		} catch (e: any) {
 			if (!zcashDeviceVerified && epoch === activitySessionEpoch) {
 				sendWalletEvent('zcash-scan-failed', { error: e?.message || 'Unable to verify this Zcash wallet' })
 			}
-			console.warn('[zcash] Background device-verify/scan failed (non-fatal):', e?.message || e)
+			console.warn('[zcash] Background device verification or scan failed')
 		} finally {
 			zcashBackgroundVerifyInFlight = false
 		}
@@ -9018,19 +9021,20 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (engine.getDeviceState().state !== 'ready' || watchOnlyViewDeviceId) return null
 				return cachedShieldedAmounts(savedZcashMemory(), Date.now())
 			},
-			zcashShieldedStatus: async () => {
+			zcashShieldedStatus: async (params) => {
 				if (!zcashPrivacyEnabled) throw new Error('Zcash privacy feature is disabled')
-				if (!isSidecarReady()) await startSidecar()
+				const peek = params?.mode === 'peek'
+				if (!peek && !isSidecarReady()) await startSidecar()
 				// Sidecar readiness doesn't depend on firmware — it runs independently.
 				// Firmware check only matters for device operations (FVK export, signing).
 				const sidecarReady = isSidecarReady()
 				const fvkLoaded = hasFvkLoaded()
-				const cached = getCachedFvk()
+				const cached = params?.mode ? null : getCachedFvk()
 				const scanState = getScanState()
 				// Privacy tab opening is the natural trigger for "validate the local
 				// wallet against the chain". Fires once per session, in the background;
 				// status response stays fast, scan-progress events drive any UI.
-				maybeStartBackgroundWalletVerification()
+				if (!peek) maybeStartBackgroundWalletVerification()
 				const result = {
 					ready: sidecarReady,
 					fvk_loaded: fvkLoaded,
@@ -9039,6 +9043,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					synced_to: scanState.syncedTo,
 					scanning: scanState.scanning,
 					scanProgress: scanState.scanProgress,
+					scanFailed: scanState.scanFailed,
 					keepkey_release_block: scanState.releaseBlock,
 					// `verified` now means the cached FVK was PROVEN to match the
 					// connected device — not merely "scanned to tip". `synced` keeps
@@ -9047,7 +9052,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					synced: zcashVerifiedThisSession,
 					verifying: zcashBackgroundVerifyInFlight,
 				}
-				console.log(`[zcash] zcashShieldedStatus → ready=${result.ready} fvk=${fvkLoaded} verified=${result.verified} synced=${result.synced} verifying=${result.verifying} synced_to=${scanState.syncedTo}`)
+				if (!peek) console.log(`[zcash] zcashShieldedStatus → ready=${result.ready} fvk=${fvkLoaded} verified=${result.verified} synced=${result.synced} verifying=${result.verifying} synced_to=${scanState.syncedTo}`)
 				return result
 			},
 			// Read-only diagnostic: does the cached shielded balance actually belong
@@ -9077,7 +9082,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							? 'OK: the cached shielded balance belongs to the connected device.'
 							: 'MISMATCH: cached shielded balance is NOT from the connected device — stale/another wallet, not spendable here.',
 				}
-				console.log(`[zcash] zcashVerifyDevice → match=${match} deviceAk=${deviceAk.slice(0, 12)}… cachedAk=${(cachedAk ?? 'none').slice(0, 12)}…`)
+				console.log(`[zcash] zcashVerifyDevice → match=${match}`)
 				return result
 			},
 			zcashShieldedInit: async (params) => {
@@ -12881,8 +12886,8 @@ onScanProgress(progress => sendWalletEvent('scan-progress', progress), result =>
 	else {
 		// Keep the current wallet's snapshot even when Receive was closed
 		// before the scan finished or the transparent provider is offline.
-		if (zcashDeviceVerified) void refreshShieldedBalance().catch(e =>
-			console.warn('[zcash] Balance after scan unavailable:', e.message))
+		if (zcashDeviceVerified) void refreshShieldedBalance().catch(() =>
+			console.warn('[zcash] Balance after scan unavailable'))
 		sendWalletEvent('zcash-rescan-complete', result)
 	}
 })

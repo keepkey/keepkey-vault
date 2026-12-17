@@ -1610,7 +1610,8 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 						)}
 					</Box>
 
-					<Flex gap="2px" p="3px" className="v3-glass-pill">
+					<Flex gap="2px" p="3px" className="v3-glass-pill" maxW="100%" wrap="wrap" justify="center"
+						w={{ base: PILLS.length > 3 ? "full" : "auto", sm: "auto" }}>
 						{PILLS.map((p) => {
 							// Zcash pages share one view: Shield is active on the Shield page, Receive also covers the history page.
 							const isActive = p.id === 'privacy' ? view === 'privacy' && zcashPrivacyAction === 'shield'
@@ -1629,8 +1630,11 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									}}
 									display="flex"
 									alignItems="center"
-									gap="1.5"
-									px="4"
+									flex={{ base: PILLS.length > 3 ? "1 1 0" : "0 1 auto", sm: "0 1 auto" }}
+									flexDirection={{ base: PILLS.length > 3 ? "column" : "row", sm: "row" }}
+									overflowWrap="anywhere"
+									gap={{ base: "1", sm: "1.5" }}
+									px={{ base: "1", sm: "4" }}
 									py="2"
 									borderRadius="999px"
 									fontSize="13px"
@@ -1643,7 +1647,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									_hover={{ bg: "rgba(255,255,255,0.04)", color: "var(--text-0)" }}
 									transition="all 0.15s"
 									cursor="pointer"
-									minW="100px"
+									minW={{ base: "0", sm: "100px" }}
 									justifyContent="center"
 								>
 									{p.icon}

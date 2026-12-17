@@ -98,6 +98,23 @@ describe('Zcash scan lifetime', () => {
     expect(getScanState()).toMatchObject({ syncedTo: 100, scanning: false })
   })
 
+  test('only validated progress reaches the desktop log from older helpers', async () => {
+    const logged: string[] = []
+    const originalLog = console.log
+    try {
+      console.log = (...args) => { logged.push(args.join(' ')) }
+      const scan = scanOrchardNotes()
+      child.stderr('FVK saved to database (ak_hash=fake-key)\nFound Orchard note: 123456 ZAT\n')
+      child.stderr('private-prefix Scan pro')
+      child.stderr('gress: 50.0% (150/200) private-suffix\nScan progress: 120% (210/200)\n')
+      child.stderr('Scan complete: balance: 8.76543210 ZEC\n')
+      await advance(0)
+      child.reply(0, { synced_to: 200 })
+      await scan
+      expect(logged).toEqual(['[zcash-sidecar] Scan progress: 50% (150/200)'])
+    } finally { console.log = originalLog }
+  })
+
   test('progress across five minutes keeps the scan alive with no UI subscriber', async () => {
     const scan = scanOrchardNotes()
     const other = sendCommand('ping').catch(error => error)
@@ -167,11 +184,13 @@ describe('Zcash scan lifetime', () => {
     child.reply(0, { ok: false, error: 'wallet read failed' })
     await expect(scan).rejects.toThrow('wallet read failed')
     expect(finished).toEqual([{ error: 'wallet read failed' }])
-    expect(getScanState()).toMatchObject({ syncedTo: 100, scanning: false })
+    expect(getScanState()).toMatchObject({ syncedTo: 100, scanning: false, scanFailed: true })
     const caughtUp = scanOrchardNotes()
+    expect(getScanState()).toMatchObject({ scanning: true, scanFailed: false })
     child.reply(1, { synced_to: 200, blocks_scanned: 0 })
     await caughtUp
     expect(finished.at(-1)).toEqual({ syncedTo: 200, notesFound: 0 })
+    expect(getScanState()).toMatchObject({ syncedTo: 200, scanning: false, scanFailed: false })
   })
 
   test('a burst of valid replies over 64 KiB still delivers the scan and history', async () => {

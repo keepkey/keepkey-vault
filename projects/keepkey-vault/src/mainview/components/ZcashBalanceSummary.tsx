@@ -1,10 +1,11 @@
-import { getNumberLocale } from "../lib/number-locale"
-import { useCallback, useEffect, useState } from 'react'
+import { useNumberLocale } from '../lib/number-locale'
+import { useEffect, useState } from 'react'
 import { Flex, Text, chakra } from '@chakra-ui/react'
 import { useTranslation } from 'react-i18next'
 import { rpcRequest, onRpcMessage } from '../lib/rpc'
 import { formatBalance } from '../lib/formatting'
-import { zcashShieldedAmounts, type ZcashShieldedBalance, type ZcashPool } from '../../shared/zcash-privacy'
+import type { VaultRPCSchema } from '../../shared/rpc-schema'
+import { zcashShieldedAmounts, type ZcashShieldedBalance, type ZcashPool, type ZcashScanProgress } from '../../shared/zcash-privacy'
 
 interface Props {
   transparent?: string
@@ -17,25 +18,29 @@ interface Props {
   /** The shielded panel below owns scan status and the Sync button; show only real problems here. */
   hideScanHint?: boolean
 }
-type PrivacyStatus = { ready: boolean; fvk_loaded: boolean; verified: boolean; verifying: boolean; scanning: boolean; synced_to: number | null }
+
+type PrivacyStatus = VaultRPCSchema['bun']['requests']['zcashShieldedStatus']['response']
+type Phase =
+  | { kind: 'checking' | 'unscanned' | 'verifying' | 'failed' }
+  | { kind: 'scanning'; progress: ZcashScanProgress | null }
+  | { kind: 'ready'; height: number }
+
+// Recover a missed terminal event without polling the native wallet or
+// triggering another scan. Each block-range event pushes this check back.
+const QUIET_SCAN_MS = 15_000
 
 /** Reads the shielded wallet separately; never treats a transparent refresh as
  * a privacy scan, or a missing private balance as zero. No key initialization. */
 export function ZcashBalanceSummary({ transparent, enabled, supported, watchOnly, refreshNonce, pool, onSelectPool, hideScanHint }: Props) {
   const { t } = useTranslation('asset')
-  const [status, setStatus] = useState<PrivacyStatus | null>(null)
+  const [phase, setPhase] = useState<Phase>({ kind: 'checking' })
   const [amounts, setAmounts] = useState<{ available: number; pending: number } | null>(null)
-  const [refreshing, setRefreshing] = useState(true)
-  const [scanActive, setScanActive] = useState(false)
-  const [failed, setFailed] = useState(false)
   const [transparentPendingZat, setTransparentPendingZat] = useState(0)
-  const [revision, setRevision] = useState(0)
   const canOpen = enabled && supported && !watchOnly
-  const refresh = useCallback(() => setRevision(n => n + 1), [])
   useEffect(() => {
     // Clear only when the wallet changes. A slow cache read must never
     // replace a verified live response, including a confirmed zero.
-    setStatus(null); setAmounts(null); setScanActive(false); setFailed(false); setTransparentPendingZat(0)
+    setPhase({ kind: 'checking' }); setAmounts(null); setTransparentPendingZat(0)
     if (watchOnly || !supported) return
     let cancelled = false
     const preview = () => {
@@ -51,39 +56,83 @@ export function ZcashBalanceSummary({ transparent, enabled, supported, watchOnly
     const unsubscribe = onRpcMessage('device-state', ({ state }) => { if (state === 'ready') preview() })
     return () => { cancelled = true; unsubscribe() }
   }, [supported, watchOnly])
-  useEffect(() => onRpcMessage('zcash-rescan-complete', () => { setScanActive(false); refresh() }), [refresh])
-  useEffect(() => onRpcMessage('zcash-scan-failed', () => { setScanActive(false); setFailed(true) }), [])
-  useEffect(() => onRpcMessage('scan-progress', () => { setScanActive(true); setFailed(false) }), [])
   useEffect(() => {
-    let cancelled = false
-    setRefreshing(canOpen)
     if (!canOpen) return
-    // Public funds still maturing (e.g. a fresh unshield) are not in the confirmed balance.
-    void rpcRequest<{ pendingZat: number }>('zcashTransparentBalance', undefined, 20000)
-      .then(r => { if (!cancelled && Number.isFinite(r.pendingZat)) setTransparentPendingZat(r.pendingZat) }).catch(() => {})
-    void (async () => {
+    let request = 0
+    let quiet: ReturnType<typeof setTimeout> | undefined
+    // Invalidate replies from before a progress, failure or completion event.
+    function invalidate() {
+      clearTimeout(quiet)
+      return ++request
+    }
+    function waiting(next: Phase) {
+      invalidate()
+      setPhase(next)
+      const tip = next.kind === 'scanning' ? next.progress?.tipHeight : undefined
+      quiet = setTimeout(() => void readStatus('peek', tip), QUIET_SCAN_MS)
+    }
+    async function readStatus(mode: 'summary' | 'peek', minimumHeight?: number) {
+      const id = invalidate()
       try {
-        const next = await rpcRequest<PrivacyStatus>('zcashShieldedStatus', undefined, 10000)
-        if (cancelled) return
-        setStatus(next)
-        setScanActive(!!next.scanning)
-        if (next.scanning || !next.ready || !next.fvk_loaded || !next.verified || next.synced_to == null) return
+        const next = await rpcRequest<PrivacyStatus>('zcashShieldedStatus', { mode }, 10000)
+        if (id !== request) return
+        if (next.scanning) return waiting({ kind: 'scanning', progress: next.scanProgress })
+        // The completion event may arrive just before the background
+        // verifier clears its busy flag. A verified device can already read.
+        if (next.verifying && (!next.verified || !minimumHeight)) return waiting({ kind: 'verifying' })
+        if (!next.ready || next.scanFailed) return setPhase({ kind: 'failed' })
+        if (!next.fvk_loaded || !next.verified || next.synced_to == null) {
+          return setPhase({ kind: mode === 'peek' ? 'failed' : 'unscanned' })
+        }
         const snapshot = await rpcRequest<ZcashShieldedBalance>('zcashShieldedBalance', undefined, 10000)
+        if (id !== request) return
         const fresh = zcashShieldedAmounts(snapshot)
-        if (!fresh || snapshot.synced_to == null) throw new Error('Incomplete Zcash balance')
-        if (!cancelled) { setAmounts(fresh); setFailed(false) }
-      } catch { if (!cancelled) setFailed(true) }
-      finally { if (!cancelled) setRefreshing(false) }
-    })()
-    return () => { cancelled = true }
-  }, [canOpen, refreshNonce, revision])
-  const cached = amounts && (!canOpen || refreshing || failed || scanActive || !status?.verified || !status.ready || !status.synced_to)
+        const height = snapshot.synced_to
+        if (!fresh || height == null || !Number.isSafeInteger(height) || height < Math.max(1, next.synced_to, minimumHeight ?? 0)) {
+          return setPhase({ kind: 'failed' })
+        }
+        setAmounts(fresh)
+        setPhase({ kind: 'ready', height })
+      } catch { if (id === request) setPhase({ kind: 'failed' }) }
+    }
+    const offProgress = onRpcMessage('scan-progress', (progress: ZcashScanProgress) => waiting({ kind: 'scanning', progress }))
+    const offFailed = onRpcMessage('zcash-scan-failed', () => {
+      invalidate()
+      setPhase({ kind: 'failed' })
+    })
+    const offComplete = onRpcMessage('zcash-rescan-complete', ({ syncedTo }) => {
+      setPhase({ kind: 'checking' })
+      void readStatus('peek', syncedTo)
+    })
+    setPhase({ kind: 'checking' })
+    void readStatus('summary')
+    return () => { invalidate(); offProgress(); offFailed(); offComplete() }
+  }, [canOpen, refreshNonce])
+  useEffect(() => {
+    if (!canOpen) return
+    let request = 0
+    // Public funds still maturing (e.g. a fresh unshield) are not in the confirmed balance.
+    const refresh = () => {
+      const id = ++request
+      void rpcRequest<{ pendingZat: number }>('zcashTransparentBalance', undefined, 20000)
+        .then(r => { if (id === request && Number.isFinite(r.pendingZat)) setTransparentPendingZat(r.pendingZat) }).catch(() => {})
+    }
+    refresh()
+    const unsubscribe = onRpcMessage('zcash-rescan-complete', refresh)
+    return () => { request++; unsubscribe() }
+  }, [canOpen, refreshNonce])
+  const cached = amounts && (!canOpen || phase.kind !== 'ready')
+  const failed = canOpen && phase.kind === 'failed'
+  const progress = canOpen && !hideScanHint && phase.kind === 'scanning' ? phase.progress : null
+  const locale = useNumberLocale()
   const fullHint = watchOnly ? t('zcashConnectForPrivacy')
     : !supported ? t('zcashPrivacyFirmware')
     : !enabled ? t('zcashEnablePrivacy')
     : failed ? t('zcashPrivateUnavailable')
-    : scanActive || status?.verifying ? t('zcashPrivateScanning')
-    : status?.synced_to != null ? t('zcashLastScanned', { height: status.synced_to.toLocaleString(getNumberLocale()) })
+    : phase.kind === 'verifying' ? t('validatingWallet')
+    : phase.kind === 'scanning' ? t('zcashPrivateScanning')
+    : phase.kind === 'checking' ? t('refreshing')
+    : phase.kind === 'ready' ? t('zcashLastScanned', { height: phase.height.toLocaleString(locale) })
     : t('zcashPrivateScanNeeded')
   const hint = hideScanHint && !failed ? '' : fullHint
   // Public = orange (visible on chain), Private = teal (hidden); the selected pool gets a tinted fill.
@@ -115,7 +164,23 @@ export function ZcashBalanceSummary({ transparent, enabled, supported, watchOnly
           {amounts && amounts.pending > 0 && <Text fontSize="11px" color={PRIVATE}>{t('zcashPrivatePending', { amount: formatBalance(String(amounts.pending / 1e8)) })}</Text>}
         </chakra.button>
       </Flex>
-      {hint && <Text fontSize="11px" color={failed || !amounts ? 'var(--gold)' : 'var(--text-2)'} aria-live="polite">{hint}</Text>}
+      {hint && <Flex direction="column" w="100%" gap="1">
+        <Flex align="baseline" justify={progress ? 'space-between' : 'flex-end'} gap="2" wrap="wrap">
+          <Text fontSize="11px" color={failed || !amounts ? 'var(--gold)' : 'var(--text-2)'} aria-live="polite">{hint}</Text>
+          {progress && <Text fontSize="11px" color={PRIVATE} fontFamily="mono">
+            {(progress.percent / 100).toLocaleString(locale, { style: 'percent', maximumFractionDigits: 1 })}
+          </Text>}
+        </Flex>
+        {progress && <>
+          <Flex role="progressbar" aria-label={hint} aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}
+            h="3px" borderRadius="full" bg="var(--line)" overflow="hidden">
+            <Flex bg={PRIVATE} w={String(progress.percent) + '%'} />
+          </Flex>
+          <Text fontSize="11px" fontFamily="mono" color="var(--text-2)" textAlign="right">
+            {progress.scannedHeight.toLocaleString(locale)} / {progress.tipHeight.toLocaleString(locale)}
+          </Text>
+        </>}
+      </Flex>}
     </Flex>
   )
 }

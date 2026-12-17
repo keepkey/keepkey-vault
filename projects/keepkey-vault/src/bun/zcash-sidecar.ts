@@ -28,6 +28,8 @@ type PendingRequest = {
 // ID, so only one scan may own them, even across UI, REST and scheduled scans.
 let activeScan: { reqId: number; lastTime: number; progress: ZcashScanProgress | null } | null = null
 
+// Keep a failed scan distinct from idle with a previously saved height.
+let lastScanFailed = false
 let sidecarProc: Subprocess<"pipe", "pipe", "pipe"> | null = null
 let pendingRequests = new Map<number, PendingRequest>()
 let nextReqId = 1
@@ -170,7 +172,7 @@ export async function startSidecar(options?: { transparentOnly?: boolean }): Pro
 			})
 			qualifiedBuilderAtLaunch = qualified
 
-			// Read stderr for logs (Rust logs go to stderr)
+			// Parse progress without forwarding private wallet diagnostics.
 			readStderr(sidecarProc)
 
 			// Read the first stdout line synchronously — the ready signal.
@@ -182,7 +184,7 @@ export async function startSidecar(options?: { transparentOnly?: boolean }): Pro
 			const readyResponse: IpcResponse = JSON.parse(firstLine)
 
 			if (!readyResponse.ok || !readyResponse.ready) {
-				throw new Error("Sidecar failed to start: " + JSON.stringify(readyResponse))
+				throw new Error("Zcash helper did not report ready")
 			}
 			transparentCapability = readyResponse.transparent_capability ?? null
 			if (options?.transparentOnly && (transparentCapability !== ZCASH_NU7_BUILDER_CAPABILITY || readyResponse.transparent_only !== true)) {
@@ -259,9 +261,11 @@ export async function sendCommand(cmd: string, params: Record<string, any> = {},
 			// A 100% log line only marks the last block range. The response
 			// confirms the wallet query succeeded, including zero-block scans.
 			if (response?.ok && response.synced_to != null) {
+				lastScanFailed = false
 				cachedSyncedTo = response.synced_to
 				scanFinishedCallback?.({ syncedTo: response.synced_to, notesFound: response.notes_found ?? 0 })
 			} else {
+				lastScanFailed = true
 				scanFinishedCallback?.({ error: error?.message || response?.error || "Zcash scan failed" })
 			}
 		}
@@ -336,6 +340,7 @@ export function stopSidecar(): void {
 		console.log("[zcash-sidecar] Stopping")
 	}
 	// Always clear cached state, even if the process was already gone.
+	lastScanFailed = false
 	cachedAddress = null
 	cachedFvk = null
 	cachedSyncedTo = null
@@ -408,6 +413,7 @@ export function getScanState() {
 	return {
 		syncedTo: cachedSyncedTo, releaseBlock: cachedReleaseBlock,
 		scanning: activeScan !== null, scanProgress: activeScan?.progress ?? null,
+		scanFailed: !activeScan && lastScanFailed,
 	}
 }
 
@@ -415,6 +421,7 @@ export function getScanState() {
  * Update the cached FVK (called after set_fvk succeeds).
  */
 export function setCachedFvk(address: string, fvk: { ak: string; nk: string; rivk: string }): void {
+	if (cachedAddress !== address) lastScanFailed = false
 	cachedAddress = address
 	cachedFvk = fvk
 }
@@ -423,6 +430,7 @@ export function setCachedFvk(address: string, fvk: { ak: string; nk: string; riv
  * Clear the cached FVK (call on device disconnect to prevent stale state).
  */
 export function clearCachedFvk(): void {
+	lastScanFailed = false
 	cachedAddress = null
 	cachedFvk = null
 }
@@ -611,14 +619,13 @@ function readStderr(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 				if (sidecarProc !== proc) continue
 				stderrBuf += decoder.decode(value, { stream: true })
 
-				// Forward complete lines as log messages
+				// Older helpers write notes, amounts and viewing-key material to stderr.
+				// Only validated numeric progress belongs in the desktop log.
 				let nlIdx: number
 				while ((nlIdx = stderrBuf.indexOf("\n")) !== -1) {
 					const line = stderrBuf.slice(0, nlIdx).trim()
 					stderrBuf = stderrBuf.slice(nlIdx + 1)
 					if (line) {
-						console.log(`[zcash-sidecar] ${line}`)
-
 						// Progress keeps only the native scan alive. This also applies
 						// to headless scans with no UI listener.
 						const match = line.match(PROGRESS_RE)
@@ -631,6 +638,7 @@ function readStderr(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 								!Number.isSafeInteger(scannedHeight) || !Number.isSafeInteger(tipHeight) ||
 								scannedHeight <= (previous?.scannedHeight ?? 0) || scannedHeight > tipHeight) continue
 							pendingRequests.get(activeScan.reqId)?.timeout.refresh()
+							console.log(`[zcash-sidecar] Scan progress: ${percent}% (${scannedHeight}/${tipHeight})`)
 
 							const now = Date.now()
 							let blocksPerSec = 0

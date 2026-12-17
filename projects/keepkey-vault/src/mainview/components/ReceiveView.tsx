@@ -526,6 +526,8 @@ export function ReceiveView({
 								py="1"
 								borderRadius="999px"
 								letterSpacing="0.02em"
+								maxW="100%"
+								overflowWrap="anywhere"
 							>
 								{chain.caip}
 							</Text>

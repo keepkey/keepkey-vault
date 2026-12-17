@@ -100,8 +100,8 @@ impl State {
                         let _ = db.save_fvk(&fvk_bytes);
                     }
                     let addr = fvk.address_at(0u32, orchard::keys::Scope::External);
-                    let ua = encode_unified_address(&addr)?;
-                    info!("Auto-loaded FVK from database, UA: {}...", &ua[..20]);
+                    encode_unified_address(&addr)?;
+                    info!("Auto-loaded FVK from database");
                     self.fvk = Some(fvk);
                     Ok(true)
                 }
@@ -403,19 +403,11 @@ async fn handle_set_fvk(state: &mut State, params: &Value) -> Result<Value> {
     fvk_bytes[32..64].copy_from_slice(&nk_bytes);
     fvk_bytes[64..96].copy_from_slice(&rivk_bytes);
 
-    debug!("set_fvk: ak  = {}", ak_hex);
-    debug!("set_fvk: nk  = {}", nk_hex);
-    debug!("set_fvk: rivk= {}", rivk_hex);
-
     // Diagnostic: check ak sign bit (must be 0 per Zcash spec §4.2.3)
     let ak_sign_bit = ak_bytes[31] & 0x80;
     if ak_sign_bit != 0 {
         error!(
-            "set_fvk: FIRMWARE BUG — ak sign bit is SET (byte[31]=0x{:02x}). \
-                The orchard crate requires sign bit = 0 (even y-coordinate). \
-                This means the firmware's ask negation failed. \
-                Attempting auto-fix by clearing the sign bit...",
-            ak_bytes[31]
+            "set_fvk: ak sign bit is set. Attempting to clear it before validation."
         );
     }
 
@@ -442,10 +434,6 @@ async fn handle_set_fvk(state: &mut State, params: &Value) -> Result<Value> {
                 "set_fvk: ak decompresses with original sign bit? {}",
                 valid_orig
             );
-
-            let mut x_bytes = ak_arr;
-            x_bytes[31] &= 0x7f;
-            info!("set_fvk: ak x-coord = {}", hex::encode(&x_bytes));
         }
         valid
     };
@@ -484,14 +472,11 @@ async fn handle_set_fvk(state: &mut State, params: &Value) -> Result<Value> {
         };
         anyhow::anyhow!(
             "Invalid FVK bytes — decode failed{}. ak_valid={}, nk_valid={}, rivk_valid={}. \
-                 ak={}, nk={}, rivk={}, orig_decode={}",
+                 orig_decode={}",
             sign_note,
             ak_valid,
             nk_valid,
             rivk_valid,
-            hex::encode(&ak_fixed),
-            nk_hex,
-            rivk_hex,
             orig_result.is_some()
         )
     })?;
@@ -510,7 +495,7 @@ async fn handle_set_fvk(state: &mut State, params: &Value) -> Result<Value> {
     let addr = fvk.address_at(0u32, orchard::keys::Scope::External);
     let ua_string = encode_unified_address(&addr)?;
 
-    info!("FVK set from device, UA: {}...", &ua_string[..20]);
+    info!("FVK set from device");
     state.fvk = Some(fvk);
 
     // Check if FVK changed (e.g. firmware basepoint fix) and auto-reset if so
@@ -2188,7 +2173,9 @@ mod tests {
         let (mut state, _dir) = test_state();
         let garbage = [0xFFu8; 32];
         let result = call_set_fvk(&mut state, &garbage, &garbage, &garbage);
-        assert!(result.is_err(), "garbage should fail");
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("Invalid FVK"));
+        assert!(!message.contains(&hex::encode(garbage)), "no viewing key in errors");
         assert!(state.fvk.is_none(), "state.fvk must remain None on failure");
     }
 

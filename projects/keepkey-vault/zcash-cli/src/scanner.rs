@@ -699,7 +699,7 @@ impl LightwalletClient {
             });
         }
 
-        info!("Fetched {} UTXOs for address {}", utxos.len(), address);
+        info!("Fetched transparent UTXOs");
         Ok(utxos)
     }
 
@@ -845,7 +845,6 @@ impl LightwalletClient {
         info!("Scanning blocks {} to {} for Orchard notes...", start, tip);
 
         let mut new_notes: u32 = 0;
-        let mut spent_notes: u32 = 0;
         let mut blocks_scanned: u64 = 0;
 
         let chunk_size: u64 = 10000;
@@ -886,9 +885,7 @@ impl LightwalletClient {
                             if action.nullifier.len() == 32 {
                                 let mut nf_bytes = [0u8; 32];
                                 nf_bytes.copy_from_slice(&action.nullifier);
-                                if db.mark_note_spent(&nf_bytes)? {
-                                    spent_notes += 1;
-                                }
+                                db.mark_note_spent(&nf_bytes)?;
                             }
 
                             // Try to decrypt — is this action a note to us?
@@ -938,13 +935,6 @@ impl LightwalletClient {
 
                                 if db.insert_note(&scanned)? {
                                     new_notes += 1;
-                                    info!(
-                                        "Found {} note: {} ZAT ({:.8} ZEC) in block {}",
-                                        pool.as_str(),
-                                        value,
-                                        value as f64 / 1e8,
-                                        block.height,
-                                    );
                                 }
                             }
                         }
@@ -966,10 +956,8 @@ impl LightwalletClient {
         let balance = db.get_balance()?;
         let (_total, unspent) = db.get_note_count()?;
 
-        info!(
-            "Scan complete: {} blocks, {} new notes ({} newly found in range), {} spent, balance: {:.8} ZEC",
-            blocks_scanned, unspent, new_notes, spent_notes, balance as f64 / 1e8
-        );
+        // The helper's stderr can end up in desktop support logs.
+        info!("Scan complete: {} blocks, tip {}", blocks_scanned, tip);
 
         Ok(OrchardScanResult {
             total_received: balance,

@@ -318,12 +318,14 @@ export type VaultRPCSchema = {
 
       // ── Zcash Shielded (Orchard) ──────────────────────────────────────
       zcashCachedBalance: { params: void; response: { available: number; pending: number } | null }
-      zcashShieldedStatus: { params: void; response: {
+      // Summary omits the wallet address and viewing key. Peek also avoids
+      // starting a helper, verification or scan when checking a quiet scan.
+      zcashShieldedStatus: { params: void | { mode: 'summary' | 'peek' }; response: {
         ready: boolean; fvk_loaded: boolean; address: string | null
         fvk: { ak: string; nk: string; rivk: string } | null
         synced_to: number | null; keepkey_release_block: number | null
         verified: boolean; synced: boolean; verifying: boolean
-        scanning: boolean; scanProgress: ZcashScanProgress | null
+        scanning: boolean; scanProgress: ZcashScanProgress | null; scanFailed: boolean
       } }
       zcashShieldedInit: { params: { account?: number }; response: { fvk: { ak: string; nk: string; rivk: string }; address: string } }
       zcashShieldedScan: { params: { startHeight?: number; fullRescan?: boolean; quick?: boolean }; response: { balance: number; notes_found: number; synced_to: number } }
