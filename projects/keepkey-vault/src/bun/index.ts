@@ -29,7 +29,8 @@ import { selectDesktopUpdateRelease } from '../shared/desktop-update-release'
 // what code executed, at the cost of a per-call sync. The throughput hit is
 // negligible for our log volume (~10–100 lines/sec at peak boot).
 import { withPermit2SpenderName } from './permit2-spender-name'
-import { ownerPortfolioConfidence, portfolioBalanceSyncState, portfolioFaultChainIds, quietTokenOnlyFailures, keepLastKnownTokens } from '../shared/balance-display-state'
+import { normalizeAssetCaip } from '../shared/balance-reconciliation'
+import { requestedTokenOwner, ownerPortfolioConfidence, portfolioBalanceSyncState, portfolioFaultChainIds, quietTokenOnlyFailures, keepLastKnownTokens } from '../shared/balance-display-state'
 import { cachedShieldedAmounts, reconcileShieldedBalance, sendZcashByRoute, zcashPrivateSendRoute, zcashShieldedAmounts, type ZcashBalanceMemory, type ZcashShieldedBalance } from '../shared/zcash-privacy'
 import * as fs from "fs"
 import * as os from "os"
@@ -730,7 +731,7 @@ function parseTokenEntry(tok: any): TokenBalance {
 function dedupeTokensByCaip(tokens: TokenBalance[]): TokenBalance[] {
 	const seen = new Map<string, TokenBalance>()
 	for (const tok of tokens) {
-		const key = tok.caip.startsWith('eip155:') ? tok.caip.toLowerCase() : tok.caip
+		const key = normalizeAssetCaip(tok.caip)
 		const existing = seen.get(key)
 		if (!existing) {
 			seen.set(key, { ...tok })
@@ -3021,6 +3022,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 	const isUtxo = chain.chainFamily === 'utxo'
 	let balance = '0', balanceUsd = 0, address = displayAddress
 	let tokens: TokenBalance[] | undefined
+	let tokensIncomplete = false
 	let chainDefiPositions: DefiPosition[] | undefined
 	const utxoBreakdown: NonNullable<ChainBalance['breakdown']> = []
 	// True once Pioneer answered with NON-degraded data — gates the force
@@ -3142,7 +3144,8 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		// AND to the pubkeys we actually requested (prevents same-network contamination).
 		const chainNetworkId = (chain.networkId || '').toLowerCase()
 		const chainCaipPrefix = (chain.caip || '').split('/')[0].toLowerCase() // e.g. "eip155:1"
-		const pubkeySet = new Set(pubkeys.map(p => p.pubkey.toLowerCase()))
+		const requestedOwners = pubkeys.map(p => p.pubkey)
+		tokensIncomplete = !!responseMeta?.quietTokenFailures?.some(f => f.caip.split('/')[0].toLowerCase() === chainCaipPrefix)
 
 		// Classify entries: filter by chain, separate natives vs tokens
 		const pureNatives: any[] = []
@@ -3159,9 +3162,14 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 
 			if (isTokenEntry(entry)) {
 				// Gate 2 (tokens): owner address must be one we requested
-				const ownerAddr = (entry.address || entry.pubkey || '').toLowerCase()
-				if (ownerAddr && !pubkeySet.has(ownerAddr)) continue
-				tokenEntries.push(entry)
+				const owner = requestedTokenOwner(entry, requestedOwners)
+				if (!owner || !entryCaipPrefix || entryCaipPrefix !== chainCaipPrefix ||
+					(entryNetworkId && entryNetworkId !== chainNetworkId && entryNetworkId !== chainCaipPrefix) ||
+					entry.balance == null || !String(entry.balance).trim() || !Number.isFinite(Number(entry.balance)) || Number(entry.balance) < 0) {
+					tokensIncomplete = true
+					continue
+				}
+				tokenEntries.push({ ...entry, address: owner })
 			} else {
 				pureNatives.push(entry)
 			}
@@ -3255,14 +3263,14 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			for (const tok of tokenEntries) {
 				const bal = parseFloat(String(tok.balance ?? '0'))
 				if (bal <= 0) continue
-				const ownerAddr = String(tok.address || tok.pubkey || '').toLowerCase()
-				const caipNorm = (tok.caip || '').startsWith('eip155:') ? (tok.caip || '').toLowerCase() : (tok.caip || '')
+				const ownerAddr = tok.address
+				const caipNorm = normalizeAssetCaip(canonicalizeCaipNetwork(tok.caip))
 				if (seenByOwnerCaip.has(`${caipNorm}|${ownerAddr}`)) continue
 				seenByOwnerCaip.add(`${caipNorm}|${ownerAddr}`)
 				const token = parseTokenEntry(tok)
 				parsedTokens.push(token)
 				if (isEvm) {
-					const ownerAddress = String(tok.address || tok.pubkey || '').toLowerCase()
+					const ownerAddress = ownerAddr
 					if (ownerAddress) {
 						const ownerTokens = evmTokensByOwner.get(ownerAddress) || []
 						ownerTokens.push(token)
@@ -3367,7 +3375,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			}
 		}
 		// Token discovery failed quietly (not ETH/Base): the native read is verified, the tokens are last known.
-		if (responseMeta?.quietTokenFailures?.length) ({ tokens, balanceUsd } = keepLastKnownTokens({ tokens, balanceUsd }, cachedBalance))
+		if (tokensIncomplete) ({ tokens, balanceUsd } = keepLastKnownTokens({ chainId: chain.id, address, tokens, balanceUsd }, cachedBalance))
 		// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
 		const solanaOwner = chain.id === 'solana' ? pubkeys[0]?.pubkey : undefined
 		if (solanaOwner && pioneerConfirmed && cachedBalance?.tokens?.length) {
@@ -3419,6 +3427,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		tokens,
 		defiPositions: chainDefiPositions,
 		breakdown: utxoBreakdown.length ? utxoBreakdown : undefined,
+		...(tokensIncomplete ? { tokensIncomplete: true } : {}),
 		syncState,
 		updatedAt: (pioneerConfirmed ? sourceObservedAt : cachedBalance?.updatedAt) ?? 0,
 	}
@@ -7690,33 +7699,40 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					let tokensSkippedZero = 0, tokensSkippedNoChain = 0, tokensGrouped = 0
 					// Dedup by (caip, ownerAddress) before accumulation so Pioneer returning the same
 					// token multiple times for the same address doesn't inflate the balance.
+					const incompleteTokenChains = new Set<string>()
+					for (const f of portfolioMeta.quietTokenFailures ?? []) {
+						const parent = networkToChain.get(f.caip.split('/')[0].toLowerCase())
+						if (parent) incompleteTokenChains.add(parent)
+					}
+					const ownersByChain = new Map<string, string[]>()
+					for (const pk of effectivePubkeys) {
+						const owners = ownersByChain.get(pk.chainId) ?? []
+						owners.push(pk.pubkey)
+						ownersByChain.set(pk.chainId, owners)
+					}
 					const seenByOwnerCaip = new Set<string>()
 					for (const tok of tokenEntries) {
-						const bal = parseFloat(String(tok.balance ?? '0'))
-						if (bal <= 0) { tokensSkippedZero++; continue }
-						const ownerAddr = String(tok.address || tok.pubkey || '').toLowerCase()
-						const caipNorm = (tok.caip || '').startsWith('eip155:') ? (tok.caip || '').toLowerCase() : (tok.caip || '')
-						const ownerCaipKey = `${caipNorm}|${ownerAddr}`
-						if (seenByOwnerCaip.has(ownerCaipKey)) { tokensSkippedZero++; continue }
-						seenByOwnerCaip.add(ownerCaipKey)
-
-						// Determine parent chainId from networkId or CAIP-2 prefix (lowercase — Pioneer may return different casing)
-						const tokNetworkId = (tok.networkId || '').toLowerCase()
-						const caipPrefix = ((tok.caip || '').split('/')[0]).toLowerCase() // e.g. "eip155:1"
-						const parentChainId = networkToChain.get(tokNetworkId) || networkToChain.get(caipPrefix) || null
-						if (!parentChainId) {
-							tokensSkippedNoChain++
-							console.warn(`[getBalances] Token DROPPED (no parent chain): ${tok.symbol} caip=${tok.caip} networkId=${tokNetworkId} caipPrefix=${caipPrefix} bal=${bal} usd=${tok.valueUsd}`)
+						const tokNetworkId = String(tok.networkId || '').toLowerCase()
+						const caipPrefix = String(tok.caip || '').split('/')[0].toLowerCase()
+						const parentChainId = networkToChain.get(caipPrefix) || networkToChain.get(tokNetworkId)
+						if (!parentChainId) { tokensSkippedNoChain++; continue }
+						const ownerAddr = requestedTokenOwner(tok, ownersByChain.get(parentChainId) ?? [])
+						const bal = Number(tok.balance)
+						if (!ownerAddr || networkToChain.get(caipPrefix) !== parentChainId || (tokNetworkId && tokNetworkId !== caipPrefix && networkToChain.get(tokNetworkId) !== parentChainId)
+							|| tok.balance == null || !String(tok.balance).trim() || !Number.isFinite(bal) || bal < 0) {
+							incompleteTokenChains.add(parentChainId)
 							continue
 						}
-
 						const token = parseTokenEntry(tok)
-
+						const caipNorm = normalizeAssetCaip(token.caip)
+						const ownerCaipKey = caipNorm + '|' + ownerAddr
+						if (bal === 0 || seenByOwnerCaip.has(ownerCaipKey)) { tokensSkippedZero++; continue }
+						seenByOwnerCaip.add(ownerCaipKey)
 						const existing = tokensByChainId.get(parentChainId) || []
 						existing.push(token)
 						tokensByChainId.set(parentChainId, existing)
 
-						const ownerAddress = String(tok.address || tok.pubkey || '').toLowerCase()
+						const ownerAddress = ownerAddr
 						if (ownerAddress && evmAddressSet.has(ownerAddress)) {
 							const ownerKey = `${parentChainId}:${ownerAddress}`
 							const ownerTokens = evmTokensByOwner.get(ownerKey) || []
@@ -7990,11 +8006,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						if (previous) results.push({ ...previous, syncState: 'degraded' })
 					}
 					// Token discovery failed quietly (not ETH/Base): keep each chain's last known tokens.
-					for (const failure of portfolioMeta.quietTokenFailures || []) {
-						const prefix = (failure.caip.split('/')[0] || '').toLowerCase()
-						const chainId = networkToChain.get(prefix) ?? allChains.find(c => c.networkId?.toLowerCase() === prefix)?.id
+					for (const chainId of incompleteTokenChains) {
 						const result = results.find(row => row.chainId === chainId)
-						if (result) Object.assign(result, keepLastKnownTokens({ tokens: result.tokens, balanceUsd: result.balanceUsd || 0 }, previousSnapshots?.find(row => row.chainId === chainId)))
+						if (result) Object.assign(result, keepLastKnownTokens(result, previousSnapshots?.find(row => row.chainId === chainId)))
 					}
 					// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
 					{
@@ -11179,24 +11193,37 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 				// 6. Group tokens by parent chain
 				const tokensByChainId = new Map<string, TokenBalance[]>()
+				const incompleteTokenChains = new Set<string>()
+				for (const f of chunkResults.flatMap(r => r.meta?.quietTokenFailures ?? [])) {
+					const parent = networkToChain.get(f.caip.split('/')[0].toLowerCase())
+					if (parent) incompleteTokenChains.add(parent)
+				}
+				const ownersByChain = new Map<string, string[]>()
+				for (const pk of pubkeys) {
+					const owners = ownersByChain.get(pk.chainId) ?? []
+					owners.push(pk.pubkey)
+					ownersByChain.set(pk.chainId, owners)
+				}
 				const seenByOwnerCaip = new Set<string>()
 				for (const tok of tokenEntries) {
-					const bal = parseFloat(String(tok.balance ?? '0'))
-					if (bal <= 0) continue
-					const ownerAddr = String(tok.address || tok.pubkey || '').toLowerCase()
-					const caipNorm = (tok.caip || '').startsWith('eip155:') ? (tok.caip || '').toLowerCase() : (tok.caip || '')
-					const ownerCaipKey = `${caipNorm}|${ownerAddr}`
-					if (seenByOwnerCaip.has(ownerCaipKey)) continue
-					seenByOwnerCaip.add(ownerCaipKey)
-
-					const tokNetworkId = (tok.networkId || '').toLowerCase()
-					const caipPrefix = ((tok.caip || '').split('/')[0]).toLowerCase()
-					const parentChainId = networkToChain.get(tokNetworkId) || networkToChain.get(caipPrefix) || null
-					if (!parentChainId) continue
-
+					const tokNetworkId = String(tok.networkId || '').toLowerCase()
+					const caipPrefix = String(tok.caip || '').split('/')[0].toLowerCase()
+					const parentChainId = networkToChain.get(caipPrefix) || networkToChain.get(tokNetworkId)
+					if (!parentChainId) { continue }
+					const ownerAddr = requestedTokenOwner(tok, ownersByChain.get(parentChainId) ?? [])
+					const bal = Number(tok.balance)
+					if (!ownerAddr || networkToChain.get(caipPrefix) !== parentChainId || (tokNetworkId && tokNetworkId !== caipPrefix && networkToChain.get(tokNetworkId) !== parentChainId)
+						|| tok.balance == null || !String(tok.balance).trim() || !Number.isFinite(bal) || bal < 0) {
+						incompleteTokenChains.add(parentChainId)
+						continue
+					}
 					const token = parseTokenEntry(tok)
+					const caipNorm = normalizeAssetCaip(token.caip)
+					const ownerCaipKey = caipNorm + '|' + ownerAddr
+					if (bal === 0 || seenByOwnerCaip.has(ownerCaipKey)) { continue }
+					seenByOwnerCaip.add(ownerCaipKey)
 					const existing = tokensByChainId.get(parentChainId) || []
-					const sameAsset = existing.find(t => (t.caip.startsWith('eip155:') ? t.caip.toLowerCase() : t.caip) === caipNorm)
+					const sameAsset = existing.find(t => normalizeAssetCaip(t.caip) === caipNorm)
 					if (sameAsset) {
 						sameAsset.balance = String(Number(sameAsset.balance) + Number(token.balance))
 						sameAsset.balanceUsd += token.balanceUsd
@@ -11229,6 +11256,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					row.defiPositions = defiByChain.get(row.chainId)
 					row.balanceUsd += (row.tokens?.reduce((sum, t) => sum + t.balanceUsd, 0) || 0)
 						+ (row.defiPositions?.reduce((sum, p) => sum + (p.balanceUsd || 0), 0) || 0)
+					if (incompleteTokenChains.has(row.chainId)) {
+						Object.assign(row, keepLastKnownTokens(row, latestCachedBalances.find(old => old.chainId === row.chainId)))
+					}
 					row.syncState = 'confirmed'
 					const chain = allChains.find(chain => chain.id === row.chainId)
 					const rows = allEntries.filter((entry: any) => String(entry.caip || '').split('/')[0].toLowerCase() === chain?.networkId?.toLowerCase()

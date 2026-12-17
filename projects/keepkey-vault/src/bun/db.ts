@@ -130,6 +130,7 @@ export function initDb() {
     `)
     // Set when the chain broadcasts or settles a swap after this row was cached;
     // cleared only by a confirmed write (audit v4 H3).
+    try { db.exec('ALTER TABLE balances ADD COLUMN tokens_incomplete INTEGER NOT NULL DEFAULT 0') } catch { /* already exists */ }
     try { db.exec('ALTER TABLE balances ADD COLUMN tx_after INTEGER') } catch { /* already exists */ }
 
     // Migration: add defi_positions_json for existing installs that
@@ -834,8 +835,8 @@ export function getCachedBalances(deviceId: string): { balances: ChainBalance[];
     if (!db) return null
     const names = getAllTokenNames()
     const rows = db.query(
-      'SELECT chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at, tx_after FROM balances WHERE device_id = ?'
-    ).all(deviceId) as Array<{ chain_id: string; symbol: string; balance: string; balance_usd: number; address: string; tokens_json: string | null; defi_positions_json: string | null; breakdown_json: string | null; updated_at: number; tx_after: number | null }>
+      'SELECT chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at, tx_after, tokens_incomplete FROM balances WHERE device_id = ?'
+    ).all(deviceId) as Array<{ tokens_incomplete: number; chain_id: string; symbol: string; balance: string; balance_usd: number; address: string; tokens_json: string | null; defi_positions_json: string | null; breakdown_json: string | null; updated_at: number; tx_after: number | null }>
     if (!rows || rows.length === 0) return null
     const balances = rows.map(r => {
       const entry: ChainBalance = {
@@ -851,8 +852,9 @@ export function getCachedBalances(deviceId: string): { balances: ChainBalance[];
         entry.syncState = 'stale'
         entry.txPending = true
       } else if (!(r.updated_at > 0)) entry.syncState = 'degraded'
+      if (r.tokens_incomplete) entry.tokensIncomplete = true
       if (r.tokens_json) {
-        try { entry.tokens = (JSON.parse(r.tokens_json) as TokenBalance[]).map(t => withTokenName(t, names)) } catch { /* corrupt JSON, skip tokens */ }
+        try { entry.tokens = (JSON.parse(r.tokens_json) as TokenBalance[]).map(t => withTokenName(t, names)) } catch { entry.tokensIncomplete = true }
       }
       if (r.defi_positions_json) {
         try { entry.defiPositions = JSON.parse(r.defi_positions_json) } catch { /* corrupt JSON, skip defi */ }
@@ -920,20 +922,21 @@ export function setCachedBalances(deviceId: string, balances: ChainBalance[], co
     if (!db) return
     // A failed read cannot replace any part of an existing trusted snapshot.
     const stmtGuarded = db.prepare(
-      `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, tokens_incomplete, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(device_id, chain_id) DO NOTHING`
     )
     // Forced upsert: Pioneer confirmed this chain — always write, even if balance=0.
     const stmtForced = db.prepare(
-      `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, tokens_incomplete, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(device_id, chain_id) DO UPDATE SET
          symbol      = excluded.symbol,
          address     = CASE WHEN excluded.address != '' THEN excluded.address ELSE address END,
          balance     = excluded.balance,
          balance_usd = excluded.balance_usd,
          tokens_json = excluded.tokens_json,
+         tokens_incomplete = excluded.tokens_incomplete,
          defi_positions_json = excluded.defi_positions_json,
          breakdown_json = COALESCE(excluded.breakdown_json, breakdown_json),
          updated_at  = excluded.updated_at,
@@ -951,7 +954,7 @@ export function setCachedBalances(deviceId: string, balances: ChainBalance[], co
         const defiJson = b.defiPositions && b.defiPositions.length > 0 ? JSON.stringify(b.defiPositions) : null
         const confirmed = confirmedChainIds?.has(b.chainId) === true
         const observedAt = balanceObservedAt(b, confirmed, readStartedAt)
-        const args = [deviceId, b.chainId, b.symbol, b.balance, b.balanceUsd, b.address, tokensJson, defiJson, b.breakdown ? JSON.stringify(b.breakdown) : null, observedAt] as const
+        const args = [deviceId, b.chainId, b.symbol, b.balance, b.balanceUsd, b.address, tokensJson, defiJson, b.breakdown ? JSON.stringify(b.breakdown) : null, b.tokensIncomplete ? 1 : 0, observedAt] as const
         if (confirmed) {
           stmtForced.run(...args, observedAt)
         } else {
@@ -977,27 +980,28 @@ export function updateCachedBalance(deviceId: string, balance: ChainBalance, for
     const observedAt = balanceObservedAt(balance, force === true, readStartedAt)
     if (force) {
       db.run(
-        `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, tokens_incomplete, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(device_id, chain_id) DO UPDATE SET
            symbol      = excluded.symbol,
            address     = CASE WHEN excluded.address != '' THEN excluded.address ELSE address END,
            balance     = excluded.balance,
            balance_usd = excluded.balance_usd,
            tokens_json = excluded.tokens_json,
+           tokens_incomplete = excluded.tokens_incomplete,
            defi_positions_json = excluded.defi_positions_json,
            breakdown_json = COALESCE(excluded.breakdown_json, breakdown_json),
            updated_at  = excluded.updated_at,
            ${TX_AFTER_CLEAR}
          WHERE excluded.updated_at >= balances.updated_at`,
-        [deviceId, balance.chainId, balance.symbol, balance.balance, balance.balanceUsd, balance.address, tokensJson, defiJson, balance.breakdown ? JSON.stringify(balance.breakdown) : null, observedAt, observedAt]
+        [deviceId, balance.chainId, balance.symbol, balance.balance, balance.balanceUsd, balance.address, tokensJson, defiJson, balance.breakdown ? JSON.stringify(balance.breakdown) : null, balance.tokensIncomplete ? 1 : 0, observedAt, observedAt]
       )
     } else {
       db.run(
-        `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, tokens_incomplete, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(device_id, chain_id) DO NOTHING`,
-        [deviceId, balance.chainId, balance.symbol, balance.balance, balance.balanceUsd, balance.address, tokensJson, defiJson, balance.breakdown ? JSON.stringify(balance.breakdown) : null, observedAt]
+        [deviceId, balance.chainId, balance.symbol, balance.balance, balance.balanceUsd, balance.address, tokensJson, defiJson, balance.breakdown ? JSON.stringify(balance.breakdown) : null, balance.tokensIncomplete ? 1 : 0, observedAt]
       )
     }
     const marked = db.query('SELECT tx_after FROM balances WHERE device_id = ? AND chain_id = ?').get(deviceId, balance.chainId) as { tx_after: number | null } | null

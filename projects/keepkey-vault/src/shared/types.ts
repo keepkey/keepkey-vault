@@ -831,6 +831,8 @@ export interface ChainBalance {
    * during post-transaction reconciliation.
    */
   syncState?: 'confirmed' | 'stale' | 'degraded'
+  /** Native balance succeeded, but token discovery was incomplete for this owner. */
+  tokensIncomplete?: boolean
   /** Stale only because the read started before this chain's last tx could land (H3). */
   txPending?: boolean
   /** Assets verified directly against a chain RPC during this refresh. */

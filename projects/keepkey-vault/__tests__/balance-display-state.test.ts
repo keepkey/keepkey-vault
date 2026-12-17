@@ -151,11 +151,23 @@ test('token-only failures off ETH/Base are quiet; ETH/Base and real failures sta
   expect(quietTokenOnlyFailures({ degraded: true, failures: [tokensOnly('eip155:143/slip44:60')], staleChains: [{ caip: 'eip155:143/slip44:60' }] }).degraded).toBe(true)
 })
 
-test('a quiet token failure keeps the last known tokens and their value; real tokens win', async () => {
-  const { keepLastKnownTokens } = await import('../src/shared/balance-display-state')
-  const usdc = { caip: 'eip155:137/erc20:0xusdc', balanceUsd: 25 }
-  expect(keepLastKnownTokens({ tokens: undefined, balanceUsd: 10 }, { tokens: [usdc] })).toEqual({ tokens: [usdc], balanceUsd: 35 })
-  const fresh = { caip: 'eip155:137/erc20:0xdai', balanceUsd: 5 }
-  expect(keepLastKnownTokens({ tokens: [fresh], balanceUsd: 15 }, { tokens: [usdc] })).toEqual({ tokens: [fresh], balanceUsd: 15 })
-  expect(keepLastKnownTokens({ tokens: undefined, balanceUsd: 10 }, undefined)).toEqual({ tokens: undefined, balanceUsd: 10 })
+test('quiet failures merge distinct holdings without duplicating aliases or crossing accounts', async () => {
+  const { keepLastKnownTokens, requestedTokenOwner } = await import('../src/shared/balance-display-state')
+  const scope = { chainId: 'bsc', address: '0xowner' }
+  const contract = '0x' + 'a'.repeat(40)
+  const usdc = { caip: 'eip155:56/erc20:' + contract, balanceUsd: 25 }
+  const previous = { ...scope, tokens: [usdc] }
+  const dai = { caip: 'eip155:56/bep20:0xdai', balanceUsd: 5 }
+  const partial = { ...scope, tokens: [dai], balanceUsd: 15 }
+  expect(keepLastKnownTokens(partial, previous)).toEqual({ tokens: [dai, usdc], balanceUsd: 40, tokensIncomplete: true })
+  expect(keepLastKnownTokens(partial, { ...previous, address: '0xother' }).tokens).toEqual([dai])
+  expect(keepLastKnownTokens(partial, { ...previous, chainId: 'ethereum' }).tokens).toEqual([dai])
+  const live = { caip: 'eip155:56/bep20:' + contract, balanceUsd: 7 }
+  expect(keepLastKnownTokens({ ...scope, tokens: [live], balanceUsd: 8 }, previous)).toEqual({ tokens: [live], balanceUsd: 8, tokensIncomplete: true })
+  expect(keepLastKnownTokens({ ...scope, balanceUsd: 10 }, previous)).toEqual({ tokens: [usdc], balanceUsd: 35, tokensIncomplete: true })
+  expect(keepLastKnownTokens({ ...scope, balanceUsd: 10 })).toEqual({ tokens: undefined, balanceUsd: 10, tokensIncomplete: true })
+  expect(requestedTokenOwner(usdc, ['0xOwner'])).toBe('0xowner')
+  expect(requestedTokenOwner(usdc, ['0xOwner', '0xOther'])).toBeUndefined()
+  expect(requestedTokenOwner({ ...usdc, address: '0xOwner', pubkey: '0xOther' }, ['0xOwner', '0xOther'])).toBeUndefined()
+  expect(requestedTokenOwner({ caip: 'solana:main/token:Mint', address: 'abc' }, ['ABC'])).toBeUndefined()
 })

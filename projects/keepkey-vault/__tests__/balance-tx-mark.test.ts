@@ -171,3 +171,47 @@ test('cached source data from before a transaction cannot clear its mark on a la
   expect(db.getCachedBalances(deviceId)!.balances[0]).toMatchObject({ balance: '0', balanceUsd: 0, updatedAt: afterSettle })
   expect(db.getCachedBalances(deviceId)!.balances[0].syncState).toBeUndefined()
 })
+
+import { isBalanceUnverified, keepLastKnownTokens } from '../src/shared/balance-display-state'
+import { reconcileSelectedToken } from '../src/shared/selected-token-balance'
+
+for (const [chainId, ns] of [['tron', 'trc20'], ['solana', 'spl']]) {
+  test(chainId + ' keeps incomplete tokens unverified on disk and repairs a placeholder on recovery', () => {
+    const id = 'partial-' + chainId
+    const network = chainId + ':main'
+    const caip = network + '/token:MintABC'
+    const address = 'OwnerABC'
+    const context = { chainId, ownerAddress: address, chainCaip: network + '/slip44:0' }
+    const token = { symbol: 'USDT', name: 'Tether', contractAddress: 'MintABC', decimals: 6,
+      caip, balance: '7.125', balanceUsd: 7.125, priceUsd: 1 }
+    const selected = { chainId, ownerAddress: address, token }
+    const cold: ChainBalance = { chainId, symbol: 'COIN', balance: '2', balanceUsd: 2,
+      syncState: 'confirmed', address, tokensIncomplete: true }
+    expect(isBalanceUnverified(cold, context.chainCaip)).toBe(false)
+    expect(reconcileSelectedToken(selected, context, cold).unverified).toBe(true)
+    db.updateCachedBalance(id, cold, true)
+    const reload = () => db.getCachedBalances(id)!.balances[0]
+    expect(isBalanceUnverified(reload(), caip)).toBe(true)
+    const previous = { ...cold, tokensIncomplete: false, tokens: [token], balanceUsd: 9.125 }
+    db.updateCachedBalance(id, previous, true)
+    const other = { ...token, caip: network + '/token:Other', contractAddress: 'Other', balance: '1', balanceUsd: 1 }
+    const partial = { ...cold, ...keepLastKnownTokens({ ...cold, tokens: [other], balanceUsd: 3 }, reload()) }
+    db.setCachedBalances(id, [partial], new Set([chainId]))
+    db.closeDb(); db.initDb()
+    const cached = reload()
+    expect(cached.tokensIncomplete).toBe(true)
+    expect(cached.balanceUsd).toBe(10.125)
+    expect(cached.tokens?.map(t => t.balance)).toEqual(['1', '7.125'])
+    expect(reconcileSelectedToken(selected, context, cached).unverified).toBe(true)
+    const restored = { ...token, caip: network + '/' + ns + ':MintABC', balance: '9.5', balanceUsd: 9.5 }
+    db.updateCachedBalance(id, { ...previous, tokens: [restored] }, true)
+    expect(reload().tokensIncomplete).toBeUndefined()
+    const placeholder = { ...selected, token: { ...token, symbol: '???', name: 'Unknown Token', decimals: undefined } }
+    const repaired = reconcileSelectedToken(placeholder, context, reload())
+    expect(repaired.unverified).toBe(false)
+    expect(repaired.selection?.token).toMatchObject({ caip, symbol: 'USDT', name: 'Tether', balance: '9.5', decimals: 6 })
+    expect(reconcileSelectedToken(selected, context, { ...previous, tokens: [{ ...restored, contractAddress: 'mintABC' }] }).unverified).toBe(true)
+    expect(reconcileSelectedToken(selected, context, { ...previous, address: 'ownerABC' }).unverified).toBe(true)
+    expect(reconcileSelectedToken(selected, context, { ...previous, tokens: [] }).selection?.token.balance).toBe('0')
+  })
+}

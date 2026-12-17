@@ -20,6 +20,7 @@ export function portfolioBalanceSyncState(meta?: {
   degraded?: boolean
   failures?: readonly unknown[]
   staleChains?: readonly unknown[]
+  quietTokenFailures?: readonly { caip: string }[]
 } | null): 'confirmed' | 'stale' | 'degraded' {
   if (meta?.degraded || meta?.failures?.length) return 'degraded'
   if (meta?.staleChains?.length) return 'stale'
@@ -40,10 +41,37 @@ export function quietTokenOnlyFailures<M extends { degraded?: boolean; failures?
   return { ...meta, failures, degraded: failures.length > 0 || !!meta.staleChains?.length, quietTokenFailures: quiet }
 }
 
-/** Quiet token failure: a response without tokens keeps the last known ones (and their USD). */
-export function keepLastKnownTokens<T extends { balanceUsd: number }>(current: { tokens?: T[]; balanceUsd: number }, previous?: { tokens?: T[] }): { tokens?: T[]; balanceUsd: number } {
-  if (current.tokens?.length || !previous?.tokens?.length) return current
-  return { tokens: previous.tokens, balanceUsd: current.balanceUsd + previous.tokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0) }
+const ownerKey = (caip: string, owner: string) => caip.startsWith('eip155:') ? owner.toLowerCase() : owner
+
+/** Resolve only within the exact requested network. Some providers omit the
+ * owner for a single-address read. Never guess between multiple accounts. */
+export function requestedTokenOwner(entry: { caip?: string; address?: string; pubkey?: string }, requested: readonly string[]): string | undefined {
+  const caip = entry.caip || ''
+  const owners = new Set(requested.filter(Boolean).map(o => ownerKey(caip, o)))
+  const reported = [entry.address, entry.pubkey].filter((s): s is string => !!s)
+  if (!reported.length) return owners.size === 1 ? [...owners][0] : undefined
+  if (!reported.every(o => typeof o === 'string' && owners.has(ownerKey(caip, o)) && ownerKey(caip, o) === ownerKey(caip, reported[0]))) return
+  return ownerKey(caip, reported[0])
+}
+
+/** Preserve missing holdings on partial token discovery. A returned asset
+ * replaces only the same contract at the same owner. Carry its value once. */
+export function keepLastKnownTokens<T extends { caip: string; balanceUsd: number }>(
+  current: { chainId: string; address: string; tokens?: T[]; balanceUsd: number },
+  previous?: { chainId: string; address: string; tokens?: T[] },
+): { tokens?: T[]; balanceUsd: number; tokensIncomplete: true } {
+  const { tokens, balanceUsd } = current
+  const unchanged = { tokens, balanceUsd, tokensIncomplete: true as const }
+  if (!previous?.tokens?.length || current.chainId !== previous.chainId || !current.address || !previous.address) return unchanged
+  const seen = new Set(tokens?.map(t => normalizeAssetCaip(t.caip)))
+  const missing = previous.tokens.filter(t => {
+    const caip = normalizeAssetCaip(t.caip)
+    if (!caip || seen.has(caip) || ownerKey(caip, current.address) !== ownerKey(caip, previous.address)) return false
+    seen.add(caip)
+    return true
+  })
+  return missing.length ? { tokens: [...(tokens ?? []), ...missing], tokensIncomplete: true,
+    balanceUsd: balanceUsd + missing.reduce((sum, t) => sum + (t.balanceUsd || 0), 0) } : unchanged
 }
 
 /** Chains a portfolio response itself reports failed or stale. Their rows are
@@ -60,13 +88,14 @@ export function portfolioFaultChainIds(
  * matching native owner row and a complete, fresh response for that owner. */
 export function ownerPortfolioConfidence(entries: any[], owner: string, nativeCaip: string, meta?: Parameters<typeof portfolioBalanceSyncState>[0], now = Date.now()) {
   const network = nativeCaip.split('/')[0].toLowerCase()
+  const incompleteTokens = meta?.quietTokenFailures?.some(f => f.caip.split('/')[0].toLowerCase() === network)
   const rows = entries.filter(entry => String(entry?.caip || '').split('/')[0].toLowerCase() === network
     && String(entry?.pubkey || entry?.address || '').toLowerCase() === owner.toLowerCase())
   const native = rows.find(entry => String(entry.caip).toLowerCase() === nativeCaip.toLowerCase())
   const valid = (entry: any) => entry?.balance != null && String(entry.balance).trim() !== ''
     && Number.isFinite(Number(entry.balance)) && Number(entry.balance) >= 0
   let syncState = portfolioBalanceSyncState(meta)
-  if (!native || !valid(native) || rows.some(entry => entry.degraded === true || entry.verified === false || !valid(entry))) syncState = 'degraded'
+  if (incompleteTokens || !native || !valid(native) || rows.some(entry => entry.degraded === true || entry.verified === false || !valid(entry))) syncState = 'degraded'
   else if (syncState !== 'degraded' && rows.some(entry => entry.isStale === true || entry.syncState === 'stale')) syncState = 'stale'
   return { syncState, updatedAt: now,
     confirmedAssetCaips: syncState === 'confirmed' ? [...new Set(rows.map(entry => String(entry.caip)))] : [] }
@@ -127,7 +156,7 @@ export function selectBalanceEntry<T extends { chainId?: string }>(
  *  said it could not answer for the chain ('degraded'). Undefined = verified.
  *  Screens pick their message from this; "could not reach" is only true for 'degraded'. */
 export function balanceUnverifiedReason(
-  balance?: { syncState?: BalanceDisplayInput['syncState']; confirmedAssetCaips?: string[] },
+  balance?: { syncState?: BalanceDisplayInput['syncState']; confirmedAssetCaips?: string[]; tokensIncomplete?: boolean },
   assetCaip?: string,
 ): 'missing' | 'degraded' | undefined {
   if (!balance) return 'missing'
@@ -135,7 +164,7 @@ export function balanceUnverifiedReason(
 }
 
 export function isBalanceUnverified(
-  balance?: { syncState?: BalanceDisplayInput['syncState']; confirmedAssetCaips?: string[] },
+  balance?: { syncState?: BalanceDisplayInput['syncState']; confirmedAssetCaips?: string[]; tokensIncomplete?: boolean },
   assetCaip?: string,
 ): boolean {
   // A missing entry is not a verified zero. balanceDisplayState never returns
@@ -145,7 +174,8 @@ export function isBalanceUnverified(
   // chain that has no entry yet, and `balance?.balance || '0'` printed a
   // confident zero for it.
   if (!balance) return true
-  if (balance.syncState !== 'degraded') return false
+  const incomplete = balance.tokensIncomplete && assetCaip && /\/(?:token|trc20|spl|erc20|bep20|cw20|bank|denom):/i.test(assetCaip)
+  if (balance.syncState !== 'degraded' && !incomplete) return false
   // A degraded chain can still carry an asset proven directly over RPC —
   // mergeTrustedBalanceSnapshot merges exactly those tokens through. That
   // asset's figure is real even when its chain's aggregate is not.
