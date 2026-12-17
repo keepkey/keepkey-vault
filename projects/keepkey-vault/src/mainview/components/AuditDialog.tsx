@@ -402,12 +402,11 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
         patchLadder(chain.chainId, { recovering: false, recovered: uiText("Portfolio refreshed for account #{{level}}. Branches checked: {{count}}.", { level, count: refreshed.length }) })
         return
       }
-      // BTC and hidden-wallet tracking only lasts for the current session.
+      // Hidden-wallet tracking only lasts for the current session. A standard wallet's
+      // Bitcoin accounts are saved and come back after a restart (KEEPKEY-276).
       const recovered = isHidden
         ? `Tracking for this session.`
-        : chain.chainId === 'bitcoin'
-          ? `Tracking for now — re-run the audit after you reconnect to bring it back.`
-          : `Added — it’ll show in your portfolio from now on.`
+        : `Added — it’ll show in your portfolio from now on.`
       patchLadder(chain.chainId, { recovering: false, recovered })
       onRecovered?.()
     } catch (e: any) { patchLadder(chain.chainId, { recovering: false, recoverErr: e.message }) }

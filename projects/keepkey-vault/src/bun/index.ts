@@ -370,7 +370,7 @@ import { firmwareShowsFullHiveKeys, versionCompare } from "../shared/firmware-ve
 import { supportsZcashPrivacyBuild } from "./zcash-capability"
 import type { ChainDef } from "../shared/chains"
 import { assertAccountIndex, isPathElement } from "../shared/bip32-account"
-import { BtcAccountManager } from "./btc-accounts"
+import { BtcAccountManager, cachedBtcAccountSource, saveBtcAccountXpubs } from "./btc-accounts"
 import { alreadySigned, analyze as analyzePsbt, deriveAddress as deriveBtcAddress, feeFromPrevTxs, finalizeSigned, parseForBroadcast, toSignTx, type BtcPsbtScriptType, type PsbtAnalysis } from "./btc-psbt/psbt"
 import { accountPathFromXpub, formatPath, masterFingerprintFromDepth1Xpub, toSlip132, toStandardXpub, writeElectrumWallet } from "./btc-psbt/codec"
 import {parseMultisigPolicy,deriveMultisig,type MultisigPolicy} from './btc-psbt/multisig-policy'
@@ -1190,6 +1190,16 @@ function recordClearSignEvent(
 	return insertClearSignEvent(complete)
 }
 const btcAccounts = new BtcAccountManager()
+/** Bitcoin accounts loaded for balances and Send; History scans the same ones. */
+const btcAccountIndices = () => btcAccounts.isInitialized ? btcAccounts.toAccountSet().accounts.map(account => account.accountIndex) : undefined
+// Accounts added in an earlier session come back on initialize, but only after the
+// device derives the same xpubs (proof of this seed). A hidden wallet reads nothing.
+btcAccounts.setSavedAccountSource(cachedBtcAccountSource({
+	deviceId: () => engine.getDeviceState().deviceId,
+	isPassphraseWallet: () => engine.isPassphraseWallet,
+	session: () => [engine.wallet, activitySessionEpoch],
+	readCache: getCachedPubkeys,
+}))
 /** A Bitcoin-only saved wallet is on screen in watch-only (watchOnlySetView): the Bitcoin-only RPC boundary applies. */
 let watchOnlyViewBtcOnly = false
 let watchOnlyViewDeviceId: string | null = null
@@ -3862,7 +3872,7 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 		scope,
 		chains: getAllChains().filter(c => (c.id !== 'hive' || hiveEnabled) && networkOn(c.id)),
 		firmwareVersion: engine.getDeviceState().firmwareVersion,
-		options: { chainId, dryRun: hidden, collectRows: true, forceRefresh, refreshReason },
+		options: { chainId, dryRun: hidden, collectRows: true, forceRefresh, refreshReason, accountIndices: btcAccountIndices() },
 		isCurrent,
 	})
 	if (!isCurrent()) return { rows: [], added: 0, txs: 0, updated: 0 }
@@ -7121,6 +7131,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					try { await progress.task('bitcoin-accounts', () => btcAccounts.initialize(wallet)); console.log(`[getBalances] timing btc-accounts: ${Date.now() - btcT0}ms`) } catch (e: any) {
 						console.warn('[getBalances] BTC accounts init failed:', e.message)
 					}
+				} else {
+					// A saved account the last initialize could not derive: try again on every refresh.
+					await btcAccounts.retrySavedAccounts(wallet).catch((e: any) => console.warn('[getBalances] BTC saved accounts retry failed:', e?.message || e))
 				}
 
 				// Filter chains by firmware version — don't derive addresses for unsupported chains
@@ -8598,6 +8611,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const { truth } = await ensureManagersForSeed('getBtcAccounts')
 				if (!btcAccounts.isInitialized) {
 					await btcAccounts.initialize(engine.wallet as any)
+				} else {
+					await btcAccounts.retrySavedAccounts(engine.wallet as any).catch((e: any) => console.warn('[getBtcAccounts] saved accounts retry failed:', e?.message || e))
 				}
 				stampManagers(truth)
 				// Hydrate per-xpub balances from DB cache only on first load (before Pioneer has responded).
@@ -8617,6 +8632,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!engine.wallet) throw new Error('No device connected')
 				const scope = currentBalanceRefreshScope()
 				const result = await btcAccounts.addAccount(engine.wallet as any)
+				// Saved now, not only after a confirmed balance refresh: restore after a restart needs it.
+				const devId = engine.getDeviceState().deviceId
+				if (devId && !engine.isPassphraseWallet && sameBalanceRefreshScope(scope, currentBalanceRefreshScope())) {
+					saveBtcAccountXpubs(btcAccounts, (xpub, scriptType) => saveCachedPubkey(devId, 'bitcoin', xpub, xpub, '', scriptType))
+				}
 				const btc = getAllChains().find(chain => chain.id === 'bitcoin')
 				if (btc && scope) publishWalletWatchPubkeys(btcAccounts.getAllPubkeyEntries(btc.caip).map(entry => ({ ...entry, chainId: 'bitcoin' })), scope)
 				return result
@@ -12738,15 +12758,23 @@ engine.on('state-change', (state) => {
 			const scope = getWalletDbScope()
 			if (!scope || !engine.wallet) { activityScanRunning = false; return }
 			console.log('[activity] Auto-scanning history on device ready...')
-			rebuildActivityHistory({
-				wallet: engine.wallet,
+			const wallet = engine.wallet
+			// Load the saved accounts first (same seed check as getBtcAccounts), so History
+			// covers the same accounts as the balance. On failure the scan keeps account 0.
+			ensureManagersForSeed('activity-auto-scan').then(async ({ truth }) => {
+				if (!btcAccounts.isInitialized) await btcAccounts.initialize(wallet as any)
+				stampManagers(truth)
+			}).catch(e => console.warn('[activity] Bitcoin accounts unavailable for the auto-scan:', e?.message || e))
+				.then(() => rebuildActivityHistory({
+				wallet,
 				scope,
 				chains: localHistoryChains,
 				firmwareVersion: engine.getDeviceState().firmwareVersion,
+				options: { accountIndices: btcAccountIndices() },
 				// A PIN/passphrase prompt mid-scan must not let another wallet's
 				// history land on disk under this walletId.
 				isCurrent: () => !engine.isPassphraseWallet && engine.getDeviceState().state === 'ready' && getWalletDbScope()?.walletId === scope.walletId,
-				}).then(result => {
+				})).then(result => {
 				console.log(`[activity] Auto-scan complete: ${result.totals.inserted} new txs across ${result.totals.chains} chains`)
 				try { rpc.send['activity-scan-complete']({ inserted: result.totals.inserted, chains: result.totals.chains }) } catch { /* webview not ready */ }
 			}).catch(e => {
