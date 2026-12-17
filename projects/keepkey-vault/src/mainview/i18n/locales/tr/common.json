@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Adresi NEAR Intents ile kontrol et",
+		"checking": "NEAR Intents ile kontrol ediliyor…",
+		"verified": "NEAR Intents yatırma adresi",
+		"unknown": "NEAR 1Click bu adresi tanımıyor",
+		"mismatch": "Adres veya ağ NEAR Intents ile eşleşmiyor",
+		"unverified": "NEAR Intents ile doğrulanamadı",
+		"scope": "1Click bu adresi imzaladı. Emri ayrıca kontrol edin."
+	},
 	"cancel": "İptal",
 	"save": "Kaydet",
 	"back": "Geri",

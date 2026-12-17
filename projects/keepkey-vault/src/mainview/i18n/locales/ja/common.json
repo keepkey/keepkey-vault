@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "NEAR Intents にアドレスを照会",
+		"checking": "NEAR Intents に照会中…",
+		"verified": "NEAR Intents 入金先",
+		"unknown": "NEAR 1Click に未登録のアドレス",
+		"mismatch": "NEAR Intents のアドレスまたはネットワークと不一致",
+		"unverified": "NEAR Intents で確認できませんでした",
+		"scope": "1Click がこのアドレスに署名しました。注文内容は別途確認してください。"
+	},
 	"cancel": "キャンセル",
 	"save": "保存",
 	"back": "戻る",

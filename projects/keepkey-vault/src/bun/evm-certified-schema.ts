@@ -164,6 +164,8 @@ export function relayErc20DepositEntries(): EvmSchemaSpec[] {
  * decimals() as read on chain 2026-10-29; Ethereum has no REVIEWED_EVM_TOKENS. */
 export const OPOLIS_PAY_ADDRESS = '0x22a8fe0109b5457ae5c9e916838e807dd8b0a5b6'
 export const OPOLIS_PAY_PAYROLL_SELECTOR = '0x02d5f05f'
+export const OPOLIS_MEMBER_STAKE_SELECTOR = '0xae12f971'
+export const OPOLIS_SOURCE = 'https://github.com/Opolis/crypto-payroll-contracts/blob/main/contracts/OpolisPay.sol'
 const OPOLIS_PAY_TOKENS: Record<string, { symbol: string; decimals: number }> = {
   '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': { symbol: 'USDC', decimals: 6 },
   '0x6b175474e89094c44da98b954eedeac495271d0f': { symbol: 'DAI', decimals: 18 },
@@ -181,7 +183,7 @@ export function findOpolisPayrollSchema(
 ): EvmSchemaSpec | undefined {
   if (chainId !== 1 || contract.toLowerCase() !== OPOLIS_PAY_ADDRESS || selector !== OPOLIS_PAY_PAYROLL_SELECTOR || calldataLength !== 100 || !token) return undefined
   const address = token.toLowerCase()
-  const identity = OPOLIS_PAY_TOKENS[address]
+  const identity = Object.prototype.hasOwnProperty.call(OPOLIS_PAY_TOKENS, address) && OPOLIS_PAY_TOKENS[address]
   if (!identity) return undefined
   return {
     chainId: 1,
@@ -207,6 +209,82 @@ export function findOpolisPayrollSchema(
 
 export function opolisPayrollEntries(): EvmSchemaSpec[] {
   return Object.keys(OPOLIS_PAY_TOKENS).map((token) => findOpolisPayrollSchema(1, OPOLIS_PAY_ADDRESS, OPOLIS_PAY_PAYROLL_SELECTOR, 100, token)!)
+}
+
+/** ERC-20 staking uses the same argument types as payroll, but the third
+ * word names a member. Native staking has different value semantics and is
+ * deliberately outside these token-bound descriptions. */
+export function findOpolisStakeSchema(chainId: number, contract: string, selector: string,
+  calldataLength: number, token?: string): EvmSchemaSpec | undefined {
+  if (selector !== OPOLIS_MEMBER_STAKE_SELECTOR) return undefined
+  const profile = findOpolisPayrollSchema(chainId, contract, OPOLIS_PAY_PAYROLL_SELECTOR, calldataLength, token)
+  if (!profile) return undefined
+  return {
+    ...profile, selector, method: 'memberStake',
+    args: [profile.args[0], profile.args[1], { name: 'memberId', format: EVM_ARG_BYTES }],
+    action: `Stake ${profile.args[1].symbol} for an Opolis member`,
+    intent: { title: 'Opolis Staking', template: 'Stake {1} for an Opolis member', valueRole: 0 },
+  }
+}
+
+export function findOpolisApprovalSchema(chainId: number, contract: string, selector: string,
+  calldataLength: number, spender?: string): EvmSchemaSpec | undefined {
+  if (chainId !== 1 || selector !== ERC20_APPROVE || calldataLength !== 68 ||
+    spender?.toLowerCase() !== OPOLIS_PAY_ADDRESS) return undefined
+  const address = contract.toLowerCase()
+  const token = Object.prototype.hasOwnProperty.call(OPOLIS_PAY_TOKENS, address) && OPOLIS_PAY_TOKENS[address]
+  if (!token) return undefined
+  return {
+    chainId, contract: address, selector, expectedCalldataLength: 68, method: 'approve',
+    args: [
+      { name: 'Spender', format: EVM_ARG_ADDRESS_PINNED, pinned: OPOLIS_PAY_ADDRESS },
+      { name: 'Allowance', format: EVM_ARG_TOKEN_AMOUNT, symbol: token.symbol, decimals: token.decimals, role: ROLE_ALLOWANCE },
+    ],
+    protocol: 'Opolis', maintainedBy: 'Opolis',
+    action: `Approve an Opolis Pay allowance in ${token.symbol}`,
+    provenance: { protocol: OPOLIS_SOURCE, spender: OPOLIS_PAY_ADDRESS },
+    intent: { title: 'Opolis Approval', template: 'Allow Opolis Pay to spend up to {1}', valueRole: 0 },
+  }
+}
+
+export function opolisEntries(): EvmSchemaSpec[] {
+  const tokens = Object.keys(OPOLIS_PAY_TOKENS)
+  return [...opolisPayrollEntries(),
+    ...tokens.map(t => findOpolisStakeSchema(1, OPOLIS_PAY_ADDRESS, OPOLIS_MEMBER_STAKE_SELECTOR, 100, t)!),
+    ...tokens.map(t => findOpolisApprovalSchema(1, t, ERC20_APPROVE, 68, OPOLIS_PAY_ADDRESS)!)]
+}
+
+/** True for this contract's two token methods, or an approval to it.
+ * Check the entire call before attaching any token-bound description. */
+export function isOpolisTarget(chainId: number | undefined, to: string | undefined, data: string | undefined) {
+  const bytes = data?.toLowerCase().replace(/^0x/, '') ?? ''
+  if (chainId !== 1) return false
+  if (to?.toLowerCase() === OPOLIS_PAY_ADDRESS) {
+    return [OPOLIS_PAY_PAYROLL_SELECTOR, OPOLIS_MEMBER_STAKE_SELECTOR].includes('0x' + bytes.slice(0, 8))
+  }
+  return '0x' + bytes.slice(0, 8) === ERC20_APPROVE && '0x' + bytes.slice(32, 72) === OPOLIS_PAY_ADDRESS
+}
+
+export function describeOpolisCall(chainId: number | undefined, to: string | undefined, data: string | undefined,
+  value?: unknown): CalldataDecodedInfo | undefined {
+  if (!isOpolisTarget(chainId, to, data) || !to || !data || !/^(?:0x0*|0+)$/.test(String(value ?? '0').toLowerCase())) return
+  const spec = findCertifiedEvmSchemaSpec(chainId, to, data)
+  if (spec?.protocol !== 'Opolis') return
+  const bytes = data.replace(/^0x/i, '')
+  const amount = BigInt('0x' + bytes.slice(72, 136))
+  const approval = spec.method === 'approve'
+  const word = spec.args[1]
+  const display = (approval && amount === MAX_UINT256 ? 'UNLIMITED' :
+    ethersUtils.formatUnits(amount, word.decimals).replace(/\.0$/, '')) + ' ' + word.symbol
+  const fields: CalldataDecodedInfo['fields'] = [
+    { name: 'Summary', type: 'string', value: spec.intent!.template.replace('{1}', display), format: 'raw' },
+    { name: approval ? 'Spender' : 'Token', type: 'address', format: 'address', value: ethersUtils.getAddress(spec.args[0].pinned!) },
+    { name: approval ? 'Allowance' : 'Amount', type: 'uint256', format: 'amount', value: display },
+  ]
+  if (!approval) fields.push({ name: spec.method === 'memberStake' ? 'Member ID' : 'Payroll ID',
+    type: 'uint256', format: 'raw', value: BigInt('0x' + bytes.slice(136)).toString() })
+  return { source: 'local', dappName: 'Opolis', contractName: approval ? word.symbol! : 'Opolis Pay',
+    method: spec.method, selector: spec.selector, fields }
 }
 
 /** Venice Staking (sVVV) on Base: ERC-1967 proxy named by
@@ -462,6 +540,7 @@ export interface EvmNameRecord {
 export const UNIVERSAL_ROUTER_PROVENANCE =
   'https://github.com/Uniswap/universal-router/tree/a9c574f6caf1d6f1b51facd3fe32dec7c4df392c/deploy-addresses'
 export const CERTIFIED_EVM_NAMES: EvmNameRecord[] = [
+  { chainId: 1, address: OPOLIS_PAY_ADDRESS, name: 'Opolis Pay', source: OPOLIS_SOURCE },
   { chainId: 1, address: '0xef1c6e67703c7bd7107eed8303fbe6ec2554bf6b', name: 'Uniswap Universal Router', source: 'mainnet.json UniversalRouterV1' },
   { chainId: 1, address: '0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad', name: 'Uniswap Universal Router', source: 'mainnet.json UniversalRouterV1_2_V2Support' },
   { chainId: 1, address: '0x66a9893cc07d91d95644aedd05d03f95e1dba8af', name: 'Uniswap Universal Router', source: 'mainnet.json UniversalRouterV2' },
@@ -564,14 +643,18 @@ export function findCertifiedEvmSchemaSpec(
   const selector = `0x${calldata.slice(0, 8)}`
   // approve: the spender word picks pinned vs generic; a dirty word pins nothing.
   const word = calldata.slice(8, 72)
+  if (chainId === 1 && contract.toLowerCase() === OPOLIS_PAY_ADDRESS &&
+      (selector === OPOLIS_PAY_PAYROLL_SELECTOR || selector === OPOLIS_MEMBER_STAKE_SELECTOR) &&
+      (calldata.length !== 200 || /^0{64}$/.test(calldata.slice(72, 136)) || /^0{64}$/.test(calldata.slice(136)))) return undefined
   const spender = selector === ERC20_APPROVE && /^0{24}[0-9a-f]{40}$/.test(word) ? `0x${word.slice(24)}` : undefined
   return findCertifiedEvmSchemaByShape(chainId, contract, selector, calldata.length / 2, spender, selectingToken(selector, calldata))
 }
 
 /** The token word (a clean address) that selects a per-token entry: Relay
- * depositErc20's second word, OpolisPay payPayroll's first. */
+ * depositErc20's second word, the first word of both OpolisPay token calls. */
 export function selectingToken(selector: string, calldataHex: string): string | undefined {
-  const index = { [RELAY_DEPOSIT_ERC20_SELECTOR]: 1, [OPOLIS_PAY_PAYROLL_SELECTOR]: 0 }[selector.toLowerCase()]
+  const index = { [RELAY_DEPOSIT_ERC20_SELECTOR]: 1, [OPOLIS_PAY_PAYROLL_SELECTOR]: 0,
+    [OPOLIS_MEMBER_STAKE_SELECTOR]: 0 }[selector.toLowerCase()]
   if (index === undefined) return undefined
   const start = 8 + 64 * index
   const word = calldataHex.replace(/^0x/i, '').toLowerCase().slice(start, start + 64)
@@ -594,9 +677,11 @@ export function findCertifiedEvmSchemaByShape(
   if (!/^0x[0-9a-f]{8}$/.test(normalizedSelector)) return undefined
   const spec = CERTIFIED_EVM_CATALOG[`${chainId}:${contract.toLowerCase()}:${normalizedSelector}`]
   if (!spec) {
-    return findReviewedTokenSchema(chainId, contract, normalizedSelector, calldataLength!, spender)
+    return findOpolisApprovalSchema(chainId, contract, normalizedSelector, calldataLength!, spender)
+      ?? findReviewedTokenSchema(chainId, contract, normalizedSelector, calldataLength!, spender)
       ?? findRelayErc20DepositSchema(chainId, contract, normalizedSelector, calldataLength!, token)
       ?? findOpolisPayrollSchema(chainId, contract, normalizedSelector, calldataLength!, token)
+      ?? findOpolisStakeSchema(chainId, contract, normalizedSelector, calldataLength!, token)
   }
   if (spec.expectedCalldataLength !== undefined) {
     if (calldataLength !== spec.expectedCalldataLength) return undefined

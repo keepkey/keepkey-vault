@@ -17,6 +17,7 @@ import { dlopen, FFIType, ptr } from 'bun:ffi'
 import { join } from 'path'
 import { existsSync, mkdirSync, readFileSync } from 'fs'
 import { createHash } from 'node:crypto'
+import { ALPHA_SHA256 } from './alpha-emulator'
 import { homedir } from 'os'
 import {
   isMacOS, isEmulatorSupported, getOrCreateKey, getPairingStatus,
@@ -183,6 +184,8 @@ export function initEmulator(flashName = 'default'): EmulatorStatus {
     const dylibPath = library.path
     if (!dylibPath) throw new Error(library.problem || 'Emulator library unavailable')
     const librarySha256 = createHash('sha256').update(new Uint8Array(readFileSync(dylibPath))).digest('hex')
+    if (library.id === ALPHA_SHA256 && librarySha256 !== ALPHA_SHA256) throw new Error('1Click alpha emulator integrity check failed')
+    if (librarySha256 === ALPHA_SHA256 && process.env.KK_CLEARSIGN_TEST_ROOT) throw new Error('Unset KK_CLEARSIGN_TEST_ROOT before running the 1Click alpha emulator')
 
     // 2. Decrypt flash
     activeFlash = loadFlash(flashName)
@@ -204,7 +207,10 @@ export function initEmulator(flashName = 'default'): EmulatorStatus {
     loadedDylibPath = dylibPath
     loadedLibrary = library
     readsTestRoot = libraryReadsClearSignTestRoot(dylibPath)
-    declaredClearSignRoot = certifiedEmulatorClearSignRoot(librarySha256, reviewedBundledEmulatorSourceSha256(dylibPath, librarySha256))
+    // 007881311 embeds the same production public key. A test root
+    // override was rejected before loading the pinned bytes above.
+    declaredClearSignRoot = librarySha256 === ALPHA_SHA256 ? 'production' :
+      certifiedEmulatorClearSignRoot(librarySha256, reviewedBundledEmulatorSourceSha256(dylibPath, librarySha256))
 
     // 3. Pass flash buffer to firmware
     const rc = ffi.symbols.kkemu_init(ptr(activeFlash.buffer), FLASH_SIZE)

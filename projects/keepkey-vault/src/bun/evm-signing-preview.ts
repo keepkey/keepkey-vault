@@ -7,8 +7,8 @@
  */
 import type { CalldataDecodedField, InnerApproval, SafeCallPreview, SigningRequestInfo } from '../shared/types'
 import { decodeCalldata, firmwareClearSigns, formatDeadline, thor714Refuses } from './calldata-decoder'
-import { findCertifiedEvmSchema, findCertifiedUniswapSwap } from './evm-schema-registry'
-import { describeCertifiedEvmCall, findEvmNameRecord, findReviewedUniversalRouter, reviewedSwapToken } from './evm-certified-schema'
+import { findCertifiedEvmSchema, findCertifiedUniswapSwap, findNativeApproveSpenderName } from './evm-schema-registry'
+import { describeCertifiedEvmCall, describeOpolisCall, findEvmNameRecord, findReviewedUniversalRouter, reviewedSwapToken } from './evm-certified-schema'
 import { evmContractIdentity } from '../shared/evm-contract-identity'
 import { knownSpenderName } from '../shared/evm-known-spenders'
 import { urPrecheck } from './uniswap-ur'
@@ -63,7 +63,7 @@ export async function attachCertifiedEvmSchema(
   if (!supportsCertifiedClearSign(firmwareVersion)) return false
   let schema
   try {
-    schema = await findCertifiedEvmSchema(chainId, to, data)
+    schema = await findCertifiedEvmSchema(chainId, to, data, undefined, signingInfo.value)
   } catch (e: any) {
     console.warn(`${tag} EVM clear-sign: certified schema lookup failed (${e?.message || e}) — falling back`)
     return false
@@ -78,7 +78,7 @@ export async function attachCertifiedEvmSchema(
   // read is described from the certified schema itself.
   const decoded = signingInfo.calldataDecoded
   signingInfo.calldataDecoded = {
-    ...((decoded?.source !== 'none' ? decoded : undefined)
+    ...((decoded?.source !== 'none' && decoded?.dappName !== 'Opolis' ? decoded : undefined)
       ?? describeCertifiedEvmCall(schema.signedPayload, { to, data, value: signingInfo.value, chainId })
       ?? decoded ?? {
         dappName: 'Unknown', contractName: to, method: schema.method,
@@ -360,7 +360,8 @@ export async function applyEvmTxPreview(
 ): Promise<void> {
   if (!data || data.length < 10 || !to) return
   try {
-    signingInfo.calldataDecoded = await decodeCalldata(to, data, chainId, signingInfo.value) ?? undefined
+    signingInfo.calldataDecoded = describeOpolisCall(chainId, to, data, signingInfo.value)
+      ?? await decodeCalldata(to, data, chainId, signingInfo.value) ?? undefined
   } catch (e) { console.warn(`${tag} Calldata decode failed:`, e) }
   const swapRows = uniswapSwapFields(chainId, to, data, signingInfo.value, signingInfo.from, firmwareVersion)
   if (swapRows.length > 0 && signingInfo.calldataDecoded) {
@@ -397,7 +398,15 @@ export async function applyEvmTxPreview(
     signingInfo.needsBlindSigning = !certified && !signingInfo.deviceClearSigns
     console.log(`${tag} needsBlindSigning=${signingInfo.needsBlindSigning} (caller-provided blob, keyId=${callerMetadata.keyId}, certified envelope shown=${certified})`)
   } else if (signingInfo.deviceClearSigns) {
-    // Firmware decodes it natively — no metadata, no AdvancedMode.
+    // Native approvals stay native. A certified name can identify the
+    // exact Opolis spender beside its address on firmware 7.17.
+    if (selector === '0x095ea7b3' && signingInfo.calldataDecoded?.dappName === 'Opolis') {
+      const named = await findNativeApproveSpenderName(chainId, to, data, firmwareVersion, signingInfo.value).catch(() => undefined)
+      if (named) {
+        signingInfo.calldataDecoded.signedInsightBlob = Buffer.from(named.signedPayload.replace(/^0x/i, ''), 'hex').toString('base64')
+        signingInfo.calldataDecoded.insightKeyId = named.keyId
+      }
+    }
     signingInfo.needsBlindSigning = false
   } else if (await attachCertifiedEvmSchema(signingInfo, chainId, to, data, firmwareVersion, tag) ||
              await attachCertifiedUniswapSwap(signingInfo, chainId, to, data, firmwareVersion, tag)) {

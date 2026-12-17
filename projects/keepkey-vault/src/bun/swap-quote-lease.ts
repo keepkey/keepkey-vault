@@ -38,7 +38,8 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
       entries.delete(oldest)
     }
     const created = now()
-    const expires = Math.min(created + risk.quoteMaxAgeMs, quote.expiry == null ? Infinity : quote.expiry * 1000)
+    const expires = Math.min(created + risk.quoteMaxAgeMs, quote.expiry == null ? Infinity : quote.expiry * 1000,
+      quote.oneClickReview?.expiresAt ?? Infinity)
     if (!Number.isFinite(expires) || expires <= created) throw new Error('Swap quote has expired. Get a new quote.')
     const result = { ...quote, quoteId: id(), quoteCreatedAt: created, quoteExpiresAt: expires, risk }
     entries.set(result.quoteId, structuredClone({ params, quote: result, from, to, session, consumed: false }))
@@ -86,7 +87,7 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
       params: structuredClone({ ...input, ...Object.fromEntries(routeFields.map(key => [key, quote[key]])), fromCaip: params.fromCaip, toCaip: params.toCaip, amount: quote.netFromAmount ?? params.amount,
         isMax: quote.netFromAmount ? false : params.isMax, feeLevel: params.feeLevel ?? 5,
         fromAddressOverride: params.fromAddress, toAddressOverride: params.toAddress,
-        tokenDecimals: from.decimals }) as ExecuteSwapParams,
+        tokenDecimals: from.decimals, oneClickReview: quote.oneClickReview }) as ExecuteSwapParams,
       /** `step` is the wrapSign operation or protectSign kind about to prompt the device. */
       beforeSign(currentSession: number, step = 'swap') {
         fresh(currentSession, !RATE_FREE_STEPS.has(step))

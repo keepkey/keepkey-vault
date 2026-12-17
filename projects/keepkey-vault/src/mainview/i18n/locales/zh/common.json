@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "向 NEAR Intents 查询地址",
+		"checking": "正在向 NEAR Intents 查询…",
+		"verified": "NEAR Intents 充值地址",
+		"unknown": "NEAR 1Click 无法识别此地址",
+		"mismatch": "地址或网络与 NEAR Intents 的记录不符",
+		"unverified": "无法通过 NEAR Intents 验证",
+		"scope": "1Click 已对此地址签名。请另行核对订单。"
+	},
 	"cancel": "取消",
 	"save": "保存",
 	"back": "返回",

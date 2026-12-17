@@ -338,7 +338,7 @@ export class AuthStore {
   }
 
   /** Queue a signing request — must be approved/rejected by the user */
-  requestSigningApproval(id: string, timeoutMs = 15 * 60_000): Promise<boolean> {
+  requestSigningApproval(id: string, timeoutMs = 15 * 60_000, onTimeout?: () => void): Promise<boolean> {
     // Cap pending requests to prevent memory exhaustion
     if (this.pendingSigningRequests.size >= 50) {
       return Promise.resolve(false)
@@ -346,6 +346,7 @@ export class AuthStore {
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.pendingSigningRequests.delete(id)
+        onTimeout?.()
         resolve(false)
       }, timeoutMs)
       this.pendingSigningRequests.set(id, { resolve, timer })

@@ -300,7 +300,7 @@ export async function scanOrchardNotes(startHeight?: number, fullRescan?: boolea
  * builder will actually accept, so UI controls (Max button, available-to-send)
  * should use these.
  */
-export async function getShieldedBalance(): Promise<{
+export async function getShieldedBalance(timeoutMs?: number): Promise<{
 	confirmed: number
 	pending: number
 	notes_unspent?: number
@@ -313,7 +313,7 @@ export async function getShieldedBalance(): Promise<{
 		throw new Error("Sidecar not initialized — call initializeOrchard() first")
 	}
 
-	return await sendCommand("balance")
+	return await sendCommand("balance", {}, timeoutMs)
 }
 
 /** How a payment splits when it needs more notes than one transaction can

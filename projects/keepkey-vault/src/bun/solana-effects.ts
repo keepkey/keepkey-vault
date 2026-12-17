@@ -36,12 +36,13 @@ const SEMANTICALLY_BOUNDED_PROGRAMS = new Set([
   'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
 ])
 
-export async function solanaRpc(endpoint: string, method: string, params: unknown[]): Promise<any> {
+export async function solanaRpc(endpoint: string, method: string, params: unknown[], timeoutMs = 5_000): Promise<any> {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
+    redirect: 'error',
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(5_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (!response.ok) throw new Error(`RPC ${method} HTTP ${response.status}`)
   const payload: any = await response.json()
@@ -112,9 +113,11 @@ export function normalizeSolanaSimulation(
   const assetChanges: EffectAssetChange[] = []
   const unknowns: EffectReport['unknowns'] = []
 
-  if (ownerIndex >= 0 && value.preBalances && value.postBalances) {
-    const before = BigInt(value.preBalances[ownerIndex] ?? 0)
-    const after = BigInt(value.postBalances[ownerIndex] ?? 0)
+  if (ownerIndex >= 0 && value.preBalances && value.postBalances &&
+      Number.isSafeInteger(value.preBalances[ownerIndex]) && Number.isSafeInteger(value.postBalances[ownerIndex]) &&
+      value.preBalances[ownerIndex] >= 0 && value.postBalances[ownerIndex] >= 0) {
+    const before = BigInt(value.preBalances[ownerIndex])
+    const after = BigInt(value.postBalances[ownerIndex])
     if (before !== after) assetChanges.push({
       asset: { kind: 'native', id: 'solana:native', symbol: 'SOL', decimals: 9 },
       account: owner,

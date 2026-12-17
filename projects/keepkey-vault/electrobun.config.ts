@@ -8,6 +8,8 @@ import { checkMoneroCoreVerifierDirectory, moneroCoreVerifierArtifact } from './
 
 const isWindows = process.platform === "win32";
 const isMac = process.platform === "darwin";
+const alphaEmulator = 'libkkemu-macos-arm64.dylib';
+const includeAlphaEmulator = isMac && process.arch === 'arm64' && process.env.KEEPKEY_INCLUDE_ALPHA_EMULATOR === '1';
 const arch = process.arch; // 'arm64' or 'x64'
 // Hutch evaluates this file and reads the result from stdout, so log to stderr only.
 // It also runs it from a scratch directory (.cottontail-tmp/electrobun/<pid>), while
@@ -132,6 +134,10 @@ export default {
 			// Release builds preflight this file before Electrobun runs. Keeping the
 			// config conditional preserves emulator-free developer builds on Linux.
 			...emulatorCopy,
+			...(includeAlphaEmulator ? {
+				[`emulator-bundle/alpha/${alphaEmulator}`]: `emulator/alpha/${alphaEmulator}`,
+				'_build/_alpha-review/runner.js': 'emulator/alpha/runner.js',
+			} : {}),
 			...moneroCopy,
 			...moneroEmulatorCopy,
 			...moneroDeviceCopy,

@@ -15,6 +15,7 @@ import { QrScannerOverlay } from "./QrScannerOverlay"
 import { AddressBookPicker } from "./AddressBookPicker"
 import { isTransparentZcashRecipient } from "../lib/zcash-send-recipients"
 import { AddressIdenticon } from "./AddressIdenticon"
+import { CheckNearRecipient } from "./NearDeposit"
 import { SaveRecipientDialog } from "./SaveRecipientDialog"
 import { SecurityTips } from "./SecurityTips"
 import { DocsLink } from "./DocsLink"
@@ -25,7 +26,9 @@ import type { ChainBalance, TokenBalance, BuildTxResult, BroadcastResult, Addres
 import { validateAddress, isBurnAddress, knownTokenContract, sameAddress as isSameAddress } from "../../shared/address-validation"
 import { balanceUnverifiedReason, isBalanceUnverified } from "../../shared/balance-display-state"
 import { normalizeAmountInput, usdToCryptoAmount } from '../../shared/locale'
-import { baseUnitsToDecimalString } from '../../shared/max-send'
+import { baseUnitsToDecimalString, normalizeDecimals } from '../../shared/max-send'
+import { AmountControls, selectAmountInput, usdInputValue } from './AmountControls'
+import { nativePriceFromBalance, useMarketPrice } from '../hooks/useMarketPrice'
 import { describeGasPriceError, networkGasPriceGwei } from '../../shared/gas-price-errors'
 import { feeFiatLabel, feeUsdFromNative } from '../../shared/fee-fiat'
 import { describeDustError } from '../../shared/utxo-dust-errors'
@@ -124,7 +127,14 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	}, [])
 	const [amount, setAmount] = useState("")
 	const [usdAmount, setUsdAmount] = useState("")
-	const [inputMode, setInputMode] = useState<'crypto' | 'usd'>('crypto')
+	const amountInput = useRef<HTMLInputElement>(null)
+	const [requestedMode, setInputMode] = useState<'crypto' | 'usd'>('crypto')
+	const isTokenSend = !!token && isTokenCaip(token.caip)
+	const entryDecimals = normalizeDecimals(isTokenSend ? token?.decimals : chain.decimals)
+	const pricePerUnit = useMarketPrice(isTokenSend ? token?.caip : chain.caip,
+		isTokenSend ? token?.priceUsd : nativePriceFromBalance(balance))
+	const hasPrice = pricePerUnit > 0 && entryDecimals !== null
+	const inputMode = hasPrice ? requestedMode : 'crypto'
 	const [memo, setMemo] = useState("")
 	const [isMax, setIsMax] = useState(false)
 	const [feeLevel, setFeeLevel] = useState(3) // preset buttons send 1=slow / 3=normal(avg) / 10=fast
@@ -240,7 +250,6 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	}, [feeMode, chain.id, chain.chainFamily])
 
 	// Derived display values — token mode vs native mode
-	const isTokenSend = !!token && isTokenCaip(token.caip)
 	const displaySymbol = isTokenSend ? token!.symbol : chain.symbol
 	const displayBalance = isTokenSend ? token!.balance : (balance?.balance || '0')
 	// No entry, or the chain's fetch failed: `displayBalance` is a placeholder
@@ -281,33 +290,12 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	const exceedsBalanceWithFee = !exceedsBalance && cosmosFee !== null && !isMax && canonicalAmount !== null && amountNum > 0 && balanceNum > 0
 		&& amountPlusFeeExceedsBalance(canonicalAmount, cosmosFee, displayBalance, chain.decimals)
 
-	// Derive per-unit USD price from available balance data
-	// NOTE: balance.balanceUsd includes token USD — use nativeBalanceUsd for native price
-	const pricePerUnit = useMemo(() => {
-		if (isTokenSend && token?.priceUsd) return token.priceUsd
-		if (!isTokenSend && balance?.balance) {
-			const bal = parseFloat(balance.balance)
-			if (bal <= 0) return 0
-			const nativeUsd = balance.nativeBalanceUsd ?? balance.balanceUsd ?? 0
-			return nativeUsd > 0 ? nativeUsd / bal : 0
-		}
-		return 0
-	}, [isTokenSend, token?.priceUsd, balance?.nativeBalanceUsd, balance?.balanceUsd, balance?.balance])
-
-	const hasPrice = pricePerUnit > 0
-
 	// Bidirectional conversion: crypto → USD
 	const handleCryptoChange = useCallback((v: string) => {
 		setIsMax(false)
 		const canonical = normalizeAmountInput(v, locale, i18n.language)
 		setAmount(canonical ?? v)
-		if (hasPrice && v) {
-			const n = canonical === null ? NaN : Number(canonical)
-			if (!isNaN(n)) setUsdAmount((n * pricePerUnit).toFixed(2))
-			else setUsdAmount("")
-		} else {
-			setUsdAmount("")
-		}
+		setUsdAmount(canonical && hasPrice ? usdInputValue(canonical, pricePerUnit) : '')
 	}, [hasPrice, pricePerUnit, locale, i18n.language])
 
 	// Bidirectional conversion: USD → crypto
@@ -315,18 +303,16 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		setIsMax(false)
 		const canonical = normalizeAmountInput(v, locale, i18n.language)
 		setUsdAmount(canonical ?? v)
-		if (hasPrice && v) {
-			const decimals = (isTokenSend ? token?.decimals : chain.decimals) ?? 8
-			setAmount(canonical === null ? '' : usdToCryptoAmount(canonical, pricePerUnit, decimals))
-		} else {
-			setAmount("")
-		}
-	}, [hasPrice, pricePerUnit, locale, i18n.language, isTokenSend, token?.decimals, chain.decimals])
+		setAmount(canonical && hasPrice ? usdToCryptoAmount(canonical, pricePerUnit, entryDecimals) : '')
+	}, [hasPrice, pricePerUnit, locale, i18n.language, entryDecimals])
 
-	// Swap input mode
-	const toggleInputMode = useCallback(() => {
-		setInputMode(prev => prev === 'crypto' ? 'usd' : 'crypto')
-	}, [])
+	const selectUnit = (usd: boolean) => {
+		if (isMax) handleCryptoChange('')
+		else if (usd && inputMode === 'crypto') setUsdAmount(usdInputValue(canonicalAmount ?? '', pricePerUnit))
+		setInputMode(usd ? 'usd' : 'crypto')
+		selectAmountInput(amountInput)
+	}
+	const toggleInputMode = () => selectUnit(inputMode === 'crypto')
 
 	// USD equivalent of current amount for display
 	const amountUsdPreview = useMemo(() => {
@@ -649,8 +635,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 			setInputMode('crypto')
 			setAmount(parsed.amount)
 			setIsMax(false)
-			const usd = Number(parsed.amount) * pricePerUnit
-			setUsdAmount(hasPrice && Number.isFinite(usd) ? usd.toFixed(2) : '')
+			setUsdAmount(hasPrice ? usdInputValue(parsed.amount, pricePerUnit) : '')
 		}
 	}, [chain, isTokenSend, hasPrice, pricePerUnit, t])
 
@@ -862,6 +847,10 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						)}
 						{checkingVaultDestination && <Text fontSize="11px" color="kk.textMuted" mt="1" role="status">{uiText('Verifying destination network and vault configuration…')}</Text>}
 						{vaultDestinationError && <Flex align="center" gap="2" mt="1"><Text fontSize="11px" color="kk.error" role="alert">{vaultDestinationError}</Text><Button size="xs" variant="outline" onClick={() => setVaultDestinationRetry(n => n + 1)}>{uiText('Retry verification')}</Button></Flex>}
+						{addressValid && !isSelfSend && !recipientRisk && (
+							<CheckNearRecipient key={confirmationKey} chainId={chain.id} network={chain.networkId}
+								networkName={chain.coin} address={recipient.trim()} />
+						)}
 						{/* R5: known contact/own wallet — show its identicon + label. */}
 						{matchedContact && (
 							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="999px">
@@ -926,50 +915,33 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 
 					{/* Amount input with USD conversion */}
 					<Box>
-						<Flex justify="space-between" align="center" mb="1">
-							<Text fontSize="xs" color="kk.textMuted">
-								{inputMode === 'crypto' ? `${t("amount")} (${displaySymbol})` : `${t("amount")} (USD)`}
-							</Text>
-						</Flex>
-						<Flex gap="2" align="center">
-							<Box flex="1">
-								<Input
-									inputMode="decimal"
-									aria-invalid={invalidAmountInput || undefined}
-									value={isMax ? 'MAX' : (inputMode === 'crypto' ? amount : usdAmount)}
-									onChange={(e) => inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleUsdChange(e.target.value)}
-									placeholder={inputMode === 'usd' ? '0.00' : t("amountPlaceholder")}
-									bg="transparent"
-									border="1px solid var(--line-2)"
-									borderRadius="12px"
-									color="var(--text-0)"
-									size="sm"
-									fontFamily="mono"
-									disabled={isMax}
-									px="3"
-									_hover={{ borderColor: "rgba(255,255,255,0.18)" }}
-									_focus={{ borderColor: "var(--gold)", bg: "rgba(255,255,255,0.02)" }}
-								/>
-								{invalidAmountInput && <Text fontSize="xs" color="kk.error" mt="1">{t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</Text>}
-							</Box>
-							<Button
-								size="sm"
-								variant={isMax ? "solid" : "outline"}
-								bg={isMax ? "var(--gold)" : "var(--ink-3)"}
-								color={isMax ? "var(--ink-0)" : "var(--text-1)"}
-								border="1px solid var(--line)"
-								borderRadius="10px"
-								fontWeight="600"
-								fontSize="11px"
-								_hover={{ bg: isMax ? "var(--gold-2)" : "var(--ink-4)" }}
-								onClick={() => { setIsMax(prev => !prev); setAmount(""); setUsdAmount("") }}
-								disabled={!senderReady || (balanceLoading && activeAssetUnverified)}
-								px="4" py="2"
-								h="32px"
-							>
-								{t("max")}
-							</Button>
-						</Flex>
+						<div className="kk-amount-heading">
+							<span>{t("amount")}</span>
+							<AmountControls symbol={displaySymbol} decimals={entryDecimals}
+								usd={inputMode === 'usd'} hasPrice={hasPrice} onUnitChange={selectUnit}
+								maxAmount={activeAssetUnverified ? null : displayBalance}
+								maxActive={isMax} maxLabel={t('max')} onFraction={handleCryptoChange}
+								maxDisabled={!senderReady || (balanceLoading && activeAssetUnverified)}
+								onMax={() => { setInputMode('crypto'); setIsMax(prev => !prev); setAmount(""); setUsdAmount("") }} />
+						</div>
+						<Input ref={amountInput} aria-label={t("amount") + " (" + (inputMode === "usd" ? "USD" : displaySymbol) + ")"}
+							inputMode="decimal"
+							aria-invalid={invalidAmountInput || undefined}
+							value={isMax ? 'MAX' : (inputMode === 'crypto' ? amount : usdAmount)}
+							onChange={(e) => inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleUsdChange(e.target.value)}
+							placeholder={inputMode === 'usd' ? '0.00' : t("amountPlaceholder")}
+							bg="transparent"
+							border="1px solid var(--line-2)"
+							borderRadius="12px"
+							color="var(--text-0)"
+							size="sm"
+							fontFamily="mono"
+							onFocus={e => { if (isMax) e.currentTarget.select() }}
+							px="3"
+							_hover={{ borderColor: "rgba(255,255,255,0.18)" }}
+							_focus={{ borderColor: "var(--gold)", bg: "rgba(255,255,255,0.02)" }}
+						/>
+						{invalidAmountInput && <Text fontSize="xs" color="kk.error" mt="1">{t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</Text>}
 
 						{/* Clickable secondary value — tap to flip input mode (USD ⇄ native) */}
 						{hasPrice && (

@@ -1,3 +1,5 @@
+import { AmountField } from './AmountControls'
+import { useMarketPrice } from '../hooks/useMarketPrice'
 import { normalizeAmountInput } from '../../shared/locale'
 import { useUiTranslation } from "../i18n/ui"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -17,6 +19,7 @@ import { cancelDeviceSigning, useDialogSigning } from "../lib/device-signing"
 
 interface StakingPanelProps {
 	chain: ChainDef
+	priceUsd?: number
 	address: string | null
 	availableBalance: string
 	watchOnly?: boolean
@@ -52,6 +55,7 @@ interface DelegateDialogProps {
 	isOpen: boolean
 	onClose: () => void
 	chain: ChainDef
+	priceUsd?: number
 	availableBalance: string
 	rewardAmount?: string
 	rewardUsd?: number
@@ -59,7 +63,7 @@ interface DelegateDialogProps {
 	watchOnly?: boolean
 }
 
-function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount, rewardUsd, onSuccess, watchOnly }: DelegateDialogProps) {
+function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance, rewardAmount, rewardUsd, onSuccess, watchOnly }: DelegateDialogProps) {
   const uiText = useUiTranslation()
 
 	const { t, i18n } = useTranslation("staking")
@@ -309,38 +313,10 @@ function DelegateDialog({ isOpen, onClose, chain, availableBalance, rewardAmount
 						</Box>
 
 						<Box>
-							<Text fontSize="xs" color="kk.textMuted" mb="1">{t('amount')}</Text>
-							<HStack>
-								<Input
-									placeholder="0.00"
-                  inputMode="decimal"
-                  aria-invalid={amount !== "" && canonicalAmount === null || undefined}
-									value={isMax ? 'MAX' : amount}
-									disabled={isMax}
-									onChange={(e) => {
-										const sanitized = normalizeAmountInput(e.target.value, locale, i18n.language) ?? e.target.value
-										setIsMax(false)
-										setAmount(sanitized)
-									}}
-									bg="kk.bg"
-									borderColor="kk.border"
-									color="white"
-									fontSize="sm"
-								/>
-								<Button
-									size="sm"
-									px="4"
-									py="2"
-									variant={isMax ? "solid" : "outline"}
-									bg={isMax ? "kk.gold" : undefined}
-									color={isMax ? "black" : "kk.textSecondary"}
-									borderColor="kk.border"
-									_hover={{ color: isMax ? "black" : "kk.gold", borderColor: "kk.gold" }}
-									onClick={() => { setIsMax(prev => !prev); setAmount("") }}
-								>
-									{t('max')}
-								</Button>
-							</HStack>
+							<AmountField label={t('amount')} symbol={chain.symbol} decimals={chain.decimals} priceUsd={priceUsd}
+								amount={amount} onAmountChange={v => { setIsMax(false); setAmount(v) }}
+								maxAmount={availableBalance} maxLabel={t('max')} maxActive={isMax}
+								onMax={() => { setIsMax(prev => !prev); setAmount('') }} />
 						</Box>
 
 						<Box>
@@ -476,12 +452,13 @@ interface UndelegateDialogProps {
 	isOpen: boolean
 	onClose: () => void
 	chain: ChainDef
+	priceUsd?: number
 	delegations: StakingPosition[]
 	onSuccess: () => void
 	watchOnly?: boolean
 }
 
-function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watchOnly }: UndelegateDialogProps) {
+function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, onSuccess, watchOnly }: UndelegateDialogProps) {
   const { locale } = useFiat()
 	const { t, i18n } = useTranslation("staking")
 	const [selected, setSelected] = useState("")
@@ -648,35 +625,9 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 
 						{selectedPosition && (
 							<Box>
-								<Text fontSize="xs" color="kk.textMuted" mb="1">{t('amount')}</Text>
-								<HStack>
-									<Input
-										placeholder="0.00"
-                  inputMode="decimal"
-                  aria-invalid={amount !== "" && canonicalAmount === null || undefined}
-										value={amount}
-										onChange={(e) => {
-											const sanitized = normalizeAmountInput(e.target.value, locale, i18n.language) ?? e.target.value
-											setAmount(sanitized)
-										}}
-										bg="kk.bg"
-										borderColor="kk.border"
-										color="white"
-										fontSize="sm"
-									/>
-									<Button
-										size="sm"
-										px="4"
-										py="2"
-										variant="outline"
-										borderColor="kk.border"
-										color="kk.textSecondary"
-										_hover={{ color: "kk.gold", borderColor: "kk.gold" }}
-										onClick={() => setAmount(String(selectedPosition.balance || '0'))}
-									>
-										{t('max')}
-									</Button>
-								</HStack>
+								<AmountField key={selected} label={t('amount')} symbol={selectedPosition.ticker || chain.symbol}
+									decimals={chain.decimals} priceUsd={priceUsd} amount={amount} onAmountChange={setAmount}
+									maxAmount={String(selectedPosition.balance || '0')} maxLabel={t('max')} />
 								<Text fontSize="10px" color="kk.textMuted" mt="1">
 									{t('available')}: {selectedPosition.balance} {selectedPosition.ticker || chain.symbol}
 								</Text>
@@ -814,7 +765,7 @@ function UndelegateDialog({ isOpen, onClose, chain, delegations, onSuccess, watc
 	)
 }
 
-export function StakingPanel({ chain, address, availableBalance, watchOnly }: StakingPanelProps) {
+export function StakingPanel({ chain, address, availableBalance, priceUsd, watchOnly }: StakingPanelProps) {
 	const { t } = useTranslation("staking")
 	// fmtCompact is used at the totals row and per-position values below; only
 	// the nested DelegateDialog called useFiat(), so any NON-EMPTY positions
@@ -826,6 +777,7 @@ export function StakingPanel({ chain, address, availableBalance, watchOnly }: St
 	const [error, setError] = useState<string | null>(null)
 	const [showDelegate, setShowDelegate] = useState(false)
 	const [showUndelegate, setShowUndelegate] = useState(false)
+	const quote = useMarketPrice(showDelegate || showUndelegate ? chain.caip : undefined, priceUsd)
 
 	const delegationPositions = useMemo(() => positions.filter(p => p.type === "delegation"), [positions])
 	const rewardPositions = useMemo(() => positions.filter(p => p.type === "reward"), [positions])
@@ -966,6 +918,7 @@ export function StakingPanel({ chain, address, availableBalance, watchOnly }: St
 
 			<DelegateDialog
 				isOpen={showDelegate}
+				priceUsd={quote}
 				onClose={() => setShowDelegate(false)}
 				chain={chain}
 				availableBalance={availableBalance}
@@ -977,6 +930,7 @@ export function StakingPanel({ chain, address, availableBalance, watchOnly }: St
 
 			<UndelegateDialog
 				isOpen={showUndelegate}
+				priceUsd={quote}
 				onClose={() => setShowUndelegate(false)}
 				chain={chain}
 				delegations={delegationPositions}

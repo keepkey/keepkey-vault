@@ -74,17 +74,24 @@ describe('ClearSign Worker public surface', () => {
     // 72 + Relay depositNative on Base/Arbitrum + 11 Relay depositErc20 (one per reviewed token).
     // The Arbitrum USDT approve pair is reviewed-token again: batch 2 superseded batch 1's entry.
     // + 5 Uniswap routers reviewed for batch 5 (one swap entry each).
-    // + Venice claimAndStake and initiateUnstake (OpolisPay entries are per-token, not listed).
+    // + Venice claimAndStake and initiateUnstake + 9 Opolis token-specific entries.
     // + 2 Perpetual Reserve Solana schemas (batch 7) + 13 batch 10-A wrap/unwrap entries.
-    expect(body.entries).toHaveLength(107)
-    expect(body.entries.filter((entry: any) => entry.family === 'evm')).toHaveLength(78)
+    expect(body.entries).toHaveLength(116)
+    const opolis = body.entries.filter((entry: any) => entry.protocol === 'Opolis')
+    expect(opolis).toHaveLength(9)
+    expect(new Set(opolis.map((entry: any) => entry.id)).size).toBe(9)
+    for (const method of ['memberStake', 'payPayroll', 'approve']) {
+      expect(opolis.filter((e: any) => e.method === method)).toHaveLength(3)
+    }
+    expect(opolis.filter((e: any) => e.spender === '0x22a8fe0109b5457ae5c9e916838e807dd8b0a5b6')).toHaveLength(3)
+    expect(body.entries.filter((entry: any) => entry.family === 'evm')).toHaveLength(87)
     expect(body.entries.filter((entry: any) => entry.family === 'evm' && entry.protocol === 'Relay')).toHaveLength(14)
     expect(body.entries.filter((entry: any) => entry.protocol === 'Uniswap')).toHaveLength(14)
     expect(body.entries.filter((entry: any) => entry.protocol === 'ERC-20')).toHaveLength(33)
     expect(body.entries.filter((entry: any) => entry.protocol === 'Wrapped native token')).toHaveLength(13)
     expect(body.entries.filter((entry: any) => entry.family === 'solana')).toHaveLength(29)
     for (const entry of body.entries) {
-      expect(['Relay', 'Portals', 'Across', 'Pump', 'SoltoshiDICE', 'Perpetual Reserve', 'ERC-20', 'Uniswap', 'Venice', 'Wrapped native token']).toContain(entry.protocol)
+      expect(['Relay', 'Portals', 'Across', 'Pump', 'SoltoshiDICE', 'Perpetual Reserve', 'ERC-20', 'Uniswap', 'Opolis', 'Venice', 'Wrapped native token']).toContain(entry.protocol)
       expect(entry.provenance.protocol).toMatch(/^https:\/\//)
     }
     const join = body.entries.find((entry: any) => entry.id === 'solana:soltoshidiceBlackjackJoin')

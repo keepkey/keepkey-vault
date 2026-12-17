@@ -6,6 +6,7 @@ import { tonSendAmountNano } from '../src/bun/txbuilder/ton'
 import {
   baseUnitsToDecimalString,
   decimalToBaseUnits,
+  fractionOfMax,
   L1_DATA_FEE_BUFFER_WEI,
   l1DataFeeBufferWei,
   nativeMaxSpendableAmount,
@@ -91,5 +92,24 @@ describe('native max reserves (one source each)', () => {
   test('L1 data fee buffer only on Base and Optimism, not Arbitrum', () => {
     expect(['base', 'optimism', 'arbitrum', 'ethereum', 'polygon'].map(l1DataFeeBufferWei))
       .toEqual([L1_DATA_FEE_BUFFER_WEI, L1_DATA_FEE_BUFFER_WEI, 0n, 0n, 0n])
+  })
+})
+
+describe('percentage shortcuts', () => {
+  test('use the same fee reserve as Max', () => {
+    const max = nativeMaxSpendableAmount('0.042205', 18, '0.005')
+    expect(fractionOfMax(max, 18, 25)).toBe('0.00930125')
+    expect(fractionOfMax(max, 18, 50)).toBe('0.0186025')
+  })
+
+  test('round down to the asset unit without floating-point conversion', () => {
+    expect(fractionOfMax('1.00000003', 8, 50)).toBe('0.50000001')
+    expect(fractionOfMax('9007199254740993.000000000000000007', 18, 25)).toBe('2251799813685248.250000000000000001')
+    expect(fractionOfMax('7', 0, 25)).toBe('1')
+    expect(fractionOfMax('1', 0, 50)).toBeNull()
+    expect(fractionOfMax('0.00000001', 8, 50)).toBeNull()
+    expect(fractionOfMax('1', null, 25)).toBeNull()
+    expect(fractionOfMax(null, 8, 25)).toBeNull()
+    expect(fractionOfMax('-1', 8, 25)).toBeNull()
   })
 })

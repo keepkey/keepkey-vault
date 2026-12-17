@@ -1,4 +1,5 @@
 import { useUiTranslation } from "../i18n/ui"
+import { AlphaReviewPanel } from './AlphaReviewPanel'
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Box, Button, Flex, Input, Text, Textarea, VStack } from "@chakra-ui/react"
 import { actionToneProps } from "./ui/ActionButton"
@@ -861,6 +862,7 @@ export function ClearSignStudio({ open, onClose, advancedMode, firmwareVersion }
 
 						{tab === "evidence" && (
 							<VStack align="stretch" gap="3">
+								<AlphaReviewPanel history />
 								<Box p="4" borderRadius="14px" bg="var(--ink-0)" border="1px solid var(--line)">
 									<Flex justify="space-between" align="start" gap="4" wrap="wrap">
 										<Box><Text fontSize="12px" fontWeight="700" color="var(--text-0)">{uiText("Pioneer ecosystem control plane")}</Text><Text fontSize="10px" color="var(--text-2)" mt="1">{uiText("Pinned global inventory and privacy-safe contract audit queue. Queue state is not signing authorization.")}</Text></Box>

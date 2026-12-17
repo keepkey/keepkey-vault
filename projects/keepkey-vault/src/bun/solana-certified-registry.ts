@@ -327,7 +327,10 @@ export async function applyRestSolanaSigningGates(
   body: { raw_tx?: unknown; schema?: any; lutProof?: any; certificate?: any },
   firmwareVersion: string | undefined,
 ): Promise<CertifiedSolanaProof | undefined> {
-  const route = await routeExternalSolanaTransaction(info.solanaDecoded, body, firmwareVersion, info.from)
+  // Native JupiterZ review is entirely in the firmware. Avoid a schema
+  // lookup, and retain the ordinary unverified-transaction policy.
+  const route = info.solanaDecoded?.jupiterZ ? { certifiedProof: undefined }
+    : await routeExternalSolanaTransaction(info.solanaDecoded, body, firmwareVersion, info.from)
   applySolanaSigningGates(
     info,
     typeof body.raw_tx === 'string' ? body.raw_tx : undefined,

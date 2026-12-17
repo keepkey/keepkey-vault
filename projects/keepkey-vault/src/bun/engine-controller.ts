@@ -3117,9 +3117,11 @@ export class EngineController extends EventEmitter {
   }
 
   async getWalletFingerprint(): Promise<string> {
+    const wallet = this.wallet
+    if (!wallet) throw new Error('No device connected')
     if (this.cachedFingerprint) return this.cachedFingerprint
-    if (!this.wallet) throw new Error('No device connected')
-    const result = await (this.wallet as any).btcGetAddress({
+    const hidden = this.isPassphraseWallet
+    const result = await (wallet as any).btcGetAddress({
       addressNList: [0x80000000 + 44, 0x80000000 + 0, 0x80000000 + 0, 0, 0],
       coin: 'Bitcoin',
       scriptType: 'p2pkh',
@@ -3127,6 +3129,7 @@ export class EngineController extends EventEmitter {
     })
     // btcGetAddress returns string in some adapters, {address} in others
     const address = typeof result === 'string' ? result : result?.address
+    if (wallet !== this.wallet || hidden !== this.isPassphraseWallet) throw new Error('Wallet changed during fingerprint verification')
     if (!address) throw new Error('Failed to derive fingerprint address')
     this.cachedFingerprint = address
     return address
@@ -3140,7 +3143,21 @@ export class EngineController extends EventEmitter {
   // so the app can reset in-memory caches and let fresh Pioneer data
   // overwrite the stale DB entries.
 
-  private seedEthAddress: string | null = null
+  private seedIdentity: { address: string; wallet: unknown; deviceId?: string; hidden: boolean } | null = null
+  private get seedEthAddress(): string | null { return this.seedIdentity?.address ?? null }
+  private set seedEthAddress(address: string | null) {
+    this.seedIdentity = address ? { address, wallet: this.wallet, deviceId: this.cachedFeatures?.deviceId, hidden: this.isPassphraseWallet } : null
+  }
+
+  /** RAM only. A saved directory may be browsed during a device prompt, but
+   * a previous connection's identity cannot authorize the new one. */
+  get sessionSeedForDisplay(): string | null {
+    const proof = this.seedIdentity
+    return proof && this.wallet && proof.wallet === this.wallet && proof.deviceId === this.cachedFeatures?.deviceId
+      && proof.hidden === this.isPassphraseWallet && this.lastState === 'ready' ? proof.address : null
+  }
+
+  get deviceOperationBusy(): boolean { return this.deviceOperations.busy || !!this.desktopOperation }
 
   /** The primary ETH address for the current seed (available after ready). */
   get currentSeedEthAddress(): string | null { return this.seedEthAddress }
@@ -3354,10 +3371,13 @@ export class EngineController extends EventEmitter {
     if (!Number.isInteger(opts.index) || opts.index < 0 || opts.index > 2147483647)
       throw new Error('Index must be 0–2147483647')
 
-    await (this.wallet as any).bip85GetMnemonic({
-      wordCount: opts.wordCount,
-      index: opts.index,
-    })
+    // Like PIN setup, every firmware ButtonRequest needs a decision in the
+    // emulator window. This includes the word pages after the initial prompt.
+    const wallet = this.wallet
+    await this.confirmDeviceSetup(async () => {
+      if (wallet !== this.wallet) throw new Error('Wallet changed during BIP-85 display')
+      await (wallet as any).bip85GetMnemonic({ wordCount: opts.wordCount, index: opts.index })
+    }, 'bip85GetMnemonic')
 
     // Seed is displayed on device screen only — never returned over USB
     return {

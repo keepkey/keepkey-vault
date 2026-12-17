@@ -10,13 +10,13 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 const translate = (key: string) => key
 const clickHandlers = new WeakMap<Element, (event: any) => unknown>()
-const element = (tag: string) => (props: any) => {
+const element = (tag: string) => React.forwardRef<HTMLElement, any>((props, ref) => {
   const attrs = Object.fromEntries(Object.entries(props).filter(([key]) => /^(on[A-Z]|aria-|data-)/.test(key)
     || ['value', 'disabled', 'placeholder', 'title', 'role', 'type', 'checked', 'className'].includes(key)))
   return React.createElement(tag, { ...attrs, ref: tag === 'button' ? (node: Element | null) => {
     if (node && props.onClick) clickHandlers.set(node, props.onClick)
-  } : undefined }, props.children)
-}
+  } : ref }, props.children)
+})
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'),
   VStack: element('div'), Button: element('button'), Input: element('input'), Spinner: element('span') }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))

@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Verifica l’indirizzo con NEAR Intents",
+		"checking": "Verifica con NEAR Intents…",
+		"verified": "Deposito NEAR Intents",
+		"unknown": "Indirizzo non riconosciuto da NEAR 1Click",
+		"mismatch": "Indirizzo o rete diversi dai dati di NEAR Intents",
+		"unverified": "Verifica con NEAR Intents non riuscita",
+		"scope": "1Click ha firmato questo indirizzo. Verifica l’ordine separatamente."
+	},
 	"cancel": "Annulla",
 	"save": "Salva",
 	"back": "Indietro",

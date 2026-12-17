@@ -70,7 +70,7 @@ const mount = async () => {
   container = document.createElement('div'); document.body.appendChild(container)
   root = createRoot(container)
   await act(async () => { root!.render(<ChakraProvider value={defaultSystem}><SwapDialog open chain={chain} onClose={() => {}} /></ChakraProvider>) })
-  await until(() => state?.fromAsset === zec.asset && state?.toAsset === eth.asset && !!state.amount, 'the automatic amount')
+  await until(() => state?.fromAsset === zec.asset && state?.toAsset === eth.asset && (!!state.amount || state.isMax), 'the automatic amount')
 }
 const unmount = async () => {
   if (!root) return
@@ -107,7 +107,7 @@ try {
   price = 1234.56789
   const beforeUsd = quotes.length
   await mount()
-  await clickLabel('$')
+  await clickLabel('USD')
   await typeAmount('1')
   await until(() => quotes.length > beforeUsd, 'the actual USD-input quote')
   result.usdQuote = payload()
@@ -131,6 +131,24 @@ try {
   await typeAmount('0.1234567800')
   await until(() => quotes.length > beforeTrailingZero, 'the redundant-zero quote')
   result.trailingZeroQuote = payload()
+  await unmount()
+
+  price = 40
+  balance = '1.00000003'
+  await mount()
+  result.autoMax = state.isMax
+  await clickLabel('USD')
+  result.editingUsd = state.inputMode === 'fiat' && !state.isMax && document.activeElement === container!.querySelector('input[inputmode="decimal"]')
+  await typeAmount('12.5')
+  result.smallWallet = state.amount
+  await clickLabel('25%')
+  result.quarter = { amount: state.amount, mode: state.inputMode, usd: state.fiatAmount, max: state.isMax }
+  await clickLabel('50%')
+  result.half = state.amount
+  await clickLabel('ZEC')
+  result.exactRoundTrip = state.amount
+  await clickLabel('MAX')
+  result.backToMax = state.isMax && state.inputMode === 'crypto'
   result.noSigningDeviceOrNetwork = forbiddenRpcCalls === 0 && networkAttempts === 0
 } finally {
   await unmount()

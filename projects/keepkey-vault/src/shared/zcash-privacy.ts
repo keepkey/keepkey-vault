@@ -1,5 +1,15 @@
+import { inFlightShielded, type ExpectedShielded } from './zcash-pending'
+
 export type ZcashPrivacyPage = 'send' | 'shield' | 'receive' | 'history'
 export type ZcashPool = 'transparent' | 'shielded'
+
+export interface ZcashScanProgress {
+  percent: number
+  scannedHeight: number
+  tipHeight: number
+  blocksPerSec: number
+  etaSeconds: number
+}
 
 export interface ZcashShieldedBalance {
   confirmed: number
@@ -12,6 +22,39 @@ export interface ZcashShieldedBalance {
   min_confirmations?: number
   max_send?: number
   max_deshield?: number
+}
+
+/** Wallet-scoped display cache. Unlike the sidecar response, confirmed here
+ * excludes maturing notes. Never use this snapshot to build a transaction. */
+export interface ZcashBalanceMemory {
+  confirmed: number
+  pending: number
+  expected: ExpectedShielded | null
+  syncedTo?: number
+}
+
+export function cachedShieldedAmounts(memory: ZcashBalanceMemory | null, now: number) {
+  if (!memory) return null
+  const { confirmed, pending } = memory
+  const flight = inFlightShielded(memory.expected, confirmed + pending, now)
+  if (![confirmed, pending, flight.pending, confirmed + pending + flight.pending]
+    .every(n => Number.isSafeInteger(n) && n >= 0)) return null
+  return { available: confirmed, pending: pending + flight.pending }
+}
+
+/** A new/unscanned DB can report zero. Wait for a real scan height before
+ * replacing the last snapshot, including after an interrupted full rescan. */
+export function reconcileShieldedBalance(live: ZcashShieldedBalance, previous: ZcashBalanceMemory | null, now: number) {
+  const height = live.synced_to
+  if (height == null || !Number.isSafeInteger(height) || height < (previous?.syncedTo ?? 1)) return null
+  const amounts = zcashShieldedAmounts(live)
+  if (!amounts) return null
+  const flight = inFlightShielded(previous?.expected, live.confirmed, now)
+  const memory: ZcashBalanceMemory = {
+    confirmed: amounts.available, pending: live.confirmed - amounts.available,
+    expected: flight.expected, syncedTo: height,
+  }
+  return { memory, balance: { ...live, in_flight: flight.pending } }
 }
 
 /** Pending notes are a subset of confirmed; in-flight value is not scanned yet. */

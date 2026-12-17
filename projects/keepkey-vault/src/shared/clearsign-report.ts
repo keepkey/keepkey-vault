@@ -175,7 +175,9 @@ export function buildClearSignReport(input: {
       : protectionLevel === 'P3' ? 'Simulated on this computer; not authenticated by KeepKey'
         : protectionLevel === 'P2' ? 'Decoded on this computer; not authenticated by KeepKey'
           : protectionLevel === 'P0' ? 'Transaction blocked'
-            : 'Unknown transaction — review it yourself'
+            : simulation.chain === 'Solana' && input.hostFindings?.some(f => f.code === 'SOLANA_JUPITERZ_FILL')
+              ? 'Order terms decoded. Program code unverified. Check both screens on KeepKey.'
+              : 'Unknown transaction — review it yourself'
 
   const claims: ClearSignReport['claims'] = [
     { source: 'transaction-bytes', statement: `Report is bound to transaction fingerprint ${simulation.transactionFingerprint}.` },
@@ -216,6 +218,17 @@ export function solanaDecodedReportFindings(decoded: SolanaTxDecodedInfo | undef
   if (!decoded) return { findings: [], limitations: [] }
   const findings: EffectFinding[] = []
   const limitations: EffectFinding[] = []
+  const order = decoded.jupiterZ
+  if (order) {
+    findings.push({
+      code: 'SOLANA_JUPITERZ_FILL', severity: 'info',
+      message: 'JupiterZ requests ' + order.pay + ' for ' + order.receive + '. The maker pays the network fee.',
+    })
+    limitations.push({
+      code: 'SOLANA_JUPITERZ_CONFIRM', severity: 'warning',
+      message: 'Check both amounts, the maker and expiry on KeepKey. Decline any blind or unverified signing prompt.',
+    })
+  }
   const sessionKeys = decoded.fundedKeysGivenToUnknownProgram || []
   if (sessionKeys.length) findings.push({
     code: 'SESSION_KEY_FUNDED_AND_REGISTERED',

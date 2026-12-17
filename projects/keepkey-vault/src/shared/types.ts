@@ -1376,6 +1376,8 @@ export interface SigningRequestInfo {
   /** Post-transaction holdings from a simulation on this computer. An
    *  estimate: it never relaxes a gate below and never sets deviceClearSigns. */
   simulatedOutflow?: SimulatedHoldings
+  /** The connected Full firmware matches a tested JupiterZ build. Advisory only. */
+  jupiterZBuildMatched?: boolean
   /** Parsed only from the exact TRON raw_data protobuf bytes being signed. */
   tronDecoded?: TronTxPreview
   /** A TRON call the firmware does not decode (TRC-20 approve, staking,
@@ -1578,6 +1580,10 @@ export interface SolanaTxDecodedInfo {
   deviceMessageSizeError?: string
   /** v1 configuration from the signed message. Lamports are decimal for JSON. */
   config?: SolanaV1Config
+  /** Network fee payer. Can differ from the device account. */
+  feePayer?: string
+  /** Only when the complete two-signer layout matches the reviewed Fill. */
+  jupiterZ?: import('./solana-jupiterz').JupiterZOrder
   /** Static accounts embedded in the message. */
   staticAccountCount: number
   instructions: SolanaTxDecodedInstruction[]
@@ -1665,8 +1671,7 @@ export interface SimulatedHoldings {
   /** Fixed provenance label. The UI must show this wording, or its own
    *  translation of it, next to every number below. */
   label: 'checked on this computer'
-  /** The account these holdings belong to (base58) — the transaction's fee
-   *  payer. Absent when the transaction could not even be read. */
+  /** Device-derived, uniquely matched signer. Absent for unbound previews. */
   owner?: string
   /** Lamports `owner` holds afterwards, decimal string. */
   solLamportsAfter?: string
@@ -1970,7 +1975,7 @@ export interface BtcWatchOnlyAccounts {
   fingerprintKnown: boolean
   /** Who answers chain data: 'pioneer', or the user's own node ('blockbook' / 'core') */
   backend: string
-  accounts: Array<{ scriptType: BtcScriptType; accountIndex: number; path: string }>
+  accounts: Array<{ scriptType: BtcScriptType; accountIndex: number; path: string; balance?: string }>
 }
 
 /** btcWatchOnlyImport result (preview, or saved). fingerprint null = unknown (Electrum-style origins in PSBTs). */
@@ -2339,6 +2344,9 @@ export interface SwapQuoteFeeItem {
 
 /** Quote response from Pioneer (aggregated across DEXes) */
 export interface SwapQuote {
+  oneClickReview?: import('./near-oneclick').OneClickReview
+  /** Plain transfers only. EVM deposits are identified from the built transaction. */
+  nearDepositIdentity?: import('./near-deposit').NearDepositIdentity
   /** Vault-issued, single-execution identity; never a provider's quote ID. */
   quoteId?: string
   quoteCreatedAt?: number
@@ -2414,6 +2422,8 @@ export interface SwapQuote {
  *  THORChain-style asset names are display concerns — derived from CAIP
  *  by the tracker, not passed as parameters. */
 export interface SwapQuoteParams {
+  /** Explicitly request a signed 1Click order for the connected device. */
+  preferNearOneClick?: boolean
   fromEvmAddressIndex?: number
   fromCaip: string         // CAIP-19 of the sell asset
   toCaip: string           // CAIP-19 of the buy asset
@@ -2429,6 +2439,8 @@ export interface SwapQuoteParams {
  *  resolves symbol/name/asset-string for display from the CAIP via
  *  pioneer-discovery. Caller never specifies a token via symbol. */
 export interface ExecuteSwapParams {
+  /** Set by the claimed quote in Bun. Ignore any caller-supplied value. */
+  oneClickReview?: import('./near-oneclick').OneClickReview
   quoteId?: string
   riskAcknowledged?: boolean
   /** Required when the effective slippage exceeds CONFIRM_SLIPPAGE_BPS. */

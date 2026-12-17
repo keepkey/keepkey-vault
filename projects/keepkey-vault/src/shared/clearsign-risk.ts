@@ -1692,7 +1692,9 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
     if (unknown.length > 0) {
       const apps = [...new Set(unknown.map((i) => i.programName))].join(', ')
       const canMoveFunds = assets.length > 0 || !!d.altResolutionIncomplete
-      if (req.deviceClearSigns && !req.firmwareCannotSign) {
+      if (d.jupiterZ) {
+        add('high', 'JupiterZ program code can move your SOL or tokens. Check the exact terms on KeepKey. Decline if they differ or are missing.')
+      } else if (req.deviceClearSigns && !req.firmwareCannotSign) {
         // Vault found a certified description of these exact bytes, which the
         // device verifies and shows. The app code still runs, so the level
         // stays what it would be, and the certified name says what the call
@@ -1760,6 +1762,8 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
       add('low', `SOL named in this call: ${units(namedSol.toString(), SOL_DECIMALS)} SOL (${solArgs.map((a) => a.label).join(' + ')}), ${fee
         ? `plus up to ${units(fee, SOL_DECIMALS)} SOL of network fee`
         : 'and the network fee could not be read from these bytes'}. Account rent is extra and is not in these bytes, so this is not the total SOL leaving your wallet, and it is not a limit on what the program can move.`)
+    } else if (fee && req.from && d.feePayer && req.from !== d.feePayer) {
+      add('low', 'Network fee up to ' + units(fee, SOL_DECIMALS) + ' SOL paid by ' + d.feePayer + '.')
     } else if (fee) {
       add('low', `Network fee: up to ${units(fee, SOL_DECIMALS)} SOL.`)
     }
@@ -1817,7 +1821,14 @@ export function assessSigningRisk(req: SigningRequestInfo): RiskAssessment | nul
   // Last, and deliberately at 'low': a simulation is an estimate this computer
   // made, so it may add an answer but never change the verdict above. The level
   // is the maximum over the reasons, so this line cannot move it either way.
-  if (req.simulatedOutflow) add('low', formatSimulatedHoldings(req.simulatedOutflow))
+  if (req.simulatedOutflow) {
+    const projection = req.simulatedOutflow
+    if ((req.from && projection.owner === req.from) || (projection.unavailable && !projection.owner)) {
+      add('low', formatSimulatedHoldings(projection))
+    } else {
+      add('low', 'Projected holdings are unavailable for the selected account.')
+    }
+  }
 
   const level = reasons.reduce<RiskLevel>(
     (max, r) => (ORDER.indexOf(r.level) > ORDER.indexOf(max) ? r.level : max), 'low')

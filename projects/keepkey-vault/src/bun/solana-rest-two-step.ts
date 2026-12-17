@@ -16,6 +16,7 @@ type Context = {
   transport?: string | null
   capabilities?: number[]
   ready: boolean
+  locked?: boolean
   hidden: boolean
   seed?: string | null
   endpoint: string
@@ -36,9 +37,15 @@ type Review = {
 }
 
 export function solanaRestSupport(ctx: Context) {
-  const available = !!ctx.client && !!ctx.deviceId && !!ctx.connection && !!ctx.transport && ctx.ready && Number.isSafeInteger(ctx.epoch) &&
-    solanaTwoStepAvailable(ctx.wallet, ctx.capabilities, ctx.emulator)
-  return { version: 1, available, capability: SOLANA_TWO_STEP_CAPABILITY, network: NETWORK }
+  // Never confuse an interrupted session with an older device. Only a
+  // ready wallet with a known negative capability may use legacy review.
+  const reason = ctx.locked ? 'locked'
+    : !ctx.client || !ctx.deviceId || !ctx.connection || !ctx.transport || !ctx.ready || !Number.isSafeInteger(ctx.epoch)
+      ? 'not-ready'
+      : ctx.emulator || (Array.isArray(ctx.capabilities) && !ctx.capabilities.includes(SOLANA_TWO_STEP_CAPABILITY))
+        ? 'unsupported'
+        : !solanaTwoStepAvailable(ctx.wallet, ctx.capabilities, ctx.emulator) ? 'unavailable' : undefined
+  return { version: 1, available: !reason, capability: SOLANA_TWO_STEP_CAPABILITY, network: NETWORK, ...(reason ? { reason } : {}) }
 }
 
 export function checkContext(expected: Context, now: Context) {

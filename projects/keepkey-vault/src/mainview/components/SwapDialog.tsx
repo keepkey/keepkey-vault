@@ -15,6 +15,8 @@ import { rpcRequest, rpcFire, onRpcMessage } from "../lib/rpc"
 import { formatBalance } from "../lib/formatting"
 import { formatEvmFeePaid } from "../lib/evm-fee-display"
 import { isTokenCaip } from "../lib/asset-utils"
+import { AmountControls, selectAmountInput, usdInputValue } from './AmountControls'
+import { nativePriceFromBalance, useMarketPrice } from '../hooks/useMarketPrice'
 import { useFiat } from "../lib/fiat-context"
 import { normalizeAmountInput, usdToCryptoAmount } from '../../shared/locale'
 import { canonicalSwapAmount, quantizeComputedSwapAmount, swapAmountExceedsPrecision, swapAssetDecimals } from '../../shared/swap-amount'
@@ -43,6 +45,9 @@ import { shouldWarnHighSlippage, computeEffectiveSlippageBps, isSmallSwapQuoteWa
 import { useEvmAddresses } from "../hooks/useEvmAddresses"
 import { useDeviceState } from "../hooks/useDeviceState"
 import { ClearSignReportCard } from "./ClearSignReportCard"
+import { SwapNearDeposit } from './NearDeposit'
+import { OneClickChoice, OneClickSummary } from './OneClickReview'
+import { ONE_CLICK_CAPABILITY, oneClickDirection } from '../../shared/near-oneclick'
 import { namedProviderLine, swapReportNeedsAttention } from "../../shared/clearsign-report"
 import { versionCompare } from "../../shared/firmware-versions"
 import { scopeSwapBalances, swapAccountAmount } from "../../shared/swap-account-balances"
@@ -193,23 +198,7 @@ function maxSpendableAmount(asset: SwapAsset, balance: string, mode: NativeMaxRe
   return nativeMaxSpendableAmount(balance, chainDef?.decimals ?? asset.decimals, reserve)
 }
 
-function nativeUsdValue(balance: ChainBalance): number {
-  const tokenUsdTotal = balance.tokens?.reduce((sum, token) => sum + (token.balanceUsd || 0), 0) || 0
-  const nativeUsd = Number(balance.nativeBalanceUsd ?? 0)
-  if (Number.isFinite(nativeUsd) && nativeUsd > 0) return nativeUsd
-
-  const fallbackUsd = Number(balance.balanceUsd ?? 0) - tokenUsdTotal
-  return Number.isFinite(fallbackUsd) && fallbackUsd > 0 ? fallbackUsd : 0
-}
-
-function nativePriceUsd(balance: ChainBalance): number {
-  const bal = parseFloat(balance.balance || '0')
-  if (!Number.isFinite(bal) || bal <= 0) return 0
-  const nativeUsd = nativeUsdValue(balance)
-  return nativeUsd > 0 ? nativeUsd / bal : 0
-}
-
-// nativePriceUsd(cb) is the chain GAS asset's price (nativeBalanceUsd / balance).
+// nativePriceFromBalance(cb) is the chain GAS asset's price (nativeBalanceUsd / balance).
 // It's only a valid price for `asset` when `asset` IS that native asset. THORChain
 // / Cosmos sub-denoms (TCY, RUJI, xRUJI, secured assets) share the chain's single
 // ChainBalance but trade at their own price — pricing them as native values them at
@@ -269,6 +258,7 @@ function spenderHint(chainId: unknown, addr: string | undefined): string | null 
 }
 
 type SwapPreviewBuild = {
+  nearDepositIdentity?: import('../../shared/near-deposit').NearDepositIdentity
   resetApproveTx?: any
   approveTx?: any
   unsignedTx: any
@@ -747,8 +737,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const uiText = useUiTranslation()
 
   const { t, i18n } = useTranslation("swap")
-  const { fmt, fmtCompact, symbol: fiatSymbol, locale } = useFiat()
-  const { firmwareVersion } = useDeviceState()
+  const { fmt, fmtCompact, locale } = useFiat()
+  const { firmwareVersion, capabilities } = useDeviceState()
   // Local EVM address selection — scoped to this dialog so switching here doesn't
   // mutate the global selected index in AssetPage. null = use global selectedIndex.
   const [evmAddressIndexOverride, setEvmAddressIndexOverride] = useState<number | null>(null)
@@ -788,8 +778,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // AssetPickerDialog rendered at modal-over-modal z-index for both sides.
   const [pickerSide, setPickerSide] = useState<'from' | 'to' | null>(null)
   const [amount, setAmount] = useState("")
-  const [fiatAmount, setFiatAmount] = useState("")
-  const [inputMode, setInputMode] = useState<'crypto' | 'fiat'>('crypto')
+  const amountInput = useRef<HTMLInputElement>(null)
+  const [fiatDraft, setFiatAmount] = useState<string | null>(null)
+  const [requestedMode, setInputMode] = useState<'crypto' | 'fiat'>('crypto')
   const [isMax, setIsMax] = useState(false)
   const [maxReserveMode, setMaxReserveMode] = useState<NativeMaxReserveMode>('safe')
 
@@ -798,6 +789,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const [healthRefreshing, setHealthRefreshing] = useState(false)
   const [quoteDetailsOpen, setQuoteDetailsOpen] = useState(false)
   const [quote, setQuote] = useState<SwapQuote | null>(null)
+  const [preferNearOneClick, setPreferNearOneClick] = useState(false)
+  const oneClickPair = oneClickDirection(fromAsset?.caip ?? '', toAsset?.caip ?? '')
+  useEffect(() => {
+    if (!open || !oneClickPair) setPreferNearOneClick(false)
+  }, [open, oneClickPair])
   // ts when the current quote was received — used to detect staleness on Confirm
   const [quoteFetchedAt, setQuoteFetchedAt] = useState<number>(0)
   const [refreshingQuote, setRefreshingQuote] = useState(false)
@@ -970,6 +966,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // Built silently when the user enters the Confirm Quote screen so the full
   // hdwallet payload is visible in the Details expand BEFORE signing starts.
   const [previewBuild, setPreviewBuild] = useState<SwapPreviewBuild | null>(null)
+  const previewQuote = useRef<SwapQuote | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
 
@@ -1753,7 +1750,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   }, [isMax, amount, locale, i18n.language, nativeFeeReservedMaxAmount, tokenPrecisionReservedMaxAmount, fromBalance, fromAmountDecimals])
 
   const sendIsMax = isMax && nativeFeeReservedMaxAmount === null && tokenPrecisionReservedMaxAmount === null
-  const quotedSendAmount = quote?.netFromAmount ?? sendAmount
+  const quotedSendAmount = sendIsMax ? quote?.netFromAmount ?? sendAmount : sendAmount
 
   /* When the native balance is too small to even cover gas, MAX is
    * unusable — flag it so the UI can show "insufficient for gas" instead
@@ -1764,7 +1761,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
   // Derive per-unit USD price for from/to assets from cached balances
   // NOTE: cb.balanceUsd includes token USD — use nativeBalanceUsd for native asset price
-  const fromPriceUsd = useMemo(() => {
+  const portfolioPriceUsd = useMemo(() => {
     if (!fromAsset) { swapLog('[SWAP-PRICE] fromPriceUsd: no fromAsset'); return 0 }
     const cachedBalance = balances.find(b => b.chainId === fromAsset.chainId)
     const propBalance = balance && chain && fromAsset.chainId === chain.id ? balance : undefined
@@ -1776,7 +1773,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       }
       // Prefer the candidate that actually represents this asset (e.g. the RUJI
       // ChainBalance passed as a prop) over the chain's aggregated native balance.
-      return balanceIsForAsset(candidate, fromAsset) && nativePriceUsd(candidate) > 0
+      return balanceIsForAsset(candidate, fromAsset) && nativePriceFromBalance(candidate) > 0
     }) || cachedBalance || propBalance
     if (!cb) { swapLog(`[SWAP-PRICE] fromPriceUsd: no balance for chainId=${fromAsset.chainId}`); return 0 }
     // Token assets: only ever use the token's own price. Falling through to the
@@ -1790,20 +1787,19 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       swapLog(`[SWAP-PRICE] fromPriceUsd: token path, contract=${fromAsset.contractAddress}, found=${!!tok}, priceUsd=${tok?.priceUsd}`)
       return tok?.priceUsd || 0
     }
-    const bal = parseFloat(cb.balance)
-    const nativeUsd = nativeUsdValue(cb)
-    swapLog(`[SWAP-PRICE] fromPriceUsd: ${fromAsset.symbol} chainId=${fromAsset.chainId} bal=${bal} nativeUsd=${nativeUsd} nativeBalanceUsd=${cb.nativeBalanceUsd} balanceUsd=${cb.balanceUsd} tokens=${cb.tokens?.length || 0}`)
     // Never apply the chain's native price to a non-native sub-denom — return 0
     // so the caller degrades (or the TO side derives price from the quote ratio).
     if (!balanceIsForAsset(cb, fromAsset)) {
       swapLog(`[SWAP-PRICE] fromPriceUsd: ${fromAsset.symbol} is not the native asset of ${cb.symbol} balance — returning 0`)
       return 0
     }
-    const result = nativePriceUsd(cb)
+    const result = nativePriceFromBalance(cb)
     swapLog(`[SWAP-PRICE] fromPriceUsd RESULT: $${result}`)
     return result
   }, [fromAsset, balance, chain, balances])
 
+  const priceCaip = fromAsset?.contractAddress && !isTokenCaip(fromAsset.caip ?? '') ? undefined : fromAsset?.caip
+  const fromPriceUsd = useMarketPrice(open ? priceCaip : undefined, portfolioPriceUsd)
   const toPriceUsdFromBalance = useMemo(() => {
     if (!toAsset) { swapLog('[SWAP-PRICE] toPriceUsdFromBalance: no toAsset'); return 0 }
     const cb = balances.find(b => b.chainId === toAsset.chainId)
@@ -1815,9 +1811,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       swapLog(`[SWAP-PRICE] toPriceUsdFromBalance: token path, contract=${toAsset.contractAddress}, found=${!!tok}, priceUsd=${tok?.priceUsd}`)
       return tok?.priceUsd || 0
     }
-    const bal = parseFloat(cb.balance)
-    const nativeUsd = nativeUsdValue(cb)
-    swapLog(`[SWAP-PRICE] toPriceUsdFromBalance: ${toAsset.symbol} chainId=${toAsset.chainId} bal=${bal} nativeUsd=${nativeUsd} nativeBalanceUsd=${cb.nativeBalanceUsd} balanceUsd=${cb.balanceUsd} tokens=${cb.tokens?.length || 0}`)
     // Non-native THORChain/Cosmos denom (TCY, RUJI, …) received into a chain whose
     // ChainBalance is the gas asset (RUNE): the native price is NOT this asset's
     // price. Return 0 so toPriceUsd derives it from the quote ratio + fromPriceUsd.
@@ -1825,7 +1818,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       swapLog(`[SWAP-PRICE] toPriceUsdFromBalance: ${toAsset.symbol} is not the native asset of ${cb.symbol} balance — returning 0`)
       return 0
     }
-    const result = nativePriceUsd(cb)
+    const result = nativePriceFromBalance(cb)
     swapLog(`[SWAP-PRICE] toPriceUsdFromBalance RESULT: $${result}`)
     return result
   }, [toAsset, balances])
@@ -1852,6 +1845,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   }, [toPriceUsdFromBalance, fromPriceUsd, quote?.expectedOutput, quotedSendAmount, isMax])
 
   const hasFromPrice = fromPriceUsd > 0
+  const inputMode = !isMax && hasFromPrice && fromAmountDecimals !== null ? requestedMode : 'crypto'
+  const fiatAmount = fiatDraft ?? usdInputValue(amount, fromPriceUsd)
+  const fractionBase = fromBalance === null ? null : quantizeComputedSwapAmount(
+    nativeFeeReservedMaxAmount ?? tokenPrecisionReservedMaxAmount ?? fromBalance, fromAmountDecimals,
+  )
   const hasToPrice = toPriceUsd > 0
   /* True when toPriceUsd came from the quote ratio rather than an independent
    * price. In that case the "≈ $X" under the received amount is NOT a valuation
@@ -1888,14 +1886,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setAmount(canonical ?? v)
     setIsMax(false)
     setMaxReserveMode('safe')
-    if (hasFromPrice && v) {
-      const n = canonical === null ? NaN : Number(canonical)
-      if (!isNaN(n)) setFiatAmount((n * fromPriceUsd).toFixed(2))
-      else setFiatAmount("")
-    } else {
-      setFiatAmount("")
-    }
-  }, [hasFromPrice, fromPriceUsd, locale, i18n.language])
+    setFiatAmount(null)
+  }, [locale, i18n.language])
 
   // ── Auto-default amount to ~$100 or max if balance < $100 ────────
   // Skip when an amount or MAX is already set: it may have come from REST seed,
@@ -1944,9 +1936,15 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     }
   }, [hasFromPrice, fromPriceUsd, locale, i18n.language, fromAmountDecimals])
 
-  const toggleInputMode = useCallback(() => {
-    setInputMode(prev => prev === 'crypto' ? 'fiat' : 'crypto')
-  }, [])
+  const selectUnit = (usd: boolean) => {
+    // Small balances open on Max. Enter a fixed amount only if the fee-aware
+    // value is already known. A raw UTXO balance would spend the fee as well.
+    if (isMax) handleCryptoChange(sendIsMax ? quote?.netFromAmount ?? '' : sendAmount)
+    if (fromAsset) prevAutoDefaultAsset.current = fromAsset.asset
+    setInputMode(usd ? 'fiat' : 'crypto')
+    selectAmountInput(amountInput)
+  }
+  const toggleInputMode = () => selectUnit(inputMode === 'crypto')
 
   // USD preview of the amount actually being sent. Uses `sendAmount`, not
   // `amount`, so it still resolves under MAX — where the figure is the
@@ -2187,11 +2185,18 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       integration: quote.integration,
       swapper: quote.swapper,
       relayTx: quote.relayTx,
+      oneClickReview: quote.oneClickReview,
       // Token sources Pioneer's available-assets doesn't pre-list (e.g. SPL
       // USDT) have no decimals lookup backend-side — carry the picker's value.
       tokenDecimals: isTokenCaip(fromAsset.caip!) ? normalizeDecimals(fromAsset.decimals) ?? undefined : undefined,
       solanaNonceMode,
-    }, undefined, () => !cancelled).then((res) => { if (!cancelled) { setPreviewBuild(res); setPreviewLoading(false) } })
+    }, undefined, () => !cancelled).then((res) => {
+      if (!cancelled) {
+        previewQuote.current = quote
+        setPreviewBuild(res)
+        setPreviewLoading(false)
+      }
+    })
       .catch((e: any) => { if (!cancelled) { setPreviewError(e?.message || 'Preview failed'); setPreviewLoading(false) } })
     return () => { cancelled = true }
   }, [phase, quote, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, effectiveEvmIndex, refreshingQuote, solanaNonceMode])
@@ -2271,6 +2276,15 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     previewBalanceBlocked ? t("insufficientBalanceButton", "Insufficient balance") :
     null
 
+  const oneClickDisabled = !capabilities?.includes(ONE_CLICK_CAPABILITY) ? 'Connect a KeepKey with NEAR 1Click support.'
+    : effectiveEvmIndex || !fromAddress || !toAddress || fromAddress.toLowerCase() !== toAddress.toLowerCase()
+      ? 'Use Ethereum account 1 for both sides.'
+      : slippageBps > 500 ? 'Set slippage to 5% or less.' : undefined
+  const oneClickChoice = oneClickPair && (capabilities?.includes(ONE_CLICK_CAPABILITY) || preferNearOneClick)
+    ? <OneClickChoice checked={preferNearOneClick} disabledReason={oneClickDisabled}
+        onChange={enabled => { setQuote(null); setError(null); setPreferNearOneClick(enabled) }} />
+    : null
+
   // ── Quote fetching ────────────────────────────────────────────────
   const quoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const quoteVersionRef = useRef(0)
@@ -2288,6 +2302,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     const version = ++quoteVersionRef.current
     const generation = executionUiGeneration.current
 
+    if (preferNearOneClick && oneClickPair && oneClickDisabled) {
+      setPhase('input')
+      setError(oneClickDisabled)
+      return
+    }
     if (!canQuote) {
       if (phase === 'quoting') setPhase('input')
       // Surface the two non-obvious reasons canQuote can be false so the user
@@ -2319,6 +2338,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           fromAddress,
           toAddress,
           slippageBps,
+          preferNearOneClick: !!oneClickPair && preferNearOneClick,
           isMax: sendIsMax,
           fromEvmAddressIndex: fromAsset!.chainFamily === 'evm' ? effectiveEvmIndex : undefined,
         }, 60000, () => generation === executionUiGeneration.current && version === quoteVersionRef.current)
@@ -2363,15 +2383,16 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     return () => {
       if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current)
     }
-  }, [fromAsset?.caip, toAsset?.caip, networkMismatch, sendAmount, sendIsMax, fromAddress, toAddress, exceedsBalance, fromBalance, slippageBps, requoteTick, destAddressError, toAddressIsXpub, effectiveEvmIndex])
+  }, [fromAsset?.caip, toAsset?.caip, networkMismatch, sendAmount, sendIsMax, fromAddress, toAddress, exceedsBalance, fromBalance, slippageBps, requoteTick, destAddressError, toAddressIsXpub, effectiveEvmIndex, preferNearOneClick, oneClickPair, oneClickDisabled])
 
   // ── Flip ──────────────────────────────────────────────────────────
   const handleFlip = useCallback(() => {
     const prev = fromAsset
     setFromAsset(toAsset)
     setToAsset(prev)
+    setInputMode('crypto')
     setAmount("")
-    setFiatAmount("")
+    setFiatAmount(null)
     setIsMax(false)
     setMaxReserveMode('safe')
     setQuote(null)
@@ -2426,6 +2447,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           toCaip: toAsset.caip!,
           amount: sendAmount,
           fromAddress, toAddress, slippageBps,
+          preferNearOneClick: !!quote.oneClickReview,
           isMax: sendIsMax,
           fromEvmAddressIndex: fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : undefined,
         }, 60000, () => generation === executionUiGeneration.current)
@@ -2456,7 +2478,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       return
     }
 
-    setPhase(isErc20 ? 'approving' : 'signing')
+    setPhase(isErc20 && !liveQuote.oneClickReview ? 'approving' : 'signing')
     setError(null)
 
     // Freeze the sent amount so balance changes don't affect the display
@@ -2630,7 +2652,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setFromAsset(null)
     setToAsset(null)
     setAmount("")
-    setFiatAmount("")
+    setFiatAmount(null)
     setInputMode('crypto')
     setIsMax(false)
     setMaxReserveMode('safe')
@@ -2876,7 +2898,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         else pendingToAssetKeyRef.current = fields.toAsset
       }
       if ('amount' in fields && fields.amount !== undefined) {
-        setAmount(fields.amount); setIsMax(false); setMaxReserveMode('safe')
+        setAmount(fields.amount); setFiatAmount(null); setIsMax(false); setMaxReserveMode('safe')
       }
       if ('isMax' in fields && fields.isMax !== undefined) {
         setIsMax(fields.isMax)
@@ -4366,6 +4388,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         {t('nonceNormalMode', 'Normal mode: {{reason}}', { reason: previewBuild.solanaNonce.reason.replace(/^Durable nonce not used: /, '') })}
                       </p>
                     )}
+                    {quote.oneClickReview && <OneClickSummary review={quote.oneClickReview} input={fromAsset.symbol}
+                      output={toAsset.symbol} expires={quote.quoteExpiresAt} />}
+                    {fromNetwork && <SwapNearDeposit quote={quote} network={fromNetwork.networkId} networkName={fromNetwork.name}
+                      preview={previewQuote.current === quote ? previewBuild?.nearDepositIdentity : undefined}
+                      loading={refreshingQuote || (fromAsset.chainFamily === 'evm' && previewLoading)} />}
                     {/* Our own swap is assumed clear: the report shows only when it is
                         not what was quoted (swapReportNeedsAttention). */}
                     {previewBuild?.clearSignReports?.approval && swapReportNeedsAttention(previewBuild.clearSignReports.approval) && <ClearSignReportCard report={previewBuild.clearSignReports.approval} title={uiText("Approval ClearSign Report")} />}
@@ -4502,40 +4529,37 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   <AssetSelector label={t("youPay", "You pay")} selected={fromAsset} onOpenPicker={() => setPickerSide('from')} disabled={busy} />
                   {isZcashSource && <p className="kk-pf-detail" role="note" title={t("zcashUnshieldBeforeSwap")} style={{ margin: 0, color: 'var(--gold)' }}>{t("zcashTransparentOnlyTitle")}</p>}
                   {fromAsset && <div style={{ display: 'grid', gap: 8 }}>
-                    <div className="kk-pf-top">
+                    <div className="kk-pf-top" style={{ flexWrap: "wrap", rowGap: 2 }}>
                       <span className="kk-pf-detail" style={{ margin: 0 }} aria-busy={fromBalancePending}>
                         <span className="kk-pf-dim">{isZcashSource ? t("zcashTransparentAvailable") : t("available")}</span>{' '}
                         <span style={{ fontFamily: 'var(--font-mono)' }}>{fromBalance !== null ? `${formatBalance(fromBalance)} ${fromAsset.symbol}` : '—'}</span>
                         {fromBalance && hasFromPrice && <span className="kk-pf-dim">{' · '}{fmtCompact(parseFloat(fromBalance) * fromPriceUsd)}</span>}
                         {(fromBalancePending || loadingBalances) && <>{' '}<Spinner size="xs" color="kk.gold" aria-label={t('loadingBalances')} /></>}
                       </span>
-                      <div className="kk-pf-modes" role="group" aria-label={uiText("Amount")}>
-                        {hasFromPrice && <>
-                          <button type="button" aria-pressed={inputMode === 'crypto'} title={t("switchToCrypto") || `Use ${fromAsset.symbol}`} onClick={() => inputMode !== 'crypto' && toggleInputMode()}>{fromAsset.symbol}</button>
-                          <button type="button" aria-pressed={inputMode === 'fiat'} title={t("switchToFiat") || `Use ${fiatSymbol}`} onClick={() => inputMode !== 'fiat' && toggleInputMode()}>{fiatSymbol}</button>
-                        </>}
-                        {/* MAX is a set-action, not a toggle: the auto-default effect can
-                            pre-enable it, and a toggle would silently turn that off. To
-                            leave MAX, the user types (onChange clears it). */}
-                        <button type="button" aria-pressed={isMax} disabled={busy || fromBalance === null}
-                          onClick={() => { setIsMax(true); setMaxReserveMode('safe'); setAmount(""); setFiatAmount("") }}>{t("max")}</button>
-                      </div>
+                      <AmountControls symbol={fromAsset.symbol} decimals={fromAmountDecimals}
+                        hasPrice={hasFromPrice} usd={inputMode === 'fiat'} onUnitChange={selectUnit}
+                        maxAmount={fractionBase} onFraction={handleCryptoChange}
+                        maxActive={isMax} maxLabel={t("max")} maxDisabled={fromBalance === null} disabled={busy}
+                        onMax={() => {
+                          setInputMode('crypto')
+                          setIsMax(true)
+                          setMaxReserveMode('safe')
+                          setAmount("")
+                          setFiatAmount(null)
+                        }} />
                     </div>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
                       {inputMode === 'fiat' && <span className="kk-pf-dim" style={{ fontFamily: 'var(--font-mono)', fontSize: 22 }}>$</span>}
-                      <input className="kk-pf-field"
+                      <input ref={amountInput} className="kk-pf-field"
                         inputMode="decimal"
                         aria-label={uiText("Amount")}
                         aria-invalid={invalidAmountInput || amountTooPrecise || exceedsBalance || undefined}
                         value={isMax ? (quotedSendAmount ? formatBalance(quotedSendAmount) : 'MAX') : (inputMode === 'crypto' ? amount : fiatAmount)}
-                        onChange={(e) => { if (isMax) { setIsMax(false); setMaxReserveMode('safe') } inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleFiatChange(e.target.value) }}
+                        onFocus={e => { if (isMax) e.currentTarget.select() }}
+                        onChange={e => inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleFiatChange(e.target.value)}
                         placeholder={inputMode === 'fiat' ? '0.00' : t("amountPlaceholder")}
                         disabled={busy} />
-                      {/* The counterpart figure; click it to type in the other unit. Under
-                          MAX the input is pinned to the native figure, so it shows USD. */}
-                      {hasFromPrice && (isMax
-                        ? amountUsdPreview !== null && <span className="kk-pf-detail" style={{ margin: 0, fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>≈ {fmtCompact(amountUsdPreview)}</span>
-                        : inputMode === 'crypto' && amountUsdPreview !== null
+                      {hasFromPrice && (inputMode === 'crypto' && amountUsdPreview !== null
                           ? <button type="button" className="kk-pf-link" style={{ fontFamily: 'var(--font-mono)', textDecoration: 'none', color: 'var(--text-1)', whiteSpace: 'nowrap' }} title={t("switchToFiat") || "Switch to fiat input"} onClick={toggleInputMode}>≈ {fmtCompact(amountUsdPreview)}</button>
                           : inputMode === 'fiat' && amount
                             ? <button type="button" className="kk-pf-link" style={{ fontFamily: 'var(--font-mono)', textDecoration: 'none', color: 'var(--text-1)', whiteSpace: 'nowrap' }} title={t("switchToCrypto") || `Switch to ${fromAsset.symbol} input`} onClick={toggleInputMode}>≈ {formatBalance(amount)} {fromAsset.symbol}</button>
@@ -4646,6 +4670,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     </div>
                   )}
                   {sameAsset && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>{t("sameAsset")}</p>}
+                  {oneClickChoice}
                   {/* Ids and full addresses: there when wanted, out of the way otherwise. */}
                   {(fromAsset || toAsset) && (
                     <details className="kk-pf-tech" style={{ marginTop: 'auto' }}>
@@ -4843,7 +4868,14 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         excludeCaip={pickerSide === 'from' ? toAsset?.caip : fromAsset?.caip}
         side={pickerSide || 'from'}
         onSelect={(a) => {
-          if (pickerSide === 'from') { setFromAsset(a); setMaxReserveMode('safe') }
+          if (pickerSide === 'from') {
+            if (a.caip !== fromAsset?.caip) {
+              handleCryptoChange('')
+              setInputMode('crypto')
+            }
+            setFromAsset(a)
+            setMaxReserveMode('safe')
+          }
           else if (pickerSide === 'to') setToAsset(a)
           setQuote(null)
           setPhase('input')

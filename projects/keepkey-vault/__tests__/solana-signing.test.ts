@@ -1,11 +1,14 @@
+import { ed25519 } from '@noble/curves/ed25519'
 import { describe, expect, test } from 'bun:test'
 import bs58 from 'bs58'
 import { requiresSolanaBlindSigningConsent } from '../src/bun/solana-consent'
 import { signSolanaWireTransaction } from '../src/bun/solana-signing'
 import { SolanaSignRequest } from '../src/bun/schemas'
 
-const SIGNER_0 = Buffer.alloc(32, 0x11)
-const SIGNER_1 = Buffer.alloc(32, 0x22)
+const KEY_0 = new Uint8Array(32).fill(0x11)
+const KEY_1 = new Uint8Array(32).fill(0x22)
+const SIGNER_0 = Buffer.from(ed25519.getPublicKey(KEY_0))
+const SIGNER_1 = Buffer.from(ed25519.getPublicKey(KEY_1))
 const NOT_A_SIGNER = Buffer.alloc(32, 0x33)
 const ADDRESS_N = [0x8000002c, 0x800001f5, 0x80000000, 0x80000000]
 
@@ -123,7 +126,7 @@ describe('Solana transaction signing route', () => {
   test('routes v0 through SolanaSignTx and preserves internal one-shot/metadata parameters', async () => {
     let deviceRequest: any
     let messageCalls = 0
-    const signature = Uint8Array.from({ length: 64 }, (_, i) => i)
+    const signature = ed25519.sign(Uint8Array.from(solanaMessage([SIGNER_0], true)), KEY_0)
     const wallet = {
       solanaSignTx: async (request: any) => {
         deviceRequest = request
@@ -165,7 +168,7 @@ describe('Solana transaction signing route', () => {
     const wallet = {
       solanaSignTx: async (request: any) => {
         deviceRequest = request
-        return { signature: Buffer.alloc(64, 0x7f) }
+        return { signature: ed25519.sign(Uint8Array.from(Buffer.from(request.rawTx, 'base64')), KEY_0) }
       },
     }
     const wire = wireTransaction()
@@ -178,7 +181,7 @@ describe('Solana transaction signing route', () => {
 
   test('multisig signing writes the derived wallet slot and preserves an existing cosigner', async () => {
     const cosignerSignature = Buffer.alloc(64, 0xa5)
-    const walletSignature = Buffer.alloc(64, 0x5a)
+    const walletSignature = Buffer.from(ed25519.sign(Uint8Array.from(solanaMessage([SIGNER_0, SIGNER_1])), KEY_1))
     const wire = wireTransaction([SIGNER_0, SIGNER_1], {
       signatures: [cosignerSignature, Buffer.alloc(64)],
     })

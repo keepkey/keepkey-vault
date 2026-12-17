@@ -1,10 +1,44 @@
-import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import pkg from '../package.json'
+import { ALPHA_FILE, assertAlphaEmulator } from '../src/bun/alpha-emulator'
 
 const project = join(import.meta.dir, '..')
 
+// A fresh launcher and backend can still silently fall back to an old user
+// library if the copy step drops the emulator. Same-version builds can differ
+// in whether they draw the PIN matrix. Snapshot the selected bytes before Hutch.
+export function devEmulatorCheck(env = process.env, platform = process.platform) {
+  const filename = platform === 'darwin' ? 'libkkemu.dylib' : platform === 'win32' ? 'libkkemu.dll' : null
+  if (!filename) return
+  const alpha = env.KEEPKEY_INCLUDE_ALPHA_EMULATOR === '1'
+  if (alpha) {
+    if (platform !== 'darwin' || process.arch !== 'arm64') throw new Error('The 1Click emulator requires macOS arm64')
+    assertAlphaEmulator(join(project, 'emulator-bundle', 'alpha', ALPHA_FILE))
+  }
+  const source = resolve(project, env.KEEPKEY_EMULATOR_SOURCE || join('emulator-bundle', filename))
+  const staged = env.KEEPKEY_EMULATOR_SOURCE || existsSync(source) ? readFileSync(source) : null
+  return (resources: string) => {
+    if (alpha) {
+      assertAlphaEmulator(join(resources, 'app', 'emulator', 'alpha', ALPHA_FILE))
+      const worker = join(resources, 'app', 'emulator', 'alpha', 'runner.js')
+      if (!readFileSync(worker).equals(readFileSync(join(project, '_build', '_alpha-review', 'runner.js')))) {
+        throw new Error('Alpha review worker differs from the staged bundle')
+      }
+    }
+    const target = join(resources, 'app', 'emulator', filename)
+    const file = lstatSync(target, { throwIfNoEntry: false })
+    if (!staged && !file) return // Emulator-free local development.
+    if (!staged) throw new Error(`Unexpected unstaged emulator in dev app: ${target}`)
+    if (!file?.isFile() || !file.size) throw new Error(`Missing bundled emulator in dev app: ${target}`)
+    if (!staged.equals(readFileSync(target))) throw new Error(`Bundled emulator differs from ${source}: ${target}`)
+  }
+}
+
 export function buildElectrobun(channel: string, env = process.env) {
+  if (channel !== 'dev' && env.KEEPKEY_INCLUDE_ALPHA_EMULATOR === '1') {
+    throw new Error('The 1Click alpha emulator is only available in dev packages')
+  }
   if (!['dev', 'canary', 'stable'].includes(channel)) {
     throw new Error(`Unknown Electrobun build channel: ${channel}`)
   }
@@ -32,6 +66,13 @@ export function buildElectrobun(channel: string, env = process.env) {
     join(project, 'artifacts', `${prefix}-update-v2.json`),
   ]
   const before = outputs.map(path => statSync(path, { bigint: true, throwIfNoEntry: false }))
+  if (env.KEEPKEY_INCLUDE_ALPHA_EMULATOR === '1') {
+    const result = Bun.spawnSync([process.execPath, 'build', 'scripts/alpha-review/runner.ts', '--target=bun',
+      '--external', 'google-protobuf', '--external', 'node-hid', '--external', 'usb',
+      '--outfile', '_build/_alpha-review/runner.js'], { cwd: project, env, stdout: 'inherit', stderr: 'inherit' })
+    if (result.exitCode !== 0) throw new Error('Alpha review worker build failed')
+  }
+  const checkEmulator = channel === 'dev' ? devEmulatorCheck(env) : undefined
 
   const build = Bun.spawnSync(['hutch', 'electrobun', 'build', `--env=${channel}`], {
     cwd: project, env, stdout: 'inherit', stderr: 'inherit',
@@ -60,6 +101,7 @@ export function buildElectrobun(channel: string, env = process.env) {
       const file = statSync(path, { throwIfNoEntry: false })
       if (!file?.isFile() || file.size === 0) throw new Error(`Electrobun build is missing ${path}`)
     }
+    checkEmulator?.(resources)
   }
   console.log(`[build] Verified fresh KeepKey Vault ${pkg.version} (${channel}) at ${versionPath}`)
 }

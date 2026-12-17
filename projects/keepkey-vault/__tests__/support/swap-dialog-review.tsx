@@ -16,9 +16,13 @@ const usdcArb = '0xaf88d065e77c8cc2239327c5edb3a432268e5831'
 const baseEth = { asset: 'BASE.ETH', chainId: 'base', symbol: 'ETH', name: 'Ethereum', chainFamily: 'evm', decimals: 18, caip: 'eip155:8453/slip44:60' }
 const arbEth = { asset: 'ARB.ETH', chainId: 'arbitrum', symbol: 'ETH', name: 'Ethereum', chainFamily: 'evm', decimals: 18, caip: 'eip155:42161/slip44:60' }
 const arbUsdc = { asset: 'ARB.USDC', chainId: 'arbitrum', symbol: 'USDC', name: 'USD Coin', chainFamily: 'evm', decimals: 6, caip: `eip155:42161/erc20:${usdcArb}`, contractAddress: usdcArb }
+const eth = { ...baseEth, asset: 'ETH.ETH', chainId: 'ethereum', caip: 'eip155:1/slip44:60' }
+const usdt = { ...arbUsdc, asset: 'ETH.USDT', chainId: 'ethereum', name: 'Tether', symbol: 'USDT',
+  contractAddress: '0xdac17f958d2ee523a2206206994597c13d831ec7', caip: 'eip155:1/erc20:0xdac17f958d2ee523a2206206994597c13d831ec7' }
 const FEE_GATE = 'Swap amount too low: quoted fees (20.79%) meet or exceed the slippage allowance (1.00%), so the protocol would refund this swap on-chain — minus another network fee. Increase the amount or choose Custom slippage above 20.79%.'
 
 let serial = 0
+let nearPreview: { address: string; network: string; verdict: string } | undefined
 let relayOrderRecipient: ((params: any) => string | undefined) | undefined
 const quote = (params: any) => {
   const n = ++serial
@@ -31,6 +35,18 @@ const quote = (params: any) => {
     relayOrder: { recipient: relayOrderRecipient ? relayOrderRecipient(params) : params.toAddress },
     relayOrderRecipient: relayOrderRecipient ? relayOrderRecipient(params) : params.toAddress,
     quoteId: `quote-${n}`, quoteCreatedAt: Date.now(), quoteExpiresAt: Date.now() + 60_000,
+    ...(nearPreview ? {
+      integration: 'nearIntents', swapper: 'NEAR Intents', executionMode: undefined,
+      nearIntentsDepositAddress: second, relayOrder: undefined, relayOrderRecipient: undefined,
+      relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: 8453 },
+    } : {}),
+    ...(params.preferNearOneClick ? {
+      expectedOutput: '15', minimumOutput: '14.85', integration: 'nearIntents', swapper: 'NEAR Intents',
+      inboundAddress: second, nearIntentsDepositAddress: second, relayOrder: undefined, relayOrderRecipient: undefined,
+      relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: 1, isDepositChannel: true },
+      oneClickReview: { proofHash: 'a'.repeat(64), amountOut: '15', minimum: '14.85', withdrawFee: '0.02',
+        refundFee: '0.0001', expiresAt: Date.now() + 59_000, slippageBps: 100 },
+    } : {}),
     risk: { tier: 'small', blocked: false, warning: false, requiresAcknowledgment: false, quoteMaxAgeMs: 60_000, allowancePct: 1 },
   }
 }
@@ -41,12 +57,12 @@ mock.module('../../src/mainview/lib/rpc', () => ({
   rpcRequest: async (method: string, params: any) => {
     calls.push({ method, params })
     switch (method) {
-      case 'getSwapAssets': return [baseEth, arbEth, arbUsdc]
+      case 'getSwapAssets': return [baseEth, arbEth, arbUsdc, eth, usdt]
       case 'getBalances': case 'getCustomTokens': return []
       case 'getCachedBalances': return null
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
       case 'getSwapQuote': return quote(params)
-      case 'previewSwapBuild': return { unsignedTx: { chainId: 8453, to: params.relayTx?.to, data: params.relayTx?.data, value: '0x2386f26fc10000', gasLimit: '0x7fb9', nonce: '0x1' } }
+      case 'previewSwapBuild': return { nearDepositIdentity: nearPreview, unsignedTx: { chainId: params.relayTx?.chainId, to: params.relayTx?.to, data: params.relayTx?.data, value: '0x2386f26fc10000', gasLimit: '0x7fb9', nonce: '0x1' } }
       case 'executeSwap': return { txid: '0x' + 'e'.repeat(64) }
       // The on-chain native read (Pioneer EvmReadRpc in the real handler).
       case 'verifyTokenBalance': return { balance: params.owner.toLowerCase() === owner.toLowerCase() ? '0.5' : '0.25' }
@@ -146,6 +162,42 @@ try {
   await toReview()
   result.ownRecipientRowShown = !!recipientRow() && (recipientRow()!.textContent || '').includes(owner) && recipientRow()!.getAttribute('data-custom-recipient') === 'false'
   result.relayCopyTruthful = !text().includes("destination terms are shown in this app") && text().includes(`The Relay order pays out to ${owner}`)
+
+  if (container.querySelector('[data-near-deposit]')) throw Error('NEAR label on a Relay swap')
+  nearPreview = { address: second, network: 'eip155:8453', verdict: 'verified' }
+  await toReview()
+  await until(() => !!container.querySelector('[data-near-deposit="verified"]'), 'the signed deposit')
+  if (container.querySelector('[data-near-deposit] bdi')?.textContent !== second) throw Error('Wrong public deposit')
+  if (!recipientRow()?.textContent?.includes(owner)) throw Error('Deposit replaced the payout')
+  nearPreview = { ...nearPreview, address: external }
+  await toReview()
+  await until(() => !!container.querySelector('[data-near-deposit="mismatch"]'), 'a changed paid address')
+  if (count('checkNearDepositAddress')) throw Error('Duplicate 1Click RPC from swap review')
+  nearPreview = undefined
+
+  // 1Click orders are never requested merely by choosing an eligible pair.
+  const mainnet = { fromAsset: eth.asset, fromAssetDefinition: eth, toAsset: usdt.asset, toAssetDefinition: usdt }
+  const choice = () => Array.from(container.querySelectorAll('label'))
+    .find(label => label.textContent?.includes('NEAR 1Click'))?.querySelector('input')
+  await toInput(mainnet)
+  if (choice()) throw Error('Offered 1Click without capability 37')
+  Object.assign(deviceState, { capabilities: [37] })
+  await toInput({ ...mainnet, amount: '0.02' })
+  await until(() => !!choice() && !choice()!.disabled, 'NEAR 1Click opt-in')
+  if (choice()?.checked || calls.some(c => c.method === 'getSwapQuote' && c.params.preferNearOneClick)) {
+    throw Error('Requested a direct order before opt-in')
+  }
+  nearPreview = { address: second, network: 'eip155:1', verdict: 'verified' }
+  await click(choice())
+  await until(() => calls.some(c => c.method === 'getSwapQuote' && c.params.preferNearOneClick) && state.phase === 'input', 'direct 1Click quote')
+  await command({ kind: 'advance' })
+  await until(() => !!container.querySelector('[role="timer"]') && !!container.querySelector('[data-near-deposit="verified"]'), 'signed order review')
+  if (!text().includes('14.85 USDT') || !text().includes('0.02 USDT') || !text().includes('0.0001 ETH')) {
+    throw Error('Missing 1Click minimum, withdrawal or refund fee')
+  }
+  if (!calls.filter(c => c.method === 'previewSwapBuild').at(-1)?.params.oneClickReview) throw Error('Preview lost the 1Click proof reference')
+  nearPreview = undefined
+  Object.assign(deviceState, { capabilities: [] })
 
   // H1: an external recipient is red-flagged at the top of the review.
   await toReview({ useCustomAddress: true, customToAddress: external })

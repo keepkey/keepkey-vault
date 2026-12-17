@@ -57,6 +57,15 @@ export function baseUnitsToDecimalString(units: bigint, decimals: unknown): stri
   return `${whole.toString()}.${frac}`
 }
 
+/** Fractions use the spendable balance, rounded down to whole asset units.
+ * A missing balance or a fraction below one unit can't populate an input. */
+export function fractionOfMax(max: string | null | undefined, decimals: unknown, percent: 25 | 50): string | null {
+  const units = max ? decimalToBaseUnits(max, decimals) : null
+  if (units === null) return null
+  const part = units * BigInt(percent) / 100n
+  return part > 0n ? baseUnitsToDecimalString(part, decimals) : null
+}
+
 export function tokenMaxPrecisionReserveUnits(decimals: unknown): bigint {
   const precision = normalizeDecimals(decimals)
   if (precision === null) return 1n

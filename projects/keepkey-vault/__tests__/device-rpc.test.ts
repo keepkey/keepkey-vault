@@ -26,6 +26,25 @@ function fixture<T extends Record<string, any>>(handlers: T, wait?: Promise<void
 }
 
 describe('Desktop device intent and monitoring', () => {
+  test('BIP-85 takes an interactive lease while saved directory reads remain available', async () => {
+    let displayed = 0
+    const f = fixture({
+      getBip85Mnemonic: async () => { displayed++; return { displayed: true } },
+      listAddressBook: async () => ['contact'],
+      safeList: async () => ['safe'],
+    })
+    f.state.busy = true
+    await expect(f.rpc.getBip85Mnemonic()).rejects.toThrow(/busy/)
+    expect(displayed).toBe(0)
+    expect(await f.rpc.listAddressBook()).toEqual(['contact'])
+    expect(await f.rpc.safeList()).toEqual(['safe'])
+    expect(f.runs).toEqual([{ unlock: true }])
+    f.state.busy = false
+    await f.rpc.getBip85Mnemonic()
+    await f.rpc.getBip85Mnemonic()
+    expect(displayed).toBe(2)
+    expect(f.runs).toHaveLength(3)
+  })
   test('signing and explicit display use the shared foreground operation runner', async () => {
     const calls: string[] = []
     const f = fixture({ ethSignTx: async () => { calls.push('sign'); return 'signature' },

@@ -68,7 +68,8 @@ export async function runPackagedPinSmoke(engine: EngineController, profile: str
     await unlock
     if (unlockError) throw unlockError
     if (engine.getDeviceState().state !== 'ready') throw new Error('Fixture failed to unlock')
-    publish('result', { path: getLoadedEmulatorLibPath(), sha256: getLoadedEmulatorLibrarySha256(), wrongPin, requests })
+    publish('result', { path: getLoadedEmulatorLibPath(), sha256: getLoadedEmulatorLibrarySha256(), wrongPin, requests,
+      oneClick: engine.getDeviceState().capabilities?.includes(37) === true })
   } finally {
     engine.off('pin-request', onPrompt)
     engine.off('pin-error', onError)

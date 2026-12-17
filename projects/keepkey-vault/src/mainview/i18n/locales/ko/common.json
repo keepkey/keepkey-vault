@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "NEAR Intents에 주소 확인 요청",
+		"checking": "NEAR Intents에 확인 중…",
+		"verified": "NEAR Intents 입금 주소",
+		"unknown": "NEAR 1Click에서 인식하지 못한 주소",
+		"mismatch": "NEAR Intents의 주소 또는 네트워크와 일치하지 않음",
+		"unverified": "NEAR Intents에서 확인할 수 없음",
+		"scope": "1Click이 이 주소에 서명했습니다. 주문은 별도로 확인하세요."
+	},
 	"cancel": "취소",
 	"save": "저장",
 	"back": "뒤로",

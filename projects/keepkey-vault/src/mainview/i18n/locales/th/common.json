@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "ตรวจสอบที่อยู่กับ NEAR Intents",
+		"checking": "กำลังตรวจสอบกับ NEAR Intents…",
+		"verified": "ที่อยู่ฝาก NEAR Intents",
+		"unknown": "NEAR 1Click ไม่รู้จักที่อยู่นี้",
+		"mismatch": "ที่อยู่หรือเครือข่ายไม่ตรงกับข้อมูล NEAR Intents",
+		"unverified": "ไม่สามารถยืนยันกับ NEAR Intents ได้",
+		"scope": "1Click ลงนามรับรองที่อยู่นี้แล้ว โปรดตรวจสอบคำสั่งแยกต่างหาก"
+	},
 	"cancel": "ยกเลิก",
 	"save": "บันทึก",
 	"back": "ย้อนกลับ",

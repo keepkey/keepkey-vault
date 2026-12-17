@@ -171,6 +171,29 @@ export interface ParsedSolanaMessage {
   altEntries: SolanaAltEntry[]
 }
 
+/** Only a single occurrence in the required static prefix selects a signer.
+ * The fee payer may be a different party entirely. */
+export function solanaSignerIndex(message: ParsedSolanaMessage, owner: string): number {
+  const { numRequiredSignatures: n, numReadonlySignedAccounts, numReadonlyUnsignedAccounts } = message.header
+  if (!owner || !n || numReadonlySignedAccounts >= n || n + numReadonlyUnsignedAccounts > message.staticAccounts.length) return -1
+  let slot = -1
+  for (let i = 0; i < message.staticAccounts.length; i++) {
+    if (bs58.encode(message.staticAccounts[i]) !== owner) continue
+    if (i >= n || slot !== -1) return -1
+    slot = i
+  }
+  return slot
+}
+
+export function isSolanaWireSigner(rawTx: string, owner: string): boolean {
+  try {
+    const bytes = Uint8Array.from(Buffer.from(rawTx, 'base64'))
+    const wire = parseSolanaTx(bytes)
+    const message = parseSolanaMessage(solanaMessageSlice(bytes, wire))
+    return wire.sigCount === message.header.numRequiredSignatures && solanaSignerIndex(message, owner) >= 0
+  } catch { return false }
+}
+
 /**
  * Read a Solana compact-u16 (LEB128-style) at `offset`. Returns `[value,
  * nextOffset]`. Real messages almost always use 1 byte per count, but the

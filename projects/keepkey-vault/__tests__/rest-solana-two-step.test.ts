@@ -196,7 +196,10 @@ test.each(['overlay', 'locked', 'firmware', 'emulator', 'transport'])(
     if (missing === 'firmware') f.state.capabilities = [35]
     if (missing === 'emulator') f.engine.isEmulator = true
     if (missing === 'transport') delete f.engine.wallet.solanaSignTxTwoStep
-    expect((await f.request(SUPPORT)).data.available).toBe(false)
+    const discovery = (await f.request(SUPPORT)).data
+    expect(discovery.available).toBe(false)
+    expect(discovery.reason).toBe(missing === 'locked' ? 'locked' : missing === 'overlay' ? 'not-ready'
+      : missing === 'transport' ? 'unavailable' : 'unsupported')
     expect((await f.request(PREPARE, transfer)).status).toBe(409)
     if (missing === 'overlay') expect((await f.request(SIGN, { reviewId: 'unused' })).status).toBe(503)
     expect(f.history).toEqual([])

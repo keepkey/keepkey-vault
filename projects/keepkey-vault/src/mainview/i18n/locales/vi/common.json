@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Kiểm tra địa chỉ với NEAR Intents",
+		"checking": "Đang kiểm tra với NEAR Intents…",
+		"verified": "Địa chỉ nạp NEAR Intents",
+		"unknown": "NEAR 1Click không nhận ra địa chỉ này",
+		"mismatch": "Địa chỉ hoặc mạng không khớp với NEAR Intents",
+		"unverified": "Không thể xác minh với NEAR Intents",
+		"scope": "1Click đã ký địa chỉ này. Hãy kiểm tra lệnh riêng."
+	},
 	"cancel": "Hủy",
 	"save": "Lưu",
 	"back": "Quay lại",

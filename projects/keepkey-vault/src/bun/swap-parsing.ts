@@ -16,6 +16,7 @@ import { parseSwapFeeDisclosure } from './swap-fees'
 import { isPlainSwapDeposit, ZCASH_SWAP_MEMO_UNSUPPORTED } from '../shared/swap-deposit-routing'
 import { extractRelayRequestId } from '../shared/relay-utils'
 import { sameAddress } from '../shared/address-validation'
+import { sameNearDeposit } from '../shared/near-deposit'
 import { nativeSwapAssetDecimals } from '../shared/swap-amount'
 
 const TAG = '[swap]'
@@ -740,13 +741,14 @@ type SwapReportLines = { findings: SwapReportLine[]; limitations: SwapReportLine
  * contract and no coin moves; anything else is not a simple deposit.
  */
 export function swapDepositAddressFromTx(tx: { to?: string; data?: string; value?: string } | undefined, fromCaip: string): string | undefined {
-  if (!tx?.to) return undefined
+  if (typeof tx?.to !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(tx.to)) return undefined
+  if (tx.data != null && typeof tx.data !== 'string') return undefined
   const data = String(tx.data || '0x').toLowerCase()
   const { isToken, contractAddress } = parseCaip(fromCaip)
   if (!isToken) return data === '0x' ? tx.to : undefined
   let movesCoin = true
   try { movesCoin = BigInt(tx.value || 0) !== 0n } catch { /* unreadable value: not a simple deposit */ }
-  return !movesCoin && data.startsWith('0xa9059cbb') && data.length === 138 && contractAddress?.toLowerCase() === tx.to.toLowerCase()
+  return !movesCoin && /^0xa9059cbb0{24}[0-9a-f]{104}$/.test(data) && contractAddress?.toLowerCase() === tx.to.toLowerCase()
     ? `0x${data.slice(34, 74)}` : undefined
 }
 
@@ -768,8 +770,10 @@ export function swapDepositFindings(provider: string | undefined): SwapReportLin
 
 /** 1Click's "no such deposit address" answer. Any other 404 (a moved or
  *  retired endpoint) is not an answer about the address. */
-export function nearIntentsSaysUnknownAddress(httpStatus: number, body: any): boolean {
-  return httpStatus === 404 && /^Deposit address \S+ not found$/.test(String(body?.message))
+export function nearIntentsSaysUnknownAddress(httpStatus: number, body: any, expected?: { address: string; network: string }): boolean {
+  if (httpStatus !== 404 || typeof body?.message !== 'string') return false
+  const match = /^Deposit address (\S+) not found$/.exec(body.message)
+  return !!match && (!expected || sameNearDeposit(expected.network, match[1], expected.address))
 }
 
 /**

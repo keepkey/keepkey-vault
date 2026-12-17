@@ -23,6 +23,7 @@
  */
 
 import bs58 from 'bs58'
+import { readJupiterZOrder } from '../shared/solana-jupiterz'
 import { parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice, parseSolanaMessage, type ParsedSolanaMessage } from './solana-tx'
 import type { AltAccountFetcher } from './solana-alt'
 import { resolveAlts } from './solana-alt'
@@ -172,10 +173,13 @@ export async function buildSolanaDecodedInfo(
     .filter(([id]) => expanded.includes(id))
     .map(([, name]) => name)
 
-  const tokenAccounts = altFetcher ? await resolveTokenAccounts(instructions, altFetcher) : {}
+  const jupiterZ = readJupiterZOrder(Uint8Array.from(fullTx))
+  const tokenAccounts = altFetcher && !jupiterZ ? await resolveTokenAccounts(instructions, altFetcher) : {}
 
   return {
     version: parsedMsg.version,
+    feePayer: staticAccountsBase58[0],
+    jupiterZ,
     deviceMessageSizeError: solanaDeviceMessageSizeError(messageBytes.length),
     ...(parsedMsg.config ? { config: { ...parsedMsg.config, priorityFeeLamports: parsedMsg.config.priorityFeeLamports.toString() } } : {}),
     staticAccountCount: parsedMsg.staticAccounts.length,

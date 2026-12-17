@@ -1,5 +1,7 @@
 import bs58 from 'bs58'
+import { checkJupiterZRequest, checkOrderDeadline, readJupiterZOrder, verifySolanaSignature } from '../shared/solana-jupiterz'
 import {
+  solanaSignerIndex,
   parseSolanaMessage,
   type ParsedSolanaMessage,
   type ParsedSolanaTx,
@@ -86,7 +88,13 @@ export async function signSolanaWireTransaction(
   if (rc15 && reviewSolanaRc15(message) === 'malformed') throw new Error('KeepKey firmware refuses this Solana transaction')
   // A promoted certified artifact is 7.16 authority material: older firmware
   // skips the fields, and the record would still say "certified".
-  const promoted = unsignedTx.schema || !supportsCertifiedClearSign(firmwareVersion) ? undefined : findPromotedSolanaArtifact(
+  const order = readJupiterZOrder(Uint8Array.from(fullTx))
+  if (order && (unsignedTx.schema || unsignedTx.certificate || unsignedTx.lutProof || unsignedTx.x402 ||
+      unsignedTx.tokenInfo?.length || unsignedTx.tokenRecipientOwners?.length || unsignedTx.swapMetadata || unsignedTx.lutAccounts)) {
+    throw new Error('JupiterZ orders require the original message without extra signing metadata')
+  }
+  if (order) checkOrderDeadline(order)
+  const promoted = order || unsignedTx.schema || !supportsCertifiedClearSign(firmwareVersion) ? undefined : findPromotedSolanaArtifact(
     fullTx.toString('base64'), firmwareVersion,
   )
   const effectiveUnsignedTx = promoted ? {
@@ -119,12 +127,11 @@ export async function signSolanaWireTransaction(
   // Required signers are the first N static message accounts. Find the slot
   // belonging to this address before asking the device to sign; slot zero may
   // already contain a cosigner signature in a multisig transaction.
-  const signerIndex = message.staticAccounts
-    .slice(0, message.header.numRequiredSignatures)
-    .findIndex((account) => Buffer.from(account).equals(Buffer.from(signerPublicKey)))
+  const signerIndex = solanaSignerIndex(message, signerAddress)
+  if (order) checkJupiterZRequest(Uint8Array.from(fullTx), order, signerAddress, addressNList, false)
   if (signerIndex < 0) {
     throw new Error(
-      `[${logPrefix}] Derived wallet account ${signerAddress} is not a required transaction signer`,
+      `[${logPrefix}] Derived wallet account is not a required transaction signer or is ambiguous`,
     )
   }
 
@@ -145,14 +152,20 @@ export async function signSolanaWireTransaction(
     `through SolanaSignTx (${messageBytes.length}B message)`,
   )
 
+  if (order) checkOrderDeadline(order)
   const result = await signWithDevice(deviceParams)
-  if (!result?.signature) return result
+  if (order) checkOrderDeadline(order)
+  if (!result?.signature) throw new Error('KeepKey returned no Solana transaction signature')
 
   const sigBytes: Uint8Array = result.signature instanceof Uint8Array
     ? result.signature
     : Buffer.from(result.signature, 'base64')
   if (sigBytes.length !== 64) {
     throw new Error(`[${logPrefix}] Unexpected signature length ${sigBytes.length}`)
+  }
+
+  if (!verifySolanaSignature(sigBytes, messageBytes, signerPublicKey)) {
+    throw new Error('Invalid Solana signature for the selected account and original message')
   }
 
   const rawBytes = Buffer.from(fullTx)

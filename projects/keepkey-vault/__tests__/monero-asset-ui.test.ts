@@ -186,6 +186,12 @@ describe('C3: Send', () => {
     expect(ui.moreThanUnlocked).toBe('This is more than your unlocked balance (0.084653050000 XMR).')
     expect(ui.reviewDisabledOverBalance).toBe(true)
   })
+  test('percentages need verified unlocked funds and USD entry keeps atomic precision', () => {
+    expect(ui.unverifiedQuarterDisabled).toBe(true)
+    expect(ui.xmrQuarter).toBe('0.0211632625')
+    expect(ui.xmrHalf).toBe('0.042326525')
+    expect(ui.xmrFromDollars).toBe('0.05')
+  })
   test('Max asks the backend for a max send and the review shows the amount it built', () => {
     expect(ui.maxPrepare).toEqual(['prepare', { address: RECIPIENT, max: true }])
     expect(ui.reviewAmount).toBe('0.084633049999 XMR')

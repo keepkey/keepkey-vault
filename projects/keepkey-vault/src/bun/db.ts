@@ -3864,17 +3864,15 @@ export function getBalancesForOwnSeed(): Array<{ deviceId: string; chainId: stri
 
 // ── BIP-85 Seed Metadata ────────────────────────────────────────────
 
-export function getBip85Seeds(fingerprint?: string): Bip85SeedMeta[] {
+export function getBip85Seeds(fingerprint: string): Bip85SeedMeta[] {
   try {
     if (!db) { console.warn('[db] getBip85Seeds — db is null'); return [] }
-    const sql = fingerprint
-      ? 'SELECT wallet_fingerprint, word_count, derivation_index, derivation_path, label, created_at FROM bip85_seeds WHERE wallet_fingerprint = ? ORDER BY created_at DESC'
-      : 'SELECT wallet_fingerprint, word_count, derivation_index, derivation_path, label, created_at FROM bip85_seeds ORDER BY created_at DESC'
-    const rows = (fingerprint ? db.query(sql).all(fingerprint) : db.query(sql).all()) as Array<{
+    if (!fingerprint) return []
+    const sql = 'SELECT wallet_fingerprint, word_count, derivation_index, derivation_path, label, created_at FROM bip85_seeds WHERE wallet_fingerprint = ? ORDER BY created_at DESC'
+    const rows = db.query(sql).all(fingerprint) as Array<{
       wallet_fingerprint: string; word_count: number; derivation_index: number;
       derivation_path: string; label: string; created_at: number
     }>
-    console.log('[db] getBip85Seeds — found:', rows.length, 'rows', fingerprint ? `(fp: ${fingerprint.slice(0, 8)}...)` : '(all)')
     return rows.map(r => ({
       walletFingerprint: r.wallet_fingerprint,
       wordCount: r.word_count as 12 | 18 | 24,
@@ -3892,7 +3890,7 @@ export function getBip85Seeds(fingerprint?: string): Bip85SeedMeta[] {
 export function saveBip85Seed(meta: Bip85SeedMeta): boolean {
   try {
     if (!db) { console.error('[db] saveBip85Seed — db is null, cannot save'); return false }
-    console.log('[db] saveBip85Seed — fp:', meta.walletFingerprint, 'wc:', meta.wordCount, 'idx:', meta.index, 'label:', meta.label)
+    if (!meta.walletFingerprint) return false
     db.run(
       `INSERT OR REPLACE INTO bip85_seeds (wallet_fingerprint, word_count, derivation_index, derivation_path, label, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -3902,9 +3900,7 @@ export function saveBip85Seed(meta: Bip85SeedMeta): boolean {
     const check = db.query(
       'SELECT COUNT(*) as count FROM bip85_seeds WHERE wallet_fingerprint = ? AND word_count = ? AND derivation_index = ?'
     ).get(meta.walletFingerprint, meta.wordCount, meta.index) as { count: number } | null
-    const verified = (check?.count ?? 0) > 0
-    console.log('[db] saveBip85Seed — verified:', verified, 'total in table:', (db.query('SELECT COUNT(*) as c FROM bip85_seeds').get() as any)?.c)
-    return verified
+    return (check?.count ?? 0) > 0
   } catch (e: any) {
     console.error('[db] saveBip85Seed FAILED:', e.message, e.stack)
     return false
@@ -3912,20 +3908,14 @@ export function saveBip85Seed(meta: Bip85SeedMeta): boolean {
 }
 
 
-export function deleteBip85Seed(wordCount: number, index: number, fingerprint?: string) {
+export function deleteBip85Seed(wordCount: number, index: number, fingerprint: string) {
   try {
     if (!db) return
-    if (fingerprint) {
-      db.run(
-        'DELETE FROM bip85_seeds WHERE wallet_fingerprint = ? AND word_count = ? AND derivation_index = ?',
-        [fingerprint, wordCount, index]
-      )
-    } else {
-      db.run(
-        'DELETE FROM bip85_seeds WHERE word_count = ? AND derivation_index = ?',
-        [wordCount, index]
-      )
-    }
+    if (!fingerprint) return
+    db.run(
+      'DELETE FROM bip85_seeds WHERE wallet_fingerprint = ? AND word_count = ? AND derivation_index = ?',
+      [fingerprint, wordCount, index]
+    )
   } catch (e: any) {
     console.warn('[db] deleteBip85Seed failed:', e.message)
   }

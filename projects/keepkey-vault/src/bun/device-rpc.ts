@@ -4,7 +4,7 @@ const PUBLIC_READS = new Set(['getBtcAccounts', 'getEvmAddresses', 'getPublicKey
   'thorchainGetAddress', 'mayachainGetAddress', 'osmosisGetAddress', 'xrpGetAddress', 'solanaGetAddress', 'tronGetAddress', 'tonGetAddress'])
 const BALANCE_READS = new Set(['getBalances', 'getBalance'])
 const MANAGER_READS = new Set(['getBtcAccounts', 'getEvmAddresses'])
-const DEVICE_ACTIONS = new Set(['btcSignTx', 'btcPsbtSign', 'ethSignTx', 'ethSignMessage', 'ethSignTypedData',
+const DEVICE_ACTIONS = new Set(['getBip85Mnemonic', 'btcSignTx', 'btcPsbtSign', 'ethSignTx', 'ethSignMessage', 'ethSignTypedData',
   'cosmosSignTx', 'thorchainSignTx', 'mayachainSignTx', 'osmosisSignTx', 'xrpSignTx', 'solanaSignTx',
   'solanaSignMessage', 'solanaSignOffchainMessage', 'tronSignTx', 'tronSignMessage', 'tronSignTypedHash', 'tonSignTx', 'tonSignMessage', 'hiveSignTx',
   'addBtcAccount', 'addEvmAddressIndex', 'addUtxoAccount', 'buildTx', 'previewSwapBuild', 'executeSwap', 'auditSweepPath', 'btcWatchOnlyShowAddress'])

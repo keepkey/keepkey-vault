@@ -388,6 +388,28 @@ export function buildEvmPresignReport(input: {
   return report
 }
 
+/** A dedicated 1713 preview does not send an ERC-7730 definition or a
+ * runtime signer. Keep simulation risks and token ratings independent. */
+export async function buildOneClickReport(tx: EvmReportTx, review: import('../shared/near-oneclick').OneClickReview,
+  endpoint: string): Promise<ClearSignReport> {
+  const data = tx.data || '0x'
+  const [simulation, rating] = await Promise.all([
+    simulateEvmEffects({
+      chainId: tx.chainId, from: tx.from, to: tx.to, data, value: tx.value || '0x0',
+      gas: tx.gas || tx.gasLimit, gasPrice: tx.gasPrice, maxFeePerGas: tx.maxFeePerGas,
+      maxPriorityFeePerGas: tx.maxPriorityFeePerGas, nonce: tx.nonce,
+    }, endpoint),
+    tx.to && data !== '0x' ? findContractRating(tx.chainId, tx.to, measureLiveDeployment) : undefined,
+  ])
+  return buildClearSignReport({
+    requestedLevel: 'P4', simulation, rating,
+    descriptor: { source: 'native', authenticated: true, format: 'FIRMWARE_NATIVE',
+      label: 'NEAR Intents 1Click', artifactHash: review.proofHash, expiresAt: review.expiresAt },
+    hostFindings: [{ code: 'NEAR_1CLICK_PAYMENT', severity: 'info',
+      message: 'KeepKey checks the signed 1Click order against this payment. Verify the amounts and minimum on the device.' }],
+  })
+}
+
 export interface EvmReportTx {
   chainId: number
   from: string

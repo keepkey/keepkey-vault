@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Check address with NEAR Intents",
+		"checking": "Checking with NEAR Intents…",
+		"verified": "NEAR Intents deposit",
+		"unknown": "Address not recognized by NEAR 1Click",
+		"mismatch": "NEAR Intents address or network mismatch",
+		"unverified": "Could not verify with NEAR Intents",
+		"scope": "1Click signed this address. Check the order separately."
+	},
 	"cancel": "Cancel",
 	"save": "Save",
 	"back": "Back",

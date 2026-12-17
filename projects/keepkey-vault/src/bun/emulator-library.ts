@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync, unlinkSync, renameSync } from 'fs'
 import { homedir } from 'os'
+import { alphaEmulatorBuild, ALPHA_LABEL, ALPHA_SHA256 } from './alpha-emulator'
 import { join, resolve } from 'path'
 import { dlopen, FFIType } from 'bun:ffi'
 import { secp256k1 } from '@noble/curves/secp256k1'
@@ -109,6 +110,7 @@ export function listEmulatorBuilds(platform: SupportedPlatform = process.platfor
   const dir = emulatorBuildDir(home)
   const suffix = `-${emulatorLibFilename(platform)}`
   const selected = selectedEmulatorBuild(home)
+  const alpha = alphaEmulatorBuild(options.importDir ?? import.meta.dir, platform, options.arch ?? process.arch, selected)
   const research = bundledMoneroEmulatorBuilds({ importDir: options.importDir ?? import.meta.dir,
     cwd: options.cwd, platform, arch: options.arch, enabled: options.moneroEnabled, selectedId: selected })
   const installed = (existsSync(dir) ? readdirSync(dir) : []).filter(name => name.endsWith(suffix) && /^[a-f0-9]{64}-/.test(name)).map(name => {
@@ -117,7 +119,8 @@ export function listEmulatorBuilds(platform: SupportedPlatform = process.platfor
     try { version = readFileSync(join(dir, `${id}.version`), 'utf8').trim() } catch {}
     return { id, path: join(dir, name), selected: id === selected, version }
   })
-  return [...installed.filter(build => !research.some(item => item.id === build.id)), ...research]
+  return [...installed.filter(build => !research.some(item => item.id === build.id) && build.id !== alpha?.id),
+    ...research, ...(alpha ? [alpha] : [])]
     .sort((a, b) => a.id.localeCompare(b.id))
 }
 
@@ -186,6 +189,15 @@ export function selectedEmulatorLibrary(options: {
     if (exists(override)) return { id: null, path: override, problem: null }
     const how = platform === 'win32' ? 'make build-emulator-windows' : 'make build-emulator'
     return { id: null, path: null, problem: `Bundled emulator missing. Drop a ${emulatorLibFilename(platform)} onto the window or run: ${how}` }
+  }
+  if (selected === ALPHA_SHA256) {
+    const alpha = alphaEmulatorBuild(options.importDir, platform, options.arch ?? process.arch, selected)
+    if (alpha) return { id: selected, version: alpha.version, label: alpha.label, path: alpha.path, problem: null }
+    // A separately installed identical library is still checked at load.
+    if (!exists(emulatorBuildPath(selected, platform, home))) {
+      return { id: selected, label: ALPHA_LABEL, path: null,
+        problem: 'The selected 1Click alpha emulator is missing or failed verification. Select another build.' }
+    }
   }
   const research = bundledMoneroEmulatorBuilds({ importDir: options.importDir,
     cwd: options.cwd, platform, arch: options.arch, enabled: options.moneroEnabled, selectedId: selected }).find(build => build.id === selected)

@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Adres controleren bij NEAR Intents",
+		"checking": "NEAR Intents raadplegen…",
+		"verified": "Storting bij NEAR Intents",
+		"unknown": "NEAR 1Click herkent dit adres niet",
+		"mismatch": "Adres of netwerk wijkt af van NEAR Intents",
+		"unverified": "Controle bij NEAR Intents is mislukt",
+		"scope": "1Click heeft dit adres ondertekend. Controleer de order apart."
+	},
 	"cancel": "Annuleren",
 	"save": "Opslaan",
 	"back": "Terug",

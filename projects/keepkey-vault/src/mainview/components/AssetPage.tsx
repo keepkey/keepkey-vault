@@ -1,3 +1,4 @@
+import { nativePriceFromBalance } from '../hooks/useMarketPrice'
 import { getNumberLocale } from "../lib/number-locale"
 import { useUiTranslation } from "../i18n/ui"
 import { MULTISIG_POLICY_EVENT } from "../../shared/multisig-policy"
@@ -98,6 +99,7 @@ class SwapErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 }
 
 interface AssetPageProps {
+	xmrPrice?: number
 	vault?: VaultIdentity
 	chain: ChainDef
 	balance?: ChainBalance
@@ -130,7 +132,7 @@ export function AssetPage(props: AssetPageProps) {
 	return <PersonalAssetPage {...props} />
 }
 
-function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack }: AssetPageProps) {
+function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack }: AssetPageProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("asset")
@@ -188,6 +190,12 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	// or a balance push). Mount-time data is of unknown age, so no stamp then —
 	// the Synced badge only shows a time it can vouch for.
 	const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
+	const [walletRevision, setWalletRevision] = useState(0)
+	useEffect(() => onRpcMessage('wallet-data-purged', () => {
+		setWalletRevision(n => n + 1)
+		setLastSyncedAt(null)
+		setZcashScanning(false)
+	}), [])
 	// Bumped on every manual refresh so chain-specific panels that fetch their own
 	// data (HiveAccountPanel) re-fetch too.
 	const [refreshNonce, setRefreshNonce] = useState(0)
@@ -319,7 +327,6 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		setNativeProofEpoch(n => n + 1)
 	}), [chain.id])
 	const balanceReadPending = balanceLoading || refreshing || (isEvm && !watchOnly && !evmInitialLoaded)
-	const headerBalanceKnown = !isBalanceUnverified(activeBalance, chain.caip)
 	const selectedTokenOwner = isEvm && !watchOnly ? selectedEvmAddress?.address : activeBalance?.address || address
 	// The aggregate balance prop can contain tokens summed across EVM owners.
 	// It must never fill an absent selected-owner cache or prove token absence.
@@ -750,15 +757,28 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	const tokenTotalUsd = useMemo(() => cleanTokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0), [cleanTokens])
 	// Value outside the total: spam and review rows (D13) are in the chain's balanceUsd.
 	const spamTotalUsd = useMemo(() => [...spamTokens, ...reviewTokens].reduce((sum, t) => sum + (t.balanceUsd || 0), 0), [spamTokens, reviewTokens])
-	const cleanBalanceUsd = chain.id === 'zcash' ? activeBalance?.nativeBalanceUsd ?? 0 : (activeBalance?.balanceUsd || 0) - spamTotalUsd
+	// Receive can outlive a partial refresh. Preserve only this owner's last
+	// trusted display values. Send, Swap and Max still read activeBalance.
+	const ownerScope = JSON.stringify([walletRevision, chain.caip, watchOnly, watchOnlyDeviceId, isHiddenWallet,
+		isEvm && !watchOnly ? selectedEvmAddress?.address : undefined])
+	const lastHeader = useRef<{ scope: string; balance: ChainBalance; spamUsd: number }>()
+	const trusted = !isBalanceUnverified(activeBalance, chain.caip)
+	useEffect(() => {
+		if (trusted && activeBalance) lastHeader.current = { scope: ownerScope, balance: activeBalance, spamUsd: spamTotalUsd }
+		else if (lastHeader.current?.scope !== ownerScope) lastHeader.current = undefined
+	}, [trusted, activeBalance, ownerScope, spamTotalUsd])
+	const fallback = !trusted && view === 'receive' && lastHeader.current?.scope === ownerScope ? lastHeader.current : undefined
+	const displayed = trusted ? activeBalance : fallback?.balance
+	const headerBalanceKnown = !!displayed
+	const cleanBalanceUsd = chain.id === 'zcash' ? displayed?.nativeBalanceUsd ?? 0 : (displayed?.balanceUsd || 0) - (fallback?.spamUsd ?? spamTotalUsd)
 	// zZEC is the chain's own coin in the shielded pool, and the USD above
 	// already counts it. Fold it into the header amount too, as the Dashboard
 	// does, so "0 ZEC" never sits next to a nonzero USD total.
 	const shieldedAmount = tokens.reduce((sum, t) => t.type === 'shielded' ? sum + parseFloat(t.balance || '0') : sum, 0)
 	const pendingAmount = tokens.reduce((sum, t) => t.type === 'shielded' ? sum + parseFloat(t.pendingBalance || '0') : sum, 0)
-	const headerBalance = chain.id !== 'zcash' && activeBalance && shieldedAmount + pendingAmount > 0
-		? String(parseFloat(activeBalance.balance || '0') + shieldedAmount + pendingAmount)
-		: activeBalance?.balance ?? '0'
+	const headerBalance = chain.id !== 'zcash' && displayed && shieldedAmount + pendingAmount > 0
+		? String(parseFloat(displayed.balance || '0') + shieldedAmount + pendingAmount)
+		: displayed?.balance ?? '0'
 	const headerBalanceTitle = chain.id === 'zcash' ? t('zcashTransparentOnly') : shieldedAmount + pendingAmount > 0
 		? `${shieldedAmount} shielded + ${activeBalance?.balance ?? '0'} transparent${pendingAmount > 0 ? ` + ${pendingAmount} pending` : ''} ${chain.symbol}`
 		: headerBalanceKnown ? `${headerBalance} ${chain.symbol}` : uiText("Balance unverified")
@@ -1187,6 +1207,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 				<Flex
 					align="center"
 					justify="space-between"
+					flexWrap={isZcash ? { base: "wrap", md: "nowrap" } : undefined}
 					gap={{ base: "3", md: "4" }}
 					mb="6"
 					className="v3-glass-card"
@@ -1310,14 +1331,14 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 											<Spinner size="xs" color="var(--gold)" aria-label={uiText("Refreshing balance")} />
 											<Text fontSize="10px" fontFamily="mono">{uiText("Refreshing balance")}</Text>
 										</Flex>
-										) : activeBalance?.syncState === "stale" ? (
+										) : fallback || displayed?.syncState === "stale" ? (
 											// Cache (watch-only, or older than this chain's last tx): never "Synced".
 											// Say it is cached and how old it is (audit v4 H3).
 											<Flex align="center" gap="1" color="var(--gold)" className="v3-glass-chip" px="2" py="0.5"
-												title={activeBalance.updatedAt ? `${t("cached", { defaultValue: "Cached" })} · ${new Date(activeBalance.updatedAt).toLocaleString(getDateLocale())}` : undefined}>
+												title={displayed?.updatedAt ? `${t("cached", { defaultValue: "Cached" })} · ${new Date(displayed.updatedAt).toLocaleString(getDateLocale())}` : undefined}>
 												<Box w="6px" h="6px" borderRadius="full" bg="var(--gold)" />
 												<Text fontSize="10px" fontFamily="mono" fontWeight="500" letterSpacing="0.02em">
-													{t("cached", { defaultValue: "Cached" })}{activeBalance.updatedAt ? ` · ${new Date(activeBalance.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" })}` : ""}
+													{t("cached", { defaultValue: "Cached" })}{displayed?.updatedAt ? ` · ${new Date(displayed.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" })}` : ""}
 												</Text>
 											</Flex>
 										) : chain.id === 'zcash' ? (
@@ -1362,8 +1383,8 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						)}
 					</Flex>
 
-					{isZcash ? ((!selectedToken || isShieldedToken) ? <Box flexShrink={0} display={{ base: "none", sm: "block" }}><ZcashBalanceSummary
-					transparent={activeBalance?.balance} enabled={zcashPrivacyEnabled} supported={!!zcashShieldedSupported}
+					{isZcash ? ((!selectedToken || isShieldedToken) ? <Box flexShrink={0} maxW="100%" w={{ base: "full", md: "auto" }} order={{ base: 1, md: 0 }}><ZcashBalanceSummary
+					key={ownerScope} transparent={displayed?.balance} enabled={zcashPrivacyEnabled} supported={!!zcashShieldedSupported}
 					watchOnly={watchOnly} refreshNonce={refreshNonce}
 					pool={shieldedSelected ? 'shielded' : 'transparent'}
 					hideScanHint={shieldedSelected && !watchOnly && zcashPrivacyEnabled && !!zcashShieldedSupported}
@@ -1630,12 +1651,14 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						// Monero's standard Receive/Send: connect (view-key consent), key-image sync and the
 						// device review are Monero-specific steps inside them.
 						view === "send"
-							? <MoneroSendSection monero={monero} client={rpcMoneroClient} privateMode={privateModeEnabled} />
+							? <MoneroSendSection monero={monero} priceUsd={xmrPrice} client={rpcMoneroClient} privateMode={privateModeEnabled} />
 							: <MoneroReceiveSection chain={chain} monero={monero} client={rpcMoneroClient} privateMode={privateModeEnabled} />
 					) : shieldedSelected ? (
 						!watchOnly && zcashPrivacyEnabled && zcashShieldedSupported ? (
 						<Suspense fallback={<Spinner size="sm" color="kk.gold" />}>
-							<ZcashPrivacyTab embedded scanRequest={zcashScanRequest} onScanningChange={setZcashScanning} initialPage={view === 'send' ? 'send' : view === 'privacy' ? zcashPrivacyAction : 'receive'}
+							<ZcashPrivacyTab key={ownerScope} embedded
+								priceUsd={activeBalance?.tokens?.find(t => t.type === 'shielded')?.priceUsd || nativePriceFromBalance(activeBalance)}
+								scanRequest={zcashScanRequest} onScanningChange={setZcashScanning} initialPage={view === 'send' ? 'send' : view === 'privacy' ? zcashPrivacyAction : 'receive'}
 								onPageChange={page => { setZcashPrivacyAction(page); setView(page === 'send' || page === 'receive' ? page : 'privacy') }} />
 						</Suspense>
 						) : <Text role="status" fontSize="sm" color="var(--text-2)">{watchOnly ? t('zcashConnectForPrivacy') : !zcashPrivacyEnabled ? t('zcashEnablePrivacy') : t('zcashPrivacyFirmware')}</Text>
@@ -1644,7 +1667,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							<MultisigPanel chainId={Number(chain.chainId)} chainName={chain.coin} symbol={chain.symbol} />
 						</Suspense>
 					) : view === "psbt" ? (
-						<CreatePsbtPanel deviceId={watchOnlyDeviceId} />
+						<CreatePsbtPanel deviceId={watchOnlyDeviceId} balance={headerBalanceKnown ? activeBalance : undefined} />
 					) : view === "send" ? (
 						isBtc && !btcSelected?.xpubData ? (
 							<Flex align="center" justify="center" minH="200px">
@@ -1730,6 +1753,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 					<Box mt="5" bg="linear-gradient(180deg, var(--ink-2), var(--ink-1))" border="1px solid var(--line)" borderRadius="var(--r-lg)" p={{ base: "4", md: "6" }}>
 						<Suspense fallback={<Spinner size="sm" color="kk.gold" />}>
 							<StakingPanel
+								priceUsd={nativePriceFromBalance(activeBalance)}
 								chain={chain}
 								address={address}
 								availableBalance={activeBalance?.balance || '0'}

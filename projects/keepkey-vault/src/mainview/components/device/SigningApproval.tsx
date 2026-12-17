@@ -1144,7 +1144,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		|| (fwSupportsBlindSignGate && !!request.needsBlindSigning && !blindSigningConsentRequired))
 	const advancedModeBlocked = advancedModeRequired && !advancedModeEnabled
 	const blindSigningConsentBlocked = blindSigningConsentRequired && !blindSigningConsentGranted
-	const approveDisabled = enablingPolicy || firmwareCannotSign || advancedModeBlocked || blindSigningConsentBlocked
+	const order = request.solanaDecoded?.jupiterZ
+	const orderDeadline = order?.expiresAt
+	const expired = orderDeadline !== undefined && Date.now() >= orderDeadline
+	const approveDisabled = expired || enablingPolicy || firmwareCannotSign || advancedModeBlocked || blindSigningConsentBlocked
 
 	const [showAdvancedConfirm, setShowAdvancedConfirm] = useState(false)
 
@@ -1177,12 +1180,13 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 	// Enter never approves a dangerous or unknown request.
 	const enterApproves = !!summary && !summary.enterBlocked
 	const submitApproval = useCallback(() => {
-		if (approveDisabled) return
+		if (approveDisabled || (orderDeadline !== undefined && Date.now() >= orderDeadline)) return
 		onApprove({
 			allowBlindSigning: blindSigningConsentRequired && blindSigningConsentGranted,
 		})
 	}, [
 		approveDisabled,
+		orderDeadline,
 		blindSigningConsentGranted,
 		blindSigningConsentRequired,
 		onApprove,
@@ -1215,10 +1219,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 	}, [onReject, phase, submitApproval, enterApproves])
 
 	useEffect(() => {
-		if (phase !== 'approve') return
-		const iv = setInterval(() => setElapsed((s) => s + 1), 1000)
+		if (phase !== 'approve' && !orderDeadline) return
+		const iv = setInterval(() => setElapsed((s) => s + 1), orderDeadline ? 250 : 1000)
 		return () => clearInterval(iv)
-	}, [phase])
+	}, [phase, orderDeadline])
 
 	const safeAppName = (request.appName || 'Unknown').replace(/[^\w\s\-.:()]/g, '').slice(0, 50)
 	const labelKey = METHOD_LABEL_KEYS[request.method]
@@ -1229,7 +1233,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		? uiText("{{chain}} Sign Transaction", { chain: utxo.coin })
 		: evmChainName ? uiText("{{chain}} Sign Transaction", { chain: evmChainName })
 		: labelKey ? t(labelKey) : cosmosTx?.title ?? request.method
-	const remaining = Math.max(0, 120 - elapsed)
+	const remaining = Math.max(0, orderDeadline ? Math.ceil((orderDeadline - Date.now()) / 1000) : 120 - elapsed)
 	const timeStr = `${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, "0")}`
 
 	const guide = signingReviewGuide(request)
@@ -1242,7 +1246,20 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		: CHAINS.find(c => c.id === chainKey || c.symbol.toLowerCase() === chainKey || c.coin.toLowerCase() === chainKey)
 			?? (utxo ? CHAINS.find(c => c.symbol.toUpperCase() === utxo.coin.toUpperCase() || c.coin === utxo.coin) : undefined)
 	const consoleBox = { width: 'min(1080px, 95vw)', maxHeight: '92vh', animation: 'signingCardIn 0.18s ease-out' }
-	const solanaReviewNote = request.method === "/solana/sign-transfer-two-step"
+	const solanaReviewNote = order
+		? <Box borderLeft="2px solid" borderColor={expired || remaining <= 10 ? "var(--rose)" : "var(--gold)"} pl="3">
+			<Text fontWeight="600" color={expired || remaining <= 10 ? "var(--rose)" : "var(--text-0)"} fontSize="13px">
+				{expired ? uiText("Order expired. Decline and request a new quote.") :
+					uiText("Expires {{deadline}} UTC", { deadline: new Date(order.expiresAt).toISOString().slice(0, 19).replace('T', ' ') })}
+				{!expired && phase !== 'approve' && ' · ' + timeStr}
+			</Text>
+			{!expired && <Text fontSize="13px" color="var(--text-1)">
+				{request.jupiterZBuildMatched
+					? uiText("Check both amounts and costs, then tap and release. Check the maker and expiry before holding once. Decline if the details are missing.")
+					: uiText("Check the amounts, costs, maker and expiry on KeepKey. Decline if you see only a hash or cannot verify every term.")}
+			</Text>}
+		</Box>
+		: request.method === "/solana/sign-transfer-two-step"
 		? <p className="kk-pf-lede">{uiText("Review the SOL transfer on KeepKey. Desktop refreshes the blockhash before your final hold. The recipient, amount and fee must stay the same.")}</p>
 		: request.method === "/api/v2/swap/execute-solana-two-step" &&
 		<p className="kk-pf-lede">{uiText("For eligible Solana deposits, Vault refreshes only the blockhash after you review the transaction on KeepKey. Confirm on the device to sign. Other deposits use standard review.")}</p>
@@ -1286,7 +1303,9 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 							<p className="kk-pf-lede" style={{ marginTop: 6 }}>
 								{sending
 									? t("signing.sendingPayloadDescription", "Keep your KeepKey connected. The confirmation prompt will appear when the device is ready.")
-									: t("signing.confirmOnDeviceDescription", "Check your KeepKey screen and press the button to approve the transaction.")}
+									: order
+										? uiText("Compare the swap with your quote. Decline a blind or hash-only prompt.")
+										: t("signing.confirmOnDeviceDescription", "Check your KeepKey screen and press the button to approve the transaction.")}
 							</p>
 						</Box>
 						{solanaReviewNote}
@@ -1341,10 +1360,15 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 						<button
 							type="button"
 							className="kk-pf-go"
-							onClick={advancedModeBlocked ? handleEnableAdvancedMode : allowOnce ? () => onApprove({ allowBlindSigning: true }) : submitApproval}
-							disabled={enablingPolicy || (!advancedModeBlocked && !allowOnce && approveDisabled)}
+							onClick={() => {
+								if (orderDeadline !== undefined && Date.now() >= orderDeadline) return
+								if (advancedModeBlocked) return handleEnableAdvancedMode()
+								if (allowOnce) return onApprove({ allowBlindSigning: true })
+								submitApproval()
+							}}
+							disabled={expired || enablingPolicy || (!advancedModeBlocked && !allowOnce && approveDisabled)}
 						>
-							{enablingPolicy
+							{expired ? uiText("Order expired") : enablingPolicy
 								? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN")
 								: firmwareCannotSign
 								? t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this")

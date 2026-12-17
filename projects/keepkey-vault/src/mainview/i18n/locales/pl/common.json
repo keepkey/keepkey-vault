@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Sprawdź adres w NEAR Intents",
+		"checking": "Sprawdzanie w NEAR Intents…",
+		"verified": "Wpłata NEAR Intents",
+		"unknown": "NEAR 1Click nie rozpoznaje adresu",
+		"mismatch": "Adres lub sieć różni się od danych NEAR Intents",
+		"unverified": "Nie udało się zweryfikować w NEAR Intents",
+		"scope": "1Click podpisał ten adres. Sprawdź zlecenie osobno."
+	},
 	"cancel": "Anuluj",
 	"save": "Zapisz",
 	"back": "Wstecz",

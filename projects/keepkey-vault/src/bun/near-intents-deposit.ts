@@ -1,11 +1,12 @@
 import { nearIntentsDepositFindings } from './swap-parsing'
+import { readNearDeposit } from './near-deposit-identity'
 
 /** A plain deposit has no on-chain swap instruction. Check its independently
  * registered refund and payout before returning a quote AND before building
  * an execution submitted over RPC/REST. A prior quote check is not a lease. */
 export async function assertNearIntentsPlainDeposit(expected: {
-  depositAddress: string; from: string; recipient: string
-}): Promise<void> {
+  depositAddress: string; from: string; recipient: string; fromCaip: string
+}) {
   const bare = (address: string) => address.startsWith('bitcoincash:')
     ? address.slice('bitcoincash:'.length) : address
   const from = bare(expected.from.trim())
@@ -13,14 +14,14 @@ export async function assertNearIntentsPlainDeposit(expected: {
     throw new Error('NEAR Intents: missing deposit, sender or recipient — cannot verify refund and payout safety.')
   }
   try {
-    const response = await fetch(
-      `https://1click.chaindefuser.com/v0/status?depositAddress=${encodeURIComponent(expected.depositAddress)}`,
-      { signal: AbortSignal.timeout(8000) },
-    )
-    if (!response.ok) {
-      throw new Error(`NEAR Intents: 1Click returned ${response.status} for deposit address — cannot verify refund address. Do not proceed.`)
+    const { status, identity, httpStatus, failure } = await readNearDeposit(expected.depositAddress, expected.fromCaip)
+    if (failure) throw failure
+    if (!status) {
+      if (httpStatus && httpStatus >= 400) {
+        throw new Error(`NEAR Intents: 1Click returned ${httpStatus} for deposit address — cannot verify refund address. Do not proceed.`)
+      }
+      throw new Error('NEAR Intents: failed to verify refund address with 1Click API. Get a new quote.')
     }
-    const status = await response.json() as any
     const rawRefund = status?.quoteResponse?.quoteRequest?.refundTo
     const refund = typeof rawRefund === 'string' ? rawRefund.trim() : ''
     if (!refund) {
@@ -44,6 +45,10 @@ export async function assertNearIntentsPlainDeposit(expected: {
     if (verification.limitations.length > 0) {
       throw new Error('NEAR Intents: cannot confirm deposit details with 1Click. Get a new quote.')
     }
+    if (identity.verdict === 'mismatch') {
+      throw new Error('NEAR Intents: signed deposit address or network mismatch. Do not sign.')
+    }
+    return identity
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     if (message.startsWith('NEAR Intents')) throw error

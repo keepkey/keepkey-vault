@@ -9,10 +9,12 @@ import { Database } from 'bun:sqlite'
 import { PNG } from 'pngjs'
 import { pinFontSymbols, pinGlyphs, readRenderedPinMatrix } from '../tests/emulator/pin-display'
 import manifest from '../emulator-bundle/manifest.json'
+import { ALPHA_FILE, ALPHA_SHA256, assertAlphaEmulator } from '../src/bun/alpha-emulator'
 import { verifyEmulatorBeforeSigning } from './write-emulator-signing-receipt'
 
 assert.equal(process.platform, 'darwin', 'Requires a macOS desktop session')
-const [input, legacyLibrary] = process.argv.slice(2)
+const alpha = process.argv.includes('--alpha')
+const [input, legacyLibrary] = process.argv.slice(2).filter(arg => arg !== '--alpha')
 assert(input, 'Usage: bun scripts/smoke-packaged-pin.ts APP_OR_ARCHIVE [LEGACY_DYLIB]')
 const work = realpathSync(mkdtempSync('/tmp/kk-pin-'))
 let child: ReturnType<typeof Bun.spawn> | undefined
@@ -37,9 +39,13 @@ try {
   const resources = join(app, 'Contents', 'Resources')
   const version = JSON.parse(readFileSync(join(resources, 'version.json'), 'utf8'))
   assert.equal(version.identifier, 'com.keepkey.vault')
-  const library = join(resources, 'app', 'emulator', 'libkkemu.dylib')
+  const library = alpha ? join(resources, 'app', 'emulator', 'alpha', ALPHA_FILE)
+    : join(resources, 'app', 'emulator', 'libkkemu.dylib')
   const hash = createHash('sha256').update(readFileSync(library)).digest('hex')
-  if (hash !== manifest.files['libkkemu.dylib'].sha256) {
+  if (alpha) {
+    assertAlphaEmulator(library)
+    assert.equal(hash, ALPHA_SHA256)
+  } else if (hash !== manifest.files['libkkemu.dylib'].sha256) {
     // Local signed builds link their signed library to the certified bytes via
     // the receipt sealed by the app's signature.
     run('codesign', '--verify', '--strict', app)
@@ -50,6 +56,10 @@ try {
   const pin = '1234'
   const storage = join(work, '.keepkey', 'emulator')
   mkdirSync(storage, {recursive: true, mode: 0o700})
+  if (alpha) {
+    mkdirSync(join(storage, 'builds'), {recursive: true, mode: 0o700})
+    writeFileSync(join(storage, 'builds', 'selected'), ALPHA_SHA256, {mode: 0o600})
+  }
   const legacy = join(storage, 'libkkemu.dylib')
   if (legacyLibrary) copyFileSync(resolve(legacyLibrary), legacy)
   else writeFileSync(legacy, 'Sentinel for the preexisting legacy emulator path')
@@ -166,6 +176,7 @@ fi
   })
   assert.equal(realpathSync(result.path), realpathSync(library), 'Vault must use its bundle with a legacy library present')
   assert.equal(result.sha256, hash)
+  if (alpha) assert.equal(result.oneClick, true, 'Packaged emulator must advertise capability 37')
   assert.equal(result.wrongPin, true)
   assert(result.requests >= 2)
   assert.equal(await Promise.race([child.exited, Bun.sleep(5000).then(() => null)]), 0, 'Vault failed to quit cleanly')

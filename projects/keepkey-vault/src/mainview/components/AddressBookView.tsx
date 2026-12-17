@@ -46,7 +46,7 @@ export function AddressBookView() {
   const uiText = useUiTranslation()
 
   const { t } = useTranslation("addressbook")
-  const { entries: allEntries, loading, seeding, saveLabel, setCosigner, remove } = useAddressBook()
+  const { entries: allEntries, loading, failed, refetch, saveLabel, setCosigner, remove } = useAddressBook()
   const deviceState = useDeviceState()
   // btc-only device: non-BTC entries are dead weight (can't send to them). Scope to Bitcoin at the source.
   const btcOnly = isBitcoinOnlyVariant(deviceState.firmwareVariant)
@@ -311,11 +311,19 @@ export function AddressBookView() {
              placeholder={t("searchPlaceholder", { defaultValue: "Search label or address…" })}
              size="sm" mb="3" bg="var(--ink-0)" border="1px solid var(--line)" color="var(--text-0)" />
 
-      {loading || (seeding && display.length === 0) ? (
-        <Text fontSize="sm" color="var(--text-2)" py="8" textAlign="center">
-          {seeding ? t("seeding", { defaultValue: "Loading your wallet addresses…" }) : t("loading", { defaultValue: "Loading…" })}
+      {failed && (
+        <Flex role="alert" align="center" justify="space-between" gap="2" mb="3">
+          <Text fontSize="sm" color="var(--text-1)">{display.length
+            ? uiText("Couldn’t refresh the address book. Showing saved results.")
+            : uiText("Couldn’t load the address book.")}</Text>
+          <Button size="xs" variant="outline" disabled={loading} onClick={() => void refetch()}>{uiText("Retry")}</Button>
+        </Flex>
+      )}
+      {loading && display.length === 0 ? (
+        <Text role="status" fontSize="sm" color="var(--text-2)" py="8" textAlign="center">
+          {t("loading", { defaultValue: "Loading…" })}
         </Text>
-      ) : visibleRows.length === 0 ? (
+      ) : failed && display.length === 0 ? null : visibleRows.length === 0 ? (
         <Text fontSize="sm" color="var(--text-2)" py="8" textAlign="center">
           {onExternalTab && externalRows.length === 0
             ? t("noContacts", { defaultValue: "No saved recipients yet — add one with “Add Address”." })

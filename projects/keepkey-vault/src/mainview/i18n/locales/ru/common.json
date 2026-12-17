@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Проверить адрес в NEAR Intents",
+		"checking": "Проверка в NEAR Intents…",
+		"verified": "Адрес депозита NEAR Intents",
+		"unknown": "NEAR 1Click не распознаёт этот адрес",
+		"mismatch": "Адрес или сеть не совпадает с данными NEAR Intents",
+		"unverified": "Проверка в NEAR Intents не удалась",
+		"scope": "1Click подписал этот адрес. Проверьте заявку отдельно."
+	},
 	"cancel": "Отмена",
 	"save": "Сохранить",
 	"back": "Назад",

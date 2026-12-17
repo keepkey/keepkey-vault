@@ -32,7 +32,7 @@ export const ZCASH_V2_CSS = `
 	padding: 4px 4px 24px;
 }
 .zcash-v2 *, .zcash-v2 *::before, .zcash-v2 *::after { box-sizing: border-box; }
-.zcash-v2 button:not(.chakra-button) { font-family: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
+.zcash-v2 button:not(.chakra-button, :where(.kk-amount-field button)) { font-family: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
 .zcash-v2 button:disabled { opacity: 0.45; cursor: not-allowed; }
 .zcash-v2 input { font-family: inherit; color: inherit; background: none; border: none; outline: none; }
 

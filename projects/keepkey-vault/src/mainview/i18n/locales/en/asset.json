@@ -154,7 +154,7 @@
   "zcashUnshieldAction": "Unshield to a public address",
   "zcashSyncShielded": "Scan shielded balance",
   "zcashConnectForPrivacy": "Connect this wallet to check its private balance.",
-  "zcashEnablePrivacy": "Enable Zcash privacy in Settings to check shielded ZEC.",
+  "zcashEnablePrivacy": "Shielded sync requires a Vault build with the Zcash helper.",
   "zcashPrivacyFirmware": "Update your KeepKey firmware to use shielded ZEC.",
   "zcashPrivateUnavailable": "Private balance unavailable. Open shielded sync to check it.",
   "zcashPrivateScanning": "Scanning private payments…",

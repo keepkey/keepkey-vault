@@ -4,6 +4,7 @@
  * by those facts reads as unknown, and a row says "KeepKey verified" only when
  * the device itself shows it.
  */
+import { orderSetup } from './solana-jupiterz'
 import { assessSigningRisk, BOUND_LIMIT, EVM_TOKENS, units, type DangerKind, type RiskAssessment } from './clearsign-risk'
 import { cosmosDepositPreview } from './cosmosDepositPreview'
 import { cosmosTxPreview } from './cosmosTxPreview'
@@ -270,6 +271,21 @@ function message(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3
 function solana(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3 {
   const d = req.solanaDecoded
   if (!d) return unknownAction()
+  const order = d.jupiterZ
+  if (order && req.from === order.taker && d.feePayer === order.maker) {
+    return {
+      what: { lines: ['JupiterZ (5 bps)  ·  Pay ' + order.pay + '  →  Receive ' + order.receive] },
+      atStake: {
+        lines: [
+          orderSetup(order),
+          'Maker pays ' + BigInt(order.feeLamports).toLocaleString('en-US') +
+            ' lamports, including ' + BigInt(order.priorityLamports).toLocaleString('en-US') + ' priority.',
+          ...facts(risk).filter(line => !line.startsWith('Network fee up to ') && !line.startsWith('JupiterZ program code')),
+        ],
+      },
+      who: { lines: [order.makerSigned ? 'Maker and fee payer · signature checked' : 'Maker and fee payer · signature pending'], addresses: [order.maker] },
+    }
+  }
   const steps = d.instructions.filter((i) => i.programName !== 'Compute Budget Program' && !i.programId.startsWith('ComputeBudget'))
   const read = steps.filter((i) => i.status === 'known')
   const unread = steps.filter((i) => i.status !== 'known')
@@ -382,7 +398,7 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   const gated = req.firmwareCannotSign || req.unverifiedOnDevice || req.needsBlindSigning
     || req.requiresAdvancedMode || req.requiresBlindSigningConsent
   const utxoShown = !!utxo && utxo.sends.length > 0 && utxo.sends.every((s) => !s.unverified)
-  const shown = !gated && !req.safeProxyWarnings?.length && !!req.firmwareVersion && (utxoShown || !!risk?.shownOnDevice)
+  const shown = !req.solanaDecoded?.jupiterZ && !gated && !req.safeProxyWarnings?.length && !!req.firmwareVersion && (utxoShown || !!risk?.shownOnDevice)
   const row = (r: Partial3['what'], isWho = false): ApprovalRow => ({
     lines: r.lines, addresses: r.addresses ?? [], ...(r.unknown ? { unknown: true } : {}),
     badge: r.unknown ? 'none' : isWho ? r.badge ?? 'none' : shown ? 'device' : 'desktop',
@@ -406,7 +422,7 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
           : req.unverifiedOnDevice ? msg('Not verified: check every screen on your KeepKey.')
             : req.requiresAdvancedMode || req.needsBlindSigning || req.requiresBlindSigningConsent
               ? msg('Your KeepKey cannot show everything in this request.') : null
-  const enterBlocked = !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
+  const enterBlocked = !!req.solanaDecoded?.jupiterZ || !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
     || Object.values(result).slice(0, 2).some((r) => r.unknown)
   return { ...result, danger: danger ? msg(danger[1]) : null, notice, enterBlocked }
 }

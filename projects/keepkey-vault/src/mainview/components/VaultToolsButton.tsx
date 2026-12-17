@@ -11,8 +11,8 @@ import { VolumesView } from './VolumesView'
 
 /** One entry for password and seed tools; feature switches never add
  * another global navigation tab. */
-export function VaultToolsButton({ seedVaultAvailable, passwordsAvailable = true, passkeysAvailable = false, volumesAvailable = false }: {
-  seedVaultAvailable: boolean; passwordsAvailable?: boolean; passkeysAvailable?: boolean; volumesAvailable?: boolean
+export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvailable = true, passkeysAvailable = false, volumesAvailable = false }: {
+  isEmulator?: boolean; seedVaultAvailable: boolean; passwordsAvailable?: boolean; passkeysAvailable?: boolean; volumesAvailable?: boolean
 }) {
   const uiText = useUiTranslation()
   const passwordFlag = usePasswordManagerEnabled()
@@ -90,7 +90,7 @@ export function VaultToolsButton({ seedVaultAvailable, passwordsAvailable = true
         <Box overflow="auto" minH="0">
           {section === 'passwords' && passwords && <PasswordBankView />}
           {section === 'passkeys' && passkeys && <PasskeysView />}
-          {section === 'seeds' && seedVaultAvailable && <Bip85VaultDialog embedded onClose={close} />}
+          {section === 'seeds' && seedVaultAvailable && <Bip85VaultDialog embedded isEmulator={isEmulator} onClose={close} />}
           {section === 'volumes' && volumesAvailable && <VolumesView />}
         </Box>
       </Box>

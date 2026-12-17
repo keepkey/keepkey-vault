@@ -2,6 +2,33 @@ import { expect, test } from 'bun:test'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { devEmulatorCheck } from '../scripts/build-electrobun'
+
+for (const platform of ['darwin', 'win32'] as const) {
+  test(`checks the packaged ${platform} emulator against the selected copy before launch`, () => {
+    const root = mkdtempSync(join(tmpdir(), 'keepkey-emulator-copy-'))
+    try {
+      const filename = platform === 'darwin' ? 'libkkemu.dylib' : 'libkkemu.dll'
+      const source = join(root, filename)
+      const target = join(root, 'app', 'emulator', filename)
+      const env = { ...process.env, KEEPKEY_EMULATOR_SOURCE: source }
+      expect(() => devEmulatorCheck(env, platform)).toThrow()
+      writeFileSync(source, 'selected emulator')
+      const verify = devEmulatorCheck(env, platform)!
+      expect(() => verify(root)).toThrow('Missing bundled emulator')
+      mkdirSync(dirname(target), { recursive: true })
+      copyFileSync(source, target)
+      verify(root)
+      // Neither a stale same-length copy nor replacing the source during
+      // packaging should satisfy the check.
+      writeFileSync(target, 'outdated emulator')
+      copyFileSync(target, source)
+      expect(() => verify(root)).toThrow('Bundled emulator differs')
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+}
 
 test.skipIf(process.platform === 'win32')('requires fresh app or release outputs with the expected version', () => {
   const repository = mkdtempSync(join(tmpdir(), 'keepkey-build-test-'))
@@ -13,6 +40,8 @@ test.skipIf(process.platform === 'win32')('requires fresh app or release outputs
     mkdirSync(join(root, 'bin'))
     writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'keepkey-vault', version: '1.6.11' }))
     copyFileSync(join(import.meta.dir, '../scripts/build-electrobun.ts'), join(root, 'scripts/build-electrobun.ts'))
+    mkdirSync(join(root, 'src/bun'), { recursive: true })
+    copyFileSync(join(import.meta.dir, '../src/bun/alpha-emulator.ts'), join(root, 'src/bun/alpha-emulator.ts'))
     writeFileSync(join(root, 'bin/hutch'), `#!/usr/bin/env bun
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -27,6 +56,7 @@ if (channel === 'dev') {
   const app = join('_build', prefix, os === 'macos' ? 'keepkey-vault-dev.app/Contents' : 'keepkey-vault-dev')
   write(join(app, 'Resources/version.json'), JSON.stringify({ version, channel, identifier: 'com.keepkey.vault' }))
   write(join(app, 'Resources/app/bun/index.js'), 'fixture backend')
+  if (mode === 'with-emulator') write(join(app, 'Resources/app/emulator/libkkemu.dylib'), 'fixture emulator')
   write(join(app, os === 'macos' ? 'MacOS/launcher' : 'bin/launcher'), 'fixture launcher')
 } else {
   write(join('artifacts', prefix + '-update.json'), JSON.stringify({ version, hash: 'test', platform: os, arch: process.arch }))
@@ -42,6 +72,8 @@ if (channel === 'dev') {
         ...process.env,
         PATH: `${join(root, 'bin')}:${dirname(process.execPath)}:${process.env.PATH || ''}`,
         KEEPKEY_BUILD_FIXTURE: mode,
+        KEEPKEY_EMULATOR_SOURCE: '',
+        KEEPKEY_DEV_SKIP_EMULATOR_GATE: '',
       } },
     )
     expect(run('dev', 'valid').exitCode).toBe(0)
@@ -61,6 +93,14 @@ if (channel === 'dev') {
     const noV2 = run('stable', 'missing-v2')
     expect(noV2.exitCode).not.toBe(0)
     expect(noV2.stderr.toString()).toContain('-update-v2.json')
+    if (process.platform === 'darwin') {
+      mkdirSync(join(root, 'emulator-bundle'))
+      writeFileSync(join(root, 'emulator-bundle/libkkemu.dylib'), 'fixture emulator')
+      const missing = run('dev', 'valid')
+      expect(missing.exitCode).not.toBe(0)
+      expect(missing.stderr.toString()).toContain('Missing bundled emulator')
+      expect(run('dev', 'with-emulator').exitCode).toBe(0)
+    }
   } finally {
     rmSync(repository, { recursive: true, force: true })
   }

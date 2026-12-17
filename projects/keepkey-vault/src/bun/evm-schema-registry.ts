@@ -25,7 +25,7 @@ import {
   CERTIFIED_METADATA_KEY_ID,
   ERC20_APPROVE,
   evmEntryId,
-  findCertifiedEvmSchemaSpec,
+  findCertifiedEvmSchemaSpec, describeOpolisCall, isOpolisTarget,
   findEvmNameRecord,
   type EvmNameRecord,
   selectingToken,
@@ -88,7 +88,9 @@ export async function findCertifiedEvmSchema(
   to: string | undefined,
   data: string | undefined,
   measure: MeasureDeployment = measureLiveDeployment,
+  value?: unknown,
 ): Promise<SignedEvmSchema | undefined> {
+  if (isOpolisTarget(chainId, to, data) && !describeOpolisCall(chainId, to, data, value)) return undefined
   try {
     return await fetchCertifiedEvmSchema(chainId, to, data, measure)
   } catch (error: any) {
@@ -421,11 +423,13 @@ export async function resolveEvmSchema(
   if (!certifiedMetadataSupported) return undefined
   const shown = (entry: SignedEvmSchema | undefined) =>
     entry && !certifiedBodyRefused(entry.signedPayload, firmwareVersion) ? entry : undefined
+  if (isOpolisTarget(chainId, to, data) && !describeOpolisCall(chainId, to, data, value)) return undefined
   const promoted = findPromotedEvmArtifact(chainId, to, data)
   if (promoted) return shown({ ...promoted, keyId: CERTIFIED_METADATA_KEY_ID, source: 'promoted-local' })
   const named = await findNativeApproveSpenderName(chainId, to, data, firmwareVersion, value)
   if (named) return named
-  return shown(await findCertifiedEvmSchema(chainId, to, data))
+  if (isOpolisTarget(chainId, to, data) && firmwareClearSigns(to, data, chainId, firmwareVersion, value)) return undefined
+  return shown(await findCertifiedEvmSchema(chainId, to, data, undefined, value))
 }
 
 /** Resolve a reviewed description bound to this complete transaction. Used

@@ -1,5 +1,6 @@
 import { SettingsLayout, useSettingsCategory, type SettingsCategory } from "./SettingsLayout"
 import { useUiTranslation } from "../i18n/ui"
+import { AlphaReviewPanel } from './AlphaReviewPanel'
 import { supportsMoneroSigning } from "../../shared/monero-capability"
 import { useState, useEffect, useCallback, useRef } from "react"
 import type { SetStateAction } from 'react'
@@ -979,6 +980,8 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 								)}
 								{emuInstallMsg && <Text fontSize="xs" color="kk.textSecondary">{emuInstallMsg}</Text>}
 							</Flex>
+
+							<AlphaReviewPanel />
 
 							{/* ── Wallet (seed) switcher — pick a different saved seed ── */}
 							{emuWallets.length > 0 && (

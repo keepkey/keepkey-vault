@@ -14,5 +14,8 @@ test('ZEC swap inputs quote exact native units despite provider precision metada
     defaultQuote: nativeQuote('0.00081'), usdQuote: nativeQuote('0.00081'), usdInput: { inputMode: 'fiat', fiatAmount: '1' },
     maxQuote: nativeQuote('0.12345678', true), explicitExcess: { rpcCalls: 0, invalid: 'true', warning: true },
     trailingZeroQuote: nativeQuote('0.12345678'), noSigningDeviceOrNetwork: true,
+    autoMax: true, editingUsd: true, smallWallet: '0.3125',
+    quarter: { amount: '0.25', mode: 'fiat', usd: '10.00', max: false },
+    half: '0.50000001', exactRoundTrip: '0.50000001', backToMax: true,
   })
 }, 35_000)

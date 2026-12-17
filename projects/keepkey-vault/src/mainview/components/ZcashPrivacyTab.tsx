@@ -1,3 +1,5 @@
+import { AmountField } from './AmountControls'
+import { useMarketPrice } from '../hooks/useMarketPrice'
 import { normalizeAmountInput } from '../../shared/locale'
 import { getNumberLocale } from "../lib/number-locale"
 import { useUiTranslation } from "../i18n/ui"
@@ -20,7 +22,7 @@ import { AddressIdenticon } from "./AddressIdenticon"
 import { ZCASH_V2_CSS } from "./zcash-v2-styles"
 import { CHAINS } from "../../shared/chains"
 import type { AddressBookEntry, ZcashTexPayment, ZcashTxBatch } from "../../shared/types"
-import { zcashShieldedAmounts, zcashScanStatus, type ZcashShieldedBalance, type ZcashPrivacyPage } from '../../shared/zcash-privacy'
+import { zcashShieldedAmounts, zcashScanStatus, type ZcashShieldedBalance, type ZcashPrivacyPage, type ZcashScanProgress } from '../../shared/zcash-privacy'
 import { DocsLink } from './DocsLink'
 import { watch } from '../../shared/docs-links'
 
@@ -29,6 +31,10 @@ import { watch } from '../../shared/docs-links'
 // "failed" while the backend went on to broadcast, inviting a second send.
 // Progress arrives through the *-progress messages.
 const ZCASH_TX_TIMEOUT = 0
+
+// Even a "quick" catch-up may be the first scan. The sidecar times out
+// stalled scans based on block progress, so don't impose a second deadline.
+const ZCASH_SCAN_TIMEOUT = 0
 
 /** CAIP-2 network + native asset CAIP shared by Zcash transparent + shielded
  *  entries. The address book keys recipients off the network; type (private vs
@@ -84,19 +90,10 @@ function validateZcashRecipient(addr: string): { valid: boolean; error?: string 
 const KEEPKEY_RELEASE_BLOCK = 3282941
 
 type SidecarStatus = "checking" | "ready" | "not_running" | "initializing"
-type ScanState = "idle" | "scanning" | "done"
 type Page = ZcashPrivacyPage
 
 /** Zcash device signing: messages streamed so far (zcash-device-progress). */
 interface DeviceProgress { done: number; total: number; phase: "confirm" | "output" | "input" | "action" }
-
-interface ScanProgress {
-	percent: number
-	scannedHeight: number
-	tipHeight: number
-	blocksPerSec: number
-	etaSeconds: number
-}
 
 function formatEta(seconds: number): string {
 	if (seconds <= 0) return "calculating…"
@@ -142,7 +139,8 @@ function ensureStylesInjected() {
 	document.head.appendChild(style)
 }
 
-export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false, onPageChange, scanRequest = 0, onScanningChange }: {
+export function ZcashPrivacyTab({ initialPage, initialSection, priceUsd, embedded = false, onPageChange, scanRequest = 0, onScanningChange }: {
+	priceUsd?: number
 	initialPage?: Page
 	initialSection?: 'shield' | 'unshield'
 	/** Use the asset page's Send/Receive navigation and shared visual tokens. */
@@ -180,12 +178,13 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 	const [startError, setStartError] = useState<string | null>(null)
 	const [orchardAddress, setOrchardAddress] = useState<string | null>(null)
 	const [balance, setBalance] = useState<ZcashShieldedBalance | null>(null)
+	const balanceRequest = useRef(0)
+	const [balanceError, setBalanceError] = useState<string | null>(null)
 	const balanceAmounts = zcashShieldedAmounts(balance)
 	// The user's ZEC that is not spendable yet: maturing notes plus value in
 	// flight (a shield not scanned yet, change from a send not mined yet).
 	const onTheWay = balanceAmounts?.pending ?? 0
 	const [syncedTo, setSyncedTo] = useState<number | null>(null)
-	const [scanState, setScanState] = useState<ScanState>("idle")
 	const [scanResult, setScanResult] = useState<string | null>(null)
 	const [copied, setCopied] = useState(false)
 
@@ -201,29 +200,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 	const [showSaveDialog, setShowSaveDialog] = useState(false)
 	const promptedAddressRef = useRef<string | null>(null)
 	const [amount, setAmount] = useState("")
-	// USD/ZEC amount entry, like the other send forms. `amount` (ZEC) stays the
-	// value sent; usdText is what was typed in USD (null: derive from amount).
-	const [amountUnit, setAmountUnit] = useState<"zec" | "usd">("zec")
-	const [usdText, setUsdText] = useState<string | null>(null)
-	const [zecPrice, setZecPrice] = useState(0)
-	useEffect(() => {
-		rpcRequest<{ balances: any[] } | null>("getCachedBalances").then(r => {
-			const z = r?.balances?.find(b => b.chainId === "zcash")
-			const bal = parseFloat(z?.balance || "0")
-			const price = z?.tokens?.find((t: any) => t.priceUsd > 0)?.priceUsd
-				|| (bal > 0 ? (z?.nativeBalanceUsd ?? 0) / bal : 0)
-			if (price > 0) setZecPrice(price)
-		}).catch(() => { /* no price: ZEC entry only */ })
-	}, [])
-	const numericAmount = Number(normalizeAmountInput(amount, fiatLocale, i18n.language) ?? NaN)
-	const usdShown = usdText ?? (zecPrice > 0 && numericAmount > 0 ? (numericAmount * zecPrice).toFixed(2) : "")
-	const setZecAmount = (v: string) => { setAmount(normalizeAmountInput(v, fiatLocale, i18n.language) ?? v); setUsdText(null) }
-	const setUsdAmount = (v: string) => {
-		const canonical = normalizeAmountInput(v, fiatLocale, i18n.language)
-		setUsdText(canonical ?? v)
-		const n = canonical === null ? NaN : Number(canonical)
-		setAmount(zecPrice > 0 && n > 0 ? (n / zecPrice).toFixed(8).replace(/\.?0+$/, "") : "")
-	}
+	const zecPrice = useMarketPrice(ZCASH_CAIP, priceUsd)
 	const [memo, setMemo] = useState("")
 	const [sending, setSending] = useState(false)
 	const [sendResult, setSendResult] = useState<string | null>(null)
@@ -266,6 +243,8 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 	const [transparentBalanceZat, setTransparentBalanceZat] = useState<number | null>(null)
 	const [transparentPendingZat, setTransparentPendingZat] = useState<number>(0)
 	const [transparentBalanceLoading, setTransparentBalanceLoading] = useState(false)
+	const [transparentBalanceFailed, setTransparentBalanceFailed] = useState(false)
+	const transparentRequest = useRef(0)
 	// Most a shield can move in, after the fee of each 8-input transaction.
 	const [maxShieldZat, setMaxShieldZat] = useState<number | null>(null)
 	const [deshieldAmount, setDeshieldAmount] = useState("")
@@ -402,7 +381,11 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 
 	const [needsScan, setNeedsScan] = useState(true)
 	const [scanInFlight, setScanInFlight] = useState(false)
+	const [scanProgress, setScanProgress] = useState<ZcashScanProgress | null>(null)
 	const [scanError, setScanError] = useState<string | null>(null)
+	const scanFailed = useCallback((message: string) => {
+		setScanInFlight(false); setNeedsScan(true); setScanResult(null); setScanError(message)
+	}, [])
 	useEffect(() => {
 		if (status !== 'ready' || page !== 'shield' || !initialSection) return
 		const frame = requestAnimationFrame(() => (initialSection === 'shield' ? shieldFormRef : unshieldFormRef).current?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
@@ -410,15 +393,16 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 	}, [status, page, initialSection])
 
 	const refreshBalance = useCallback(async () => {
+		const request = ++balanceRequest.current
 		try {
 			const bal = await rpcRequest<ZcashShieldedBalance>("zcashShieldedBalance", undefined, 10000)
+			if (request !== balanceRequest.current) return
+			if (!zcashShieldedAmounts(bal) || bal.synced_to == null) throw new Error('Shielded balance needs a completed scan')
+			setBalanceError(null)
 			setBalance(bal) // Retain in-flight value and sidecar batch-aware Max values.
-			if (bal.synced_to != null) setSyncedTo(bal.synced_to)
-			else setNeedsScan(true)
+			setSyncedTo(bal.synced_to)
 		} catch (error: any) {
-			setBalance(null)
-			setNeedsScan(true)
-			setScanError(error?.message || 'Shielded balance unavailable. Scan again to check it.')
+			if (request === balanceRequest.current) setBalanceError(error?.message || 'Shielded balance unavailable. Scan again to check it.')
 		}
 	}, [])
 
@@ -433,35 +417,47 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 		setLoadingTxs(false)
 	}, [])
 
+	useEffect(() => onRpcMessage('zcash-wallet-verified', ({ address }) => {
+		setOrchardAddress(address)
+		setStatus('ready')
+	}), [])
+
 	useEffect(() => {
 		let cancelled = false
 		;(async () => {
 			try {
 				const r = await rpcRequest<{
 					ready: boolean; fvk_loaded: boolean; address: string | null
-					synced_to?: number | null; verified?: boolean; synced?: boolean
+					synced_to?: number | null; verified?: boolean; synced?: boolean; verifying?: boolean
+					scanning?: boolean; scanProgress?: ZcashScanProgress | null
 				}>("zcashShieldedStatus", undefined, 5000)
 				if (cancelled) return
 				if (!r.ready) { setStatus("not_running"); return }
 				if (r.synced_to != null) { setSyncedTo(r.synced_to); setNeedsScan(!r.synced) }
 				else setNeedsScan(true)
-				if (r.fvk_loaded && r.address) {
-					setOrchardAddress(r.address); setStatus("ready")
+				if (r.fvk_loaded) {
+					// The local viewing key can belong to a different wallet. Only
+					// show its QR once the connected device has verified it.
+					if (r.verified && r.address) setOrchardAddress(r.address)
+					setStatus("ready")
+					// A scan may outlive the tab. Its terminal event will refresh
+					// this view without queuing a second scan or reads behind it.
+					if (r.scanning || r.verifying) {
+						setScanInFlight(true); setNeedsScan(true); setScanProgress(r.scanProgress ?? null)
+						return
+					}
 					if (r.verified) {
-						refreshBalance(); loadTransactions()
+						if (r.synced_to != null) { refreshBalance(); loadTransactions() }
 						// One light catch-up each time the tab opens (no polling): a note
 						// may have matured or arrived since the last scan.
 						setScanInFlight(true); setNeedsScan(true)
-						rpcRequest<{ synced_to?: number }>("zcashShieldedScan", { quick: true }, 120000)
+						rpcRequest<{ synced_to?: number }>("zcashShieldedScan", { quick: true }, ZCASH_SCAN_TIMEOUT)
 							.then(res => {
 								if (cancelled) return
 								if (res?.synced_to != null) { setSyncedTo(res.synced_to); setNeedsScan(false); setScanError(null) }
-								refreshBalance(); loadTransactions()
 							})
-							.catch((e: any) => { if (!cancelled) { setNeedsScan(true); setScanError(e?.message || 'Shielded scan failed. Try Sync now.') } })
+							.catch((e: any) => { if (!cancelled) scanFailed(e?.message || 'Scan failed') })
 							.finally(() => { if (!cancelled) setScanInFlight(false) })
-					} else {
-						setBalance(null); setTransactions([])
 					}
 					return
 				}
@@ -471,7 +467,14 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 				)
 				if (cancelled) return
 				setOrchardAddress(initRes.address); setStatus("ready")
-				refreshBalance(); loadTransactions()
+				// A first-use wallet has no height. Reading its empty DB here
+				// would erase the last known balance before the first scan.
+				setScanInFlight(true); setNeedsScan(true)
+				try {
+					await rpcRequest("zcashShieldedScan", { quick: true }, ZCASH_SCAN_TIMEOUT)
+				} catch (e: any) {
+					if (!cancelled) scanFailed(e?.message || 'Scan failed')
+				} finally { if (!cancelled) setScanInFlight(false) }
 			} catch (e: any) {
 				if (cancelled) return
 				console.error("[ZcashPrivacyTab] Auto-init failed:", e)
@@ -479,11 +482,13 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 			}
 		})()
 		return () => { cancelled = true }
-	}, [refreshBalance, loadTransactions])
+	}, [refreshBalance, loadTransactions, scanFailed])
 	useEffect(() => onRpcMessage('zcash-rescan-complete', (event: { syncedTo: number | null }) => {
+		setScanInFlight(false)
 		if (event.syncedTo != null) { setSyncedTo(event.syncedTo); setNeedsScan(false); setScanError(null) }
 		refreshBalance(); loadTransactions()
 	}), [refreshBalance, loadTransactions])
+	useEffect(() => onRpcMessage('zcash-scan-failed', ({ error }) => scanFailed(error)), [scanFailed])
 
 	// First time the user lands on the Shield page, prefill the Unshield "To"
 	// field with their own t-addr. Most users unshield back to themselves; the
@@ -528,40 +533,47 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 	// xpub (every derived address), which produced an inflated Max that the
 	// shield call then rejected with "Insufficient transparent balance".
 	const refreshTransparentBalance = useCallback(async () => {
+		const request = ++transparentRequest.current
 		setTransparentBalanceLoading(true)
 		try {
 			const r = await rpcRequest<{
 				address: string; balanceZat: number; pendingZat: number
 				matureCount: number; pendingCount: number; maxShieldZat?: number
 			}>("zcashTransparentBalance", undefined, 20000)
-			setMaxShieldZat(Number.isFinite(r.maxShieldZat) ? r.maxShieldZat! : null)
-			setTransparentBalanceZat(Number.isFinite(r.balanceZat) && r.balanceZat >= 0 ? r.balanceZat : 0)
-			setTransparentPendingZat(Number.isFinite(r.pendingZat) && r.pendingZat >= 0 ? r.pendingZat : 0)
-			if (r.address && !myTransparentAddr) setMyTransparentAddr(r.address)
+			if (request !== transparentRequest.current) return
+			if (![r.balanceZat, r.pendingZat].every(n => Number.isSafeInteger(n) && n >= 0)) {
+				throw new Error('Incomplete transparent ZEC balance')
+			}
+			setMaxShieldZat(Number.isSafeInteger(r.maxShieldZat) ? r.maxShieldZat! : null)
+			setTransparentBalanceZat(r.balanceZat)
+			setTransparentPendingZat(r.pendingZat)
+			setTransparentBalanceFailed(false)
+			if (r.address) setMyTransparentAddr(current => current || r.address)
 		} catch (e) {
+			if (request !== transparentRequest.current) return
 			console.warn("[ZcashPrivacyTab] failed to fetch shieldable t-addr balance:", e)
-			setTransparentBalanceZat(null)
-			setTransparentPendingZat(0)
+			setTransparentBalanceFailed(true)
+		} finally {
+			if (request === transparentRequest.current) setTransparentBalanceLoading(false)
 		}
-		setTransparentBalanceLoading(false)
-	}, [myTransparentAddr])
+	}, [])
 
 	useEffect(() => {
 		if (status !== "ready") return
 		if (page !== "shield") return
-		if (transparentBalanceZat != null) return
 		refreshTransparentBalance()
-	}, [status, page, transparentBalanceZat, refreshTransparentBalance])
+	}, [status, page, refreshTransparentBalance])
 
-	const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null)
 	const smoothPercent = useRef(0)
 	const [displayPercent, setDisplayPercent] = useState(0)
 
-	useEffect(() => onRpcMessage("scan-progress", (payload: ScanProgress) => {
+	useEffect(() => onRpcMessage("scan-progress", (payload: ZcashScanProgress) => {
+		balanceRequest.current++
+		setBalanceError(null)
 		setScanProgress(payload)
-		setScanInFlight(payload.percent < 100)
-		if (payload.percent >= 100) { refreshBalance(); loadTransactions() }
-	}), [refreshBalance, loadTransactions])
+		setScanInFlight(true)
+		setScanError(null); setScanResult(null)
+	}), [])
 
 	useEffect(() => {
 		if (!scanProgress) return
@@ -579,26 +591,25 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 	}, [scanProgress])
 
 	useEffect(() => {
-		if (scanState !== "scanning") {
+		if (!scanInFlight) {
 			setScanProgress(null); smoothPercent.current = 0; setDisplayPercent(0)
 		}
-	}, [scanState])
+	}, [scanInFlight])
 
 	const [scanFromHeight, setScanFromHeight] = useState("")
 	const [advancedScanOpen, setAdvancedScanOpen] = useState(false)
 
 	const handleScan = useCallback(async (startHeight?: number, fullRescan?: boolean, quick?: boolean) => {
-		setScanState("scanning"); setScanResult(null); setNeedsScan(true); setScanError(null)
+		setScanInFlight(true); setScanResult(null); setNeedsScan(true); setScanError(null)
 		try {
 			const params: { startHeight?: number; fullRescan?: boolean; quick?: boolean } = {}
 			if (startHeight != null) params.startHeight = startHeight
 			if (fullRescan) params.fullRescan = true
 			if (quick) params.quick = true
-			const timeout = startHeight != null ? 300000 : 1800000
 			const result = await rpcRequest<{
 				balance: number; notes_found: number; new_notes?: number
 				synced_to: number; blocks_scanned: number
-			}>("zcashShieldedScan", params, timeout)
+			}>("zcashShieldedScan", params, ZCASH_SCAN_TIMEOUT)
 			setSyncedTo(result.synced_to); setNeedsScan(false)
 			const newInRange = result.new_notes ?? 0
 			const msg = newInRange > 0
@@ -606,21 +617,20 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 				: result.blocks_scanned > 0
 					? `Up to date — scanned ${result.blocks_scanned.toLocaleString(fiatLocale)} blocks`
 					: `Already up to date`
-			setScanResult(msg); setScanState("done")
-			refreshBalance(); loadTransactions()
+			setScanResult(msg)
 		} catch (e: any) {
-			setScanResult(e.message || "Scan failed"); setScanState("idle"); setNeedsScan(true); setScanError(e.message || 'Scan failed')
+			scanFailed(e?.message || "Scan failed")
 		}
 		setScanInFlight(false)
-	}, [refreshBalance, loadTransactions, fiatLocale, i18n.language])
+	}, [scanFailed, fiatLocale])
 	// The asset page's refresh button asks for a quick scan; the first value (mount) is not a request.
 	const lastScanRequest = useRef(scanRequest)
 	useEffect(() => {
 		if (scanRequest === lastScanRequest.current) return
 		lastScanRequest.current = scanRequest
-		if (!scanInFlight && scanState !== "scanning") void handleScan(undefined, undefined, true)
-	}, [scanRequest, scanInFlight, scanState, handleScan])
-	useEffect(() => { onScanningChange?.(scanInFlight || scanState === "scanning") }, [scanInFlight, scanState, onScanningChange])
+		if (!scanInFlight) void handleScan(undefined, undefined, true)
+	}, [scanRequest, scanInFlight, handleScan])
+	useEffect(() => { onScanningChange?.(scanInFlight) }, [scanInFlight, onScanningChange])
 
 	const handleBackfillMemos = useCallback(async () => {
 		setBackfilling(true); setBackfillResult(null)
@@ -687,9 +697,9 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 			setSendResult(result.txid); playSent()
 			if (result.unsentZat) {
 				// Part went out. Leave only the remainder, so sending again cannot pay twice.
-				setZecAmount(formatZec(result.unsentZat))
+				setAmount(formatZec(result.unsentZat))
 				setSendError(partialSendMessage(zatoshis, result.unsentZat, result.txids, result.unsentReason))
-			} else { setRecipient(""); setZecAmount(""); setMemo("") }
+			} else { setRecipient(""); setAmount(""); setMemo("") }
 			refreshBalance()
 		} catch (e: any) { setSendError(e.message || "Send failed") }
 		setSending(false); setSendStep(null); setSendBatch(null)
@@ -895,8 +905,8 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 		)
 	}
 
-	const syncPresentation = zcashScanStatus({ height: syncedTo, balanceKnown: !!balanceAmounts, scanRequired: needsScan, scanning: scanInFlight || scanState === 'scanning', error: scanError })
-	const synced = syncPresentation === 'last-scanned'
+	const syncPresentation = zcashScanStatus({ height: syncedTo, balanceKnown: !!balanceAmounts, scanRequired: needsScan, scanning: scanInFlight, error: scanError })
+	const synced = syncPresentation === 'last-scanned' && !balanceError
 	const publicRecipient = zcashAddrKind(recipient) === 'transparent'
 	const transparentRecipient = recipient.trim().startsWith('t1') || recipient.trim().startsWith('t3')
 	const sendMaxZatoshis = transparentRecipient ? deshieldMaxZatoshis : spendableMaxZatoshis
@@ -907,14 +917,15 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 			<Box mb="4">
 				<Flex align="center" justify="space-between" gap="3" wrap="wrap">
 					<Text fontSize="12px" color={!synced || scanError ? 'var(--gold)' : 'var(--text-2)'} role="status" aria-live="polite">
-						{scanInFlight || scanState === 'scanning' ? `${uiText('Scanning')} ${Math.floor(displayPercent)}%`
+						{scanInFlight && !orchardAddress ? uiText('Verifying your Zcash wallet…')
+							: scanInFlight ? `${uiText('Scanning')} ${Math.floor(displayPercent)}%`
 							: scanError ? uiText('Scan failed')
 							: syncedTo ? `${uiText('Last scanned: block')} ${syncedTo.toLocaleString(fiatLocale)}`
 							: uiText('Not scanned yet')}
 					</Text>
 					<Button size="xs" variant="ghost" aria-expanded={advancedScanOpen} aria-label={uiText('Sync options')} onClick={() => setAdvancedScanOpen(o => !o)}>⋯</Button>
 				</Flex>
-				{(scanState === 'scanning' || scanInFlight) && scanProgress && (
+				{scanInFlight && scanProgress && (
 					<div className="sync-progress">
 						<div className="pb"><div className="pb-fill" style={{ width: `${Math.max(displayPercent, 0.5)}%` }} /></div>
 						<div className="meta">
@@ -933,22 +944,22 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 								<button className="max" onClick={() => setScanFromHeight(String(KEEPKEY_RELEASE_BLOCK))}>{uiText("KK release")}</button>
 							</div>
 							<div style={{ display: "flex", gap: 10 }}>
-								<button className="submit alt" style={{ flex: 1 }} disabled={!scanFromHeight || scanState === "scanning"}
+								<button className="submit alt" style={{ flex: 1 }} disabled={!scanFromHeight || scanInFlight}
 									onClick={() => handleScan(scanFromHeight ? parseInt(scanFromHeight, 10) : undefined)}>{uiText("Scan from block")}</button>
-								<button className="submit alt" style={{ flex: 1 }} disabled={scanState === "scanning"}
+								<button className="submit alt" style={{ flex: 1 }} disabled={scanInFlight}
 									onClick={() => handleScan(undefined, true)}>{uiText("Full rescan (~30 min)")}</button>
 							</div>
 						</div>
 					</div>
 				)}
 				{scanResult && (
-					<div className={`result-box ${scanState === "done" ? "ok" : "err"}`} style={{ marginTop: 12 }}>
+					<div className="result-box ok" style={{ marginTop: 12 }}>
 						<div className="result-msg">{scanResult}</div>
 					</div>
 				)}
 			</Box>
-			{scanError && <div className="result-box err" role="alert" style={{ marginBottom: 12 }}>
-				<div className="result-msg">{scanError}</div>
+			{(scanError || (balanceError && !scanInFlight)) && <div className="result-box err" role="alert" style={{ marginBottom: 12 }}>
+				<div className="result-msg">{scanError || balanceError}</div>
 			</div>}
 
 			{/* ===== SEND ===== */}
@@ -1029,29 +1040,10 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 									{recipientValidation && !recipientValidation.valid && recipientValidation.error && (
 										<div className="field-err">{t(recipientValidation.error)}</div>
 									)}
-									<div className="field">
-										<span className="lbl">{uiText("Amount")}</span>
-										<input
-											type="text"
-											placeholder={amountUnit === "usd" ? "0.00" : "0.00000000"}
-											value={amountUnit === "usd" ? usdShown : amount}
-											onChange={e => amountUnit === "usd" ? setUsdAmount(e.target.value) : setZecAmount(e.target.value)}
-										/>
-										<span className="suffix">{amountUnit === "usd" ? "USD" : "ZEC"}</span>
-										<button
-											className="max"
-											onClick={() => setZecAmount(formatZec(sendMaxZatoshis))}
-											disabled={sendMaxZatoshis === 0}
-										>{uiText("Max")}</button>
-									</div>
-									{zecPrice > 0 && (
-										<button className="unit-flip" title={uiText("Switch between USD and ZEC")}
-											onClick={() => { setAmountUnit(u => u === "usd" ? "zec" : "usd"); setUsdText(null) }}>
-											{amountUnit === "usd"
-												? `${amount || "0"} ZEC`
-												: `$${usdShown || "0.00"}`} ⇄
-										</button>
-									)}
+									<AmountField label={uiText("Amount")} symbol="ZEC" decimals={8} priceUsd={zecPrice}
+										amount={amount} onAmountChange={setAmount} disabled={sending}
+										maxDisabled={!synced} maxAmount={formatZec(sendMaxZatoshis)} maxLabel={uiText("Max")}
+										inputProps={{ placeholder: "0.00000000" }} />
 									<div className="field">
 										<span className="lbl">{uiText("Memo")}</span>
 										<input
@@ -1174,7 +1166,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 
 					{(() => {
 						const toPrivate = direction === "shield"
-						const pubAmt = transparentBalanceLoading ? "…" : transparentBalanceZat == null ? "—" : formatZec(transparentBalanceZat)
+						const pubAmt = transparentBalanceZat != null ? formatZec(transparentBalanceZat) : transparentBalanceLoading ? "…" : "—"
 						const privAmt = balance ? formatZec(deshieldMaxZatoshis) : "—"
 						const node = (kind: "pub" | "priv") => {
 							const isPriv = kind === "priv"
@@ -1221,14 +1213,15 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 							<div className="card-body">
 								<div className="balance-row">
 									<span>{uiText("Available to shield")}</span>
-									<strong>
-										{transparentBalanceLoading
-											? uiText("loading…")
-											: transparentBalanceZat == null
-												? "—"
-												: `${formatZec(transparentBalanceZat)} ZEC`}
+									<strong aria-busy={transparentBalanceLoading}>
+										{transparentBalanceZat != null
+											? `${formatZec(transparentBalanceZat)} ZEC`
+											: transparentBalanceLoading ? uiText("loading…") : "—"}
 									</strong>
-									{transparentBalanceZat != null && !transparentBalanceLoading && (
+									{transparentBalanceFailed && <span role="status">
+										{transparentBalanceZat == null ? uiText("Balance unavailable") : uiText("Cached")}
+									</span>}
+									{!transparentBalanceLoading && (
 										<button className="ghost-btn" onClick={refreshTransparentBalance} title={uiText("Refresh")}>↻</button>
 									)}
 								</div>
@@ -1237,22 +1230,12 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 										+{formatZec(transparentPendingZat)}{" "}{uiText("ZEC pending — UTXOs need 10 confirmations before they can be shielded (reorg safety). Refresh in a few minutes.")}</div>
 								)}
 								<div className="field-grid">
-									<div className="field">
-										<span className="lbl">{uiText("Amount")}</span>
-										<input
-											type="text"
-											placeholder="0.00000000"
-											value={shieldAmount}
-											onChange={e => setShieldAmount(e.target.value)}
-										/>
-										<span className="suffix">ZEC</span>
-										<button
-											className="max"
-											onClick={() => setShieldAmount(formatZec(shieldMaxZatoshis))}
-											disabled={shieldMaxZatoshis === 0}
-											title={uiText('Reserves {{amount}} ZEC for the network fee', { amount: formatZec(SHIELD_FEE_ZAT) })}
-										>{uiText("Max")}</button>
-									</div>
+									<AmountField label={uiText("Amount")} symbol="ZEC" decimals={8} priceUsd={zecPrice}
+										amount={shieldAmount} onAmountChange={setShieldAmount} disabled={shielding}
+										maxDisabled={transparentBalanceLoading || transparentBalanceFailed}
+										maxAmount={formatZec(shieldMaxZatoshis)} maxLabel={uiText("Max")}
+										maxTitle={`Reserves ${formatZec(SHIELD_FEE_ZAT)} ZEC for the network fee`}
+										inputProps={{ placeholder: "0.00000000" }} />
 								</div>
 								<TxFlowStatus step={shieldStep} scanProgress={scanProgress} batch={shieldBatch} awaitingButton={awaitingButton} deviceProgress={deviceProgress} kind="shield" intent={uiText("shield transaction")} />
 
@@ -1323,21 +1306,10 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 									{deshieldRecipientValidation && !deshieldRecipientValidation.valid && deshieldRecipientValidation.error && (
 										<div className="field-err">{t(deshieldRecipientValidation.error)}</div>
 									)}
-									<div className="field">
-										<span className="lbl">{uiText("Amount")}</span>
-										<input
-											type="text"
-											placeholder="0.00000000"
-											value={deshieldAmount}
-											onChange={e => setDeshieldAmount(e.target.value)}
-										/>
-										<span className="suffix">ZEC</span>
-										<button
-											className="max"
-											onClick={() => setDeshieldAmount(formatZec(deshieldMaxZatoshis))}
-											disabled={deshieldMaxZatoshis === 0}
-										>{uiText("Max")}</button>
-									</div>
+									<AmountField label={uiText("Amount")} symbol="ZEC" decimals={8} priceUsd={zecPrice}
+										amount={deshieldAmount} onAmountChange={setDeshieldAmount} disabled={deshielding}
+										maxDisabled={!synced} maxAmount={formatZec(deshieldMaxZatoshis)} maxLabel={uiText("Max")}
+										inputProps={{ placeholder: "0.00000000" }} />
 								</div>
 								<TxFlowStatus step={deshieldStep} scanProgress={scanProgress} batch={deshieldBatch} awaitingButton={awaitingButton} deviceProgress={deviceProgress} kind="unshield" intent={uiText("unshield transaction")} />
 
@@ -1360,6 +1332,16 @@ export function ZcashPrivacyTab({ initialPage, initialSection, embedded = false,
 			)}
 
 			{/* ===== RECEIVE ===== */}
+			{page === "receive" && !orchardAddress && (
+				<Flex align="center" gap="3" py="3">
+					{scanInFlight && <Spinner size="sm" color="var(--gold)" />}
+					<Text fontSize="13px" color="var(--text-1)">
+						{scanInFlight
+							? uiText("Your shielded address will appear after your KeepKey verifies this wallet.")
+							: uiText("Connect your KeepKey and refresh to verify your shielded address.")}
+					</Text>
+				</Flex>
+			)}
 			{page === "receive" && orchardAddress && (
 				embedded ? <><Flex gap="6" wrap="wrap" align="flex-start" aria-label={uiText('Shielded receive')}>
 					{/* Same 184px framed tile as the transparent receive QR; the SVG scales to fill it. */}
@@ -1553,7 +1535,7 @@ function batchLabel(kind: "shield" | "unshield" | "send", batch: ZcashTxBatch | 
 function TxFlowStatus({ step, batch = null, awaitingButton, kind, intent, scanProgress = null, deviceProgress = null }: {
 	step: string | null
 	/** Live pre-send scan progress, shown while syncing */
-	scanProgress?: ScanProgress | null
+	scanProgress?: ZcashScanProgress | null
 	/** Messages streamed to the device so far, shown while signing */
 	deviceProgress?: DeviceProgress | null
 	/** Position in a multi-transaction operation, from the progress event */

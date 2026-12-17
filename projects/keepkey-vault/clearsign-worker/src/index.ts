@@ -43,7 +43,7 @@ import {
   PERMIT2_ADDRESS,
   PERMIT2_PROVENANCE,
   REVIEWED_EVM_TOKENS,
-  relayErc20DepositEntries,
+  relayErc20DepositEntries, opolisEntries, OPOLIS_SOURCE, OPOLIS_PAY_ADDRESS,
   type EvmSchemaSpec,
 } from '../../src/bun/evm-certified-schema'
 import { signCertifiedSolanaLutAttestation } from '../../src/bun/solana-certified-lut'
@@ -137,10 +137,11 @@ function reviewedTokenEntries(): EvmSchemaSpec[] {
 
 const uniswapEntryId = (chainId: number, router: string) => `eip155:${chainId}:${router.toLowerCase()}:uniswap-ur`
 
-const isPinnedSpender = (spec: EvmSchemaSpec) => spec.args.some((arg) => arg.format === EVM_ARG_ADDRESS_PINNED && arg.pinned?.toLowerCase() === PERMIT2_ADDRESS)
+const pinnedSpender = (spec: EvmSchemaSpec) => spec.selector === ERC20_APPROVE &&
+  spec.args[0]?.format === EVM_ARG_ADDRESS_PINNED ? spec.args[0].pinned : undefined
 
 function reviewedCatalog() {
-  const evm = [...Object.values(CERTIFIED_EVM_CATALOG), ...reviewedTokenEntries(), ...relayErc20DepositEntries()].map((spec) => ({
+  const evm = [...Object.values(CERTIFIED_EVM_CATALOG), ...reviewedTokenEntries(), ...relayErc20DepositEntries(), ...opolisEntries()].map((spec) => ({
     id: evmEntryId(spec),
     family: 'evm',
     network: EVM_NETWORKS[spec.chainId] || `EVM ${spec.chainId}`,
@@ -154,7 +155,7 @@ function reviewedCatalog() {
       ? { calldataLength: spec.expectedCalldataLength }
       : { calldataLength: { min: spec.minimumCalldataLength, max: spec.maximumCalldataLength, alignment: 'selector + ABI words' } }),
     fieldsShownByKeepKey: spec.displayFields || spec.args.map((arg) => arg.name),
-    ...(isPinnedSpender(spec) ? { spender: PERMIT2_ADDRESS } : {}),
+    ...(pinnedSpender(spec) ? { spender: pinnedSpender(spec) } : {}),
     ...(spec.intent ? { title: spec.intent.title, template: spec.intent.template } : {}),
     // What the device shows, in order (signed_metadata_build_intent_review).
     screens: expectedEvmScreens(spec, ALPHA_ALIAS, ALPHA_DELEGATE_FINGERPRINT) || [],
@@ -308,7 +309,7 @@ async function publicStatus(env: Env, origin: string) {
     },
     privacy: {
       applicationStorage: false,
-      ethereumRequest: ['chainId', 'contract', 'selector', 'calldataLength', 'spender (ERC-20 approve only, optional)', 'token (Relay depositErc20 only, optional)'],
+      ethereumRequest: ['chainId', 'contract', 'selector', 'calldataLength', 'spender (ERC-20 approve only, optional)', 'token (Relay depositErc20 or Opolis payment, optional)'],
       ethereumSwapRequest: ['chainId', 'router', 'selector', 'token addresses the device review names (Uniswap swap only)'],
       ethereumNote: 'For an ERC-20 approve, the spender address may be sent so the service can return the matching description (Uniswap Permit2 or a generic approval); for a Relay depositErc20, the token address selects the entry for that token. No amount or other argument is sent.',
       solanaRequest: ['unsigned transaction', 'reviewed catalog id (optional)'],
@@ -402,12 +403,12 @@ export default {
       try { body = await readJson(request) } catch (error: any) {
         return json({ error: error.message }, error.message === 'request too large' ? 413 : 400)
       }
-      // Optional, approve only: the spender word picks the Permit2 or generic entry.
+      // An approval's spender selects a pinned or generic entry.
       const spender = body?.spender === undefined ? undefined : String(body.spender)
       if (spender !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(spender)) {
         return json({ error: 'spender must be a 20-byte 0x address' }, 400)
       }
-      // Optional, Relay depositErc20 only: the token word picks the per-token entry.
+      // Relay and Opolis use the token word to select the matching pinned entry.
       const token = body?.token === undefined ? undefined : String(body.token)
       if (token !== undefined && !/^0x[0-9a-fA-F]{40}$/.test(token)) {
         return json({ error: 'token must be a 20-byte 0x address' }, 400)
@@ -421,7 +422,7 @@ export default {
       }
       try {
         const signed = buildCertifiedEvmEnvelope(spec, certificate, env.CLEARSIGN_DELEGATE_PRIVATE_KEY, ALPHA_ROOT_PUBLIC_KEY)
-        return json({ success: true, classification: 'VERIFIED', version: 3, entry: evmEntryId(spec), ...signed, method: spec.method, ...(isPinnedSpender(spec) ? { spender: PERMIT2_ADDRESS } : {}), chainId: spec.chainId, contract: spec.contract, selector: spec.selector, expectedCalldataLength: spec.expectedCalldataLength, decoder: spec.decoder, provenance: spec.provenance || PROVENANCE })
+        return json({ success: true, classification: 'VERIFIED', version: 3, entry: evmEntryId(spec), ...signed, method: spec.method, ...(pinnedSpender(spec) ? { spender: pinnedSpender(spec) } : {}), chainId: spec.chainId, contract: spec.contract, selector: spec.selector, expectedCalldataLength: spec.expectedCalldataLength, decoder: spec.decoder, provenance: spec.provenance || PROVENANCE })
       } catch {
         return json({ error: 'certified Ethereum schema could not be produced' }, 500)
       }
@@ -474,7 +475,7 @@ export default {
       }
       try {
         const signed = buildCertifiedEvmNameEnvelope(record, certificate, env.CLEARSIGN_DELEGATE_PRIVATE_KEY, ALPHA_ROOT_PUBLIC_KEY)
-        return json({ success: true, classification: 'VERIFIED', version: 6, ...signed, chainId: record.chainId, address: record.address, name: record.name, provenance: { source: UNIVERSAL_ROUTER_PROVENANCE, entry: record.source } })
+        return json({ success: true, classification: 'VERIFIED', version: 6, ...signed, chainId: record.chainId, address: record.address, name: record.name, provenance: { source: record.address === OPOLIS_PAY_ADDRESS ? OPOLIS_SOURCE : UNIVERSAL_ROUTER_PROVENANCE, entry: record.source } })
       } catch (error: any) {
         // The only certificate held is scoped to one chain; other chains need their own.
         return json({ classification: 'UNAVAILABLE', error: String(error?.message || 'name could not be certified') }, 422)

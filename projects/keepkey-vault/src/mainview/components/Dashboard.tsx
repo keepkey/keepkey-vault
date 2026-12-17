@@ -20,6 +20,7 @@ import { getAssetIcon, registerCustomAsset } from "../../shared/assetLookup"
 import { moneroChainVisible } from "../../shared/monero-asset"
 import { MoneroChainRow, useMoneroView } from "./MoneroAssetSections"
 import { useMoneroStatus } from "../hooks/useMoneroStatus"
+import { useMarketPrice } from "../hooks/useMarketPrice"
 import { AssetPage } from "./AssetPage"
 import { ActivityPage } from "./ActivityPage"
 import { DonutChart, SelectedSlice, type DonutChartItem } from "./DonutChart"
@@ -2137,15 +2138,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 	const moneroChain = useMemo(() => moneroChainVisible({ settingEnabled: moneroEnabled, capabilities, isEmulator, watchOnly, bitcoinOnly: btcOnly })
 		&& !disabledNetworks.includes('monero') ? CHAINS.find(c => c.id === 'monero') : undefined, [moneroEnabled, capabilities, isEmulator, watchOnly, btcOnly, disabledNetworks])
 	const moneroView = useMoneroView(useMoneroStatus(!!moneroChain))
-	const [xmrPrice, setXmrPrice] = useState(0)
-	useEffect(() => {
-		if (!moneroChain?.caip) return
-		let cancelled = false
-		rpcRequest<any>('getMarketData', { caips: [moneroChain.caip] }, 15000)
-			.then(resp => { const price = (Array.isArray(resp) ? resp : resp?.data || [])[0]; if (!cancelled && typeof price === 'number' && price > 0) setXmrPrice(price) })
-			.catch(() => {}) // No price: the row shows XMR only, like any unpriced asset.
-		return () => { cancelled = true }
-	}, [moneroChain?.caip])
+	const xmrPrice = useMarketPrice(moneroChain?.caip)
 	const xmrBalance = moneroView.lastKnown || moneroView.spendVerified || moneroView.balanceAtomic === '0' ? moneroView.balanceAtomic : null
 	const xmrUsd = xmrBalance ? Number(BigInt(xmrBalance)) / 1e12 * xmrPrice : 0
 
@@ -2301,7 +2294,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
                 <BalanceSyncProgress loading={loadingBalances} overlay />
 				{/* key: remount on chain switch — AssetPage's mount-only effects (address
 				    derive, initial view) must not leak chain A state into chain B */}
-				<AssetPage key={selectedChain.id} chain={selectedChain} balance={bal} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
+				<AssetPage key={selectedChain.id} chain={selectedChain} balance={bal} xmrPrice={xmrPrice} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
 			</AssetPageErrorBoundary>
 		)
 	}
@@ -3698,6 +3691,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			)}
 
 			<VaultToolsButton
+				isEmulator={isEmulator}
 				seedVaultAvailable={supportsSeedAndPasskeys}
 				passwordsAvailable={deviceToolsAvailable && !btcOnly}
 				passkeysAvailable={supportsSeedAndPasskeys}

@@ -38,6 +38,8 @@ const noAlts = async (): Promise<never> => { throw new Error('legacy fixture mus
 function tokenAccountData(mint: string, amount: bigint): string {
   const buf = Buffer.alloc(165)
   require('bs58').default.decode(mint).forEach((b: number, i: number) => { buf[i] = b })
+  buf.set(require('bs58').default.decode(fixture.feePayer), 32)
+  buf[108] = 1
   buf.writeBigUInt64LE(amount, 64)
   return buf.toString('base64')
 }
@@ -69,14 +71,14 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
           err: null,
           accounts: [
             { lamports: 23_456_789, data: [''] },
-            { lamports: 2_039_280, data: [tokenAccountData(SDICE, 11_000_000_000n)] },
+            { lamports: 2_039_280, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: [tokenAccountData(SDICE, 11_000_000_000n), 'base64'] },
           ],
         },
       },
     })
 
     const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, {
-      endpoint: 'http://127.0.0.1:1', verifiedTokens: [{ mint: SDICE, symbol: 'SDICE', decimals: 6 }],
+      owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1', verifiedTokens: [{ mint: SDICE, symbol: 'SDICE', decimals: 6 }],
     })
 
     // The fee payer is read from the transaction, not supplied by a caller.
@@ -98,10 +100,10 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
     stubRpc({
       getTokenAccountsByOwner: { value: [{ pubkey: decoded.instructions[1].accounts[1].pubkey }] },
       simulateTransaction: {
-        value: { err: null, accounts: [{ lamports: 1, data: [''] }, { lamports: 2, data: [tokenAccountData(SDICE, 5n)] }] },
+        value: { err: null, accounts: [{ lamports: 1, data: [''] }, { lamports: 2, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: [tokenAccountData(SDICE, 5n), 'base64'] }] },
       },
     })
-    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, { endpoint: 'http://127.0.0.1:1' })
+    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, { owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1' })
     expect(holdings.tokensAfter).toEqual([{ mint: SDICE, amountAfter: '5' }])
   })
 
@@ -118,7 +120,7 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
     })
 
     const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, {
-      endpoint: 'http://127.0.0.1:1', verifiedTokens: [{ mint: SDICE, symbol: 'SDICE', decimals: 6 }],
+      owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1', verifiedTokens: [{ mint: SDICE, symbol: 'SDICE', decimals: 6 }],
     })
 
     // SOL is still answered, but the token side is stated as not established.
@@ -130,7 +132,7 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
 
     // And the copy the user reads carries it — silence here was the bug.
     const sentence = assessSigningRisk({
-      method: '/solana/sign-transaction', solanaDecoded: decoded, simulatedOutflow: holdings,
+      method: '/solana/sign-transaction', from: fixture.feePayer, solanaDecoded: decoded, simulatedOutflow: holdings,
     } as SigningRequestInfo)!.reasons.map((r) => r.text).join('\n')
     expect(sentence).toContain('would hold 0.012345678 SOL')
     expect(sentence).toContain('Token balances are incomplete')
@@ -146,13 +148,13 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
       simulateTransaction: {
         value: {
           err: null,
-          accounts: [null, { lamports: 2_039_280, data: [tokenAccountData(SDICE, 11_000_000_000n)] }],
+          accounts: [null, { lamports: 2_039_280, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: [tokenAccountData(SDICE, 11_000_000_000n), 'base64'] }],
         },
       },
     })
 
     const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, {
-      endpoint: 'http://127.0.0.1:1', verifiedTokens: [{ mint: SDICE, symbol: 'SDICE', decimals: 6 }],
+      owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1', verifiedTokens: [{ mint: SDICE, symbol: 'SDICE', decimals: 6 }],
     })
 
     // The token balance was established, so it is still answered.
@@ -160,7 +162,7 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
     expect(holdings.tokensAfter).toEqual([{ mint: SDICE, amountAfter: '11000000000', symbol: 'SDICE', decimals: 6 }])
 
     const sentence = assessSigningRisk({
-      method: '/solana/sign-transaction', solanaDecoded: decoded, simulatedOutflow: holdings,
+      method: '/solana/sign-transaction', from: fixture.feePayer, solanaDecoded: decoded, simulatedOutflow: holdings,
     } as SigningRequestInfo)!.reasons.map((r) => r.text).join('\n')
     expect(sentence).toContain(
       `Checked on this computer: if this goes through, your account ${short(fixture.feePayer)} would hold 11,000 SDICE. `
@@ -176,7 +178,7 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
       simulateTransaction: { value: { err: null, accounts: [null, null] } },
     })
     const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, {
-      endpoint: 'http://127.0.0.1:1', verifiedTokens: [{ mint: SDICE, symbol: 'SDICE', decimals: 6 }],
+      owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1', verifiedTokens: [{ mint: SDICE, symbol: 'SDICE', decimals: 6 }],
     })
     const sentence = formatSimulatedHoldings(holdings)
     expect(sentence).toStartWith('This computer could not simulate this transaction')
@@ -197,12 +199,12 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
       }))
     }) as any
 
-    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, { endpoint: 'http://127.0.0.1:1' })
+    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, { owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1' })
     expect(holdings.unavailable).toContain('simulation failed')
     expect(holdings.note).toContain('Token balances were not checked')
 
     const sentence = assessSigningRisk({
-      method: '/solana/sign-transaction', solanaDecoded: decoded, simulatedOutflow: holdings,
+      method: '/solana/sign-transaction', from: fixture.feePayer, solanaDecoded: decoded, simulatedOutflow: holdings,
     } as SigningRequestInfo)!.reasons.map((r) => r.text).join('\n')
     expect(sentence).toContain('could not simulate')
     expect(sentence).toContain('Token balances were not checked')
@@ -214,12 +216,12 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
       getTokenAccountsByOwner: { value: [] },
       simulateTransaction: { value: { err: { InstructionError: [1, { Custom: 6001 }] } } },
     })
-    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, { endpoint: 'http://127.0.0.1:1' })
+    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, decoded, { owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1' })
     expect(holdings.unavailable).toContain('simulation failed')
     expect(holdings.solLamportsAfter).toBeUndefined()
 
     const sentence = assessSigningRisk({
-      method: '/solana/sign-transaction', solanaDecoded: decoded, simulatedOutflow: holdings,
+      method: '/solana/sign-transaction', from: fixture.feePayer, solanaDecoded: decoded, simulatedOutflow: holdings,
     } as SigningRequestInfo)!.reasons.map((r) => r.text).join('\n')
     expect(sentence).toContain('could not simulate')
     expect(sentence).toContain('That is not the same as "nothing moves"')
@@ -227,14 +229,14 @@ describe('simulateSolanaHoldings on the live Cee-lo bet', () => {
 
   test('an unreachable RPC is reported, not swallowed', async () => {
     globalThis.fetch = (async () => { throw new Error('connect ECONNREFUSED') }) as any
-    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, undefined, { endpoint: 'http://127.0.0.1:1' })
+    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, undefined, { owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1' })
     expect(holdings.unavailable).toBeTruthy()
     expect(holdings.owner).toBe(fixture.feePayer)
   })
 
   test('with no decode there is no account list, and it says the tokens went unchecked', async () => {
     stubRpc({ simulateTransaction: { value: { err: null, accounts: [{ lamports: 7, data: [''] }] } } })
-    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, undefined, { endpoint: 'http://127.0.0.1:1' })
+    const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, undefined, { owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1' })
     expect(holdings.solLamportsAfter).toBe('7')
     expect(holdings.note).toContain('Token balances were not checked')
   })
@@ -250,7 +252,7 @@ describe('a simulation cannot change a signing gate', () => {
 
   test('the risk level is identical with and without it', async () => {
     const base = {
-      method: '/solana/sign-transaction',
+      method: '/solana/sign-transaction', from: fixture.feePayer,
       solanaDecoded: await buildSolanaDecodedInfo(fixture.rawTxBase64, noAlts),
     } as SigningRequestInfo
     const without = assessSigningRisk(base)!
@@ -264,7 +266,7 @@ describe('a simulation cannot change a signing gate', () => {
 
   test('assessing the risk leaves the gates on the request untouched', async () => {
     const request = {
-      method: '/solana/sign-transaction',
+      method: '/solana/sign-transaction', from: fixture.feePayer,
       solanaDecoded: await buildSolanaDecodedInfo(fixture.rawTxBase64, noAlts),
       requiresBlindSigningConsent: true,
       requiresAdvancedMode: true,
@@ -315,7 +317,7 @@ describe('a simulation cannot change a signing gate', () => {
   })
 
   test('the decode endpoint decides consent before it simulates', () => {
-    const handler = rest.slice(rest.indexOf("path === '/solana/decode-transaction'"))
+    const handler = rest.slice(rest.indexOf("if (path === '/solana/decode-transaction'"))
     expect(handler.indexOf('requiresSolanaBlindSigningConsent(')).toBeLessThan(handler.indexOf('simulateSolanaHoldings('))
   })
 
@@ -331,7 +333,7 @@ describe('the check has a budget', () => {
     globalThis.fetch = (async () => new Promise(() => {})) as any // never settles
     const started = Date.now()
     const holdings = await simulateSolanaHoldings(fixture.rawTxBase64, undefined, {
-      endpoint: 'http://127.0.0.1:1', timeoutMs: 50,
+      owner: fixture.feePayer, endpoint: 'http://127.0.0.1:1', timeoutMs: 50,
     })
     expect(Date.now() - started).toBeLessThan(2_000)
     expect(holdings.unavailable).toContain('no answer within')
@@ -366,6 +368,17 @@ describe('the network fee is read from the signed bytes', () => {
     expect(text).not.toContain('Network fee')
     expect(text).toContain('Part of this transaction is hidden')
   })
+})
+
+test('decode-only, missing and non-signer owners cannot see the fee payer projection', async () => {
+  const calls = stubRpc({})
+  for (const owner of [undefined, '', SDICE]) {
+    const h = await simulateSolanaHoldings(fixture.rawTxBase64, undefined, { owner })
+    expect(h.unavailable).toContain('unique wallet signer')
+    expect(h.solLamportsAfter).toBeUndefined()
+    expect(h.owner).toBeUndefined()
+  }
+  expect(calls).toEqual([])
 })
 
 describe('airplane mode', () => {

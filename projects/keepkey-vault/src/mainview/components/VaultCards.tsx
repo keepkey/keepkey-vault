@@ -22,7 +22,7 @@ export function useSavedVaults(bitcoinOnly: boolean) {
     let active = true;
     const load = () => {
       const gen = ++generation.current;
-      void rpcRequest<VaultIdentity[]>("listSavedVaults", undefined, 0)
+      void rpcRequest<VaultIdentity[]>("listSavedVaults", undefined, 10000, () => false)
         .then((v) => {
           if (active && gen === generation.current) {
             setSaved(v);

@@ -65,7 +65,9 @@ import { dashboardsSnapshot } from './dashboard-snapshot'
 import { detectSpamToken, categorizeTokens } from '../shared/spamFilter'
 import { rebuildActivityHistory, type ActivityHistoryRebuildOptions } from './activity-history'
 import type { SwapTrackingStatus } from '../shared/types'
-import { parseSolanaTx, SolanaTxParseError } from './solana-tx'
+import { checkJupiterZRequest, readJupiterZOrder, type JupiterZOrder } from '../shared/solana-jupiterz'
+import { awaitSolanaApproval, jupiterZBuildMatched, requireLiveOrder, simulateOrder } from './solana-rfq'
+import { isSolanaWireSigner, parseSolanaTx, SolanaTxParseError } from './solana-tx'
 import { signSolanaWireTransaction, validateSolanaV1SigningRequest } from './solana-signing'
 import { buildSolanaDecodedInfo } from './solana-clearsign'
 import { buildSolanaMessageDecodedInfo, solanaSignerChangedError } from './solana-message-preview'
@@ -128,6 +130,7 @@ export interface EmuSigningDetails {
 
 export interface SigningApprovalDecision {
   approved: boolean
+  timedOut?: boolean
   /** Explicit Vault UI consent for this request only. */
   allowBlindSigning?: boolean
 }
@@ -1413,6 +1416,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       let releaseDevice: (() => void) | undefined
       let acquiringDevice: Promise<void> | undefined
       let deviceWorkStarted = false
+      let order: JupiterZOrder | undefined
+      let orderSignal: AbortSignal | undefined
+      let timingId: string | undefined
+      const markOrder = (stage: string) => {
+        if (timingId) console.debug('[JupiterZ]', timingId, stage, Date.now() - requestStart, 'ms')
+      }
       let leaseWallet: unknown
       let leaseEpoch: number | undefined
       const assertSession = (expectedWallet?: unknown) => {
@@ -1436,7 +1445,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // Older test adapters have no coordinator; their original lock check remains.
           if (typeof engine.acquireDeviceOperation !== 'function') return
           server.timeout(req, 0) // Human input must not inherit the ordinary 10-second idle limit.
-          releaseDevice = await engine.acquireDeviceOperation({ signal: req.signal, unlock: true })
+          releaseDevice = await engine.acquireDeviceOperation({ signal: orderSignal ?? req.signal, unlock: true })
           leaseWallet = engine.wallet
           leaseEpoch = callbacks?.getSessionEpoch?.()
           assertSession()
@@ -1539,18 +1548,18 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             }
             return out
           }
+          // Even a partially signed order is sensitive. Log status and duration only.
+          const privateSolana = path === '/solana/sign-transaction' || path === '/solana/decode-transaction' ||
+            path === '/solana/sign-transfer-two-step' || path === '/solana/two-step/prepare' ||
+            (path === '/clearsign/report' && reqBody?.chain === 'solana')
           callbacks.onApiLog({
             // Keep the client's spelling visible in the audit log.
             method, route: requestedPath, timestamp: requestStart,
             durationMs: Date.now() - requestStart,
             status, appName, imageUrl: imageUrl || undefined,
-            // Request body kept as-is so the user can see what they signed.
-            requestBody: path === '/solana/sign-transfer-two-step' || path === '/solana/two-step/prepare'
-              ? undefined : reqBody,
-            // Response body trims large or sensitive output blobs but leaves compact
-            // fields intact for local debugging.
-              responseBody: resolvedActivity?.meta ? { ...trimOutputs(data), ...resolvedActivity.meta } : trimOutputs(data),
-              txid: resolvedActivity?.txid,
+            requestBody: privateSolana ? undefined : reqBody,
+              responseBody: privateSolana ? undefined : resolvedActivity?.meta ? { ...trimOutputs(data), ...resolvedActivity.meta } : trimOutputs(data),
+              txid: privateSolana ? undefined : resolvedActivity?.txid,
               chain: resolvedActivity?.chain,
                 activityType: resolvedActivity?.activityType,
                 sessionEpoch,
@@ -1773,6 +1782,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       let preparedEvm: Awaited<ReturnType<typeof prepareRestEvmTransaction>> | undefined
       let activeAllowBlindSigning = false
       // Certified envelope found for this request's raw_tx before approval.
+      let reviewedSolanaSigner: string | undefined
+      let reviewedSolanaWallet: unknown
       let activeSolanaCertified: { rawTx: string; proof: CertifiedSolanaProof } | undefined
       // The prepared Monero send this request's approval card showed.
       let moneroSendReview: MoneroSendReview | undefined
@@ -1784,7 +1795,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         return {
           client, epoch: sessionEpoch, wallet: engine.wallet, connection: engine.wallet?.transport,
           deviceId: state.deviceId, transport: state.activeTransport,
-          capabilities: state.capabilities, ready: state.state === 'ready' && !engine.isLocked &&
+          capabilities: state.capabilities, locked: engine.isLocked, ready: state.state === 'ready' && !engine.isLocked &&
             !engine.wipeInProgress && !engine.wipeOnReconnect && !!callbacks?.onSigningRequest,
           hidden: engine.isPassphraseWallet, seed: engine.currentSeedEthAddress,
           endpoint: getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT, emulator: engine.isEmulator,
@@ -2061,11 +2072,31 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (!callbacks?.onSigningRequest) return json({ error: 'Local signing review unavailable' }, 503)
         }
 
-        // Reject unsendable v1 requests before the approval gate can unlock the device.
-        if (method === 'POST' && path === '/solana/sign-transaction' && typeof reqBody?.raw_tx === 'string') {
+        // Reject malformed, expired or already signed orders before touching the device.
+        if (method === 'POST' && path === '/solana/sign-transaction') {
           auth.requireAuth(req)
+          if (!callbacks?.onSigningRequest) return json({ error: 'Local signing review unavailable' }, 503)
+          const body = await parseRequest(req.clone(), S.SolanaSignRequest)
+          const wire = Buffer.from(body.raw_tx, 'base64')
+          order = readJupiterZOrder(Uint8Array.from(wire))
+          requireLiveOrder(order)
           try {
-            validateSolanaV1SigningRequest(Buffer.from(reqBody.raw_tx, 'base64'), engine.getDeviceState().firmwareVersion, reqBody)
+            validateSolanaV1SigningRequest(wire, engine.getDeviceState().firmwareVersion, body)
+            if (order) {
+              if (body.schema || body.lutProof || body.certificate || body.x402) {
+                throw new Error('JupiterZ orders require the original transaction without extra signing metadata')
+              }
+              checkJupiterZRequest(Uint8Array.from(wire), order, order.taker, pickAddressNList(body, DEFAULT_SOLANA_ADDRESS_N), false)
+              timingId = crypto.randomUUID()
+              markOrder('received')
+              // Bound the device queue and cancel only this request's lease.
+              const remaining = order.expiresAt - Date.now()
+              if (remaining < 0x7fffffff) {
+                orderSignal = AbortSignal.any([req.signal, AbortSignal.timeout(Math.max(1, remaining))])
+                orderSignal.addEventListener('abort', cancelOwnedDevice, { once: true })
+                req.signal.removeEventListener('abort', cancelOwnedDevice)
+              }
+            }
           } catch (error: any) {
             return json({ error: error.message }, 400)
           }
@@ -2188,6 +2219,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             }
           }
           const gateWallet = await requireWallet(engine)
+          requireLiveOrder(order)
+          markOrder('device ready')
           checkSolanaSwapSession?.()
 
           if (path === '/eth/sign-transaction') {
@@ -2220,7 +2253,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             signingInfo.chain = path.split('/')[1] // e.g. "eth", "cosmos"
             signingInfo.rawRequestBody = preview    // full payload for UI transparency
 
-            if (!solanaTransfer) console.log(`[REST] Signing request ${path}:`, JSON.stringify(preview, null, 2))
+            if (!solanaTransfer && path !== '/solana/sign-transaction') console.log(`[REST] Signing request ${path}:`, JSON.stringify(preview, null, 2))
 
             if (path === '/eth/sign-typed-data') {
               // EIP-712: address + typedData structure (no from/to/value/data)
@@ -2332,26 +2365,36 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                   const errName = e?.name || 'Error'
                   const errMsg = e?.message || String(e)
                   signingInfo.solanaDecodeError = `${errName}: ${errMsg}`
-                  console.warn(
-                    '[REST] Solana decode failed:', errName, errMsg,
-                    '\n  transaction fingerprint:', createHash('sha256').update(Buffer.from(preview.raw_tx, 'base64')).digest('hex'),
-                    '\n  stack:', e?.stack,
-                  )
+                  if (order) throw new HttpError(400, 'Could not decode the original JupiterZ order')
                 }
-                try {
-                  const addressNList = pickAddressNList(preview, DEFAULT_SOLANA_ADDRESS_N)
-                  const wallet = await requireWallet(engine)
-                  const derived = await wallet.solanaGetAddress({ addressNList, showDisplay: false })
-                  const owner = typeof derived === 'string' ? derived : derived?.address
-                  if (owner) {
-                    signingInfo.from = owner
-                    solanaSimulation = await simulateSolanaEffects(preview.raw_tx, owner, endpoint)
+                markOrder('decode')
+                requireLiveOrder(order)
+                const addressNList = pickAddressNList(preview, DEFAULT_SOLANA_ADDRESS_N)
+                const wallet = gateWallet
+                const derived = await wallet.solanaGetAddress({ addressNList, showDisplay: false })
+                assertSession(wallet)
+                const owner = typeof derived === 'string' ? derived : derived?.address
+                if (!owner || !isSolanaWireSigner(preview.raw_tx, owner) || (order && order.taker !== owner)) {
+                  throw new HttpError(400, order ? 'Selected account must be the JupiterZ order taker' : 'Selected account must be a unique required Solana signer')
+                }
+                signingInfo.from = reviewedSolanaSigner = owner
+                reviewedSolanaWallet = wallet
+                if (order) {
+                  markOrder('signer')
+                  signingInfo.jupiterZBuildMatched = jupiterZBuildMatched(engine.getCachedFeaturesSnapshot?.())
+                  const simulation = await simulateOrder(preview.raw_tx, order, endpoint, getSetting('offline_mode') === '1', true)
+                  markOrder('simulation ' + simulation.effects.status)
+                  if (simulation.effects.status === 'revert') {
+                    throw new HttpError(409, 'The original JupiterZ order failed simulation. Request a fresh quote.', { code: 'SOLANA_ORDER_REVERTED' })
                   }
-                } catch (e: any) {
-                  console.warn('[REST] Solana effect report failed:', e?.message || e)
+                  solanaSimulation = simulation.effects
+                  signingInfo.simulatedOutflow = simulation.holdings
+                } else {
+                  solanaSimulation = await simulateSolanaEffects(preview.raw_tx, owner, endpoint)
                 }
+                assertSession(wallet)
               } else {
-                signingInfo.solanaDecodeError = 'missing raw_tx payload'
+                throw new HttpError(400, 'missing raw_tx payload')
               }
               // Dapps rarely send certified material. Before approval, ask the
               // ClearSign service to recognize the exact bytes; a complete
@@ -2388,12 +2431,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                       source: preview.schema ? (preview.certificate ? 'certified' : 'runtime') : 'none',
                       authenticated: false,
                       format: preview.schema ? 'KKSOLSC1' : undefined,
+                      ...(order ? { label: 'JupiterZ order', expiresAt: order.expiresAt } : {}),
                     }),
                     simulation: solanaSimulation,
                     hostFindings: decodedFindings.findings,
                     hostLimitations: decodedFindings.limitations,
                   })
                 } catch (e: any) {
+                  if (order) throw new HttpError(409, 'Cannot verify the original JupiterZ report')
                   console.warn('[REST] Solana effect report failed:', e?.message || e)
                 }
               }
@@ -2402,12 +2447,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // it may add an answer ("you would be left holding X") but must
               // never relax needsBlindSigning, requiresAdvancedMode,
               // requiresBlindSigningConsent or deviceClearSigns.
-              if (typeof preview.raw_tx === 'string') {
+              if (!order && typeof preview.raw_tx === 'string') {
                 signingInfo.simulatedOutflow = await simulateSolanaHoldings(
                   preview.raw_tx,
                   signingInfo.solanaDecoded,
                   {
                     endpoint: getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT,
+                    owner: signingInfo.from,
                     // The identities the certified description established —
                     // NOT certifiedProof.tokenInfo. Nothing on this computer
                     // verifies the delegate's attestation, so a ticker is only
@@ -2586,7 +2632,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               await contractFacts
             }
           } catch (e: any) {
-            if (e instanceof HttpError || solanaTransfer || preparedEvm || validatedUtxoRequest || validatedSwapPreview) throw e
+            if (e instanceof HttpError || path === '/solana/sign-transaction' || solanaTransfer || preparedEvm || validatedUtxoRequest || validatedSwapPreview) throw e
             console.warn('[REST] Signing preview extraction failed:', e?.message || e)
           }
 
@@ -2669,7 +2715,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 deviceId: engine.getDeviceState().deviceId,
                 source: 'rest-api',
               }).id
-              void auditUnknownClearSignShape(draft, {
+              if (!order) void auditUnknownClearSignShape(draft, {
                 evm: getEvmSimulationEndpoint(Number(draft.shape.chainId || 1)),
                 solana: getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT,
               })
@@ -2688,19 +2734,23 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             throw new HttpError(403,BTC_MULTISIG_DISABLED)
           }
           checkSolanaSwapSession?.()
-          const approvalStartedAt = Date.now()
-          const approval = await callbacks.onSigningRequest(signingInfo, req.signal)
+          if (reviewedSolanaWallet) assertSession(reviewedSolanaWallet)
+          markOrder('approval')
+          const approval = order
+            ? await awaitSolanaApproval(order, req.signal, signal => callbacks.onSigningRequest(signingInfo, signal))
+            : await callbacks.onSigningRequest(signingInfo, req.signal)
           if (!approval.approved) {
             if (activeClearSignObservationId) finalizeClearSignObservation(
-              activeClearSignObservationId,
-              Date.now() - approvalStartedAt >= 119_000 ? 'timed-out' : 'rejected',
+              activeClearSignObservationId, approval.timedOut ? 'timed-out' : 'rejected',
             )
-            return json({ error: 'Signing rejected by user' }, 403)
+            if (approval.timedOut) return json({ error: 'Vault approval timed out', code: 'HOST_APPROVAL_TIMEOUT' }, 408)
+            return json({ error: 'Signing rejected by user', ...(order ? { code: 'SOLANA_USER_REJECTED' } : {}) }, 403)
           }
           if (signingInfo.requiresBlindSigningConsent && !signingInfo.unverifiedOnDevice && !approval.allowBlindSigning) {
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'policy-blocked', 'blind-signing-consent')
             return json({ error: 'One-shot blind-signing consent required' }, 403)
           }
+          markOrder('approved')
           // Approved — retain decoded info so handlers can pass metadata to device.
           activeSigningInfo = signingInfo
           deviceWorkStart = Date.now()
@@ -3266,9 +3316,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             return json(validateResponse(report, S.ClearSignReportResponse, path))
           }
           const endpoint = getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
-          const artifactResolution = resolvePromotedSolanaArtifact(body.raw_tx, engine.getDeviceState().firmwareVersion)
-          const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
-          const simulation = await simulateSolanaEffects(body.raw_tx, body.owner, endpoint)
+          const previewOrder = readJupiterZOrder(Uint8Array.from(Buffer.from(body.raw_tx, 'base64')))
+          if (previewOrder && (body.owner !== previewOrder.taker || body.hasCertifiedSchema)) {
+            throw new HttpError(400, 'JupiterZ preview requires the original order and taker')
+          }
+          requireLiveOrder(previewOrder)
+          const artifactResolution = previewOrder ? undefined : resolvePromotedSolanaArtifact(body.raw_tx, engine.getDeviceState().firmwareVersion)
+          const promoted = artifactResolution?.status === 'selected' ? artifactResolution.artifact : undefined
+          const simulation = previewOrder
+            ? (await simulateOrder(body.raw_tx, previewOrder, endpoint, getSetting('offline_mode') === '1', false)).effects
+            : await simulateSolanaEffects(body.raw_tx, body.owner, endpoint)
           let decodedFindings = { findings: [], limitations: [] } as ReturnType<typeof solanaDecodedReportFindings>
           try {
             decodedFindings = solanaDecodedReportFindings(await buildSolanaDecodedInfo(body.raw_tx, createRpcAltFetcher(endpoint)))
@@ -3283,17 +3340,17 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               source: promoted || body.hasCertifiedSchema ? 'certified' : 'none',
               authenticated: false,
               format: promoted || body.hasCertifiedSchema ? 'KKSOLSC1' : undefined,
-              label: promoted?.label,
+              label: previewOrder ? 'JupiterZ order' : promoted?.label,
               artifactHash: promoted?.bundleHash,
               codeIdentityBound: Boolean(promoted),
-              expiresAt: promoted?.expiresAt,
-              resolution: artifactResolution.status,
+              expiresAt: previewOrder?.expiresAt ?? promoted?.expiresAt,
+              resolution: artifactResolution?.status,
             },
             simulation,
             hostFindings: decodedFindings.findings,
             hostLimitations: decodedFindings.limitations,
           })
-          if (!promoted) {
+          if (!previewOrder && !promoted && artifactResolution) {
             let draft
             try {
               draft = observeSolanaTransaction({
@@ -3897,6 +3954,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/solana/sign-transaction' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
+          assertSession(reviewedSolanaWallet)
+          requireLiveOrder(order)
           const body = await parseRequest(req, S.SolanaSignRequest)
           const addressNList = pickAddressNList(body, DEFAULT_SOLANA_ADDRESS_N)
 
@@ -3934,6 +3993,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             result = await signSolanaWireTransaction(
               signRequest,
               (request) => {
+                assertSession(reviewedSolanaWallet)
+                requireLiveOrder(order)
+                markOrder('device review')
                 clearSignSentToDevice = true
                 return emuWrap(
                   () => wallet.solanaSignTx(request),
@@ -3946,13 +4008,19 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                   showDisplay: false,
                 })
                 const address = typeof derived === 'string' ? derived : derived?.address
-                if (!address) throw new Error('Device returned no Solana signer address')
+                assertSession(reviewedSolanaWallet)
+                if (!address || address !== reviewedSolanaSigner) {
+                  throw new HttpError(409, 'The Solana signer changed after approval. Review again.', { code: 'SOLANA_SIGNER_CHANGED' })
+                }
                 return address
               },
               'rest:solanaSignTx',
               () => engine.getDeviceState().firmwareVersion,
               createRpcAltFetcher(getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT),
             )
+            assertSession(reviewedSolanaWallet)
+            requireLiveOrder(order)
+            if (!result?.signature) throw new Error('Missing Solana signature')
             if (clearSignPayload) recordRestClearSignEvent({
               kind: 'transaction', outcome: 'signed', source: 'rest-api', chain: 'Solana',
               format: 'KKSOLSC1_BASE64', label: 'Solana ClearSign transaction', payload: clearSignPayload,
@@ -3978,10 +4046,18 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               sentToDevice: clearSignSentToDevice, request: clearSignRequest,
               error: err?.message || String(err),
             })
+            requireLiveOrder(order)
+            if (!err?.status && /reject|cancel|denied/i.test(deviceErrorMessage(err))) {
+              throw new HttpError(403, 'Signing declined on KeepKey', { code: 'SOLANA_DEVICE_REJECTED' })
+            }
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'failed', 'device-or-transport')
+            if (!err?.status && /signature/i.test(deviceErrorMessage(err))) {
+              throw new HttpError(502, 'KeepKey returned a missing or invalid Solana signature', { code: 'SOLANA_INVALID_SIGNATURE' })
+            }
             throw err
           }
-          if (!result?.signature) return json(result)
+          requireLiveOrder(order)
+          markOrder('verified')
           // Same report the approval window showed for this raw_tx (signing gate).
           const signedReport = activeSigningInfo?.clearSignReport
           return json({
@@ -4012,12 +4088,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             const firmwareCannotSign = firmwareCannotSignReason ? true : undefined
             const requiresBlindSigningConsent = !(rc15 && firmwareCannotSign) &&
               requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion, body.raw_tx)
-            // Only now, with the consent verdict already fixed above, ask an RPC
-            // what the fee payer would be left holding. It is an estimate made
-            // on this computer and it answers the one question a decode of an
-            // opaque program cannot — including a wager that moves by CPI, with
-            // no transfer instruction in the bytes to read. It is returned as
-            // its own field and feeds no gate.
+            // Decode-only has no authenticated wallet. Never guess from the fee payer.
             const simulatedOutflow = await simulateSolanaHoldings(body.raw_tx, solanaDecoded, {
               endpoint, offline: getSetting('offline_mode') === '1',
             })
@@ -4049,10 +4120,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // decode dressed up as a summary. The caller must render this as a
             // refusal to review, not as "nothing is being moved".
             const solanaDecodeError = `${e?.name || 'Error'}: ${e?.message || String(e)}`
-            console.warn('[REST] Solana decode failed:', solanaDecodeError, '\n  raw_tx (base64):', body.raw_tx)
-            // Bytes this vault cannot read are the case where "what would I be
-            // left holding" matters most, so still ask — with no decode, the
-            // answer covers native SOL and says the token side went unchecked.
+            // A malformed wire also has no authenticated owner.
             const simulatedOutflow = await simulateSolanaHoldings(body.raw_tx, undefined, {
               endpoint, offline: getSetting('offline_mode') === '1',
             })
@@ -5886,9 +5954,15 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         return json({ error: 'Not found', path }, 404)
 
       } catch (err: any) {
+        if (order && Date.now() >= order.expiresAt) {
+          if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'timed-out')
+          return json({ error: 'JupiterZ order expired. Request and review a new quote.', code: 'SOLANA_ORDER_EXPIRED' }, 409)
+        }
         // A cancel on the device is the user's answer, not a failure. Explicit
         // outcomes recorded above win (conditional update).
-        if (activeClearSignObservationId && /reject|cancel|denied/i.test(deviceErrorMessage(err))) {
+        if (activeClearSignObservationId && err?.details?.code === 'SOLANA_ORDER_EXPIRED') {
+          finalizeClearSignObservation(activeClearSignObservationId, 'timed-out')
+        } else if (activeClearSignObservationId && /reject|declin|cancel|denied/i.test(deviceErrorMessage(err))) {
           finalizeClearSignObservation(activeClearSignObservationId, 'rejected', 'user-rejected')
         }
         // HttpError carries a typed status + optional `details` (e.g.
@@ -5901,6 +5975,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (typeof err.details?.code === 'string') payload.code = err.details.code
           return json(payload, err.status)
         }
+        if (order) return json({ error: 'JupiterZ signing failed. Check the wallet connection and request a new quote.', code: 'SOLANA_SIGNING_FAILED' }, 500)
         // Extract firmware Failure message if present (hdwallet wraps them)
         const fwMsg = err?.message?.message || err?.message || 'Internal error'
         const fwCode = err?.message?.code ?? err?.code
@@ -5924,6 +5999,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         activeClearSignObservationId = undefined
         activeSolanaCertified = undefined
         } finally {
+          orderSignal?.removeEventListener('abort', cancelOwnedDevice)
           try { releaseDevice?.() } finally { req.signal.removeEventListener('abort', cancelOwnedDevice) }
         }
       }
