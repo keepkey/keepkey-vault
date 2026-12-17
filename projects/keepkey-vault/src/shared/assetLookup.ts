@@ -9,6 +9,7 @@
  * This module lazy-loads the 4.6MB asset data on first use to avoid
  * blocking initial render.
  */
+import { normalizeAssetCaip } from './balance-reconciliation'
 import offlineAssetIconsJson from './offlineAssetIcons.json'
 import { CHAINS, isStaleHyperliquidMetadata } from './chains'
 import { ARBITRUM_SVG, BASE_SVG, DOGECOIN_SVG, ETHEREUM_SVG, OPTIMISM_SVG, POLYGON_SVG, THORCHAIN_SVG } from './chainLogos'
@@ -145,7 +146,7 @@ export function caipToIcon(caip: string): string {
 export function getAsset(caip: string): AssetEntry | undefined {
   const map = getAssetMap()
   if (!map) return undefined
-  const entry = map[caip]
+  const entry = map[caip] ?? map[normalizeAssetCaip(caip)]
   if (!entry) return undefined
   return {
     ...entry,
@@ -166,7 +167,8 @@ export function isAssetMapReady(): boolean {
  *  a legit token (e.g. MATIC's Ethereum ERC-20, which IS catalogued) from an
  *  unknown/unverified token wearing a well-known ticker. */
 export function isKnownAsset(caip: string): boolean {
-  return !!assetMap && caip in assetMap
+  if (!assetMap) return false
+  return Object.hasOwn(assetMap, caip) || Object.hasOwn(assetMap, normalizeAssetCaip(caip))
 }
 
 /** Look up just the icon URL for a CAIP */
@@ -176,7 +178,7 @@ export function getAssetIcon(caip: string): string {
   if (bundled) return bundled
   const map = getAssetMap()
   if (!map) return caipToIcon(caip)
-  const entry = map[caip]
+  const entry = map[caip] ?? map[normalizeAssetCaip(caip)]
   return entry?.icon || caipToIcon(caip)
 }
 

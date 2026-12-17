@@ -55,7 +55,8 @@ export function normalizeAssetCaip(caip: string | undefined): string {
   if (!caip) return ''
   // EVM contracts and network ids are case-insensitive. Base58 token ids are
   // case-sensitive, so preserve all non-EVM CAIPs byte-for-byte.
-  return caip.startsWith('eip155:') ? caip.toLowerCase() : caip
+  if (!caip.startsWith('eip155:')) return caip
+  return caip.toLowerCase().replace(/^eip155:56\/erc20:(?=0x[0-9a-f]{40}$)/, 'eip155:56/bep20:')
 }
 
 export function balanceAmountForAsset(balance: ChainBalance | undefined, caip?: string): number {
