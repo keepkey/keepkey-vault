@@ -1,6 +1,6 @@
 {
   "name": "keepkey-vault",
-  "version": "1.7.7",
+  "version": "1.7.8",
   "description": "KeepKey Vault - Desktop hardware wallet management powered by Electrobun",
   "license": "LGPL-3.0-only",
   "scripts": {
