@@ -668,7 +668,7 @@ export async function decodeCalldata(
       || (_chainId === 42161 && dest === ADDR.MAYA_ROUTER_ARB) // mayanode's ARB router (GET /mayachain/inbound_addresses)
     const protocol = thor ? 'THORChain' : maya ? 'Mayachain' : null
     const fields = protocol ? thorDepositFields(data, _chainId, protocol) : null
-    if (fields) return {
+    if (protocol && fields) return {
       dappName: protocol, contractName: contractAddress,
       method: `Deposit (${protocol})`, selector, fields, source: 'local',
     }

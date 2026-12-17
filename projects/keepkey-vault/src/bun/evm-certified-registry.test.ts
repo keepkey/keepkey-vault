@@ -1,3 +1,4 @@
+import { fetchStub } from '../../__tests__/support/fetch-stub'
 import { afterEach, describe, expect, test } from 'bun:test'
 
 import { findCertifiedEvmEnvelope } from './evm-certified-registry'
@@ -57,12 +58,12 @@ describe('findCertifiedEvmEnvelope', () => {
   })
 
   test('treats an unreviewed catalog miss as no enhancement', async () => {
-    globalThis.fetch = (async () => new Response(JSON.stringify({ classification: 'OPAQUE' }), { status: 422 })) as typeof fetch
+    globalThis.fetch = fetchStub(async () => new Response(JSON.stringify({ classification: 'OPAQUE' }), { status: 422 }))
     expect(await findCertifiedEvmEnvelope(1, TO, '0x12345678')).toBeUndefined()
   })
 
   test('refuses to downgrade a reviewed USDT approval when the deployed catalog is stale', async () => {
-    globalThis.fetch = (async () => new Response(JSON.stringify({ classification: 'OPAQUE' }), { status: 422 })) as typeof fetch
+    globalThis.fetch = fetchStub(async () => new Response(JSON.stringify({ classification: 'OPAQUE' }), { status: 422 }))
     const token = '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9'
     const approval = `0x095ea7b3${'000000000022d473030f116ddee9f6b43ac78ba3'.padStart(64, '0')}${'ff'.repeat(32)}`
     await expect(findCertifiedEvmEnvelope(42161, token, approval)).rejects.toThrow(/certified description unavailable for approve/)
@@ -71,11 +72,11 @@ describe('findCertifiedEvmEnvelope', () => {
   })
 
   test('rejects wrong bindings or non-certified material before hdwallet', async () => {
-    globalThis.fetch = (async () => verified({ chainId: 8453 })) as typeof fetch
+    globalThis.fetch = fetchStub(async () => verified({ chainId: 8453 }))
     await expect(findCertifiedEvmEnvelope(1, TO, DATA)).rejects.toThrow(/invalid certified EVM envelope/)
-    globalThis.fetch = (async () => verified({ keyId: 3 })) as typeof fetch
+    globalThis.fetch = fetchStub(async () => verified({ keyId: 3 }))
     await expect(findCertifiedEvmEnvelope(1, TO, DATA)).rejects.toThrow(/invalid certified EVM envelope/)
-    globalThis.fetch = (async () => verified({ signedPayload: `0x02${'11'.repeat(240)}` })) as typeof fetch
+    globalThis.fetch = fetchStub(async () => verified({ signedPayload: `0x02${'11'.repeat(240)}` }))
     await expect(findCertifiedEvmEnvelope(1, TO, DATA)).rejects.toThrow(/invalid certified EVM envelope/)
   })
 })

@@ -1,3 +1,4 @@
+import { fetchStub } from '../../__tests__/support/fetch-stub'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import type { SigningRequestInfo } from '../shared/types'
 import { applyEvmTxPreview, evmPriorityFee, normalizeEvmChainId, typedDataNativelyReviewed } from './evm-signing-preview'
@@ -122,7 +123,7 @@ describe('applyEvmTxPreview = needsAdvancedMode = !(native || (fw >= 7.16 && cer
   test('a declined certified lookup leaves the Relay deposit blind (no local stand-in)', async () => {
     const TO = '0x4cd00e387622c35bddb9b4c962c136462338bc31'
     const DATA = '0x49290c1c' + word('909ef6b32dfdc12ca86aa710b54c991af3c5f82e') + '8a2c121197efc95c42f53142ab409735ee353287f877ed4d351f63094d5bfcb1'
-    globalThis.fetch = (async () => new Response(JSON.stringify({ classification: 'OPAQUE' }), { status: 422 })) as typeof fetch
+    globalThis.fetch = fetchStub(async () => new Response(JSON.stringify({ classification: 'OPAQUE' }), { status: 422 }))
     const s = info()
     await applyEvmTxPreview(s, TO, DATA, 1, '7.16.0')
     expect(s.needsBlindSigning).toBe(true)
@@ -513,6 +514,7 @@ describe('certified Uniswap swap (0x07) attach', () => {
   // Runs only when the sample holds a reviewed ETH-in swap; msg.value handling
   // is otherwise covered by uniswap-ur.test.ts and the ETH-beside-token case below.
   test.if(!!ethSwap)('ETH-in swap: msg.value is read from the request; a different value attaches nothing', async () => {
+    if (!ethSwap) throw new Error('Missing native-input fixture')
     const seen = swapService([])
     const s = swapInfo(ethSwap.value)
     await applyEvmTxPreview(s, ethSwap.router, ethSwap.data, 8453, '7.16.0')

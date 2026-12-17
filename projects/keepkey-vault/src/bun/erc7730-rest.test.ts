@@ -126,7 +126,10 @@ function expectBareCardOnScreen(approved: any, updates: any[]) {
   expect(shown.unverifiedOnDevice).toBe(true)
   expect(shown.requiresAdvancedMode).toBeFalsy()
   for (const line of fields) expect(fieldLines(shown)).not.toContain(line)
-  expect(approvalSummary(shown).notice).toEqual(approvalSummary({ method: '/eth/sign-transaction', unverifiedOnDevice: true } as any).notice)
+  const summary = approvalSummary(shown)
+  const expected = approvalSummary({ method: '/eth/sign-transaction', unverifiedOnDevice: true } as any)
+  if (!summary || !expected) throw new Error('Missing compact approval summary')
+  expect(summary.notice).toEqual(expected.notice)
 }
 
 describe('REST: the device refuses the ERC-7730 definition', () => {

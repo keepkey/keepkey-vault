@@ -579,7 +579,7 @@ const PromotionCandidate = z.object({
   inputs: z.array(z.object({ name: z.string().max(128), type: z.string().min(1).max(128) }).strict()).max(64),
   accounts: z.array(z.object({ name: z.string().min(1).max(128), writable: z.boolean().optional(), signer: z.boolean().optional() }).strict()).max(64).optional(),
   erc7730Display: z.object({
-    intent: z.string().min(1).max(128), interpolatedIntent: z.boolean().optional(),
+    intent: z.string().min(1).max(128), interpolatedIntent: z.union([z.string().min(1).max(512), z.literal(false).transform(() => undefined)]).optional(),
     hasIncludes: z.boolean(), requiredOrExcluded: z.boolean(), fieldsTruncated: z.boolean(),
     fields: z.array(z.object({
       path: z.string().max(256).optional(), label: z.string().max(128).optional(), format: z.string().max(64).optional(),
@@ -752,8 +752,14 @@ export const RecoverDeviceRequest = z.object({
   passphrase_protection: z.boolean().optional(),
 }).passthrough()
 
-/** POST /system/initialize/load-device — passthrough (complex internal type) */
-export const LoadDeviceRequest = z.object({}).passthrough()
+/** Validate the fields accepted by hdwallet before forwarding a load request. */
+export const LoadDeviceRequest = z.object({
+  mnemonic: z.string().min(1),
+  label: z.string().optional(),
+  passphrase: z.boolean().optional(),
+  pin: z.string().optional(),
+  skipChecksum: z.boolean().optional(),
+}).strip()
 
 /** POST /system/recovery/pin */
 export const SendPinRequest = z.object({

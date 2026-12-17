@@ -69,7 +69,7 @@ export function getRuntimeLibrary(): SelectedEmulatorLibrary {
 
 // ── FFI Handle ──────────────────────────────────────────────────────────
 
-let ffi: ReturnType<typeof dlopen> | null = null
+let ffi: ReturnType<typeof loadDylib> | null = null
 /** The loaded library reads KK_CLEARSIGN_TEST_ROOT (see libraryReadsClearSignTestRoot). */
 let readsTestRoot = false
 /** Path of the library behind `ffi`, so callers can tell which verified build is running. */

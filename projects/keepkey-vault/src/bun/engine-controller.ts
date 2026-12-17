@@ -150,7 +150,9 @@ export class EngineController extends EventEmitter {
   private webUsbAdapter: ReturnType<typeof NodeWebUSBKeepKeyAdapter.useKeyring>
   // Typed as HDWallet with KeepKey-specific extensions (firmware, PIN, etc.)
   // Cast to `any` when calling KeepKey-only methods not in the HDWallet interface
-  wallet: (core.HDWallet & Record<string, any>) | null = null
+  wallet: (core.HDWallet & Pick<core.ETHWallet, 'ethSignTx'> & {
+    getFeatures(cached?: boolean): Promise<Record<string, unknown>>
+  } & Record<string, any>) | null = null
   contactProofState?: () => { enabled: boolean; certificate?: AddressBookCertification }
   private activeTransport: ActiveTransport = null
   private updatePhase: UpdatePhase = 'idle'
@@ -2422,7 +2424,7 @@ export class EngineController extends EventEmitter {
     }
   }
 
-  async recoverDevice(opts: { wordCount: 12 | 18 | 24; pin: boolean; passphrase: boolean }, _retryCount = 0, sendAutoLock = true) {
+  async recoverDevice(opts: { wordCount: 12 | 18 | 24; pin: boolean; passphrase: boolean }, _retryCount = 0, sendAutoLock = true): Promise<void> {
     const MAX_WORD_RETRIES = 5
 
     if (_retryCount === 0) {

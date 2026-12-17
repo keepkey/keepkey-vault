@@ -4,6 +4,7 @@ import type { EngineController } from './engine-controller'
 import { takeDeviceRefusal } from './device-refusal'
 import { withPermit2SpenderName } from './permit2-spender-name'
 import type { AuthStore } from './auth'
+import { deviceAddress, publicKeyScriptType } from './wallet-result'
 import { HttpError, OAUTH_CLIENT_PREFIX } from './auth'
 import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, WIPE_AFTER_REPLUG_MESSAGE } from './device-wipe'
 import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
@@ -326,6 +327,10 @@ function parseHex(input: string, label: string, expectedBytes?: number): Buffer 
 function decodeMessageBody(message: string, isText: boolean | undefined, label: string): Buffer {
   return isText === false ? parseHex(message, `${label}.message (is_text=false)`) : Buffer.from(message, 'utf8')
 }
+
+type SignatureBytes = Uint8Array | string
+type SignedMessage = { publicKey: SignatureBytes; signature: SignatureBytes }
+type SignedAddress = { address: string; signature: SignatureBytes }
 
 /** Single-shot Uint8Array → hex serializer used by every signing handler. */
 function toHex(value: Uint8Array | string): string {
@@ -2824,7 +2829,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             scriptType: body.script_type,
             showDisplay: sd,
           }), { operation: 'btcGetAddress', chain: 'Bitcoin' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2844,7 +2849,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'cosmosGetAddress', chain: 'Cosmos' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2864,7 +2869,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'osmosisGetAddress', chain: 'Osmosis' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2884,7 +2889,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'ethGetAddress', chain: 'Ethereum' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2904,7 +2909,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'cosmosGetAddress', chain: 'Cosmos' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2924,7 +2929,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'thorchainGetAddress', chain: 'THORChain' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2944,7 +2949,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'mayachainGetAddress', chain: 'Maya' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2964,7 +2969,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'xrpGetAddress', chain: 'XRP' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2986,7 +2991,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'solanaGetAddress', chain: 'Solana' }, sd)
-          const address = typeof result === 'string' ? result : (result as any)?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -3008,7 +3013,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'tronGetAddress', chain: 'Tron' }, sd)
-          const address = typeof result === 'string' ? result : (result as any)?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -3031,7 +3036,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             showDisplay: sd,
             bounceable: false, // UQ prefix — safe for uninitialized wallets
           }), { operation: 'tonGetAddress', chain: 'TON' }, sd)
-          const address = typeof result === 'string' ? result : (result as any)?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -3051,12 +3056,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (cached && !body.show_display) return json({ address: cached })
           const sd = showDisplay(body.show_display)
           await requireWallet(engine)
-          const result = await emuWrap(() => (wallet as any).hiveGetPublicKey({
+          const result: { publicKey: string } | null = await emuWrap(() => wallet.hiveGetPublicKey({
             addressNList: body.address_n,
             showDisplay: sd,
             coin: 'Hive',
           }), { operation: 'hiveGetPublicKey', chain: 'HIVE' }, sd)
-          const address = result?.publicKey || ''
+          const address = deviceAddress(result?.publicKey)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -3144,7 +3149,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // dApp login, which verifies against the account's posting authority.
           const addressNList = body.addressNList || body.address_n || hiveRolePath('posting', 0)
           const { hiveMessagePreview } = await import('./emulator-confirm-details')
-          const result = await emuWrap(() => (wallet as any).hiveSignMessage({
+          const result: SignedMessage | null = await emuWrap(() => wallet.hiveSignMessage({
             addressNList,
             message: new Uint8Array(messageBytes),
           }), { operation: 'hiveSignMessage', opLabel: 'Sign Message', chain: 'Hive', memo: hiveMessagePreview(messageBytes) })
@@ -3254,7 +3259,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.HiveSignTransferRequest)
           const addressNList = body.addressNList || body.address_n || hiveRolePath('active', 0)
-          const result = await emuWrap(() => (wallet as any).hiveSignTx({
+          const result: { signature: SignatureBytes; serializedTx: SignatureBytes } | null = await emuWrap(() => wallet.hiveSignTx({
             addressNList,
             chainId: body.chain_id,
             refBlockNum: body.ref_block_num,
@@ -3896,7 +3901,6 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             outputs: body.outputs.map(toDevice),
             version: body.version ?? 1,
             locktime: body.locktime ?? 0,
-            ...(body.overwintered !== undefined ? { overwintered: body.overwintered } : {}),
             ...(body.expiry !== undefined ? { expiry: body.expiry } : {}),
             ...(body.versionGroupId !== undefined ? { versionGroupId: body.versionGroupId } : {}),
             ...(body.branchId !== undefined ? { branchId: body.branchId } : {}),
@@ -4250,12 +4254,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             const changed = solanaSignerChangedError(claimedSigner, typeof derived === 'string' ? derived : (derived as any)?.address)
             if (changed) throw new HttpError(409, changed)
           }
-          const result = await emuWrap(() => wallet.solanaSignMessage({
+          const result: SignedMessage | null = await emuWrap(() => wallet.solanaSignMessage({
             addressNList,
             message: body.message,
             showDisplay: body.show_display !== false,
           }), { operation: 'solanaSignMessage', chain: 'Solana' })
-          // result: { publicKey: Uint8Array, signature: Uint8Array }
+          if (!result?.signature || !result.publicKey) throw new HttpError(500, 'solanaSignMessage returned no signed message')
           return json({
             signature: result.signature instanceof Uint8Array
               ? Buffer.from(result.signature).toString('base64')
@@ -4274,12 +4278,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.TronSignRequest)
           const addressNList = body.addressNList || body.address_n || [0x8000002C, 0x800000C3, 0x80000000, 0, 0]
-          const result = await emuWrap(() => wallet.tronSignTx({
+          const result: { signature: SignatureBytes } | null = await emuWrap(() => wallet.tronSignTx({
             addressNList,
             rawTx: body.raw_tx,
             toAddress: body.to_address,
             amount: body.amount,
           }), { operation: 'tronSignTx', chain: 'Tron' })
+          if (!result?.signature) throw new HttpError(500, 'tronSignTx returned no signature')
           return json({
             signature: result?.signature instanceof Uint8Array
               ? Buffer.from(result.signature).toString('hex')
@@ -4319,7 +4324,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const body = await parseRequest(req, S.TronSignMessageRequest)
           const addressNList = body.addressNList || body.address_n || [0x8000002C, 0x800000C3, 0x80000000, 0, 0]
           const message = decodeMessageBody(body.message, body.is_text, 'tronSignMessage')
-          const result = await emuWrap(() => wallet.tronSignMessage({
+          const result: SignedAddress | null = await emuWrap(() => wallet.tronSignMessage({
             addressNList,
             message,
             showDisplay: body.show_display,
@@ -4358,7 +4363,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const msgHash = body.message_hash
             ? parseHex(body.message_hash, 'tronSignTypedHash.message_hash', 32)
             : undefined
-          const result = await emuWrap(() => wallet.tronSignTypedHash({
+          const result: SignedAddress | null = await emuWrap(() => wallet.tronSignTypedHash({
             addressNList,
             domainSeparatorHash: dsHash,
             messageHash: msgHash,
@@ -4375,7 +4380,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const body = await parseRequest(req, S.TonSignMessageRequest)
           const addressNList = body.addressNList || body.address_n || [0x8000002C, 0x8000025F, 0x80000000]
           const message = decodeMessageBody(body.message, body.is_text, 'tonSignMessage')
-          const result = await emuWrap(() => wallet.tonSignMessage({
+          const result: SignedMessage | null = await emuWrap(() => wallet.tonSignMessage({
             addressNList,
             message,
             showDisplay: body.show_display,
@@ -4399,7 +4404,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (message.length > 1212) {
             throw new HttpError(400, `solanaSignOffchainMessage.message: exceeds 1212-byte off-chain spec ceiling (got ${message.length})`)
           }
-          const result = await emuWrap(() => wallet.solanaSignOffchainMessage({
+          const result: SignedMessage | null = await emuWrap(() => wallet.solanaSignOffchainMessage({
             addressNList,
             version: body.version,
             messageFormat: body.message_format,
@@ -4623,7 +4628,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             coin: body.coin_name || 'Bitcoin',
             // A multisig account's key is its standard xpub, as for p2sh (hdwallet
             // sends p2sh as p2pkh here too); the device has no p2wsh key format.
-            scriptType: body.script_type === 'p2wsh' || body.script_type === 'p2sh-p2wsh' ? 'p2pkh' : body.script_type,
+            scriptType: publicKeyScriptType(body.script_type),
           }]), { operation: 'getPublicKeys', chain: 'Bitcoin' }, sd)
           const xpub = result?.[0]?.xpub
           const out = { xpub }
@@ -4738,7 +4743,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // Verbose read-only views into cached balances, spam analysis, and
         // ── PIONEER URL MANAGEMENT ────────────────────────────────────
         if (path === '/api/pioneer/status' && method === 'GET') {
-          const base = callbacks.getPioneerApiBase?.() ?? 'unknown'
+          const base = callbacks?.getPioneerApiBase?.() ?? 'unknown'
           return json({ url: base, is_default: base === DEFAULT_PIONEER_API_BASE })
         }
 
@@ -4954,6 +4959,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
           // Call Pioneer for each chunk
           let pioneer: any
+          if (!callbacks?.getPioneer) throw new HttpError(503, 'Pioneer is unavailable')
           try { pioneer = await callbacks.getPioneer() } catch (e: any) {
             return json({ error: `Pioneer init failed: ${e.message}`, pubkeyCount: pubkeys.length })
           }
@@ -4999,7 +5005,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             chunkSize: CHUNK_SIZE,
             succeeded,
             failed,
-            pioneerUrl: callbacks.getPioneerApiBase?.() || 'unknown',
+            pioneerUrl: callbacks?.getPioneerApiBase?.() || 'unknown',
             chunks: chunkResults,
           })
         }
@@ -5179,7 +5185,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 curve: 'secp256k1',
                 showDisplay: false,
                 coin,
-                scriptType: p.script_type,
+                scriptType: publicKeyScriptType(p.script_type),
               }])
               const xpub = result?.[0]?.xpub || ''
               const out = { xpub }

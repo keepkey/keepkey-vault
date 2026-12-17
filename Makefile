@@ -482,6 +482,7 @@ test-solana:
 	cd $(PROJECT_DIR) && bun test __tests__/solana-two-step-swap-rest.test.ts
 
 test-unit: test-solana-v1
+	cd $(PROJECT_DIR) && bun test __tests__/wallet-result.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-erc20-allowance-reset.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/audit10-swaps.test.ts
 	# Run separately to isolate wallet, device, database and network mocks.

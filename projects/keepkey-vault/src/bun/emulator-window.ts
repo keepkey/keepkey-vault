@@ -228,6 +228,11 @@ function startBridge(generation: number): number {
     },
   })
 
+  if (!bridgeServer.port) {
+    bridgeServer.stop(true)
+    bridgeServer = null
+    throw new Error('Emulator bridge did not receive a loopback port')
+  }
   bridgePort = bridgeServer.port
   console.log(`${TAG} Bridge server on port ${bridgePort}`)
   return bridgePort

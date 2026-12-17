@@ -23,6 +23,7 @@ let stop: (() => void) | undefined
 beforeAll(() => { db.initDb(); db.storePairing('synthetic-demand', { name: 'QA BEX', url: 'https://bex.example.invalid', imageUrl: '', addedOn: Date.now(), lastUsedOn: Date.now() }) })
 afterEach(() => { stop?.(); stop = undefined })
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
+const setupBody = (action: string) => action === 'load' ? { mnemonic: 'synthetic fixture only' } : {}
 function fixture(initiallyLocked = true) {
  const state = { locked: initiallyLocked, phase: undefined as string | undefined, epoch: 0, unlocks: 0, reads: 0, leases: 0, releases: 0, approvals: 0, signs: 0, focus: 0, waitApproval: false, setupCalls: [] as string[], recoveryOwner: undefined as string | undefined }
  let resolveUnlock: () => void = () => { throw new Error('Unlock was not requested') }
@@ -90,16 +91,23 @@ describe('API availability is separate from device access', () => {
  })
  test.each(['reset', 'recover', 'load'])('uninitialized device can enter %s without a wallet unlock', async action => {
   const f = fixture(false); f.state.phase = 'needs_init'
-  expect((await f.request(`/system/initialize/${action}-device`, {})).status).toBe(200)
+  expect((await f.request(`/system/initialize/${action}-device`, setupBody(action))).status).toBe(200)
   expect(f.state.setupCalls).toEqual([action]); expect(f.state.unlocks).toBe(0); expect(f.state.leases).toBe(0)
   expect(f.state.recoveryOwner).toBeUndefined()
  })
  test.each(['reset', 'recover', 'load'])('initialized locked device retains the unlock gate for %s', async action => {
   const f = fixture()
-  const pending = f.request(`/system/initialize/${action}-device`, {})
+  const pending = f.request(`/system/initialize/${action}-device`, setupBody(action))
   await until(() => f.state.unlocks === 1); expect(f.state.setupCalls).toEqual([])
   f.unlock(); expect((await pending).status).toBe(200)
   expect(f.state.setupCalls).toEqual([action]); expect(f.state.leases).toBe(1); expect(f.state.releases).toBe(1)
+ })
+ test('invalid load parameters never reach the setup callback', async () => {
+  const f = fixture(false); f.state.phase = 'needs_init'
+  for (const body of [{}, { mnemonic: [] }, { mnemonic: 'fixture', skipChecksum: 'false' }]) {
+   expect((await f.request('/system/initialize/load-device', body)).status).toBe(400)
+  }
+  expect(f.state.setupCalls).toEqual([])
  })
  test.each(['wipeInProgress', 'wipeOnReconnect'])('uninitialized setup keeps the %s guard', async guard => {
   const f = fixture(false); f.state.phase = 'needs_init'; f.engine[guard] = true

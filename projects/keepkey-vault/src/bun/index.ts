@@ -286,6 +286,7 @@ process.on('unhandledRejection', (reason) => {
 	try { sendFatal('unhandled-rejection', reason) } catch {}
 })
 
+import { publicKeyScriptType } from './wallet-result'
 import { EngineController, withTimeout } from "./engine-controller"
 import { mergeUnconfirmedOwnerBalance } from '../shared/evm-owner-balance'
 import { gateDeviceRpc } from "./device-rpc"
@@ -1314,7 +1315,7 @@ const passwordBank = new PasswordBank({
 setInterval(() => { passwordBank.view() }, 1000).unref()
 const passwordClipboard = secretClipboard({
 	write: text => Utils.clipboardWriteText(text),
-	read: () => Utils.clipboardReadText(),
+	read: () => Utils.clipboardReadText() ?? '',
 	clear: () => Utils.clipboardClear(),
 })
 const multisigRegistry = new MultisigRegistry(getSetting, setSetting, () => ({
@@ -2598,8 +2599,8 @@ async function applyRestApiState(when: 'startup' | 'settings') {
 // REST API started in deferredInit() after DB is ready
 
 // ── Wallet-session quote authorization and tracker data ──────────────
-import type { SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, SwapSubStage, BuildTxParams, BuildTxResult } from '../shared/types'
-import type { SwapSigningTx } from './swap'
+import type { SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, BuildTxParams, BuildTxResult } from '../shared/types'
+import type { SwapSigningTx, SwapSubStage } from './swap'
 import { isThorchainBankToken, thorchainBankTokenFirmwareOK, THORCHAIN_BANK_TOKEN_MIN_FW } from '../shared/swap-support-matrix'
 import { watchOnlyAddressMismatchMessage } from '../shared/watch-only-verify'
 import { MONERO_FEATURE } from '../shared/flags'
@@ -4027,14 +4028,14 @@ function rearmPendingWatches(scannedWalletId: string): void {
 async function raceVerifyMnemonic(expected: string): Promise<{ ok: true } | { ok: false; reason: string }> {
 	return Promise.race<{ ok: true } | { ok: false; reason: string }>([
 		engine.getEmulatorMnemonic()
-			.then(actual => {
+			.then((actual): { ok: true } | { ok: false; reason: string } => {
 				if (!actual) return { ok: false, reason: 'firmware returned no mnemonic via DebugLink' }
 				if (actual.trim() !== expected.trim()) {
 					return { ok: false, reason: 'firmware mnemonic does not match expected seed' }
 				}
 				return { ok: true }
 			})
-			.catch(err => ({ ok: false, reason: `verify error: ${err?.message || err}` })),
+			.catch(err => ({ ok: false as const, reason: `verify error: ${err?.message || err}` })),
 		new Promise<{ ok: false; reason: string }>(resolve =>
 			setTimeout(() => resolve({ ok: false, reason: 'verify timed out after 3s' }), 3000)
 		),
@@ -4293,7 +4294,8 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	// Detect extended pubkeys: xpub/ypub/zpub (BTC), dgub (DOGE), Ltub/Mtub (LTC), drkp (DASH), tpub (testnet)
 	const isXpub = (addr: string) => /^(xpub|ypub|zpub|dgub|Ltub|Mtub|drkp|drks|tpub|upub|vpub)/.test(addr)
 
-	if (engine.wallet) {
+	const quoteWallet = engine.wallet
+	if (quoteWallet) {
 		// CAIP-driven: find vault chain by matching CAIP-19 directly.
 		const resolveAddr = async (caip: string, addr: string): Promise<string> => {
 			if (!isXpub(addr)) return addr
@@ -4307,7 +4309,8 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 				const acctPath = selected?.path || chainDef.defaultPath
 				const addressNList = acctPath.length === 3 ? [...acctPath, 0, 0] : acctPath
 				const scriptType = selected?.scriptType || chainDef.scriptType
-				const result = await engine.wallet.btcGetAddress({
+				if (engine.wallet !== quoteWallet) throw new Error('Wallet changed while resolving the swap address')
+				const result = await quoteWallet.btcGetAddress({
 					addressNList,
 					coin: chainDef.coin,
 					scriptType,
@@ -4328,6 +4331,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 			fromAddress: await resolveAddr(params.fromCaip, params.fromAddress),
 			toAddress: await resolveAddr(params.toCaip, params.toAddress),
 		}
+		if (engine.wallet !== quoteWallet) throw new Error('Wallet changed while resolving the swap address')
 	}
 
 	// Fail fast if addresses are still xpubs after resolution attempt
@@ -5256,7 +5260,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					try {
 						// Firmware rejects loadDevice on an already-initialized device.
 						// Wipe first so the new mnemonic actually takes effect.
-						if (engine.cachedFeatures?.initialized) {
+						if (engine.getCachedFeaturesSnapshot()?.initialized) {
 							console.log('[Vault] Emulator already initialized — wiping before loadDevice')
 							await emuConfirmOp(() => engine.wallet!.wipe())
 							const { flushRingBuffers } = await import('./emulator')
@@ -5268,7 +5272,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 						// If auto-reload already initialized the device with the new
 						// seed, skip the manual loadDevice — firmware would reject it.
-						if (!engine.cachedFeatures?.initialized) {
+						if (!engine.getCachedFeaturesSnapshot()?.initialized) {
 							await emuConfirmOp(() => engine.loadDevice({ ...params, skipRefresh: true }))
 						} else {
 							console.log('[Vault] Device already initialized after reconnect — skipping manual loadDevice')
@@ -5298,7 +5302,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// connectEmulator's auto-reload can't silently resurrect a
 						// wallet the wizard reported as failed.
 						console.error('[Vault] loadDevice failed, rolling back:', (err as Error).message)
-						const deviceId = engine.cachedFeatures?.deviceId
+						const deviceId = engine.getCachedFeaturesSnapshot()?.deviceId
 						try {
 							const { closeEmulatorWindow } = await import('./emulator-window')
 							closeEmulatorWindow()
@@ -8128,7 +8132,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						const chainSymbol = (id: string) => allChains.find(c => c.id === id)?.symbol || id
 						const caipToName = (caip: string) => {
 							const ch = caipToChain(caip)
-							return ch?.symbol || ch?.name || (caip.split(':')[0] || caip)
+							return ch?.symbol || ch?.coin || (caip.split(':')[0] || caip)
 						}
 						// Chains whose every pubkey landed in a failed chunk (timeout/error) are
 						// degraded from the vault's view even when the server meta is clean.
@@ -8361,7 +8365,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			getMarketData: async (params) => {
 				requireOnline('market data')
 				const pioneer = await getPioneer()
-				const resp = await withTimeout(pioneer.GetMarketInfo(params.caips), PIONEER_TIMEOUT_MS, 'GetMarketInfo')
+				const resp = await withTimeout<{ data?: unknown[] }>(pioneer.GetMarketInfo(params.caips), PIONEER_TIMEOUT_MS, 'GetMarketInfo')
 				return resp?.data || []
 			},
 
@@ -8388,7 +8392,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const rpcUrl = chain.id.startsWith('evm-custom-') ? getEvmRpcSource(chain) : undefined
 					if (rpcUrl) return { gasPrice: String(Number(await getEvmGasPrice(rpcUrl)) / 1e9), unit: 'gwei' }
 					const pioneer = await getPioneer()
-					const resp = await withTimeout(pioneer.GetGasPriceByNetwork({ networkId: chain.networkId }), PIONEER_TIMEOUT_MS, 'GetGasPriceByNetwork')
+					const resp = await withTimeout<{ data?: string | number }>(pioneer.GetGasPriceByNetwork({ networkId: chain.networkId }), PIONEER_TIMEOUT_MS, 'GetGasPriceByNetwork')
 					return { gasPrice: resp?.data, unit: 'gwei' }
 				} else {
 					return { fee: 'fixed', note: 'Cosmos/XRP chains use fixed fees' }
@@ -8421,14 +8425,16 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (chain.chainFamily !== 'cosmos') throw new Error(`Staking not supported for chain: ${params.chainId}`)
 				const pioneer = await getPioneer()
 
-				const resp = await withTimeout(
+				type StakingData = unknown[] | { balances?: unknown[] }
+				const resp = await withTimeout<{ data?: StakingData | { data?: StakingData } }>(
 					pioneer.GetStakingPositions({ network: chain.id, address: params.address }),
 					PIONEER_TIMEOUT_MS,
 					'GetStakingPositions'
 				)
 
-				const raw = resp?.data?.data || resp?.data || []
-				const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.balances) ? raw.balances : [])
+				const payload = resp?.data
+				const raw = payload && typeof payload === 'object' && 'data' in payload ? payload.data : payload
+				const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' && 'balances' in raw && Array.isArray(raw.balances) ? raw.balances : [])
 				const symbol = chain.symbol
 
 				const positions: StakingPosition[] = list.map((pos: any) => ({
@@ -8514,7 +8520,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (chain.id !== 'thorchain' && chain.id !== 'mayachain') throw new Error(`Name service not supported for chain: ${params.chainId}`)
 				const pioneer = await getPioneer()
 
-				const resp = await withTimeout(
+				type NameData = Partial<import('../shared/types').NameInfo>
+				const resp = await withTimeout<{ data?: NameData & { data?: NameData } }>(
 					pioneer.GetName({ network: chain.id, name: params.name }),
 					PIONEER_TIMEOUT_MS,
 					'GetName'
@@ -8537,7 +8544,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (chain.id !== 'thorchain' && chain.id !== 'mayachain') throw new Error(`Name service not supported for chain: ${params.chainId}`)
 				const pioneer = await getPioneer()
 
-				const resp = await withTimeout(
+				type QuoteData = Partial<import('../shared/types').NameQuote>
+				const resp = await withTimeout<{ data?: QuoteData & { data?: QuoteData } }>(
 					pioneer.GetNameRegistrationQuote({ network: chain.id }),
 					PIONEER_TIMEOUT_MS,
 					'GetNameRegistrationQuote'
@@ -11780,10 +11788,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// Pubkey/xpub via getPublicKeys (best-effort — not all curves/paths return both).
 				let pubkey: string | null = null, xpub: string | null = null
 				try {
-					const pk = await engine.wallet.getPublicKeys([{ addressNList: path, coin: chain.coin, scriptType: chain.scriptType, curve: 'secp256k1' }])
+					const pk = await engine.wallet.getPublicKeys([{ addressNList: path, coin: chain.coin, scriptType: publicKeyScriptType(params.scriptType || chain.scriptType), curve: 'secp256k1' }])
 					const entry = pk?.[0]
 					xpub = entry?.xpub || null
-					const raw = entry?.publicKey
+					const raw = entry && 'publicKey' in entry ? entry.publicKey : undefined
 					pubkey = raw instanceof Uint8Array ? Buffer.from(raw).toString('base64') : (typeof raw === 'string' ? raw : null)
 				} catch (e: any) {
 					console.warn(`[audit] inspect ${chain.id} getPublicKeys failed: ${e?.message}`)
@@ -12106,14 +12114,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					await engine.connectEmulator()
 
 					// Wipe if already initialized
-					if (engine.cachedFeatures?.initialized) {
+					if (engine.getCachedFeaturesSnapshot()?.initialized) {
 						await emuConfirmOp(() => engine.wallet!.wipe())
 						flushRingBuffers()
 						await engine.connectEmulator()
 					}
 
 					// Load the seed onto the emulator device
-					if (!engine.cachedFeatures?.initialized) {
+					if (!engine.getCachedFeaturesSnapshot()?.initialized) {
 						await emuConfirmOp(() => (engine.wallet as any).loadDevice({
 							mnemonic: params.mnemonic, pin: false, passphrase: false, skipChecksum: false,
 						}))
@@ -12146,7 +12154,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					// so a failed verify can leave a metadata row + cached balances
 					// keyed to a wallet that no longer exists.
 					console.error('[Emulator] Import failed, rolling back:', (err as Error).message)
-					const failedDeviceId = engine.cachedFeatures?.deviceId
+					const failedDeviceId = engine.getCachedFeaturesSnapshot()?.deviceId
 					const { closeEmulatorWindow } = await import('./emulator-window')
 					const { deleteEmulatorWalletMeta, deleteDeviceSnapshot } = await import('./db')
 					closeEmulatorWindow()
@@ -12222,7 +12230,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 				try {
 					// Wipe first if already initialized — firmware rejects loadDevice otherwise
-					if (engine.cachedFeatures?.initialized) {
+					if (engine.getCachedFeaturesSnapshot()?.initialized) {
 						console.log('[Emulator] Already initialized — wiping before create')
 						await emuConfirmOp(() => engine.wallet!.wipe())
 						const { flushRingBuffers } = await import('./emulator')
@@ -12231,7 +12239,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}
 
 					// If auto-reload already initialized with the new seed, skip manual load
-					if (!engine.cachedFeatures?.initialized) {
+					if (!engine.getCachedFeaturesSnapshot()?.initialized) {
 						await emuConfirmOp(() => (engine.wallet as any).loadDevice({
 							mnemonic, pin: false, passphrase: false, skipChecksum: false,
 						}))
@@ -12283,7 +12291,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					// emulator_wallet metadata + cached device data that
 					// connectEmulator persisted en route to the failed verify.
 					console.error('[Emulator] create-wallet failed, rolling back:', (err as Error).message)
-					const failedDeviceId = engine.cachedFeatures?.deviceId
+					const failedDeviceId = engine.getCachedFeaturesSnapshot()?.deviceId
 					try {
 						const { closeEmulatorWindow } = await import('./emulator-window')
 						closeEmulatorWindow()

@@ -261,6 +261,17 @@ function sessionToInfo(session: SessionTypes.Struct): WcSessionInfo {
   }
 }
 
+// Web3Wallet 1.x and Core 2.x declare the same v2 interface through
+// different versions of pino. Check the logger API at the package boundary.
+type WalletConnectCore = InstanceType<typeof Core>
+export function supportsWeb3Wallet(core: WalletConnectCore): core is WalletConnectCore & Web3WalletTypes.Options['core'] {
+  const logger = core.logger
+  return core.protocol === 'wc' && core.version === 2 && typeof core.start === 'function'
+    && typeof logger?.child === 'function' && typeof logger.debug === 'function'
+    && typeof logger.info === 'function' && typeof logger.warn === 'function'
+    && typeof logger.error === 'function'
+}
+
 export class WalletConnectManager {
   private web3wallet: InstanceType<typeof Web3Wallet> | null = null
   private callbacks: WcCallbacks
@@ -387,6 +398,7 @@ export class WalletConnectManager {
       projectId: WC_PROJECT_ID,
       relayUrl: WC_RELAY_URL,
     })
+    if (!supportsWeb3Wallet(core)) throw new Error('Incompatible WalletConnect Core or logger')
     this.web3wallet = await Web3Wallet.init({
       core,
       metadata: {

@@ -671,16 +671,16 @@ export function findCertifiedEvmSchemaByShape(
   spender?: string,
   token?: string,
 ): EvmSchemaSpec | undefined {
-  if (!chainId || !contract || !selector || !Number.isInteger(calldataLength)) return undefined
+  if (!chainId || !contract || !selector || calldataLength === undefined || !Number.isInteger(calldataLength)) return undefined
   const normalizedSelector = selector.toLowerCase()
   if (!/^0x[0-9a-f]{8}$/.test(normalizedSelector)) return undefined
   const spec = CERTIFIED_EVM_CATALOG[`${chainId}:${contract.toLowerCase()}:${normalizedSelector}`]
   if (!spec) {
-    return findOpolisApprovalSchema(chainId, contract, normalizedSelector, calldataLength!, spender)
-      ?? findReviewedTokenSchema(chainId, contract, normalizedSelector, calldataLength!, spender)
-      ?? findRelayErc20DepositSchema(chainId, contract, normalizedSelector, calldataLength!, token)
-      ?? findOpolisPayrollSchema(chainId, contract, normalizedSelector, calldataLength!, token)
-      ?? findOpolisStakeSchema(chainId, contract, normalizedSelector, calldataLength!, token)
+    return findOpolisApprovalSchema(chainId, contract, normalizedSelector, calldataLength, spender)
+      ?? findReviewedTokenSchema(chainId, contract, normalizedSelector, calldataLength, spender)
+      ?? findRelayErc20DepositSchema(chainId, contract, normalizedSelector, calldataLength, token)
+      ?? findOpolisPayrollSchema(chainId, contract, normalizedSelector, calldataLength, token)
+      ?? findOpolisStakeSchema(chainId, contract, normalizedSelector, calldataLength, token)
   }
   if (spec.expectedCalldataLength !== undefined) {
     if (calldataLength !== spec.expectedCalldataLength) return undefined

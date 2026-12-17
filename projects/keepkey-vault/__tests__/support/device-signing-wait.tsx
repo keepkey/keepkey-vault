@@ -13,7 +13,7 @@ const element = (tag: string) => (props: any) => {
     || ['value', 'disabled', 'placeholder', 'title', 'role', 'type'].includes(key)))
   return React.createElement(typeof props.as === 'function' ? 'span' : props.as || tag, attrs, props.children)
 }
-mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), VStack: element('div'),
+mock.module('@chakra-ui/react', () => ({ chakra: { select: element('select') }, Box: element('div'), Flex: element('div'), Text: element('span'), VStack: element('div'),
   HStack: element('div'), Button: element('button'), IconButton: element('button'), Input: element('input'), Spinner: element('span'), Badge: element('span') }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
 mock.module('../../src/mainview/i18n/ui', () => ({ useUiTranslation: () => translate }))

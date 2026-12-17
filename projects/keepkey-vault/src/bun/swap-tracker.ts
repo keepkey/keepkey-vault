@@ -470,6 +470,15 @@ async function registerWithPioneer(swap: PendingSwap): Promise<void> {
 
 // ── On-demand Pioneer fetch ────────────────────────────────────────
 
+type PioneerSwapResponse = {
+  status?: string
+  confirmations?: number
+  details?: { protocol?: { protocol?: string } }
+  integration?: string
+  relayData?: { requestId?: string }
+  data?: PioneerSwapResponse
+}
+
 /** Apply remote swap data to local swap, push updates if changed.
  *
  * If `swap.midgardClassified` is true, Pioneer's status is non-authoritative
@@ -936,7 +945,7 @@ export async function refreshSwap(txid: string, deviceId?: string, walletId?: st
     // mis-classified failed/stuck swap on demand. Auto-polling passes false
     // to keep Pioneer load down.
     const pioneer = await getPioneer()
-    const resp = await withTimeout(pioneer.GetPendingSwap({ txHash: txid, ...(rescan ? { rescan: true } : {}) }), PIONEER_SWAP_TIMEOUT_MS, rescan ? 'GetPendingSwap rescan' : 'GetPendingSwap')
+    const resp = await withTimeout<PioneerSwapResponse>(pioneer.GetPendingSwap({ txHash: txid, ...(rescan ? { rescan: true } : {}) }), PIONEER_SWAP_TIMEOUT_MS, rescan ? 'GetPendingSwap rescan' : 'GetPendingSwap')
     const remoteSwap = resp?.data || resp
     if (!remoteSwap || remoteSwap.status === 'not_found') {
       recordStatusCheck('not_found')
@@ -973,7 +982,7 @@ export async function refreshSwap(txid: string, deviceId?: string, walletId?: st
     // If just completed without an outbound txid, request a rescan to pick it up.
     if (swap.status === 'completed' && !swap.outboundTxid) {
       try {
-        const rescanResp = await withTimeout(pioneer.GetPendingSwap({ txHash: txid, rescan: true }), PIONEER_SWAP_TIMEOUT_MS, 'GetPendingSwap rescan')
+        const rescanResp = await withTimeout<PioneerSwapResponse>(pioneer.GetPendingSwap({ txHash: txid, rescan: true }), PIONEER_SWAP_TIMEOUT_MS, 'GetPendingSwap rescan')
         const rescanData = rescanResp?.data || rescanResp
         if (rescanData && rescanData.status !== 'not_found') applyRemoteSwapData(swap, rescanData)
       } catch (e: any) {
@@ -1121,7 +1130,7 @@ function applyClassifiedOutcome(swap: PendingSwap, midgard: MidgardActionsRespon
   let changed = false
   // A protocol may publish an early "success" alongside a first streaming
   // payout. A total below the encoded minimum cannot be shown as Done.
-  let classifiedStatus = outcome.status
+  let classifiedStatus: SwapTrackingStatus = outcome.status
   if (outcome.status === 'completed' && outcome.outboundAmount
     && payoutBelowMinimum(outcome.outboundAmount, swap.minimumOutput || '0')) classifiedStatus = 'output_confirming'
   if (outcome.payouts) {
@@ -1193,7 +1202,7 @@ export async function debugSwapLookup(txid: string, deviceId?: string, walletId?
   const pioneer = await getPioneer()
   const tryCall = async (rescan: boolean) => {
     try {
-      const resp = await withTimeout(
+      const resp = await withTimeout<PioneerSwapResponse>(
         pioneer.GetPendingSwap({ txHash: txid, ...(rescan ? { rescan: true } : {}) }),
         PIONEER_SWAP_TIMEOUT_MS,
         `GetPendingSwap${rescan ? ' rescan' : ''}`,

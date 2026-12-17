@@ -46,8 +46,8 @@ function sumValues(rows: any[], predicate: (row: any) => boolean): number {
 export function normalizeBlockbookHistoryTx(tx: any, ownAddresses: Set<string>): BtcHistoryTx | null {
   const txid = String(tx?.txid || '').trim()
   if (!txid) return null
-  const vin = Array.isArray(tx?.vin) ? tx.vin : []
-  const vout = Array.isArray(tx?.vout) ? tx.vout : []
+  const vin: unknown[] = Array.isArray(tx?.vin) ? tx.vin : []
+  const vout: unknown[] = Array.isArray(tx?.vout) ? tx.vout : []
   const isOwn = (row: any) => row?.isOwn === true || addressesOf(row).some(address => ownAddresses.has(address))
   const ownIn = sumValues(vin, isOwn)
   const ownOut = sumValues(vout, isOwn)

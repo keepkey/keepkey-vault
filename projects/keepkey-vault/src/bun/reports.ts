@@ -781,7 +781,7 @@ export async function reportToPdfBuffer(data: ReportData): Promise<Buffer> {
 	const slices: ChainSlice[] = []
 	let totalPortfolioUsd = 0
 
-	if (balancesSection?.data?.rows) {
+	if (balancesSection && typeof balancesSection.data === 'object' && 'rows' in balancesSection.data) {
 		const PIE_COLORS = [
 			{ r: 1.0, g: 0.843, b: 0.0 },   // Gold (BTC)
 			{ r: 0.29, g: 0.33, b: 0.91 },   // Blue (ETH)

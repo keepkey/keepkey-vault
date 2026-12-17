@@ -19,7 +19,7 @@ afterAll(() => { globalThis.fetch = originalFetch })
 const { EngineController } = await import('../src/bun/engine-controller')
 const { deviceOperationContext } = await import('../src/bun/device-operation')
 const managerSource = process.env.WC_SESSION_MANAGER_SOURCE || new URL('../src/bun/walletconnect.ts', import.meta.url).href
-const { WalletConnectManager } = await import(managerSource)
+const { WalletConnectManager, supportsWeb3Wallet } = await import(managerSource)
 
 // Execute the actual production session getter, coordinator callback, signing
 // callback and host-card callback, without importing the native app entrypoint.
@@ -156,6 +156,13 @@ async function fixture() {
 }
 
 describe('WalletConnect request/session ownership', () => {
+  test('the installed Core provides the logger API required by the pinned Web3Wallet', async () => {
+    const { Core } = await import('@walletconnect/core')
+    const instance = new Core({ projectId: 'fixture', relayUrl: 'wss://127.0.0.1:1' })
+    expect(supportsWeb3Wallet(instance)).toBe(true)
+    expect(supportsWeb3Wallet({ ...instance, start: instance.start, logger: {} })).toBe(false)
+  })
+
   test.each(['wallet', 'deviceId', 'seed', 'locked'])('unverified initial %s cannot use a cached account to open an approval', async missing => {
     const f = await fixture()
     if (missing === 'wallet') f.engine.wallet = null

@@ -64,7 +64,7 @@ describe('Uniswap UR pre-check against real Base swaps (firmware vectors)', () =
     for (const v of accepted) {
       const plan = urDecode(Buffer.from(v.calldata, 'hex'))
       expect(plan, v.tx).not.toBeNull()
-      expect(plan!.steps.map((s) => s.kind)).toEqual(v.steps.map((s) => s.kind))
+      expect(plan!.steps.map<string>((s) => s.kind)).toEqual(v.steps.map((s) => s.kind))
       plan!.steps.forEach((got, i) => {
         const want = v.steps[i]
         if (want.tokenIn) expect(got.tokenIn).toBe(`0x${want.tokenIn}`)
@@ -275,6 +275,7 @@ describe('batch 5: added swap tokens and routers, real public calls', () => {
       expect(pre).not.toBeNull()
       const ids = reviewedSwapTokens(c.chainId, pre!.tokens)
       expect(ids?.map((t) => t.symbol)).toEqual(c.tokens)
+      if (!c.entrySha256) throw new Error('Missing expected decoder digest')
       expect(sha256(buildEvmDecoderBody(c.chainId, c.router, pre!.selector, ids!))).toBe(c.entrySha256)
     }
   })

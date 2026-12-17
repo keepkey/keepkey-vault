@@ -416,7 +416,7 @@ function safeExec(req: SigningRequestInfo, safe: string, data: string, chainId: 
   const to = `0x${word(0).slice(24)}`, operation = word(3).slice(-1)
   add('high', `Runs a Safe transaction on ${safe} that calls ${to}. This computer cannot confirm what your KeepKey will show of it.`)
   if (operation === '1') add('high', delegatecallLine(to), 'delegatecall')
-  const field = (label: string, raw: string) => ({ label, raw, value: raw })
+  const field = (label: string, raw: string) => ({ label, raw, value: raw, format: 'raw' as const })
   safeTx({ ...req, safeCalls: undefined }, {
     operationName: 'SafeTx', primaryType: 'SafeTx', isKnownType: true, domain: { chainId, verifyingContract: safe },
     fields: [field('To', to), field('Value', BigInt(`0x${word(1)}`).toString()), field('Data', `0x${inner}`), field('Operation', operation)],

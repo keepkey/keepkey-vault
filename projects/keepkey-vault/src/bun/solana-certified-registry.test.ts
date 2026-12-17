@@ -1,3 +1,4 @@
+import { fetchStub } from '../../__tests__/support/fetch-stub'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from './solana-certified-schema'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -61,7 +62,7 @@ describe('findCertifiedSolanaProof', () => {
 
   test('accepts a schema-only certified response for a self-contained transaction', async () => {
     process.env.CLEARSIGN_SERVICE_URL = 'http://127.0.0.1:1647/'
-    globalThis.fetch = (async () => verifiedResponse()) as typeof fetch
+    globalThis.fetch = fetchStub(async () => verifiedResponse())
 
     const result = await findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative')
     expect(result?.lutProof).toBeUndefined()
@@ -72,11 +73,11 @@ describe('findCertifiedSolanaProof', () => {
 
   test('preserves a nonempty LUT proof for an ALT-backed transaction', async () => {
     process.env.CLEARSIGN_SERVICE_URL = 'http://127.0.0.1:1647'
-    globalThis.fetch = (async () => verifiedResponse({
+    globalThis.fetch = fetchStub(async () => verifiedResponse({
       accounts: [Buffer.alloc(32, 0x11).toString('base64')],
       signature: `0x${'44'.repeat(64)}`,
       signerKeyId: 0x80,
-    })) as typeof fetch
+    }))
 
     const result = await findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative')
     expect(result?.lutProof?.accounts).toHaveLength(1)
@@ -85,11 +86,11 @@ describe('findCertifiedSolanaProof', () => {
 
   test('rejects an empty or partial LUT proof instead of treating it as schema-only', async () => {
     process.env.CLEARSIGN_SERVICE_URL = 'http://127.0.0.1:1647'
-    globalThis.fetch = (async () => verifiedResponse({
+    globalThis.fetch = fetchStub(async () => verifiedResponse({
       accounts: [],
       signature: `0x${'44'.repeat(64)}`,
       signerKeyId: 0x80,
-    })) as typeof fetch
+    }))
 
     await expect(findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative'))
       .rejects.toThrow(/partial LUT proof/)
@@ -97,20 +98,20 @@ describe('findCertifiedSolanaProof', () => {
 
   test('rejects malformed service material before it reaches hdwallet', async () => {
     process.env.CLEARSIGN_SERVICE_URL = 'http://127.0.0.1:1647'
-    globalThis.fetch = (async () => {
+    globalThis.fetch = fetchStub(async () => {
       const response = verifiedResponse()
       const body = await response.json() as any
       body.schema.signerKeyId = 3
       return new Response(JSON.stringify(body), { status: 200 })
-    }) as typeof fetch
+    })
     await expect(findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative'))
       .rejects.toThrow(/non-certified signer id/)
 
-    globalThis.fetch = (async () => verifiedResponse({
+    globalThis.fetch = fetchStub(async () => verifiedResponse({
       accounts: [Buffer.alloc(31).toString('base64')],
       signature: `0x${'44'.repeat(64)}`,
       signerKeyId: 0x80,
-    })) as typeof fetch
+    }))
     await expect(findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative'))
       .rejects.toThrow(/invalid LUT account/)
   })

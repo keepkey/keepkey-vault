@@ -616,7 +616,7 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
 
 /** Wallet methods used during swap execution (subset of hdwallet interface) */
 export interface SwapWallet {
-  getPublicKeys(params: any[]): Promise<Array<{ xpub: string }> | null>
+  getPublicKeys(params: any[]): Promise<Array<{ xpub: string } | null> | null>
   ethSignTx(params: any): Promise<any>
   [method: string]: (...args: any[]) => Promise<any>  // dynamic address/sign methods
 }

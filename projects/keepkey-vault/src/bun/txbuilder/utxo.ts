@@ -8,7 +8,6 @@ import coinSelect from 'coinselect'
 import { selectZcashCoins } from './zcash-coinselect'
 import { changeDustLimit, foldDustChange, outputDustLimit } from './utxo-dust'
 import { dustErrorMessage, formatBaseUnits } from '../../shared/utxo-dust-errors'
-// @ts-ignore — coinselect/split has no types
 import coinSelectSplit from 'coinselect/split'
 import { bech32, bech32m } from '@scure/base'
 // @ts-ignore
@@ -154,14 +153,10 @@ export function witnessScriptPubKeyHex(address: string): string | undefined {
     // BIP173 v0 uses Bech32; BIP350 v1+ (including P2TR) uses Bech32m.
     // Decode with both, then enforce the checksum variant required by the
     // witness version so a v1 address with an old Bech32 checksum is rejected.
-    let decoded: { prefix: string; words: number[] }
-    let isBech32m = false
-    try {
-      decoded = bech32.decode(address)
-    } catch {
-      decoded = bech32m.decode(address)
-      isBech32m = true
-    }
+    const legacy = bech32.decodeUnsafe(address)
+    const isBech32m = !legacy
+    const decoded = legacy || bech32m.decodeUnsafe(address)
+    if (!decoded) return undefined
     const version = decoded.words[0]
     if (version == null || version < 0 || version > 16) return undefined
     if ((version === 0 && isBech32m) || (version > 0 && !isBech32m)) return undefined

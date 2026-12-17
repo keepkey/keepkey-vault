@@ -1786,7 +1786,7 @@ export function insertClearSignObservation(
 ): ClearSignObservation {
   const componentCount = draft.chain === 'Solana' && Array.isArray(draft.shape.components)
     ? Math.max(1, draft.shape.components.length) : 1
-  const entry: ClearSignObservation = {
+  const entry: ClearSignObservation & { componentCount: number; authenticatedComponentCount: number } = {
     ...draft,
     ...context,
     id: randomUUID(),

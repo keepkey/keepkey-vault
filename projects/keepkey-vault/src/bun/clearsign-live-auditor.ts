@@ -354,7 +354,7 @@ async function discoverAnchorIdlCandidates(
     for (const instruction of idl.instructions) {
       const discriminator = anchorDiscriminator(instruction)
       if (!discriminator || !wanted.has(discriminator)) continue
-      const inputs = (Array.isArray(instruction.args) ? instruction.args : []).map((arg: any) => ({
+      const inputs: Array<{ name: string; type: string }> = (Array.isArray(instruction.args) ? instruction.args : []).map((arg: any) => ({
         name: String(arg?.name || ''), type: anchorType(arg?.type),
       }))
       candidates.push({

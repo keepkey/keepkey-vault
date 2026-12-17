@@ -1,3 +1,4 @@
+import { fetchStub } from '../../__tests__/support/fetch-stub'
 import { afterAll, beforeAll, describe, it, expect } from 'bun:test'
 import { findCertifiedEvmSchema, resolveEvmSchema } from './evm-schema-registry'
 import { buildTokenSchema } from './evm-token-schema'
@@ -16,7 +17,7 @@ describe('findCertifiedEvmSchema', () => {
     const approval = `0x095ea7b3${'000000000022d473030f116ddee9f6b43ac78ba3'.padStart(64, '0')}${'ff'.repeat(32)}`
     try {
       for (const status of [422, 503]) {
-        globalThis.fetch = (async () => new Response(JSON.stringify({ classification: 'OPAQUE' }), { status })) as typeof fetch
+        globalThis.fetch = fetchStub(async () => new Response(JSON.stringify({ classification: 'OPAQUE' }), { status }))
         expect(await findCertifiedEvmSchema(42161, token, approval)).toBeUndefined()
       }
     } finally {
@@ -44,16 +45,16 @@ describe('findCertifiedEvmSchema', () => {
       expect(sent).toEqual({ chainId: 42161, contract, selector: '0xa9059cbb', calldataLength: 68 })
       const wrongScope = Buffer.from(signedPayload.slice(2), 'hex')
       wrongScope.writeUInt32BE(1, 3)
-      globalThis.fetch = (async () => Response.json({ ...response, signedPayload: `0x${wrongScope.toString('hex')}` })) as typeof fetch
+      globalThis.fetch = fetchStub(async () => Response.json({ ...response, signedPayload: `0x${wrongScope.toString('hex')}` }))
       await expect(findCertifiedEvmSchema(42161, contract, calldata)).rejects.toThrow(/not authorized for chain 42161/)
       for (const token of [{ ...tokenIdentity, decimals: 18 }, { ...tokenIdentity, symbol: 'USDT' }, { ...tokenIdentity, chainId: 1 }]) {
-        globalThis.fetch = (async () => Response.json({ ...response, tokenIdentity: token })) as typeof fetch
+        globalThis.fetch = fetchStub(async () => Response.json({ ...response, tokenIdentity: token }))
         await expect(findCertifiedEvmSchema(42161, contract, calldata)).rejects.toThrow(/token identity/)
       }
       // A symbol firmware refuses is no description, not a signing error.
       globalThis.fetch = (async () => Response.json({ ...response, tokenIdentity: { ...tokenIdentity, symbol: 'USD+' } })) as unknown as typeof fetch
       expect(await findCertifiedEvmSchema(42161, contract, calldata)).toBeUndefined()
-      globalThis.fetch = (async () => Response.json({ classification: 'OPAQUE', code: 'TOKEN_IDENTITY_UNVERIFIED' }, { status: 422 })) as typeof fetch
+      globalThis.fetch = fetchStub(async () => Response.json({ classification: 'OPAQUE', code: 'TOKEN_IDENTITY_UNVERIFIED' }, { status: 422 }))
       expect(await findCertifiedEvmSchema(42161, contract, calldata)).toBeUndefined()
     } finally { globalThis.fetch = originalFetch }
   })
@@ -100,11 +101,11 @@ describe('findCertifiedEvmSchema', () => {
     // Relay depositNative on Base: reviewed here, absent from the deployed service.
     const relay = ['0x4cd00e387622c35bddb9b4c962c136462338bc31', `0x49290c1c${'00'.repeat(64)}`] as const
     try {
-      globalThis.fetch = (async () => Response.json({ classification: 'OPAQUE', error: 'not in the reviewed catalog' }, { status: 422 })) as typeof fetch
+      globalThis.fetch = fetchStub(async () => Response.json({ classification: 'OPAQUE', error: 'not in the reviewed catalog' }, { status: 422 }))
       expect(await resolveEvmSchema(8453, ...relay)).toBeUndefined()
-      globalThis.fetch = (async () => { throw new Error('offline') }) as typeof fetch
+      globalThis.fetch = fetchStub(async () => { throw new Error('offline') })
       expect(await resolveEvmSchema(8453, ...relay)).toBeUndefined()
-      globalThis.fetch = (async () => new Response('bad gateway', { status: 502 })) as typeof fetch
+      globalThis.fetch = fetchStub(async () => new Response('bad gateway', { status: 502 }))
       expect(await resolveEvmSchema(8453, ...relay)).toBeUndefined()
     } finally { globalThis.fetch = originalFetch }
   })
