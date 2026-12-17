@@ -11,6 +11,7 @@ test('SwapDialog: a USD draft follows the price while editing, never under revie
   if (!line) throw new Error(`No fixture result\n${stdout}`)
   expect(JSON.parse(line.slice(marker.length))).toEqual({
     usdFollowsPrice: { first: '0.075', requoted: '0.0375', amount: '0.0375', field: '150' },
+    activeUsdFollowsPrice: { requoted: '0.0375', amount: '0.0375', field: '150' },
     samePriceNoRequote: true,
     reviewFrozen: { phase: 'review', amount: '0.0375', requoted: false },
     cryptoFixed: { amount: '0.05', requoted: false },

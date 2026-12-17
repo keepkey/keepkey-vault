@@ -331,7 +331,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		if (isMax) handleCryptoChange('')
 		else if (usd && inputMode === 'crypto') setUsdAmount(usdInputValue(canonicalAmount ?? '', pricePerUnit))
 		// Switching units keeps the exact amount; only new USD typing re-converts.
-		setAmountFromUsd(false)
+		if (!usd || inputMode !== 'usd') setAmountFromUsd(false)
 		setInputMode(usd ? 'usd' : 'crypto')
 		selectAmountInput(amountInput)
 	}

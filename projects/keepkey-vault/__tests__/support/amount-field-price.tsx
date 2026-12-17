@@ -38,6 +38,7 @@ const out: Record<string, unknown> = {}
 
 // $100 typed at $50,000, the price doubles while editing.
 await render(50000); await click('USD'); await type('100')
+await click('USD') // Reselecting the active unit preserves a typed draft.
 await render(100000)
 out.usdFollowsPrice = { unit: unit(), field: input().value, amount }
 // Disabled (building or signing): the amount stays.

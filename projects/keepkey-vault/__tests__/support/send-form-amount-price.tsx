@@ -20,6 +20,14 @@ await render({ balance: ethAt(4000) })
 out.usdFollowsPrice = { shown: shown(), built: await build() }
 await unmount()
 
+// A2) Selecting the active unit again should leave the typed draft unchanged.
+await start()
+await click('USD'); await setInput('0.00', '100')
+await click('USD')
+await render({ balance: ethAt(4000) })
+out.activeUsdFollowsPrice = { shown: shown(), built: await build() }
+await unmount()
+
 // B) USD selected, the price disappears (field falls back to ETH), 5 ETH is typed, the price returns.
 await start()
 await click('USD')

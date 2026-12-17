@@ -138,6 +138,19 @@ try {
   out.reviewFrozen = { phase: state.phase, amount: state.amount, requoted: quotes.length !== before }
   await unmount()
 
+  // A second click on USD refocuses the input without changing the unit.
+  price = 2000
+  await mount()
+  await clickLabel('USD')
+  before = quotes.length
+  await typeAmount('150')
+  await quoteAfter(before)
+  await clickLabel('USD')
+  before = quotes.length
+  await pushPrice(4000)
+  out.activeUsdFollowsPrice = { requoted: await quoteAfter(before), amount: state.amount, field: field().value }
+  await unmount()
+
   // Crypto typing never moves with the price, and a price tick does not re-quote it.
   price = 2000
   await mount()

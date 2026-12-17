@@ -7,6 +7,7 @@ test('SendForm: a USD draft follows the price while editing; shown and built amo
   if (run.exitCode) throw new Error(run.stderr.toString() || run.stdout.toString())
   expect(JSON.parse(run.stdout.toString().trim().split('\n').at(-1)!)).toEqual({
     usdFollowsPrice: { shown: { unit: 'USD', value: '100' }, built: '0.025' },
+    activeUsdFollowsPrice: { shown: { unit: 'USD', value: '100' }, built: '0.025' },
     cryptoAfterPriceGap: { shown: { unit: 'USD', value: '10000.00' }, built: '5' },
     reviewUnchanged: { reviewed: '0.05', stillInReview: true, rebuilt: false },
     cryptoFixed: '0.05',

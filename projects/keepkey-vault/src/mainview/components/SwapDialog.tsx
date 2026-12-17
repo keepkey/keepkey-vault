@@ -1926,7 +1926,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     if (isMax) handleCryptoChange(sendIsMax ? quote?.netFromAmount ?? '' : sendAmount)
     if (fromAsset) prevAutoDefaultAsset.current = fromAsset.asset
     // Switching units keeps the exact amount; only new USD typing re-converts.
-    setFiatAmount(null)
+    if (!usd || inputMode !== 'fiat') setFiatAmount(null)
     setInputMode(usd ? 'fiat' : 'crypto')
     selectAmountInput(amountInput)
   }
