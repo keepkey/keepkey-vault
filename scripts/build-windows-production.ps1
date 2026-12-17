@@ -673,6 +673,9 @@ Write-Success "Verified bundled Windows emulator: $BundledEmulatorDll"
 # a fresh reviewed DLL instead of trusting an unauthenticated re-sign receipt.
 $EmulatorReviewedSourceSha = bun (Join-Path $ProjectDir "scripts\write-emulator-signing-receipt.ts") --verify $BundledEmulatorDll
 if ($LASTEXITCODE -ne 0) { throw "Emulator pre-sign source verification failed" }
+$EmulatorBinding = Join-Path $ProjectDir "scripts\bind-windows-emulator.ts"
+$EmulatorImageSha = bun $EmulatorBinding --measure $BundledEmulatorDll
+if ($LASTEXITCODE -ne 0) { throw "Windows emulator image verification failed" }
 
 # Hutch supplies bin\bun.exe. Only the pinned baseline build may ship: an AVX
 # build crashes at launch on CPUs without AVX. Hutch embeds the app icon into
@@ -763,6 +766,23 @@ foreach ($zcash in @(Get-ChildItem -Path $resourcesDir -Filter "zcash-cli.exe" -
 }
 bun (Join-Path $ProjectDir "scripts\write-emulator-signing-receipt.ts") --record $BundledEmulatorDll $EmulatorReviewedSourceSha
 if ($LASTEXITCODE -ne 0) { throw "Signed emulator receipt generation failed" }
+
+# The signed DLL must be the exact reviewed PE image. Pin the full signed
+# bytes into Desktop's code, never into a sidecar trusted by the runtime.
+if (-not $SkipSign) {
+    $signedDllSha = (Get-FileHash -LiteralPath $BundledEmulatorDll -Algorithm SHA256).Hash.ToLowerInvariant()
+    $emulatorSignature = Get-AuthenticodeSignature -LiteralPath $BundledEmulatorDll
+    if ($emulatorSignature.Status -ne "Valid" -or $emulatorSignature.SignerCertificate.Thumbprint -ne $Thumbprint) {
+        throw "Windows emulator must have a valid signature from the selected release signer"
+    }
+    $EmulatorHost = Join-Path $BuildDir "Resources\app\bun\index.js"
+    bun $EmulatorBinding --bind $BundledEmulatorDll $EmulatorHost $EmulatorImageSha $signedDllSha
+    if ($LASTEXITCODE -ne 0) { throw "Failed to bind the signed Windows emulator to Desktop" }
+    $VersionJson = Join-Path $BuildDir "Resources\version.json"
+    $vj = Get-Content $VersionJson -Raw | ConvertFrom-Json
+    $vj.hash = (Get-FileHash $EmulatorHost -Algorithm SHA256).Hash.ToLowerInvariant().Substring(0, 16)
+    [System.IO.File]::WriteAllText($VersionJson, ($vj | ConvertTo-Json -Compress), [System.Text.UTF8Encoding]::new($false))
+}
 
 Write-Host "    Signed: $signedCount, Failed: $failedCount" -ForegroundColor $(if ($failedCount -eq 0) { "Green" } else { "Yellow" })
 

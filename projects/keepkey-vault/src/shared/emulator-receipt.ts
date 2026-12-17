@@ -18,7 +18,7 @@ export function certifiedEmulatorSourceSha256(filename: string): string | null {
 /** The ClearSign root the bundled certified library declares: the receipt's
  * qualification.clearSignRoot, carried into manifest.json at intake. Null when
  * the loaded bytes are not a certified library (`reviewedSourceSha256` is the
- * certified source of re-signed macOS bytes) or the manifest names no root. */
+ * certified source of the signed bundle bytes) or the manifest names no root. */
 export function certifiedEmulatorClearSignRoot(librarySha256: string | null, reviewedSourceSha256: string | null,
   manifest: { clearSignRoot?: unknown; files: Record<string, { sha256: string }> } = emulatorManifest): string | null {
   if (typeof manifest.clearSignRoot !== 'string') return null

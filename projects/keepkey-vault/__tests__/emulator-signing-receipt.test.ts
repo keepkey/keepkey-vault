@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { windowsImageIdentity, bindWindowsEmulator } from '../scripts/bind-windows-emulator'
 import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -102,6 +103,73 @@ test('Windows cannot qualify changed emulator bytes using an unauthenticated adj
   expect(f.module.reviewedBundledEmulatorSourceSha256(f.library, f.loadedSha)).toBeNull()
 })
 
+// Non-executable data, with just the header fields checked by the packaging gate.
+// The production script independently requires Authenticode and the release signer.
+function imageFixture() {
+  const pristine = Buffer.alloc(493, 0)
+  pristine.writeUInt16LE(0x5a4d)
+  pristine.writeUInt32LE(128, 60)
+  pristine.writeUInt32LE(0x4550, 128)
+  pristine.writeUInt16LE(0x8664, 132)
+  pristine.writeUInt16LE(240, 148)
+  const opt = 152
+  pristine.writeUInt16LE(0x20b, opt)
+  pristine.writeUInt32LE(16, opt + 108)
+  pristine.writeUInt32LE(311, opt + 64)
+  const signed = Buffer.concat([pristine, Buffer.alloc(3 + 24)])
+  signed.writeUInt32LE(847, opt + 64)
+  signed.writeUInt32LE(496, opt + 144)
+  signed.writeUInt32LE(24, opt + 148)
+  signed.writeUInt32LE(24, 496)
+  signed.writeUInt16LE(0x200, 500)
+  signed.writeUInt16LE(2, 502)
+  return { pristine, signed }
+}
+
+test('Windows binding checks the entire image and requires exactly one final certificate', () => {
+  const { pristine, signed } = imageFixture()
+  const expected = windowsImageIdentity(pristine, false)
+  expect(windowsImageIdentity(signed, true)).toBe(expected)
+  for (const i of [432, 492, 494]) {
+    const copy = Buffer.from(signed); copy[i] ^= 1
+    expect(windowsImageIdentity(copy, true)).not.toBe(expected)
+  }
+  for (const i of [0, 128, 296, 300, 496, 501, 502]) {
+    const copy = Buffer.from(signed); copy[i] ^= 1
+    expect(() => windowsImageIdentity(copy, true)).toThrow()
+  }
+  expect(() => windowsImageIdentity(signed, false)).toThrow()
+  expect(() => windowsImageIdentity(pristine, true)).toThrow()
+  expect(() => windowsImageIdentity(Buffer.concat([signed, Buffer.alloc(8)]), true)).toThrow()
+})
+
+test('Windows accepts only the packaged signed DLL, including its exact signature bytes', async () => {
+  const f = await fixture('win32')
+  const { pristine, signed } = imageFixture()
+  const original = windowsImageIdentity(pristine, false)
+  writeFileSync(f.library, signed)
+  const entry = join(f.bundle, '..', 'bun', 'pinned.mjs')
+  copyFileSync(f.modulePath, entry)
+  expect(() => bindWindowsEmulator(entry, f.library, original, f.loadedSha)).toThrow()
+  expect(() => bindWindowsEmulator(entry, f.library, 'f'.repeat(64), sha(signed))).toThrow()
+  bindWindowsEmulator(entry, f.library, original, sha(signed))
+  expect(() => bindWindowsEmulator(entry, f.library, original, sha(signed))).toThrow()
+  writeFileSync(f.receipt, 'not a trusted input')
+  const { reviewedBundledEmulatorSourceSha256: verify } = await import(entry)
+  expect(verify(f.library, sha(signed))).toBe(f.sourceSha)
+  expect(verify(f.library, f.loadedSha)).toBeNull()
+  const outside = join(f.directory, 'libkkemu.dll')
+  copyFileSync(f.library, outside)
+  expect(verify(outside, sha(signed))).toBeNull()
+  for (const offset of [410, 510]) {
+    const changed = Buffer.from(signed); changed[offset] ^= 1
+    writeFileSync(f.library, changed)
+    f.module.writeEmulatorSigningReceipt(f.library, f.sourceSha)
+    expect(verify(f.library, sha(changed))).toBeNull()
+    expect(verify(f.library, sha(signed))).toBeNull()
+  }
+})
+
 test('pipeline stages the receipt and records it between inner signing and the outer seal', () => {
   const project = resolve(import.meta.dir, '..')
   const config = readFileSync(join(project, 'electrobun.config.ts'), 'utf8')
@@ -112,6 +180,14 @@ test('pipeline stages the receipt and records it between inner signing and the o
   expect(wrapper).toContain('KEEPKEY_EMULATOR_RECEIPT_SOURCE')
   const windows = readFileSync(resolve(project, '../../scripts/build-windows-production.ps1'), 'utf8')
   expect(windows).toContain('--verify $BundledEmulatorDll')
+  const pre = windows.indexOf('--measure $BundledEmulatorDll')
+  const signed = windows.indexOf('Get-AuthenticodeSignature -LiteralPath $BundledEmulatorDll')
+  const bind = windows.indexOf('--bind $BundledEmulatorDll')
+  expect(pre).toBeGreaterThan(0)
+  expect(signed).toBeGreaterThan(pre)
+  expect(windows.slice(signed, bind)).toContain('SignerCertificate.Thumbprint -ne $Thumbprint')
+  expect(bind).toBeGreaterThan(signed)
+  expect(windows.indexOf('$vj.hash = (Get-FileHash $EmulatorHost')).toBeGreaterThan(bind)
   expect(windows).not.toContain('--verify-sealed')
   expect(windows.indexOf('--verify $BundledEmulatorDll')).toBeLessThan(windows.indexOf('foreach ($file in $filesToSign)'))
   expect(windows.indexOf('--record $BundledEmulatorDll')).toBeGreaterThan(windows.indexOf('foreach ($file in $filesToSign)'))
