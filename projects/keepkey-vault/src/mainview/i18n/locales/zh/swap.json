@@ -44,6 +44,8 @@
 	"refreshingQuote": "正在刷新报价...",
 	"deviceRejected": "已在设备上取消 — 未发送任何交易",
 	"reviewTimeout": "审核超时 — 未发送任何交易",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "KeepKey 审核超时。请等待设备重新连接，查看历史记录后再发起新的兑换。",
 	"userRejectedTx": "您已拒绝该交易。未转移任何资金。",
 	"approvalReverted": "授权在链上回滚 — 为保护资金已中止兑换",
 	"insufficientGas": "源链原生资产中的 gas 不足",

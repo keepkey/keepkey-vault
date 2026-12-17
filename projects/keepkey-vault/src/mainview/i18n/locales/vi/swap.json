@@ -110,6 +110,8 @@
 	"refreshingQuote": "Đang làm mới báo giá...",
 	"deviceRejected": "Đã hủy trên thiết bị — không có giao dịch nào được gửi",
 	"reviewTimeout": "Hết thời gian xem lại — không có giao dịch nào được gửi",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "Đã hết thời gian kiểm tra trên KeepKey. Hãy chờ thiết bị kết nối lại rồi kiểm tra lịch sử trước khi bắt đầu giao dịch hoán đổi mới.",
 	"userRejectedTx": "Bạn đã từ chối giao dịch. Không có tiền nào được chuyển.",
 	"approvalReverted": "Phê duyệt bị hoàn lại on-chain — đã hủy đổi để bảo vệ tiền của bạn",
 	"insufficientGas": "Không đủ gas trong tài sản gốc của chuỗi nguồn",

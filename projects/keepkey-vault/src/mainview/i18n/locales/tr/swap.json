@@ -110,6 +110,8 @@
 	"refreshingQuote": "Fiyat teklifi yenileniyor...",
 	"deviceRejected": "Cihazda iptal edildi — hiçbir işlem gönderilmedi",
 	"reviewTimeout": "İnceleme zaman aşımına uğradı — hiçbir işlem gönderilmedi",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "KeepKey inceleme süresi doldu. Cihazınızın yeniden bağlanmasını bekleyin ve yeni bir takas başlatmadan önce geçmişi kontrol edin.",
 	"userRejectedTx": "İşlemi reddettiniz. Hiçbir fon hareket etmedi.",
 	"approvalReverted": "Onay zincir üstünde geri alındı — fonları korumak için takas iptal edildi",
 	"insufficientGas": "Kaynak zincirin yerel varlığında yeterli gaz yok",

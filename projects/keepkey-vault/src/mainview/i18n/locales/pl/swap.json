@@ -105,6 +105,8 @@
 	"refreshingQuote": "Odświeżanie wyceny...",
 	"deviceRejected": "Anulowano na urządzeniu — nie wysłano żadnej transakcji",
 	"reviewTimeout": "Upłynął limit czasu sprawdzania — nie wysłano żadnej transakcji",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "Upłynął czas weryfikacji na KeepKey. Poczekaj na ponowne połączenie urządzenia i sprawdź historię przed rozpoczęciem kolejnej wymiany.",
 	"userRejectedTx": "Odrzuciłeś transakcję. Żadne środki nie zostały przeniesione.",
 	"approvalReverted": "Zatwierdzenie wycofane on-chain — wymiana przerwana, aby chronić środki",
 	"insufficientGas": "Za mało gazu w natywnym aktywie łańcucha źródłowego",

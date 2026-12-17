@@ -44,6 +44,8 @@
 	"refreshingQuote": "Actualisation du devis...",
 	"deviceRejected": "Annulé sur l'appareil — aucune transaction n'a été envoyée",
 	"reviewTimeout": "Délai de vérification dépassé — aucune transaction n'a été envoyée",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "Le délai de vérification sur KeepKey a expiré. Attendez que votre appareil se reconnecte, puis consultez l’historique avant de lancer un nouvel échange.",
 	"userRejectedTx": "Vous avez refusé la transaction. Aucun fonds n'a été déplacé.",
 	"approvalReverted": "Approbation annulée on-chain — échange interrompu pour protéger les fonds",
 	"insufficientGas": "Gaz insuffisant dans l'actif natif de la chaîne source",

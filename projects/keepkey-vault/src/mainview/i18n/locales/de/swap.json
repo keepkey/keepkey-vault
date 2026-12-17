@@ -44,6 +44,8 @@
 	"refreshingQuote": "Angebot wird aktualisiert…",
 	"deviceRejected": "Auf dem Gerät abgebrochen — keine Transaktion gesendet",
 	"reviewTimeout": "Zeitüberschreitung bei der Prüfung — keine Transaktion gesendet",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "Die Zeit für die Prüfung auf dem KeepKey ist abgelaufen. Warte, bis sich dein Gerät wieder verbindet, und prüfe den Verlauf, bevor du einen neuen Tausch startest.",
 	"userRejectedTx": "Sie haben die Transaktion abgelehnt. Es wurden keine Mittel bewegt.",
 	"approvalReverted": "Freigabe On-Chain zurückgesetzt — Swap abgebrochen, um Mittel zu schützen",
 	"insufficientGas": "Nicht genug Gas im nativen Asset der Quellchain",

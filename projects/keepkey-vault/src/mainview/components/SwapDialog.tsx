@@ -4741,7 +4741,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {sameAsset && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>{t("sameAsset")}</p>}
                   {quote?.oneClickReview && oneClickAvailable && (
                     <p className="kk-pf-detail" style={{ margin: 0 }} data-near-oneclick>
-                      <strong>NEAR 1Click</strong> · {uiText("Review swap on KeepKey")}
+                      <strong>{t("oneClickName")}</strong> · {uiText("Review swap on KeepKey")}
                     </p>
                   )}
                   {/* Ids and full addresses: there when wanted, out of the way otherwise. */}

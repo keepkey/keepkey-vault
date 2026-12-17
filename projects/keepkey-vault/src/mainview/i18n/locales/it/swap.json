@@ -44,6 +44,8 @@
 	"refreshingQuote": "Aggiornamento quotazione...",
 	"deviceRejected": "Annullato sul dispositivo — nessuna transazione è stata inviata",
 	"reviewTimeout": "Revisione scaduta — nessuna transazione è stata inviata",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "Il tempo per la verifica su KeepKey è scaduto. Attendi che il dispositivo si riconnetta e controlla la cronologia prima di avviare un nuovo scambio.",
 	"userRejectedTx": "Hai rifiutato la transazione. Nessun fondo è stato spostato.",
 	"approvalReverted": "Approvazione annullata on-chain — scambio interrotto per proteggere i fondi",
 	"insufficientGas": "Gas insufficiente nell'asset nativo della chain di origine",

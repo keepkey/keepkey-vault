@@ -110,6 +110,8 @@
 	"refreshingQuote": "Offerte vernieuwen...",
 	"deviceRejected": "Geannuleerd op apparaat — er is geen transactie verzonden",
 	"reviewTimeout": "Controle verlopen — er is geen transactie verzonden",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "De tijd voor controle op je KeepKey is verstreken. Wacht tot je apparaat opnieuw is verbonden en controleer de geschiedenis voordat je een nieuwe swap start.",
 	"userRejectedTx": "Je hebt de transactie geweigerd. Er zijn geen fondsen verplaatst.",
 	"approvalReverted": "Goedkeuring teruggedraaid on-chain — ruil afgebroken om fondsen te beschermen",
 	"insufficientGas": "Niet genoeg gas in het native asset van de bronketen",

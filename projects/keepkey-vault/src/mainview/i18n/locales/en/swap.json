@@ -50,6 +50,7 @@
 	"refreshingQuote": "Refreshing quote...",
 	"deviceRejected": "Cancelled on device — no transaction was sent",
 	"reviewTimeout": "Review timed out — no transaction was sent",
+	"oneClickName": "NEAR 1Click",
 	"deviceReviewTimedOut": "KeepKey review timed out. Wait for your device to reconnect, then check History before starting a new swap.",
 	"userRejectedTx": "You rejected the transaction. No funds moved.",
 	"approvalReverted": "Approval reverted on-chain — swap aborted to protect funds",

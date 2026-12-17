@@ -44,6 +44,8 @@
 	"refreshingQuote": "見積もりを更新中...",
 	"deviceRejected": "デバイスでキャンセルされました — トランザクションは送信されていません",
 	"reviewTimeout": "確認がタイムアウトしました — トランザクションは送信されていません",
+	"oneClickName": "NEAR 1Click",
+	"deviceReviewTimedOut": "KeepKey での確認がタイムアウトしました。デバイスが再接続されるのを待ち、履歴を確認してから新しいスワップを開始してください。",
 	"userRejectedTx": "トランザクションを拒否しました。資金は移動していません。",
 	"approvalReverted": "承認がオンチェーンで戻されました — 資金保護のためスワップを中止しました",
 	"insufficientGas": "送金元チェーンのネイティブ資産のガスが不足しています",
