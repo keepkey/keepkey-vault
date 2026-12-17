@@ -945,5 +945,14 @@
   "ma5b93502": "Vérifiez votre dépôt sur Magi",
   "m9de61f0": "Nouveau minimum à recevoir",
   "me8fefa46": "Confirmer la nouvelle tentative sur KeepKey",
-  "m8c2ad48b": "Vérifier le nouveau minimum"
+  "m8c2ad48b": "Vérifier le nouveau minimum",
+  "m3098607e": "Clé posting de KeepKey Client (facultatif)",
+  "m9fbf85f3": "Ce n'est pas une clé publique Hive valide.",
+  "me9953ed0": "Permet à KeepKey Client de publier des posts longs. Elle peut publier et voter, jamais déplacer des fonds.",
+  "mf2438e22": "Rendre à KeepKey le droit de publier sur Hive",
+  "me4554b2e": "Seuil de publication",
+  "m4fe50d95": "Applications qui perdront l’accès",
+  "m93b65ed5": "Clés qui perdront l’accès",
+  "m4b1717f0": "Seule cette clé de publication sera conservée",
+  "m5d5c9d57": "Vérifiez ici chaque suppression. L’appareil affiche uniquement le compte."
 }

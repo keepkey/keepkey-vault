@@ -62,6 +62,7 @@
 		"methodMayaTransfer": "Maya 转账",
 		"methodMayaDeposit": "Maya 存款",
 		"methodOsmosisSign": "Osmosis 签名",
+		"methodHivePosting": "将 Hive 发布权限交还给 KeepKey",
 		"methodSolanaSignTx": "Solana 签署交易",
 		"methodSolanaSignMessage": "Solana 签署消息",
 		"methodTronSignTx": "Tron 签署交易",

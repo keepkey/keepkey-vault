@@ -951,5 +951,14 @@
   "ma5b93502": "Sprawdź swoją wpłatę na Magi",
   "m9de61f0": "Nowa minimalna kwota do otrzymania",
   "me8fefa46": "Potwierdź ponowną próbę na KeepKey",
-  "m8c2ad48b": "Sprawdź nowe minimum"
+  "m8c2ad48b": "Sprawdź nowe minimum",
+  "m3098607e": "Klucz posting KeepKey Client (opcjonalnie)",
+  "m9fbf85f3": "To nie jest prawidłowy klucz publiczny Hive.",
+  "me9953ed0": "Pozwala KeepKey Client publikować długie posty. Może publikować i głosować, nigdy nie przenosi środków.",
+  "mf2438e22": "Przywróć KeepKey prawo publikowania w Hive",
+  "me4554b2e": "Próg publikacji",
+  "m4fe50d95": "Aplikacje, które utracą dostęp",
+  "m93b65ed5": "Klucze, które utracą dostęp",
+  "m4b1717f0": "Pozostanie tylko ten klucz publikacji",
+  "m5d5c9d57": "Sprawdź tutaj każdą usuwaną pozycję. Urządzenie pokazuje tylko konto."
 }

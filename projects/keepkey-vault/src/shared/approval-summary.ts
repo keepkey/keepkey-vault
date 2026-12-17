@@ -373,6 +373,24 @@ function cosmos(req: SigningRequestInfo): Partial3 | undefined {
 /** null: no three-row reading for this request type (Hive, which the existing
  *  view draws screen for screen). */
 export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null {
+  if (req.method === '/hive/posting-authority' && req.hivePostingReview) {
+    const { account, droppedApps, droppedKeys, postingKey, previousThreshold } = req.hivePostingReview
+    return {
+      what: { badge: 'desktop', lines: [msg('Return Hive posting access to KeepKey'), '@' + account], addresses: [] },
+      atStake: {
+        badge: 'desktop',
+        lines: [
+          msg('Posting threshold'), previousThreshold + ' → 1',
+          ...(droppedApps.length ? [msg('Apps losing access'), ...droppedApps.map(name => '@' + name)] : []),
+          ...(droppedKeys.length ? [msg('Keys losing access'), ...droppedKeys] : []),
+        ],
+        addresses: [],
+      },
+      who: { badge: 'desktop', lines: [msg('Only this posting key will remain')], addresses: [postingKey] },
+      danger: msg('Review every removal here. The device only shows the account.'),
+      notice: null, enterBlocked: true,
+    }
+  }
   if (req.method.startsWith('/hive/')) return null
   const risk = assessSigningRisk(req)
   const utxo = req.method === '/utxo/sign-transaction' ? utxoPreview(req.rawRequestBody) : undefined

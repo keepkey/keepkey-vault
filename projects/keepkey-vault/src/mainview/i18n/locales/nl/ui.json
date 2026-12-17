@@ -944,5 +944,14 @@
   "ma5b93502": "Controleer je storting op Magi",
   "m9de61f0": "Nieuw minimaal te ontvangen bedrag",
   "me8fefa46": "Bevestig de nieuwe poging op KeepKey",
-  "m8c2ad48b": "Nieuw minimum controleren"
+  "m8c2ad48b": "Nieuw minimum controleren",
+  "m3098607e": "Postingsleutel van KeepKey Client (optioneel)",
+  "m9fbf85f3": "Geen geldige openbare Hive-sleutel.",
+  "me9953ed0": "Laat de KeepKey Client lange posts publiceren. Hij kan posten en stemmen, nooit geld verplaatsen.",
+  "mf2438e22": "Publicatierechten voor Hive teruggeven aan KeepKey",
+  "me4554b2e": "Drempel voor publiceren",
+  "m4fe50d95": "Apps die toegang verliezen",
+  "m93b65ed5": "Sleutels die toegang verliezen",
+  "m4b1717f0": "Alleen deze publicatiesleutel blijft behouden",
+  "m5d5c9d57": "Controleer hier elke verwijdering. Het apparaat toont alleen het account."
 }

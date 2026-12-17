@@ -31,6 +31,10 @@
  *   b64u = base64 with "+"→"-", "/"→"_" and "=" padding → "." (padding kept)
  */
 
+import bs58 from 'bs58'
+import { ripemd160 } from '@noble/hashes/ripemd160'
+import { secp256k1 } from '@noble/curves/secp256k1'
+
 export type HiveRoleKeys = { owner: string; active: string; posting: string; memo: string }
 export type HiveAuthority = {
 	weight_threshold: number
@@ -76,6 +80,39 @@ export const singleKeyAuthority = (pubkey: string, accountAuths: [string, number
 	key_auths: [[pubkey, 1]],
 })
 
+/**
+ * Posting authority for this KeepKey plus, optionally, the KeepKey Client's
+ * browser posting key (threshold 1: either key can post). hived orders
+ * key_auths by the compressed key bytes — not the STM string — and rejects or
+ * mis-verifies an unsorted authority, so the two are ordered by bytes here.
+ */
+export function postingAuthority(keepkeyPosting: string, browserPosting?: string, accountAuths: [string, number][] = []): HiveAuthority {
+	const base = singleKeyAuthority(keepkeyPosting, accountAuths)
+	if (!browserPosting || browserPosting === keepkeyPosting) return base
+	if (!isValidHivePublicKey(browserPosting) || !isValidHivePublicKey(keepkeyPosting)) throw new Error('Invalid Hive posting key')
+	const bytes = (k: string) => bs58.decode(k.slice(3)).slice(0, 33)
+	const cmp = (a: string, b: string) => {
+		const x = bytes(a), y = bytes(b)
+		for (let i = 0; i < 33; i++) if (x[i] !== y[i]) return x[i] - y[i]
+		return 0
+	}
+	return { ...base, key_auths: [[keepkeyPosting, 1] as [string, number], [browserPosting, 1] as [string, number]].sort((a, b) => cmp(a[0], b[0])) }
+}
+
+/** STM key with a valid ripemd160 checksum (the KeepKey Client shows its key in this form). */
+export function isValidHivePublicKey(stm: string): boolean {
+	if (typeof stm !== 'string' || !/^STM[1-9A-HJ-NP-Za-km-z]{48,52}$/.test(stm)) return false
+	try {
+		const raw = bs58.decode(stm.slice(3))
+		if (raw.length !== 37) return false
+		const pub = raw.slice(0, 33)
+		secp256k1.ProjectivePoint.fromHex(pub)
+		return ripemd160(pub).slice(0, 4).every((b, i) => b === raw[33 + i])
+	} catch {
+		return false
+	}
+}
+
 // account_auths must be sorted by name or the node rejects the authority
 // ("authority must be sorted"). key_auths sort by compressed-key bytes, not the
 // STM string — irrelevant here because every authority built has one key.
@@ -110,8 +147,8 @@ export function parseAccountAuthorities(raw: any): HiveAccountAuthorities {
 
 /** Path A: the payer spends the creation fee in HIVE. */
 /** Path A. `fee` is the chain's live account creation fee (never a guessed default). */
-export function buildAccountCreateOp({ creator, newAccountName, keys, fee }: {
-	creator: string; newAccountName: string; keys: HiveRoleKeys; fee: string
+export function buildAccountCreateOp({ creator, newAccountName, keys, fee, browserPostingKey }: {
+	creator: string; newAccountName: string; keys: HiveRoleKeys; fee: string; browserPostingKey?: string
 }): HiveOperation {
 	return ['account_create', {
 		fee,
@@ -119,22 +156,22 @@ export function buildAccountCreateOp({ creator, newAccountName, keys, fee }: {
 		new_account_name: newAccountName,
 		owner: singleKeyAuthority(keys.owner),
 		active: singleKeyAuthority(keys.active),
-		posting: singleKeyAuthority(keys.posting),
+		posting: postingAuthority(keys.posting, browserPostingKey),
 		memo_key: keys.memo,
 		json_metadata: '',
 	}]
 }
 
 /** Path A, alternative: the payer spends one account-creation token (ACT), no HIVE. */
-export function buildCreateClaimedAccountOp({ creator, newAccountName, keys }: {
-	creator: string; newAccountName: string; keys: HiveRoleKeys
+export function buildCreateClaimedAccountOp({ creator, newAccountName, keys, browserPostingKey }: {
+	creator: string; newAccountName: string; keys: HiveRoleKeys; browserPostingKey?: string
 }): HiveOperation {
 	return ['create_claimed_account', {
 		creator,
 		new_account_name: newAccountName,
 		owner: singleKeyAuthority(keys.owner),
 		active: singleKeyAuthority(keys.active),
-		posting: singleKeyAuthority(keys.posting),
+		posting: postingAuthority(keys.posting, browserPostingKey),
 		memo_key: keys.memo,
 		json_metadata: '',
 		extensions: [],
@@ -150,6 +187,8 @@ export type KeyRotationOptions = {
 	keepPostingAccountAuths: boolean
 	/** Keep accounts authorized on active (rare: multisig / services). */
 	keepActiveAccountAuths: boolean
+	/** KeepKey Client browser posting key to authorize alongside the KeepKey's. */
+	browserPostingKey?: string
 }
 
 /** Flow B. Account authorities are never carried over unless the user ticks them. */
@@ -178,7 +217,7 @@ export function buildKeyRotationOp(account: HiveAccountAuthorities, keys: HiveRo
 		account: account.name,
 		...(opts.moveOwner ? { owner: singleKeyAuthority(keys.owner) } : {}),
 		active: singleKeyAuthority(keys.active, carriedAccountAuths(account.active, opts.keepActiveAccountAuths)),
-		...(opts.keepPosting ? {} : { posting: singleKeyAuthority(keys.posting, carriedAccountAuths(account.posting, opts.keepPostingAccountAuths)) }),
+		...(opts.keepPosting ? {} : { posting: postingAuthority(keys.posting, opts.browserPostingKey, carriedAccountAuths(account.posting, opts.keepPostingAccountAuths)) }),
 		memo_key: keys.memo,
 		json_metadata: account.json_metadata ?? '',
 	}]

@@ -954,5 +954,14 @@
   "ma5b93502": "Magi yatırmanızı kontrol edin",
   "m9de61f0": "Alınacak yeni asgari tutar",
   "me8fefa46": "Yeniden denemeyi KeepKey üzerinde onayla",
-  "m8c2ad48b": "Yeni asgari tutarı incele"
+  "m8c2ad48b": "Yeni asgari tutarı incele",
+  "m3098607e": "KeepKey Client posting anahtarı (isteğe bağlı)",
+  "m9fbf85f3": "Geçerli bir Hive açık anahtarı değil.",
+  "me9953ed0": "KeepKey Client'ın uzun gönderiler yayınlamasını sağlar. Gönderi ve oy verebilir, asla fon taşıyamaz.",
+  "mf2438e22": "Hive paylaşım yetkisini KeepKey’e geri ver",
+  "me4554b2e": "Paylaşım eşiği",
+  "m4fe50d95": "Erişimi kaldırılacak uygulamalar",
+  "m93b65ed5": "Erişimi kaldırılacak anahtarlar",
+  "m4b1717f0": "Yalnızca bu paylaşım anahtarı kalacak",
+  "m5d5c9d57": "Kaldırılacak her öğeyi burada inceleyin. Cihaz yalnızca hesabı gösterir."
 }

@@ -943,5 +943,14 @@
   "ma5b93502": "Prüfe deine Magi-Einzahlung",
   "m9de61f0": "Neuer Mindestbetrag für den Empfang",
   "me8fefa46": "Erneuten Versuch auf dem KeepKey bestätigen",
-  "m8c2ad48b": "Neuen Mindestbetrag prüfen"
+  "m8c2ad48b": "Neuen Mindestbetrag prüfen",
+  "m3098607e": "Posting-Schlüssel des KeepKey Client (optional)",
+  "m9fbf85f3": "Kein gültiger öffentlicher Hive-Schlüssel.",
+  "me9953ed0": "Damit kann der KeepKey Client lange Beiträge veröffentlichen. Er kann posten und voten, aber nie Geld bewegen.",
+  "mf2438e22": "Hive-Veröffentlichungsrechte an KeepKey zurückgeben",
+  "me4554b2e": "Schwellenwert für Veröffentlichungen",
+  "m4fe50d95": "Apps, die den Zugriff verlieren",
+  "m93b65ed5": "Schlüssel, die den Zugriff verlieren",
+  "m4b1717f0": "Nur dieser Veröffentlichungsschlüssel bleibt erhalten",
+  "m5d5c9d57": "Prüfe hier jeden Entzug. Das Gerät zeigt nur das Konto an."
 }

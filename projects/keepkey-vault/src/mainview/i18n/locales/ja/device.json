@@ -62,6 +62,7 @@
 		"methodMayaTransfer": "Maya送金",
 		"methodMayaDeposit": "Maya入金",
 		"methodOsmosisSign": "Osmosis署名",
+		"methodHivePosting": "Hive の投稿権限を KeepKey に戻す",
 		"methodSolanaSignTx": "Solanaトランザクション署名",
 		"methodSolanaSignMessage": "Solanaメッセージ署名",
 		"methodTronSignTx": "Tronトランザクション署名",

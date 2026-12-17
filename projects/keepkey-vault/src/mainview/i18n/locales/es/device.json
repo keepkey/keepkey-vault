@@ -62,6 +62,7 @@
 		"methodMayaTransfer": "Transferencia Maya",
 		"methodMayaDeposit": "Depósito Maya",
 		"methodOsmosisSign": "Firmar Osmosis",
+		"methodHivePosting": "Devolver el acceso de publicación de Hive a KeepKey",
 		"methodSolanaSignTx": "Firmar transacción Solana",
 		"methodSolanaSignMessage": "Firmar mensaje Solana",
 		"methodTronSignTx": "Firmar transacción Tron",

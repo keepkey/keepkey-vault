@@ -10,7 +10,7 @@ const TIMEOUT_MS = 15_000
 
 /** GET a gateway Hive route; any failure (HTTP, network, success:false) throws. */
 export async function gatewayGet<T = any>(base: string, path: string, fetchImpl: Fetch = fetch): Promise<T> {
-	const res = await fetchImpl(`${base.replace(/\/$/, '')}/api/v1${path}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+	const res = await fetchImpl(`${base.replace(/\/$/, '')}/api/v1${path}`, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) })
 	const data: any = await res.json().catch(() => null)
 	if (!res.ok || !data?.success) throw new Error(`Hive gateway ${path.split('/').slice(0, 3).join('/')} failed: ${data?.error ?? `HTTP ${res.status}`}`)
 	return data as T

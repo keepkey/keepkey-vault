@@ -33,7 +33,7 @@ import { getEvmSimulationEndpoint } from './evm-simulation-config'
 import { prepareRestEvmTransaction, restEvmHardwareMessage } from './rest-evm-transaction'
 import { addContractFacts } from './contract-facts'
 import { versionCompare, HIVE_OPERATIONS_MIN_FIRMWARE, firmwareSupportsHiveOperations } from '../shared/firmware-versions'
-import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
+import { HIVE_POSTING_AUTHORITY, isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
 import {
   initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance,
   buildShieldedTx, finalizeShieldedTx, broadcastShieldedTx,
@@ -1517,7 +1517,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // The audit-log read endpoints don't get logged — otherwise each read
         // would persist the full prior history into a new row, recursively
         // ballooning response_body across repeated reads.
-        const skipAuditLog = path.startsWith('/api/v1/activity') || path.startsWith('/api/v1/ledger') || path === '/docs' || path === '/admin/info'
+        // The client cipher route carries a wrapping key in its body (encrypt)
+        // and response (decrypt): never persist either.
+        const skipAuditLog = path.startsWith('/api/v1/activity') || path.startsWith('/api/v1/ledger') || path === '/docs' || path === '/admin/info' || path === '/auth/pair' || path === '/system/cipher-key-value'
         if (callbacks?.onApiLog && !skipAuditLog) {
           const { appName, imageUrl } = resolveAppInfo()
           // Audit logs are stored locally (SQLite) on the user's own machine,
@@ -1778,6 +1780,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       // actual handler completes (success or failure), not when the user clicks approve.
       let activeSigningId: string | undefined
       let activeSigningInfo: SigningRequestInfo | undefined
+      let postingReview: Awaited<ReturnType<typeof import('./hive-posting-review').prepareHiveRevocation>> | undefined
       let preparedEvm: Awaited<ReturnType<typeof prepareRestEvmTransaction>> | undefined
       let activeAllowBlindSigning = false
       // Certified envelope found for this request's raw_tx before approval.
@@ -2039,6 +2042,21 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           return json({ error: 'Local signing review unavailable' }, 503)
         }
 
+        if (path === '/hive/posting-authority' || path === '/hive/account-authorities' || path === '/system/cipher-key-value') {
+          auth.requireAuth(req)
+          if (!HIVE_POSTING_AUTHORITY || getSetting('hive_enabled') !== '1') return json({ error: 'Hive posting access is disabled' }, 403)
+          const fwBlock = requireChainSupport('hive')
+          if (fwBlock) return fwBlock
+          if (path === '/hive/posting-authority' && method === 'POST') {
+            if (reqBody?.change === 'dedicate') {
+              const { DEDICATE_UNSUPPORTED_MESSAGE } = await import('./hive-posting-authority')
+              return json({ error: DEDICATE_UNSUPPORTED_MESSAGE, firmwareSupportsDedicate: false }, 501)
+            }
+            if (reqBody?.change !== 'revoke' || typeof reqBody.account !== 'string') return json({ error: 'Expected a Hive posting revocation' }, 400)
+            if (!callbacks?.onSigningRequest) return json({ error: 'Posting access requires a local approval' }, 503)
+          }
+        }
+
         // Hive message and operation signing need firmware 7.17.0; older
         // firmware has only HiveSignTx. Refuse before the approval window.
         if (method === 'POST' && (path === '/hive/sign-message' || path === '/hive/sign-operations')) {
@@ -2240,6 +2258,22 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const { appName, paired: appPaired, origin: appOrigin } = resolveAppInfo()
           const id = crypto.randomUUID()
           const signingInfo: SigningRequestInfo = { id, method: path, appName, appPaired, ...(appPaired ? { appOrigin } : {}) }
+          if (path === '/hive/posting-authority') {
+            const { prepareHiveRevocation } = await import('./hive-posting-review')
+            const { PostingAuthorityError } = await import('./hive-posting-authority')
+            try {
+              postingReview = await prepareHiveRevocation(id, reqBody.account, gateWallet, () => {
+                assertSession(gateWallet)
+                if (getSetting('hive_enabled') !== '1') throw new PostingAuthorityError(403, 'Hive is disabled')
+              })
+            } catch (error) {
+              if (error instanceof PostingAuthorityError) return json({ error: error.message }, error.status)
+              throw error
+            }
+            signingInfo.hivePostingReview = postingReview.review
+            signingInfo.chain = 'hive'
+            signingInfo.from = '@' + postingReview.review.account
+          }
           // Device state is already cached by the engine and does not initiate
           // USB traffic. Certified metadata must be resolved before approval,
           // so establish firmware capability before building the preview.
@@ -3027,6 +3061,70 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
+        }
+
+        // ── Browser posting key (KeepKey Client) ─────────────────────────
+        // Read-only authorities by name, for the client to validate an imported
+        // posting key and to show the authority diff before a change.
+        if (path === '/hive/account-authorities' && method === 'GET') {
+          auth.requireAuth(req)
+          if (getSetting('hive_enabled') !== '1') return json({ error: 'Hive is disabled' }, 403)
+          const name = String(url.searchParams.get('name') || '').trim().toLowerCase()
+          const { lookupHiveAccount } = await import('./hive-chain')
+          try {
+            const account = await lookupHiveAccount(name, 'https://api.keepkey.info')
+            const { FIRMWARE_ACCOUNT_UPDATE_ACCEPTS_EXTERNAL_POSTING } = await import('./hive-posting-authority')
+            // What this KeepKey can do with posting: give it back (revoke) always;
+            // authorize an external browser key (dedicate) only on capable firmware.
+            const capabilities = { dedicatePosting: FIRMWARE_ACCOUNT_UPDATE_ACCEPTS_EXTERNAL_POSTING, revokePosting: true }
+            return json(account ? { found: true, account, capabilities } : { found: false, capabilities })
+          } catch (e: any) {
+            return json({ error: e?.message || 'Hive lookup failed' }, /Invalid Hive account name/.test(String(e?.message)) ? 400 : 502)
+          }
+        }
+
+        // Restricted CipherKeyValue: only the client's posting-key wrapping key,
+        // at a fixed path. Flags are fixed by the vault, never the caller:
+        // encrypting reveals nothing (no button), decrypting always asks. The
+        // device mixes both flags into the derivation, so they must be the same
+        // pair in both directions — which fixing them here guarantees.
+        if (path === '/system/cipher-key-value' && method === 'POST') {
+          auth.requireAuth(req)
+          if (getSetting('hive_enabled') !== '1') return json({ error: 'Hive is disabled' }, 403)
+          const { parseClientCipherRequest, CLIENT_CIPHER_PATH, CLIENT_CIPHER_FLAGS, PostingAuthorityError } = await import('./hive-posting-authority')
+          let cipher
+          try { cipher = parseClientCipherRequest(await req.json().catch(() => null)) }
+          catch (e: any) { return json({ error: e?.message || 'Invalid request' }, e instanceof PostingAuthorityError ? e.status : 400) }
+          const wallet = await requireWallet(engine)
+          if (typeof (wallet as any).cipherKeyValue !== 'function') return json({ error: 'This KeepKey cannot encrypt key-value data' }, 501)
+          const result: any = await emuWrap(() => (wallet as any).cipherKeyValue({
+            addressNList: CLIENT_CIPHER_PATH,
+            key: cipher.key,
+            value: cipher.value,
+            iv: cipher.iv,
+            encrypt: !cipher.decrypt,
+            ...CLIENT_CIPHER_FLAGS,
+          }), { operation: 'cipherKeyValue', opLabel: cipher.decrypt ? 'Unlock browser posting key' : 'Protect browser posting key', chain: 'Hive', memo: cipher.key })
+          const out = typeof result === 'string' ? Buffer.from(result, 'base64') : Buffer.from(result as Uint8Array)
+          return json({ value: out.toString('hex') })
+        }
+
+        if (path === '/hive/posting-authority' && method === 'POST') {
+          if (!postingReview || !activeSigningInfo) return json({ error: 'Posting review required' }, 403)
+          const { PostingAuthorityError } = await import('./hive-posting-authority')
+          const { HiveSubmissionUnknown } = await import('./txbuilder/hive-broadcast')
+          const review = postingReview
+          try {
+            const result = await review.execute(activeSigningInfo, fn => emuWrap(fn, {
+              operation: 'hiveSignAccountUpdate', opLabel: 'Return posting to KeepKey',
+              chain: 'Hive', to: '@' + review.review.account,
+            }))
+            return json(result)
+          } catch (error) {
+            if (error instanceof PostingAuthorityError) return json({ error: error.message }, error.status)
+            if (error instanceof HiveSubmissionUnknown) return json({ error: error.message, txid: error.txid, confirmed: false }, 502)
+            throw error
+          }
         }
 
         if (path === '/hive/sign-message' && method === 'POST') {

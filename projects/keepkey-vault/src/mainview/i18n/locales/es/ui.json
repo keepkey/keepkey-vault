@@ -950,5 +950,14 @@
   "ma5b93502": "Comprueba tu depósito en Magi",
   "m9de61f0": "Nuevo mínimo a recibir",
   "me8fefa46": "Confirma el reintento en KeepKey",
-  "m8c2ad48b": "Revisar el nuevo mínimo"
+  "m8c2ad48b": "Revisar el nuevo mínimo",
+  "m3098607e": "Clave posting de KeepKey Client (opcional)",
+  "m9fbf85f3": "No es una clave pública de Hive válida.",
+  "me9953ed0": "Permite que KeepKey Client publique posts largos. Puede publicar y votar, nunca mover fondos.",
+  "mf2438e22": "Devolver el acceso de publicación de Hive a KeepKey",
+  "me4554b2e": "Umbral de publicación",
+  "m4fe50d95": "Aplicaciones que perderán el acceso",
+  "m93b65ed5": "Claves que perderán el acceso",
+  "m4b1717f0": "Solo se conservará esta clave de publicación",
+  "m5d5c9d57": "Revisa aquí cada eliminación. El dispositivo solo muestra la cuenta."
 }

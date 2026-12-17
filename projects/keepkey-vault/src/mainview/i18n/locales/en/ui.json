@@ -3254,5 +3254,14 @@
   "ma5b93502": "Check your Magi deposit",
   "m9de61f0": "New minimum received",
   "me8fefa46": "Confirm retry on KeepKey",
-  "m8c2ad48b": "Review new minimum"
+  "m8c2ad48b": "Review new minimum",
+  "m3098607e": "KeepKey Client posting key (optional)",
+  "m9fbf85f3": "Not a valid Hive public key.",
+  "me9953ed0": "Lets the KeepKey Client publish long posts. It can post and vote, never move funds.",
+  "mf2438e22": "Return Hive posting access to KeepKey",
+  "me4554b2e": "Posting threshold",
+  "m4fe50d95": "Apps losing access",
+  "m93b65ed5": "Keys losing access",
+  "m4b1717f0": "Only this posting key will remain",
+  "m5d5c9d57": "Review every removal here. The device only shows the account."
 }

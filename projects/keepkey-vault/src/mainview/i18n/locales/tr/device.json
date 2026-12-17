@@ -62,6 +62,7 @@
 		"methodMayaTransfer": "Maya transferi",
 		"methodMayaDeposit": "Maya depozitosu",
 		"methodOsmosisSign": "Osmosis imzası",
+		"methodHivePosting": "Hive paylaşım yetkisini KeepKey’e geri ver",
 		"methodSolanaSignTx": "Solana işlem imzası",
 		"methodSolanaSignMessage": "Solana mesaj imzası",
 		"methodTronSignTx": "Tron işlem imzası",

@@ -62,6 +62,7 @@
 		"methodMayaTransfer": "Maya-Überweisung",
 		"methodMayaDeposit": "Maya-Einzahlung",
 		"methodOsmosisSign": "Osmosis signieren",
+		"methodHivePosting": "Hive-Veröffentlichungsrechte an KeepKey zurückgeben",
 		"methodSolanaSignTx": "Solana-Transaktion signieren",
 		"methodSolanaSignMessage": "Solana-Nachricht signieren",
 		"methodTronSignTx": "Tron-Transaktion signieren",

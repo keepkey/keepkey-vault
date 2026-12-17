@@ -62,6 +62,7 @@
 		"methodMayaTransfer": "Перевод Maya",
 		"methodMayaDeposit": "Депозит Maya",
 		"methodOsmosisSign": "Подписать Osmosis",
+		"methodHivePosting": "Вернуть KeepKey право публикации в Hive",
 		"methodSolanaSignTx": "Подписать транзакцию Solana",
 		"methodSolanaSignMessage": "Подписать сообщение Solana",
 		"methodTronSignTx": "Подписать транзакцию Tron",

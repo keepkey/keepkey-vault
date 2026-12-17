@@ -1369,6 +1369,14 @@ export interface CalldataDecodedInfo {
 
 export interface SigningRequestInfo {
   id: string
+  /** Computed from the gateway and the device before the local approval. */
+  hivePostingReview?: {
+    account: string
+    droppedApps: string[]
+    droppedKeys: string[]
+    postingKey: string
+    previousThreshold: number
+  }
   /** Backend snapshot for pairing the current emulator's actual captured OLED.
    * Physical hardware has no screen-readback claim. */
   deviceReview?: { emulator: boolean; deviceId?: string }

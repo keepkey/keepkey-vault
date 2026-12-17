@@ -41,6 +41,7 @@ interface SigningApprovalProps {
 }
 
 const METHOD_LABEL_KEYS = {
+	"/hive/posting-authority": "signing.methodHivePosting",
 	"/eth/sign-transaction": "signing.methodEthSignTx",
 	"/eth/sign-typed-data": "signing.methodEthSignTypedData",
 	"/eth/sign": "signing.methodEthSignMessage",

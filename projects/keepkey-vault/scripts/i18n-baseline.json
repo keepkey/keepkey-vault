@@ -704,6 +704,7 @@
     "device:signing.methodMayaTransfer": "27ae5d605fb907f0fc4dd8d6f16edad39f5a1b4550370189ea02d3afbc943cad",
     "device:signing.methodMayaDeposit": "ebc6aabab87123f02fa9ce736019ee85c977e1d157fd9531739c195f244c8286",
     "device:signing.methodOsmosisSign": "31104493f7ed5a716756ad91b536902c8b66f77b58f3a395d0e2ec27bed97c00",
+    "device:signing.methodHivePosting": "a34273e2df84cfdad77499a753ba4f6cc4f6fec76d9f2ba3306c666c2f1545e7",
     "device:signing.methodSolanaSignTx": "9e41178b0cf1338bfe15f6f98acb0409e1230b994182b1a2c29091fe3535fd77",
     "device:signing.methodSolanaSignMessage": "eeeb7a63db40adcab8fc0b7946bc79594b1556004a675aefc5102ada1e260f33",
     "device:signing.methodTronSignTx": "5685059211ee7d64cb062e31e347bde7537b2aa1c35ea8256c36c9ff30ad719b",

@@ -62,6 +62,7 @@
 		"methodMayaTransfer": "Maya 전송",
 		"methodMayaDeposit": "Maya 입금",
 		"methodOsmosisSign": "Osmosis 서명",
+		"methodHivePosting": "Hive 게시 권한을 KeepKey로 반환",
 		"methodSolanaSignTx": "Solana 트랜잭션 서명",
 		"methodSolanaSignMessage": "Solana 메시지 서명",
 		"methodTronSignTx": "Tron 트랜잭션 서명",

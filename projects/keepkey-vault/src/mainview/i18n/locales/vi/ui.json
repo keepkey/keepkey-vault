@@ -954,5 +954,14 @@
   "ma5b93502": "Kiểm tra khoản nạp của bạn trên Magi",
   "m9de61f0": "Số tiền tối thiểu mới sẽ nhận",
   "me8fefa46": "Xác nhận thử lại trên KeepKey",
-  "m8c2ad48b": "Xem lại mức tối thiểu mới"
+  "m8c2ad48b": "Xem lại mức tối thiểu mới",
+  "m3098607e": "Khóa posting của KeepKey Client (tùy chọn)",
+  "m9fbf85f3": "Không phải khóa công khai Hive hợp lệ.",
+  "me9953ed0": "Cho phép KeepKey Client đăng bài dài. Khóa này đăng bài và bình chọn được, không bao giờ chuyển tiền.",
+  "mf2438e22": "Trả quyền đăng bài trên Hive cho KeepKey",
+  "me4554b2e": "Ngưỡng đăng bài",
+  "m4fe50d95": "Ứng dụng sẽ mất quyền truy cập",
+  "m93b65ed5": "Khóa sẽ mất quyền truy cập",
+  "m4b1717f0": "Chỉ khóa đăng bài này được giữ lại",
+  "m5d5c9d57": "Hãy kiểm tra từng mục bị xóa tại đây. Thiết bị chỉ hiển thị tài khoản."
 }
