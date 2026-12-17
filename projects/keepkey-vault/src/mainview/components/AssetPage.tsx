@@ -8,6 +8,8 @@ import { useTranslation } from "react-i18next"
 import { NftSection } from "./NftSection"
 import { IlliquidMark, illiquidValue, NoPrice } from "./IlliquidMark"
 import { hasNoPrice } from "../../shared/price-state"
+import { canRenameToken, displayTokenSymbol } from "../../shared/token-identity"
+import { assetHeaderFiat } from "../lib/asset-header-fiat"
 import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
 import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp, FaPen } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
@@ -783,6 +785,9 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 		? `${shieldedAmount} shielded + ${activeBalance?.balance ?? '0'} transparent${pendingAmount > 0 ? ` + ${pendingAmount} pending` : ''} ${chain.symbol}`
 		: headerBalanceKnown ? `${headerBalance} ${chain.symbol}` : uiText("Balance unverified")
 
+	// The native amount gets the native value; the chain total (tokens included) only labelled as the total.
+	const headerFiat = assetHeaderFiat({ nativeBalanceUsd: activeBalance?.nativeBalanceUsd, chainTotalUsd: cleanBalanceUsd, tokensUsd: tokenTotalUsd })
+
 	const [showAddToken, setShowAddToken] = useState(false)
 	const [showWatchOnlyExport, setShowWatchOnlyExport] = useState(false)
 	// Watch-only mode never opens signing dialogs, regardless of how they're
@@ -869,7 +874,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 		setRenaming(null)
 		try {
 			await rpcRequest('setTokenName', { caip: renaming.caip, symbol }, 5000)
-			if (symbol) setTokenNames(prev => ({ ...prev, [renaming.caip.toLowerCase()]: symbol }))
+			setTokenNames(prev => ({ ...prev, [renaming.caip.toLowerCase()]: symbol }))
 		} catch (e: any) {
 			console.warn('[AssetPage] setTokenName failed:', e.message)
 		}
@@ -996,16 +1001,18 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 								) : (
 									<>
 										<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2">
-											{tokenNames[tok.caip?.toLowerCase()] ?? tok.symbol}
+											{displayTokenSymbol(tok, tokenNames[tok.caip?.toLowerCase()])}
 										</Text>
-										<IconButton
+										{/* Only a token the providers can't name (e.g. a mint shown as "2kma6V"),
+										    or one the user already named, so the name can be changed or cleared. */}
+										{canRenameToken(tok, tokenNames[tok.caip?.toLowerCase()]) && <IconButton
 											aria-label={t("renameToken")} title={t("renameToken")}
 											size="2xs" variant="ghost" color="kk.textMuted" minW="auto" h="auto" p="0.5"
 											_hover={{ color: "white" }}
-											onClick={(e) => { e.stopPropagation(); setRenaming({ caip: tok.caip, value: tokenNames[tok.caip?.toLowerCase()] ?? tok.symbol }) }}
+											onClick={(e) => { e.stopPropagation(); setRenaming({ caip: tok.caip, value: displayTokenSymbol(tok, tokenNames[tok.caip?.toLowerCase()]) }) }}
 										>
 											<FaPen size={8} />
-										</IconButton>
+										</IconButton>}
 									</>
 								)}
 								{opts?.showSpamBadge && spamResult?.level === 'confirmed' && (
@@ -1423,45 +1430,44 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 							{/* Balance display (only when available) */}
 							{(
 								<>
-									{/* Primary row: native balance + symbol AND USD value on
-									    one line. There's room horizontally, and the
-									    side-by-side reads as one composite figure rather
-									    than a stacked column. */}
-									<Flex align="baseline" gap="3">
-										<Flex align="baseline" gap="1.5">
-											<Text
-												fontFamily="mono"
-												fontSize={{ base: "20px", md: "26px" }}
-												fontWeight="600"
-												color="var(--text-0)"
-												letterSpacing="-0.01em"
-												lineHeight="1.05"
-												title={headerBalanceTitle}
-												cursor="help"
-											>
-												{headerBalanceKnown ? formatBalance(headerBalance) : '—'}
-											</Text>
-											<Text
-												fontFamily="mono"
-												fontSize={{ base: "12px", md: "14px" }}
-												fontWeight="500"
-												color="var(--text-3)"
-												letterSpacing="0.04em"
-											>
-												{chain.symbol}
-											</Text>
-										</Flex>
-										{headerBalanceKnown && cleanBalanceUsd > 0 && (
-											<AnimatedUsd
-												value={cleanBalanceUsd}
-												prefix="≈ "
-												fontSize="14px"
-												fontFamily="mono"
-												color="var(--text-2)"
-												fontWeight="400"
-											/>
-										)}
+									{/* The page's main number: the native amount and symbol, large;
+									    under it, secondary, its own value and — when tokens make it
+									    differ — the chain total, labelled as such. */}
+									<Flex align="baseline" gap="2" data-asset-header-balance>
+										<Text
+											fontFamily="mono"
+											fontSize={{ base: "26px", md: "34px" }}
+											fontWeight="600"
+											color="var(--text-0)"
+											letterSpacing="-0.02em"
+											lineHeight="1.05"
+											title={headerBalanceTitle}
+											cursor="help"
+										>
+											{headerBalanceKnown ? formatBalance(headerBalance) : '—'}
+										</Text>
+										<Text
+											fontFamily="mono"
+											fontSize={{ base: "15px", md: "18px" }}
+											fontWeight="500"
+											color="var(--text-2)"
+											letterSpacing="0.02em"
+										>
+											{chain.symbol}
+										</Text>
 									</Flex>
+									{headerBalanceKnown && (headerFiat.nativeUsd !== null || headerFiat.totalUsd !== null) && (
+										<Flex align="baseline" gap="2" mt="1" fontFamily="mono" data-asset-header-fiat>
+											{headerFiat.nativeUsd !== null && (
+												<AnimatedUsd value={headerFiat.nativeUsd} prefix="≈ " fontSize="14px" fontFamily="mono" color="var(--text-2)" fontWeight="400" />
+											)}
+											{headerFiat.totalUsd !== null && (
+												<Box data-asset-header-total>
+													<AnimatedUsd value={headerFiat.totalUsd} prefix={`${headerFiat.nativeUsd !== null ? '· ' : ''}${uiText("Total")} `} fontSize="12px" fontFamily="mono" color="var(--text-3)" fontWeight="400" />
+												</Box>
+											)}
+										</Flex>
+									)}
 
 									{/* Multi-address total — only when funds are spread across
 									    >1 address on this chain. */}
@@ -1521,12 +1527,15 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 				) : (
 					<>
 						<Flex display={{ base: "flex", sm: "none" }} align="baseline" justify="space-between" mb="1" gap="3">
-							<Text fontFamily="mono" fontSize="18px" fontWeight="500" color="var(--text-0)" letterSpacing="0.01em" title={headerBalanceTitle}>
+							<Text fontFamily="mono" fontSize="24px" fontWeight="600" color="var(--text-0)" letterSpacing="-0.01em" title={headerBalanceTitle}>
 								{headerBalanceKnown ? formatBalance(headerBalance) : '—'}
-								<Box as="span" color="var(--text-3)" ml="1.5" fontSize="13px">{chain.symbol}</Box>
+								<Box as="span" color="var(--text-2)" ml="1.5" fontSize="15px" fontWeight="500">{chain.symbol}</Box>
 							</Text>
-							{headerBalanceKnown && cleanBalanceUsd > 0 && (
-								<AnimatedUsd value={cleanBalanceUsd} prefix="≈ " fontSize="13px" fontFamily="mono" color="var(--text-2)" fontWeight="400" />
+							{headerBalanceKnown && (headerFiat.nativeUsd !== null || headerFiat.totalUsd !== null) && (
+								<Flex direction="column" align="flex-end" fontFamily="mono">
+									{headerFiat.nativeUsd !== null && <AnimatedUsd value={headerFiat.nativeUsd} prefix="≈ " fontSize="13px" fontFamily="mono" color="var(--text-2)" fontWeight="400" />}
+									{headerFiat.totalUsd !== null && <AnimatedUsd value={headerFiat.totalUsd} prefix={`${uiText("Total")} `} fontSize="11px" fontFamily="mono" color="var(--text-3)" fontWeight="400" />}
+								</Flex>
 							)}
 						</Flex>
 						{showEvmMultiTotal && (

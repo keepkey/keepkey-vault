@@ -9,6 +9,7 @@ import { Database } from 'bun:sqlite'
 import { migratePublicKeyCache } from './public-key-cache-migration'
 import { DEFAULT_PIONEER_API_BASE, resolvePioneerApiBase } from '../shared/pioneer-server'
 import { CHAINS } from '../shared/chains'
+import { genericTokenInfo } from '../shared/token-identity'
 import { withNativeTxFee, withNativeTxFeeDisplay } from './txbuilder/cosmos'
 // The utils entry, not the package index: the index creates native windows on import,
 // which throws anywhere outside a running app (unit tests import this module).
@@ -1132,7 +1133,9 @@ export function saveEvmOwnerBalance(address: string, chainId: string, balance: u
 export function loadEvmOwnerBalances(address: string): Array<{ chainId: string; balance: any }> {
   try {
     const rows = db?.query('SELECT chain_id, balance_json FROM evm_owner_balances WHERE address = ?').all(address.toLowerCase()) as Array<{ chain_id: string; balance_json: string }> | undefined
-    return (rows ?? []).flatMap(r => { try { return [{ chainId: r.chain_id, balance: JSON.parse(r.balance_json) }] } catch { return [] } })
+    return (rows ?? []).flatMap(r => { try { const balance = JSON.parse(r.balance_json)
+      if (Array.isArray(balance.tokens)) balance.tokens = balance.tokens.map((t: TokenBalance) => withTokenName(t))
+      return [{ chainId: r.chain_id, balance }] } catch { return [] } })
   } catch { return [] }
 }
 
@@ -1146,7 +1149,7 @@ export function loadLocalTokenBalances(owner: string, chainId: string): TokenBal
   try {
     const saved = new Set(getCustomTokens().filter(t => t.chainId === chainId).map(t => t.contractAddress.toLowerCase()))
     const rows = db?.query('SELECT contract, token_json FROM local_token_balances WHERE owner = ? AND chain_id = ?').all(owner.toLowerCase(), chainId) as Array<{ contract: string; token_json: string }> | undefined
-    return (rows ?? []).filter(r => saved.has(r.contract)).flatMap(r => { try { return [JSON.parse(r.token_json) as TokenBalance] } catch { return [] } })
+    return (rows ?? []).filter(r => saved.has(r.contract)).flatMap(r => { try { return [withTokenName(JSON.parse(r.token_json) as TokenBalance)] } catch { return [] } })
   } catch { return [] }
 }
 /** The chain-level cached row for an address, as a stale per-owner entry (seed for owners with nothing stored). */
@@ -1156,7 +1159,7 @@ export function cachedChainRowsForAddress(address: string): Array<{ chainId: str
     const seen = new Set<string>()
     return (rows ?? []).filter(r => !seen.has(r.chain_id) && seen.add(r.chain_id)).flatMap(r => {
       let tokens: TokenBalance[] = []
-      try { tokens = r.tokens_json ? JSON.parse(r.tokens_json) : [] } catch { /* skip tokens */ }
+      try { tokens = r.tokens_json ? (JSON.parse(r.tokens_json) as TokenBalance[]).map(t => withTokenName(t)) : [] } catch { /* skip tokens */ }
       const tokenUsd = tokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0)
       return [{ chainId: r.chain_id as string, row: { chainId: r.chain_id, symbol: r.symbol, balance: r.balance, balanceUsd: r.balance_usd, nativeBalanceUsd: Math.max(0, r.balance_usd - tokenUsd), tokens, updatedAt: r.updated_at } }]
     })
@@ -1398,12 +1401,6 @@ function tokenInfo() {
   } catch (e: any) { console.warn('[db] token info load failed:', e.message); return cache }
   return tokenInfoCache = cache
 }
-/** True when the gateway gave no real identity: no symbol, or a placeholder, or just the start of the contract/mint. */
-function genericTokenInfo(token: { caip?: string; symbol: string; name: string }): boolean {
-  const id = (token.caip || '').split(':').pop() || ''
-  return !token.symbol || token.symbol === '???' || !token.name || token.name === 'Unknown Token' || token.name === 'Solana token'
-    || (id.length > 6 && token.symbol === id.slice(0, 6))
-}
 function applySavedTokenInfo<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, userNamed: boolean): T {
   const key = token.caip?.toLowerCase()
   if (!key) return token
@@ -1427,9 +1424,21 @@ function applySavedTokenInfo<T extends { caip?: string; symbol: string; name: st
 }
 
 /** The user's name for a token replaces the provider's symbol; a token the user marked safe keeps its real name and icon. */
-export function withTokenName<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
+export function withTokenName<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string; customName?: boolean; providerSymbol?: string }>(
+  token: T, names: Map<string, string> = getAllTokenNames(),
+): T & { customName?: boolean; providerSymbol?: string } {
   const symbol = token.caip ? names.get(token.caip.toLowerCase()) : undefined
-  return applySavedTokenInfo(symbol ? { ...token, symbol } : token, !!symbol)
+  // Cached rows may already have been decorated. Restore the provider symbol
+  // before applying the current override, including when it has been removed.
+  const base = token.customName
+    ? { ...token, symbol: token.providerSymbol || token.caip?.split(':').pop()?.slice(0, 6) || '???' }
+    : token
+  if (base !== token) {
+    delete base.customName
+    delete base.providerSymbol
+  }
+  const provider = applySavedTokenInfo(base, false)
+  return symbol ? { ...provider, providerSymbol: provider.symbol, symbol, customName: true } : provider
 }
 
 /** Get all tokens with a given status */
