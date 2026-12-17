@@ -1,8 +1,27 @@
 import { expect, test } from 'bun:test'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { devEmulatorCheck } from '../scripts/build-electrobun'
+import { packageExternal } from '../scripts/external-package-filter'
+
+test('file dependencies include runtime code without Git history, local settings or build logs', () => {
+  const root = mkdtempSync(join(tmpdir(), 'keepkey-package-copy-'))
+  try {
+    const source = join(root, 'source'), output = join(root, 'output')
+    const excluded = ['.git/config', 'nested/.git', '.turbo/build.log', 'nested/.env.test', '.npmrc']
+    const included = ['dist/index.js', 'nested/.envloader.js', 'lib/tool.node']
+    for (const path of [...included, ...excluded]) {
+      mkdirSync(dirname(join(source, path)), { recursive: true })
+      writeFileSync(join(source, path), 'fixture')
+    }
+    cpSync(source, output, { recursive: true, dereference: true, filter: packageExternal })
+    for (const path of excluded) expect(existsSync(join(output, path))).toBe(false)
+    for (const path of included) expect(existsSync(join(output, path))).toBe(true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 for (const platform of ['darwin', 'win32'] as const) {
   test(`checks the packaged ${platform} emulator against the selected copy before launch`, () => {

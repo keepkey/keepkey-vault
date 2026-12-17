@@ -7,6 +7,7 @@
  */
 import { existsSync, mkdirSync, cpSync, readFileSync, rmSync, readdirSync, statSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
+import { packageExternal } from './external-package-filter'
 
 function directorySizeBytes(dirPath: string): number {
   let total = 0
@@ -282,7 +283,7 @@ for (const dep of sorted) {
 
   // Ensure parent dir exists for scoped packages (@keepkey/...)
   mkdirSync(dirname(dst), { recursive: true })
-  cpSync(src, dst, { recursive: true, dereference: true })
+  cpSync(src, dst, { recursive: true, dereference: true, filter: packageExternal })
   copiedCount++
 }
 
@@ -308,7 +309,7 @@ let nestedCount = 0
 for (const { src, dst } of nestedCopies) {
   if (!existsSync(src)) continue
   mkdirSync(dirname(dst), { recursive: true })
-  cpSync(src, dst, { recursive: true, dereference: true })
+  cpSync(src, dst, { recursive: true, dereference: true, filter: packageExternal })
   nestedCount++
 }
 if (nestedCount > 0) {
