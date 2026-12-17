@@ -3123,5 +3123,6 @@
   "mcb10d6f9": "Não é possível salvar esta conta.",
   "m9251a13e": "Não foi possível verificar esta conta na carteira. Atualize e tente novamente.",
   "mbea2e64c": "O saldo atualizado da carteira difere do resultado desta verificação. Repita a auditoria ou envie o relatório ao suporte.",
-  "m30b4c83c": "Carteira atualizada para a conta nº {{level}}. Ramificações verificadas: {{count}}."
+  "m30b4c83c": "Carteira atualizada para a conta nº {{level}}. Ramificações verificadas: {{count}}.",
+  "m7899ecfd": "Transferência de token"
 }

@@ -3123,5 +3123,6 @@
   "mcb10d6f9": "This account cannot be saved.",
   "m9251a13e": "Couldn’t verify this account in the portfolio. Refresh and try again.",
   "mbea2e64c": "The refreshed portfolio differs from this scan. Run Audit again or send the report to support.",
-  "m30b4c83c": "Portfolio refreshed for account #{{level}}. Branches checked: {{count}}."
+  "m30b4c83c": "Portfolio refreshed for account #{{level}}. Branches checked: {{count}}.",
+  "m7899ecfd": "Token transfer"
 }
