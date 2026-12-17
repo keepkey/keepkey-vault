@@ -74,8 +74,11 @@ describe('pairing retries while the KeepKey does not answer', () => {
     engine.stop()
   })
 
-  test('a pairing timeout keeps retrying past the limit and never says to replug', () => {
-    const engine = engineAtRetryLimit('WebUSB pairRawDevice timed out after 10000ms')
+  test.each([
+    'WebUSB pairRawDevice timed out after 10000ms',
+    'KeepKey did not answer within 5000ms while reconnecting',
+  ])('keeps retrying past the limit without recommending a replug for %s', error => {
+    const engine = engineAtRetryLimit(error)
     engine.scheduleRetry()
     expect(engine.lastState).not.toBe('error')
     expect(engine.retryTimer).not.toBeNull()

@@ -51,5 +51,8 @@ export function usbConnectionErrorKind(raw: string | null | undefined): UsbConne
 /** Pairing got no answer in time: what a KeepKey counting down after wrong PINs
  * looks like (it reads no USB until the wait ends). Desktop keeps retrying it. */
 export function isPairTimeout(raw: string | null | undefined): boolean {
-  return !!raw && /\btimed out\b/i.test(raw) && !/after multiple attempts/i.test(raw)
+  // A fresh ping can time out during the same PIN countdown as Initialize.
+  return !!raw && !/after multiple attempts/i.test(raw) && (
+    /\btimed out\b/i.test(raw) || /^KeepKey did not answer within \d+ms while reconnecting$/.test(raw)
+  )
 }

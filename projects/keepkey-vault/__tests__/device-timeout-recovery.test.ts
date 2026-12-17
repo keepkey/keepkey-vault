@@ -199,6 +199,33 @@ describe('a KeepKey request that times out', () => {
     expect(device.received.length).toBe(writes) // the fingerprint never touched the device
   })
 
+  test('the status read after PIN entry must not strand a retired wallet', async () => {
+    const device = new ScriptedKeepKey()
+    const { engine, transport } = await readyEngine(device)
+    engine.promptPinActive = true
+    engine.timeoutReconnectDelayMs = 60_000
+    device.silent = true
+    await expect(transport.call(T.MESSAGETYPE_GETFEATURES, new Messages.GetFeatures(), { msgTimeout: 40 }))
+      .rejects.toThrow(/timed out/)
+    expect(engine.wallet).toBeNull()
+    expect(engine.getDeviceState().state).toBe('connected_unpaired')
+    expect(engine.retryTimer).not.toBeNull()
+    expect(device.received).toEqual([T.MESSAGETYPE_GETFEATURES])
+  })
+
+  test.each(['setupInProgress', 'verifyInProgress', 'wipeInProgress', 'wipeOnReconnect', 'promptPinActive', 'updatePhase'])(
+    'neither manual nor automatic retry takes over %s', async flag => {
+      const device = new ScriptedKeepKey()
+      const { engine, wallet, transport } = await readyEngine(device)
+      engine[flag] = flag === 'wipeOnReconnect' ? 'SCRIPTED' : flag === 'updatePhase' ? 'rebooting' : true
+      engine.handleTransportTimeout(transport, { message: 'timed out', request: 'GETPUBLICKEY' })
+      await engine.retryConnect()
+      expect(engine.wallet).toBe(wallet)
+      expect(engine.retryTimer).toBeNull()
+      expect(device.received).toEqual([])
+    },
+  )
+
   test('reports the timeout once, naming the request that went unanswered', async () => {
     const device = new ScriptedKeepKey()
     const { engine, transport } = await readyEngine(device)

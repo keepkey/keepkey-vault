@@ -97,14 +97,25 @@ describe('forceReleaseWebUsb', () => {
     expect(isUnreleasable(new FakeDevice(true))).toBe(false)
   })
 
-  test('hanging close/reset are bounded by the timeout', async () => {
+  test('a hanging close is bounded and never overlaps a reset', async () => {
+    let resets = 0
     const dev = {
       opened: true,
       close: () => new Promise<void>(() => {}),
-      reset: () => new Promise<void>(() => {}),
+      reset: async () => { resets++ },
     }
     const t0 = Date.now()
     expect(await forceReleaseWebUsb(dev, 100, 10)).toBe(false)
     expect(Date.now() - t0).toBeLessThan(1000)
+    expect(resets).toBe(0)
+    expect(isUnreleasable(dev)).toBe(true)
+  })
+
+  test('a hanging reset is quarantined before another close', async () => {
+    const dev = new FakeDevice(true)
+    dev.reset = () => new Promise<void>(() => {})
+    expect(await forceReleaseWebUsb(dev, 20)).toBe(false)
+    expect(await forceReleaseWebUsb(dev, 20)).toBe(false)
+    expect(dev.closeCalls).toBe(1)
   })
 })

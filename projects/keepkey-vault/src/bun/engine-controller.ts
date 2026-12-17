@@ -21,7 +21,8 @@ import { EmulatorKeepKeyAdapter } from './emulator-transport'
 import { requestUnlock, isTransportTimeout, UNLOCK_TIMEOUT_MESSAGE, EMULATOR_UNLOCK_FIRST_REPLY_MS, EMULATOR_UNLOCK_TIMEOUT_MESSAGE } from './pin-unlock'
 import { DeviceEvents, reportError } from './device-events'
 import { createReconnectBudget, resyncKeepKey, watchTransportTimeouts, type TransportTimeoutInfo } from './device-timeout'
-import { forceReleaseWebUsb, isUnreleasable } from './webusb-recovery'
+import { forceReleaseWebUsb, isUnreleasable, webUsbSession } from './webusb-recovery'
+import { usbHandle } from './webusb-session'
 import type { DeviceFailure } from './device-refusal'
 import { flushRingBuffers, getActiveFlashName } from './emulator'
 import { wipeOwningDevice, WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, type WipeHost } from './device-wipe'
@@ -155,6 +156,7 @@ export class EngineController extends EventEmitter {
   } & Record<string, any>) | null = null
   contactProofState?: () => { enabled: boolean; certificate?: AddressBookCertification }
   private activeTransport: ActiveTransport = null
+  private activeWebUsbHandle?: object
   private updatePhase: UpdatePhase = 'idle'
   // After a firmware/bootloader flash the device must be physically unplugged and
   // replugged before we trust it again — it does NOT auto-reboot. Re-pairing to
@@ -180,8 +182,8 @@ export class EngineController extends EventEmitter {
   private retryCount = 0
   /** Why the first pairing attempt of this retry run failed; shown when they run out. */
   private firstPairError: string | null = null
-  // Quarantined handles are never reused, even after the PIN delay ends.
-  // Preserve the reason while enumerating for a fresh object.
+  // Resync follows the USB handle. Pairing another device cannot clear a
+  // stale reply left by a failed Initialize or an active wallet request.
   private readonly timedOutPairHandles = new WeakMap<object, string>()
   private usbNeedsReplug = false
   /** Automatic reopens after a device timeout; a replug or a manual retry refills it. */
@@ -252,6 +254,8 @@ export class EngineController extends EventEmitter {
   wipeOnReconnect: string | null = null
   /** The connection the wipe was deferred on: the wipe goes out only on a newer one. */
   private wipeDeferredWallet: unknown = null
+  private wipeDeferredHandle?: object
+  private sawDetachSinceWipeDeferred = false
   /** The device sent PinMatrixRequest and no PIN or answer has followed. Before that, after
    *  wrong PINs, it is counting down and reads no USB: a PIN typed then is lost. */
   private pinPromptOpen = false
@@ -467,6 +471,7 @@ export class EngineController extends EventEmitter {
     if (this.wallet) this.supportConnectionEpoch++
     this.wallet = null
     this.activeTransport = null
+    this.activeWebUsbHandle = undefined
     this.cachedFeatures = null
     this.cachedFingerprint = null
     this.seedEthAddress = null
@@ -693,6 +698,10 @@ export class EngineController extends EventEmitter {
         this.lastMeasuredWaitSeconds = undefined
         this.supportConnectionEpoch++
         this.supportEvents.record({type:'detach'})
+        // A software reconnect must never stand in for a requested replug.
+        if (this.wipeOnReconnect && (!this.wipeDeferredHandle || device === this.wipeDeferredHandle)) {
+          this.sawDetachSinceWipeDeferred = true
+        }
         console.log('[Engine] KeepKey USB detached')
         this.idleUsbSkip = 0
         this.idleUsbBlocked = false
@@ -802,6 +811,7 @@ export class EngineController extends EventEmitter {
     if (state === 'ready') {
       this.wipeOnReconnect = null
       this.wipeDeferredWallet = null
+      this.wipeDeferredHandle = undefined
     }
     console.log(`[Engine] State → ${state}`)
 
@@ -893,11 +903,12 @@ export class EngineController extends EventEmitter {
     if (state === 'needs_pin' && !this.wipeInProgress && this.wipeOnReconnect && connection !== this.wipeDeferredWallet && !this.unlockRequest) {
       const sameDevice = this.wipeOnReconnect === this.cachedFeatures?.deviceId
       if (!sameDevice) this.cancelDeferredWipe()
-      else setTimeout(() => {
+      else if (this.sawDetachSinceWipeDeferred) setTimeout(() => {
         if (this.wallet !== connection || !this.wipeOnReconnect || this.wipeInProgress || this.lastState !== 'needs_pin') return
         if (this.wipeOnReconnect !== this.cachedFeatures?.deviceId) return
         this.wipeOnReconnect = null
         this.wipeDeferredWallet = null
+        this.wipeDeferredHandle = undefined
         const wipe = this.wipeDevice()
         this.emit('state-change', this.getDeviceState())
         void wipe.catch(err => console.warn('[Engine] Wipe after replug failed:', err?.message))
@@ -1164,16 +1175,22 @@ export class EngineController extends EventEmitter {
     this.syncing = true
 
     try {
-      // If already paired, just refresh features
+      // The timeout watcher can retire this wallet while getFeatures is
+      // pending. Its retry timer (or exhausted budget) owns the next attempt.
       if (this.wallet && this.updatePhase === 'idle') {
+        const wallet = this.wallet
+        if (this.promptPinActive || this.wipeOnReconnect || awaitingInput(wallet.transport)) return
         try {
-          this.cachedFeatures = await this.wallet.getFeatures(true)
+          const features = await wallet.getFeatures(true)
+          if (this.wallet !== wallet) return
+          this.cachedFeatures = features
           const newState = this.deriveState(this.cachedFeatures)
           if (newState !== this.lastState) {
             this.updateState(newState)
           }
           return
         } catch (err) {
+          if (this.wallet !== wallet) return
           console.warn('[Engine] Lost connection to wallet:', err)
           this.clearWallet()
         }
@@ -1215,11 +1232,9 @@ export class EngineController extends EventEmitter {
           // GetFeatures which fails in bootloader mode with "Unknown message".
           // initialize() sends Initialize → Features and works in both modes.
           console.log('[Engine] Initializing device...')
-          this.cachedFeatures = await withTimeout(
-            result.wallet.initialize(),
-            PAIR_TIMEOUT_MS,
-            'initialize'
-          )
+          const features = await withTimeout(result.wallet.initialize(), PAIR_TIMEOUT_MS, 'initialize')
+          if (this.wallet !== result.wallet) return
+          this.cachedFeatures = features
           const hashVerification = this.verifyHashes(this.cachedFeatures)
           console.log('[Engine] Features:', JSON.stringify({
             deviceId: this.cachedFeatures?.deviceId || '(empty)',
@@ -1240,6 +1255,9 @@ export class EngineController extends EventEmitter {
           }
           this.updateState(this.deriveState(this.cachedFeatures))
         } catch (err) {
+          // A timeout watcher or detach may already have retired this wallet.
+          // Do not replace its recovery state or invalidate the new connection.
+          if (this.wallet !== result.wallet) return
           console.error('[Engine] Failed to get features after pairing:', err)
           this.clearWallet()
           this.lastError = `${DEVICE_READ_FAILED_PREFIX}${err}`
@@ -1285,7 +1303,7 @@ export class EngineController extends EventEmitter {
     } finally {
       this.syncing = false
       // Auto-retry when device is claimed — other app may release it
-      if (this.lastState === 'connected_unpaired' && this.lastError) {
+      if (this.lastState === 'connected_unpaired' && this.lastError && !this.retryTimer) {
         this.scheduleRetry()
       }
     }
@@ -1327,13 +1345,17 @@ export class EngineController extends EventEmitter {
    * fingerprint from asking it. Flows that own the device handle their own timeouts.
    */
   private handleTransportTimeout(transport: unknown, info: TransportTimeoutInfo) {
+    if (this.wallet?.transport !== transport) return
     this.supportEvents.record({type:'timeout'})
     if (this.isEmulator) return
     console.warn(`[Engine] KeepKey stopped answering — last request sent: ${info.request ?? 'none'} (${info.message})`)
     // Whoever pairs next, now or after a manual retry, drains the late reply first.
     this.resyncBeforePair = true
-    if (this.wallet?.transport !== transport) return
-    if (this.setupInProgress || this.verifyInProgress || this.wipeInProgress || this.promptPinActive || this.updatePhase !== 'idle') return
+    if (this.activeWebUsbHandle) this.timedOutPairHandles.set(this.activeWebUsbHandle, info.message)
+    if (this.setupInProgress || this.verifyInProgress || this.wipeInProgress || this.wipeOnReconnect || this.updatePhase !== 'idle') return
+    // Unlock owns the long PIN/passphrase wait. Its final status read is an
+    // ordinary request, though, and cannot leave a retired wallet paired.
+    if (this.promptPinActive && info.request !== 'GETFEATURES') return
     this.clearRetry()
     this.clearWallet()
     const reopen = this.reconnectBudget.take()
@@ -1357,7 +1379,7 @@ export class EngineController extends EventEmitter {
   /** Open the device on its own handle, drain what the timed-out connection left, close it again. */
   private async resyncDevice(adapter: any, device: any, label: string) {
     const delegate = await adapter.getTransportDelegate(device)
-    if (!delegate) return
+    if (!delegate) throw new Error('Cannot resynchronize without a KeepKey transport')
     await delegate.connect()
     try {
       const discarded = await resyncKeepKey(delegate)
@@ -1370,6 +1392,9 @@ export class EngineController extends EventEmitter {
 
   /** Force a fresh pairing attempt — clears stale state and resets retry counter. */
   async retryConnect() {
+    // A software retry must not replace a user prompt or count as a wipe replug.
+    if (this.wipeOnReconnect || this.wipeInProgress || this.promptPinActive || this.setupInProgress ||
+        this.verifyInProgress || this.updatePhase !== 'idle' || awaitingInput(this.wallet?.transport)) return
     // syncState publishes the wallet before Initialize receives Features.
     // Closing it mid-read can leave a pending WebUSB transfer until replug.
     if (this.syncing) {
@@ -1582,33 +1607,37 @@ export class EngineController extends EventEmitter {
         }
         // A previous wallet dropped with a transfer still pending leaves this
         // (cached) device half-open; release it or pairing loops forever.
-        if (!isUnreleasable(webUsbDevice) && webUsbDevice.opened) {
-          console.warn('[Engine] WebUSB device already open before pairing — releasing stale handle')
-          await forceReleaseWebUsb(webUsbDevice)
-        }
+        const handle = usbHandle(webUsbDevice)
+        // Join any disconnect already started by hdwallet, including a native
+        // cancellation whose completion callback has not arrived yet.
+        await forceReleaseWebUsb(webUsbDevice)
         if (isUnreleasable(webUsbDevice)) {
           // Release failed (now or on an earlier retry). Touching this handle
           // again crashed the app, so wait for the user to replug instead.
           usbNeedsReplug = true
-          lastError = this.timedOutPairHandles.get(webUsbDevice) ?? 'Your KeepKey is not responding. Unplug it and plug it back in.'
+          lastError = this.timedOutPairHandles.get(handle) ?? 'Your KeepKey is not responding. Unplug it and plug it back in.'
           console.warn('[Engine] WebUSB device stuck — waiting for a replug')
         } else {
           console.log('[Engine] WebUSB device found, attempting pairRawDevice...')
           try {
-            if (this.resyncBeforePair) await this.resyncDevice(this.webUsbAdapter, webUsbDevice, 'WebUSB')
+            if (this.resyncBeforePair || this.timedOutPairHandles.has(handle)) {
+              await this.resyncDevice(this.webUsbAdapter, webUsbSession(webUsbDevice), 'WebUSB')
+              this.timedOutPairHandles.delete(handle)
+            }
             const wallet = await withTimeout(
-              this.webUsbAdapter.pairRawDevice(webUsbDevice),
+              this.webUsbAdapter.pairRawDevice(webUsbSession(webUsbDevice)),
               PAIR_TIMEOUT_MS,
               'WebUSB pairRawDevice'
             )
             if (wallet) {
               this.discoveryResult = 'paired'
               this.activeTransport = 'webusb'
+              this.activeWebUsbHandle = handle
               this.supportEvents.record({type:'transport',transport:'webusb',result:'opened'})
               console.log('[Engine] Paired via WebUSB')
               return { wallet, usbDetected: true, keepKeyOnBus, permissionDenied: false, error: null }
             }
-            console.warn('[Engine] WebUSB pairRawDevice returned falsy')
+            throw new Error('WebUSB pairRawDevice returned no wallet')
           } catch (err: any) {
             lastError = err?.message || String(err)
             this.supportEvents.record({type:'transport',transport:'webusb',result:'failed',error:reportError(lastError)})
@@ -1617,9 +1646,7 @@ export class EngineController extends EventEmitter {
             // the next retry sees opened=true and throws "already-connected".
             await forceReleaseWebUsb(webUsbDevice)
             usbNeedsReplug = isUnreleasable(webUsbDevice)
-            if (isPairTimeout(lastError) && usbNeedsReplug && lastError) {
-              this.timedOutPairHandles.set(webUsbDevice, lastError)
-            }
+            if (lastError && isPairTimeout(lastError)) this.timedOutPairHandles.set(handle, lastError)
             if (isPermissionError(lastError)) {
               permissionDenied = true
               console.warn('[Engine] WebUSB open denied (likely missing udev rules), trying HID...')
@@ -2877,6 +2904,8 @@ export class EngineController extends EventEmitter {
     const locked = this.lastState === 'needs_pin' || this.lastError === UNLOCK_TIMEOUT_MESSAGE
     if (!locked || this.isEmulator || !deviceId) return false
     this.supportEvents.record({type:'wipe-deferred'})
+    this.wipeDeferredHandle = this.activeWebUsbHandle
+    this.sawDetachSinceWipeDeferred = false
     this.wipeOnReconnect = deviceId
     this.wipeDeferredWallet = this.wallet
     this.emit('state-change', this.getDeviceState())
@@ -2887,6 +2916,7 @@ export class EngineController extends EventEmitter {
     if (!this.wipeOnReconnect) return
     this.wipeOnReconnect = null
     this.wipeDeferredWallet = null
+    this.wipeDeferredHandle = undefined
     this.emit('state-change', this.getDeviceState())
   }
 

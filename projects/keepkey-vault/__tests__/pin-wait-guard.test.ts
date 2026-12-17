@@ -28,7 +28,8 @@ import { Transport, create, type TransportDelegate } from '@keepkey/hdwallet-kee
 
 mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: { useKeyring: () => ({}) } }))
 mock.module('@keepkey/hdwallet-keepkey-nodewebusb', () => ({ NodeWebUSBKeepKeyAdapter: { useKeyring: () => ({}) } }))
-mock.module('usb', () => ({ usb: new EventEmitter() }))
+const usbBus = Object.assign(new EventEmitter(), { getDeviceList: () => [] })
+mock.module('usb', () => ({ usb: usbBus }))
 const pinTestDir = mkdtempSync(join(tmpdir(), 'kk-pin-history-'))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: pinTestDir } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: pinTestDir } }))
@@ -748,16 +749,26 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     expect(engine.getDeviceState()).toMatchObject({ state: 'ready', pinUnlockWaiting: false })
   })
 
-  test.each(['same', 'different', 'cancelled'] as const)('deferred wipe reconnect is safe when %s', async outcome => {
+  test.each(['same', 'different', 'cancelled', 'software', 'unrelated'] as const)('deferred wipe reconnect is safe when %s', async outcome => {
     const old = new ScriptedKeepKey(fw)
     const { engine } = await engineWith(old)
     Object.assign(engine, { cachedFeatures: { initialized: true, pinProtection: true, deviceId: 'test-original' } })
     const sendWipe = mock(async () => {})
     engine.wipeDevice = sendWipe
+    const handle = { deviceDescriptor: { idVendor: 0x2b24 } }
+    Object.assign(engine, { activeWebUsbHandle: handle, fetchFirmwareManifest: async () => {}, syncState: async () => {} })
+    await engine.start()
     expect(engine.deferWipeUntilReplug()).toBe(true)
     ;(engine as any).applyState('needs_pin')
     await sleep(5)
     expect(sendWipe).not.toHaveBeenCalled()
+    if (outcome === 'unrelated') {
+      usbBus.emit('detach', { ...handle })
+      usbBus.emit('detach', { ...handle })
+    } else if (outcome !== 'software') {
+      usbBus.emit('detach', handle)
+    }
+    engine.stop()
     await swap(engine, new ScriptedKeepKey(fw))
     Object.assign(engine, { cachedFeatures: { initialized: true, pinProtection: true, deviceId: outcome === 'different' ? 'test-other' : 'test-original' } })
     ;(engine as any).applyState('needs_pin')
@@ -765,6 +776,10 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     ;(engine as any).applyState('needs_pin')
     await sleep(5)
     expect(sendWipe).toHaveBeenCalledTimes(outcome === 'same' ? 1 : 0)
+    if (outcome === 'software' || outcome === 'unrelated') {
+      expect(engine.getDeviceState().wipePending).toBe('replug')
+      engine.cancelDeferredWipe()
+    }
     expect(engine.getDeviceState().wipePending).toBeUndefined()
   })
 
