@@ -9,9 +9,15 @@ test('a locked KeepKey keeps "Open view-only" open, never re-prompts the PIN ove
   if (run.exitCode) throw new Error(run.stderr.toString() || run.stdout.toString())
   expect(JSON.parse(run.stdout.toString().trim().split('\n').at(-1)!)).toEqual({
     pluggedInLocked: { unlockRequests: 1, view: null },
+    waiting: { matrices: 0, positions: 0, overlays: 0, submissions: [] },
+    pairingDuringEntry: { sameForm: true, clientVisible: false },
+    pairingAfterPause: true,
+    coldMatrix: { matrices: 1, cards: 1, submissions: [1], unlockRequests: 1 },
+    pausedRetry: { matrices: 0, unlockRequests: 1 },
     viewOnlyAfterCancel: { unlockRequests: 1, view: 'view-only' },
     stillLocked: { unlockRequests: 1, view: 'view-only' },
     replugLocked: { unlockRequests: 1, view: 'view-only' },
     unlockedOnDevice: { view: null },
+    setupMatrix: { wizardMounted: true, dialogContainsMatrix: true },
   })
 }, 65000)

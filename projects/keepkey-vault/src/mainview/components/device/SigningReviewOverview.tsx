@@ -33,7 +33,7 @@ export function SigningReviewOverview({ open, onClose }: { open: boolean; onClos
     <VStack w="1120px" maxW="96vw" maxH="94vh" gap="0" align="stretch" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="2xl" overflow="hidden">
       <Flex p="5" align="center" justify="space-between" gap="4" borderBottom="1px solid" borderColor="kk.border">
         <Box><Text fontSize="xl" color="kk.textPrimary" fontWeight="700">{uiText('Signing screen guide')}</Text>
-          <Text fontSize="sm" color="kk.textSecondary" mt="1">{uiText('Preview in Vault → compare on KeepKey → decide on the device.')}</Text></Box>
+          <Text fontSize="sm" color="kk.textSecondary" mt="1">{uiText('Preview in KeepKey Desktop → compare on KeepKey → decide on the device.')}</Text></Box>
         <Button ref={close} variant="outline" onClick={onClose}>{uiText('Close')}</Button>
       </Flex>
       <Flex minH="0" overflowY="auto" direction={{ base: 'column', md: 'row' }}>

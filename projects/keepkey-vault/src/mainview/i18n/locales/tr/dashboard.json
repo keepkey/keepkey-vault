@@ -11,7 +11,7 @@
 	"tokensCount_one": "+{{count}} token",
 	"tokensCount_other": "+{{count}} token",
 	"watchOnlyBanner": "Yalnızca izleme — Tam erişim için cihazı bağlayın",
-	"welcomeTitle": "KeepKey Vault'a Hoş Geldiniz",
+	"welcomeTitle": "KeepKey Desktop'a Hoş Geldiniz",
 	"welcomeSubtitle": "Cüzdanınız hazır. Başlamak için yapmanız gerekenler:",
 	"welcomeTip1": "Aşağıdaki herhangi bir ağa tıklayın, ardından yatırma adresi almak için Al düğmesine basın",
 	"welcomeTip2": "Adresinize kripto gönderin — bakiye burada otomatik olarak görünecektir",

@@ -596,7 +596,7 @@ export function FirmwareDropZone() {
 						detail: <>
 							<p>{uiText("This is not firmware. It runs once and replaces the device's bootloader")}{analysis.embeddedBootloader?.version ? ` with v${analysis.embeddedBootloader.version}` : ""}{uiText(", then asks you to reconnect so you can install firmware.")}{analysis.embeddedBootloader?.official
 								? uiText(" The bootloader is an official KeepKey release.")
-								: uiText(" This bootloader is not an official KeepKey release: afterwards the device trusts only its signing keys, so official firmware will show as unofficial. Vault cannot restore the official bootloader. Use only on a test device.")}</p>
+								: uiText(" This bootloader is not an official KeepKey release: afterwards the device trusts only its signing keys, so official firmware will show as unofficial. KeepKey Desktop cannot restore the official bootloader. Use only on a test device.")}</p>
 							<PreflightCheck checked={warningAcknowledged} onChange={setWarningAcknowledged}>
 								{uiText("I understand this permanently replaces the bootloader")}
 							</PreflightCheck>
@@ -790,9 +790,8 @@ export function FirmwareDropZone() {
 							<polyline points="22 4 12 14.01 9 11.01" />
 						</svg>
 						<Text fontSize="lg" fontWeight="700" color="var(--teal)" mb="2">{uiText("Firmware Flash Complete")}</Text>
-						<Text fontSize="sm" color="kk.gold" fontWeight="600" mb="2">{uiText("Unplug your KeepKey and plug it back in to finish.")}</Text>
-						<Text fontSize="sm" color="kk.textSecondary" mb="2">{uiText("The device does not reboot on its own — it stays in this state until you physically reconnect the USB cable.")}</Text>
-						<Text fontSize="xs" color="kk.textSecondary" mb="4">{uiText("Do not hold the button while reconnecting — just plug it in normally, or it will re-enter bootloader mode.")}</Text>
+						<Text fontSize="sm" color="kk.gold" fontWeight="600" mb="2">{tSetup('status.waitToReplug', { ns: 'nav', defaultValue: 'Keep your KeepKey connected until its screen asks you to unplug it.' })}</Text>
+						<Text fontSize="sm" color="kk.textSecondary" mb="2">{tSetup('status.replugWhenAsked', { ns: 'nav', defaultValue: 'When prompted, unplug it and plug it back in without holding the button.' })}</Text>
 						<Button
 							size="sm"
 							bg="kk.gold"

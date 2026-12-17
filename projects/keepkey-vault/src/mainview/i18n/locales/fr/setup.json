@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "Mise à jour du Firmware",
 		"oobDescription": "Votre appareil a le firmware d'usine. Une mise à jour critique est requise.",
+		"noFirmwareDescription": "Aucun firmware n'est installé. L'installation efface tout portefeuille encore présent sur cette KeepKey : gardez votre phrase de récupération à portée de main.",
 		"description": "Une mise à jour du firmware est disponible pour votre appareil.",
 		"firmwareLabel": "Firmware",
 		"notInstalled": "Non installé",

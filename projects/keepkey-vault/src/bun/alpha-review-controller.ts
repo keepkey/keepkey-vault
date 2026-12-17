@@ -89,7 +89,7 @@ export function createAlphaReviewController(importDir: string) {
       const history = command.scope !== 'fixtures'
       if (history && !context.historyAllowed) throw new Error('Use ClearSign Studio to review history.')
       const profile = basename(context.profile)
-      if (history && !['dev', 'canary', 'stable'].includes(profile)) throw new Error('Unsupported Vault profile')
+      if (history && !['dev', 'canary', 'stable'].includes(profile)) throw new Error('Unsupported KeepKey Desktop profile')
       if (status.state === 'running') return status
       const run = ++serial
       owner = { epoch: context.epoch, history }

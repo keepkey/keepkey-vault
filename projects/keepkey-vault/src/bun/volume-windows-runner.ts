@@ -60,7 +60,7 @@ export async function runWindowsVolumeAction(action: Action, path: string, optio
   try { status = (await child).stdout.trim() } catch { status = 'failed' }
   if (status === 'ok') return
   if (status === 'denied') throw new Error('Windows administrator approval was declined or unavailable.')
-  if (status === 'account') throw new Error('Approve the Windows volume operation using the same Windows administrator account that launched Vault.')
+  if (status === 'account') throw new Error('Approve the Windows volume operation using the same Windows administrator account that launched KeepKey Desktop.')
   if (status === 'invalid') throw new Error('Windows could not verify the volume location or recovery record.')
   if (status === 'timeout') throw new Error('Windows volume operation timed out. Refresh to check its state.')
   throw new Error('Windows could not complete the volume operation. Refresh to check its state.')

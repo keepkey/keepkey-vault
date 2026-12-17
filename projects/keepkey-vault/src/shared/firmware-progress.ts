@@ -11,7 +11,7 @@ export const FIRMWARE_PROGRESS_KEYS = {
   loadingFirmware: 'setup:firmware.updatingFirmware',
   verified: 'setup:firmware.firmwareVerified',
   uploadFirmware: 'setup:firmware.uploadingFirmware',
-  rebooting: 'setup:firmware.deviceRebooting',
+  rebooting: 'nav:status.waitToReplug',
   preparingCustom: 'setup:firmware.updatingFirmware',
 } as const
 export type FirmwareProgressStage = keyof typeof FIRMWARE_PROGRESS_KEYS

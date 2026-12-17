@@ -27,7 +27,7 @@ function knownMoneroError(message: string, uiText: Translate): string | null {
 	const http = MONERO_NODE_HTTP_PATTERN.exec(message)
 	if (http) return uiText("The node returned HTTP {{status}}.", { status: http[1] })
 	// assertOnline adds the operation in English; the translated text says what to do instead.
-	if (message.startsWith(OFFLINE_ERROR_PREFIX)) return uiText("Vault is in offline mode. Turn it off to use Monero.")
+	if (message.startsWith(OFFLINE_ERROR_PREFIX)) return uiText("KeepKey Desktop is in offline mode. Turn it off to use Monero.")
 	return null
 }
 

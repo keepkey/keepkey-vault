@@ -143,7 +143,7 @@ export async function handleSwapRoute(
 
     if (path === '/api/v2/swap/confirm' && method === 'POST') {
       auth.requireAuth(req)
-      return json({ error: 'Review the recipient and confirm the swap in KeepKey Vault.' }, 403)
+      return json({ error: 'Review the recipient and confirm the swap in KeepKey Desktop.' }, 403)
     }
 
     if (path === '/api/v2/swap/close' && method === 'POST') {

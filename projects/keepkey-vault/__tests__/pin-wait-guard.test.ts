@@ -19,6 +19,9 @@
  */
 import { describe, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import * as core from '@keepkey/hdwallet-core'
 import * as Messages from '@keepkey/device-protocol/lib/messages_pb'
 import { Transport, create, type TransportDelegate } from '@keepkey/hdwallet-keepkey'
@@ -26,13 +29,15 @@ import { Transport, create, type TransportDelegate } from '@keepkey/hdwallet-kee
 mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: { useKeyring: () => ({}) } }))
 mock.module('@keepkey/hdwallet-keepkey-nodewebusb', () => ({ NodeWebUSBKeepKeyAdapter: { useKeyring: () => ({}) } }))
 mock.module('usb', () => ({ usb: new EventEmitter() }))
-mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/tmp/kk-pin-wait-guard-unused' } } }))
-mock.module('electrobun/main/utils', () => ({ paths: { userData: '/tmp/kk-pin-wait-guard-unused' } }))
+const pinTestDir = mkdtempSync(join(tmpdir(), 'kk-pin-history-'))
+mock.module('electrobun/main', () => ({ Utils: { paths: { userData: pinTestDir } } }))
+mock.module('electrobun/main/utils', () => ({ paths: { userData: pinTestDir } }))
 
 const { DEVICE_AWAITING_INPUT_MESSAGE, awaitingInput, guardInputWait, restRequest } = await import('../src/bun/device-gate')
+const db = await import('../src/bun/db')
 const { EngineController } = await import('../src/bun/engine-controller')
 const { backgroundDeviceRead } = await import('../src/bun/device-operation')
-const { wipeOwningDevice, WIPE_AFTER_REPLUG_MESSAGE } = await import('../src/bun/device-wipe')
+const { wipeOwningDevice } = await import('../src/bun/device-wipe')
 
 const T = Messages.MessageType
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
@@ -50,12 +55,14 @@ const failure = (code: number, message: string) => {
   return frame(T.MESSAGETYPE_FAILURE, m.serializeBinary())
 }
 const features = (f: Partial<Messages.Features.AsObject> = {}) => {
-  const m = new Messages.Features(); m.setMajorVersion(7); m.setMinorVersion(17); m.setInitialized(true)
+  const m = new Messages.Features(); m.setMajorVersion(7); m.setMinorVersion(f.minorVersion ?? 17); m.setPatchVersion(f.patchVersion ?? 0); m.setInitialized(f.initialized ?? true)
+  if (f.deviceId) m.setDeviceId(f.deviceId)
+  if (f.wipeCodeProtection !== undefined) m.setWipeCodeProtection(f.wipeCodeProtection)
   m.setPinProtection(true); m.setPinCached(!!f.pinCached); m.setLabel(f.label ?? 'scripted')
   return frame(T.MESSAGETYPE_FEATURES, m.serializeBinary())
 }
 
-type Firmware = '7.17' | '7.16'
+type Firmware = '7.17' | '7.16' | '7.14.2'
 type Wait = 'pin' | 'passphrase' | 'button' | null
 
 /** A locked KeepKey, scripted from the wire behaviour above. */
@@ -75,6 +82,7 @@ class ScriptedKeepKey implements TransportDelegate {
   countdown = false
   /** Features arrive this long after GetFeatures. */
   featuresDelayMs = 0
+  features: Partial<Messages.Features.AsObject> = {}
   out: Uint8Array[] = []
   private press: (() => void) | null = null
   constructor(readonly fw: Firmware = '7.17', readonly passphrase = false) {}
@@ -127,7 +135,7 @@ class ScriptedKeepKey implements TransportDelegate {
       else if (this.locked) { this.wait = 'pin'; this.out.push(frame(T.MESSAGETYPE_PINMATRIXREQUEST)) }
       else this.out.push(frame(T.MESSAGETYPE_SUCCESS))
     } else if (type === T.MESSAGETYPE_GETFEATURES || type === T.MESSAGETYPE_INITIALIZE) {
-      const reply = features({ pinCached: !this.locked })
+      const reply = features({ ...this.features, pinCached: !this.locked })
       if (this.featuresDelayMs) setTimeout(() => this.out.push(reply), this.featuresDelayMs)
       else this.out.push(reply)
     } else if (type === T.MESSAGETYPE_APPLYSETTINGS) {
@@ -448,10 +456,14 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     engine.on('pin-request', prompt => prompts.push(prompt))
     const first = engine.requestDeviceUnlock(); first.catch(() => {})
     await until(() => device.received.length === 1, 'unlock countdown')
+    const started = engine.getDeviceState().unlockRequestedAt
+    expect(typeof started).toBe('number')
+    expect(engine.getDeviceState().unlockRequester).toBe('desktop')
     await engine.cancelDevicePrompt() // the user's Cancel while the KeepKey counts down
     expect(engine.getDeviceState().pinUnlockWaiting).toBe(false)
     expect(engine.getDeviceState().pinUnlockPaused).toBe(true)
     const resumed = engine.requestDeviceUnlock()
+    expect(engine.getDeviceState().unlockRequestedAt).toBe(started)
     expect(engine.getDeviceState().pinUnlockWaiting).toBe(true)
     expect(engine.getDeviceState().pinUnlockPaused).toBe(false)
     device.countdown = false; device.wait = 'pin'; device.out.push(frame(T.MESSAGETYPE_PINMATRIXREQUEST))
@@ -719,10 +731,10 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     await until(() => device.received.length === 1, 'unlock request')
     await wallet.sendPin('1').catch(() => {})
     const outcome = await Promise.race([
-      wipeOwningDevice(engine as any, (wipe) => wipe(), async () => {}).then(() => 'wiped', (e: Error) => e.message),
+      wipeOwningDevice(engine as any, (wipe) => wipe(), async () => {}).then((result) => result, (e: Error) => e.message),
       sleep(1000).then(() => 'hung'),
     ])
-    expect(outcome).toBe(WIPE_AFTER_REPLUG_MESSAGE)
+    expect(outcome).toBe('deferred') // scheduled, not a failure: the UI shows the replug step
     expect(device.received.map(r => r.type)).toEqual([T.MESSAGETYPE_GETPUBLICKEY]) // no Cancel into the countdown
     expect(engine.getDeviceState()).toMatchObject({ pinUnlockWaiting: true, pinPromptOpen: false, wipePending: 'replug' })
     engine.cancelDeferredWipe()
@@ -768,4 +780,163 @@ describe.each(['7.17', '7.16'] as const)('EngineController on a USB/HID-like tra
     expect(device.received.map(r => r.type).slice(-2)).toEqual([T.MESSAGETYPE_CANCEL, T.MESSAGETYPE_WIPEDEVICE])
     void unlock
   })
+})
+
+test('7.14.2 persists only observed PIN failures per device and clears them after a successful PIN', async () => {
+  // Upgrade a pre-feature database in place, preserving its existing rows.
+  db.initDb()
+  db.setSetting('pin-history-migration', 'preserve')
+  db.getDb()!.exec('DROP TABLE pin_history')
+  db.closeDb(); db.initDb()
+  expect(db.getSetting('pin-history-migration')).toBe('preserve')
+  const device = new ScriptedKeepKey('7.14.2')
+  device.features = { minorVersion: 14, patchVersion: 2, deviceId: 'pin-test' }
+  device.wrongPinsLeft = 1
+  const transport = await Transport.create(new core.Keyring(), device)
+  const wallet = create(transport)
+  const engine = new EngineController()
+  Object.assign(engine, { wallet, activeTransport: 'hid', cachedFeatures: await wallet.getFeatures(), lastState: 'needs_pin' })
+  ;(engine as any).attachTransportListeners()
+  try {
+    expect(engine.getSupportDiagnostics().wipeCodeSet).toBe(false)
+    ;(engine as any).lastState = 'ready'
+    device.locked = false
+    const release = await engine.acquireDeviceOperation()
+    device.locked = true
+    ;(engine as any).lastState = 'needs_pin'
+    // A Desktop lease releases this queued REST request in its own context.
+    const unlock = restRequest.run({ whileLocked: false }, () => engine.withDeviceOperation(async () => {}, { unlock: true }))
+    release()
+    await until(() => awaitingInput(transport) === 'pin', 'first PIN request')
+    expect(engine.getDeviceState().unlockRequester).toBe('paired-app')
+    expect(engine.getDeviceState().lastPinRequestAt).toBeGreaterThan(0)
+    await engine.sendPin('wrong')
+    await until(() => device.received.filter(r => r.type === T.MESSAGETYPE_GETPUBLICKEY).length === 2 && awaitingInput(transport) === 'pin', 'retry')
+    const state = engine.getDeviceState()
+    expect(state.desktopPinFailures).toBe(1)
+    expect(state.lastWrongPinAt).toBe(state.lastFailure?.at)
+    expect(state.lastFailure?.code).toBe(7)
+    db.closeDb(); db.initDb()
+    expect(db.readPinHistory('pin-test')?.count).toBe(1)
+    expect(db.readPinHistory('another-device')).toBeUndefined()
+    db.recordWrongPin('forgotten-device', Date.now())
+    db.deleteDeviceSnapshot('forgotten-device')
+    expect(db.readPinHistory('forgotten-device')).toBeUndefined()
+    expect(db.readPinHistory('pin-test')?.count).toBe(1)
+    await engine.sendPin('1'); await unlock
+    expect(db.readPinHistory('pin-test')).toBeUndefined()
+  } finally { db.closeDb(); rmSync(pinTestDir, { recursive: true, force: true }) }
+})
+
+test('7.14.2 reports an erased wallet only when subsequent Features confirm it for the same device', async () => {
+  const device = new ScriptedKeepKey('7.14.2')
+  // 7.14.2 emits optional field 25 with value false when a wipe code is set.
+  device.features = { minorVersion: 14, patchVersion: 2, deviceId: 'wipe-test', wipeCodeProtection: false }
+  device.wrongPinsLeft = 1
+  const transport = await Transport.create(new core.Keyring(), device)
+  const wallet = create(transport)
+  const engine = new EngineController()
+  Object.assign(engine, { wallet, activeTransport: 'hid', cachedFeatures: await wallet.getFeatures(), lastState: 'needs_pin' })
+  ;(engine as any).attachTransportListeners()
+  const unlock = engine.promptPin().catch(() => {})
+  await until(() => awaitingInput(transport) === 'pin', 'first PIN request')
+  expect(engine.getSupportDiagnostics().wipeCodeSet).toBe(true)
+  device.features.initialized = false
+  await engine.sendPin('wrong'); await unlock
+  expect(engine.getDeviceState().state).toBe('needs_init')
+  expect(engine.getDeviceState().erasedAfterPinFailure).toBe(true)
+  ;(engine as any).cachedFeatures.deviceId = 'other'
+  expect(engine.getDeviceState().erasedAfterPinFailure).toBeFalsy()
+  expect(device.received.filter(r => r.type === T.MESSAGETYPE_GETPUBLICKEY)).toHaveLength(1)
+})
+
+/** KEEPKEY-296. Real EngineController and hdwallet. Only the device responses are scripted. */
+class ReviewVerificationDevice extends ScriptedKeepKey {
+  constructor(private readonly rejectPin: boolean) { super() }
+
+  override async writeChunk(buf: Uint8Array, debug?: boolean) {
+    const type = (buf[3] << 8) | buf[4]
+    if (!debug && type === T.MESSAGETYPE_RECOVERYDEVICE) {
+      this.out.push(frame(T.MESSAGETYPE_PINMATRIXREQUEST))
+      return
+    }
+    if (!debug && type === T.MESSAGETYPE_PINMATRIXACK) {
+      this.out.push(this.rejectPin ? failure(7, 'Invalid PIN') : frame(T.MESSAGETYPE_CHARACTERREQUEST))
+      return
+    }
+    await super.writeChunk(buf, debug)
+  }
+}
+
+for (const { message, code, rejectPin } of [
+  { message: 'Aborted', code: 4, rejectPin: false },
+  { message: 'Not in Recovery mode', code: 1, rejectPin: false },
+  { message: 'Invalid PIN', code: 7, rejectPin: true },
+]) {
+  test('KEEPKEY-296: PIN result is scoped to its challenge / ' + message, async () => {
+    const device = new ReviewVerificationDevice(rejectPin)
+    const transport = await Transport.create(new core.Keyring(), device)
+    const engine = new EngineController()
+    Object.assign(engine, { wallet: create(transport), activeTransport: 'webusb',
+      cachedFeatures: { initialized: true, pinProtection: true, pinCached: true }, lastState: 'ready' })
+    ;(engine as any).attachTransportListeners()
+    const pinErrors: unknown[] = []
+    let characters = 0, prompts = 0, results = 0
+    engine.on('pin-error', (event: unknown) => pinErrors.push(event))
+    engine.on('character-request', () => characters++)
+    engine.on('pin-request', () => prompts++)
+    engine.on('recovery-error', () => {})
+    const verification = engine.verifySeed({ wordCount: 12 }).then(
+      () => { results++ }, () => { results++ },
+    )
+    try {
+      await until(() => prompts === 1, 'verification PIN prompt')
+      await engine.sendPin('1')
+      if (!rejectPin) {
+        await until(() => characters === 1, 'character entry after successful PIN')
+        device.out.push(failure(code, message))
+      }
+      await verification
+      expect(results).toBe(1)
+      expect(characters).toBe(rejectPin ? 0 : 1)
+      expect(pinErrors).toEqual(rejectPin ? [{ code, message }] : [])
+    } finally {
+      device.open = false
+    }
+  })
+}
+
+test('KEEPKEY-295: one pending wait yields one usable prompt after the third wrong PIN', async () => {
+  const device = new ScriptedKeepKey()
+  device.wrongPinsLeft = 3
+  const transport = await Transport.create(new core.Keyring(), device)
+  const engine = new EngineController()
+  Object.assign(engine, { wallet: create(transport), activeTransport: 'webusb',
+    cachedFeatures: { initialized: true, pinProtection: true }, lastState: 'needs_pin' })
+  ;(engine as any).attachTransportListeners()
+  let prompts = 0
+  engine.on('pin-request', () => prompts++)
+  const unlock = engine.promptPin()
+  unlock.catch(() => {})
+  try {
+    for (let count = 1; count <= 3; count++) {
+      await until(() => prompts === count && awaitingInput(transport as any) === 'pin', 'next prompt')
+      if (count === 3) device.countdown = true
+      await engine.sendPin('1')
+    }
+    await until(() => device.received.filter(r => r.type === T.MESSAGETYPE_GETPUBLICKEY).length === 4, 'wait')
+    const state = engine.getDeviceState()
+    expect(state).toMatchObject({ state: 'needs_pin', pinUnlockWaiting: true, pinPromptOpen: false })
+    expect(prompts).toBe(3)
+    device.countdown = false
+    device.wait = 'pin'
+    device.out.push(frame(T.MESSAGETYPE_PINMATRIXREQUEST))
+    await until(() => prompts === 4 && awaitingInput(transport as any) === 'pin', 'new prompt when wait ends')
+    await engine.sendPin('1')
+    await unlock
+    expect(engine.getDeviceState().state).toBe('ready')
+    expect(prompts).toBe(4)
+  } finally {
+    device.open = false
+  }
 })

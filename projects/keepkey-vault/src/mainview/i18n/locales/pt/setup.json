@@ -79,6 +79,7 @@
 	"firmware": {
 		"title": "Atualização de Firmware",
 		"oobDescription": "Seu dispositivo tem firmware de fábrica. Uma atualização crítica é necessária.",
+		"noFirmwareDescription": "Nenhum firmware está instalado. A instalação apaga qualquer carteira que ainda esteja nesta KeepKey, então tenha sua frase de recuperação em mãos.",
 		"description": "Uma atualização de firmware está disponível para seu dispositivo.",
 		"firmwareLabel": "Firmware",
 		"notInstalled": "Não instalado",

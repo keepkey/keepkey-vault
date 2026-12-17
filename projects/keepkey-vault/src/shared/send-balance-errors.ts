@@ -84,7 +84,7 @@ export const BALANCE_ERRORS = {
   zcashNoTransparentFunds: 'No transparent UTXOs found for shielding',
   zcashUtxosUnconfirmed: 'All {count} transparent UTXOs are within {confirmations} confirmations of the chain tip. Wait a few minutes and retry.',
   zcashShieldPartial: 'Shielded {done} of {total} transactions ({txids}); transaction {failed} failed: {reason}. Shield the rest again.',
-  zcashShieldFirmware: 'Shielding requires firmware with transparent input signing support (ZcashTransparentInput). Your firmware does not implement this message type yet. Vault requires firmware >= {version} for Zcash; physical-device shielding is not yet qualified.',
+  zcashShieldFirmware: 'Shielding requires firmware with transparent input signing support (ZcashTransparentInput). Your firmware does not implement this message type yet. KeepKey Desktop requires firmware >= {version} for Zcash; physical-device shielding is not yet qualified.',
   zcashShieldInsufficient: 'Insufficient transparent balance: can shield at most {max} ZAT after fees, asked for {amount} ZAT',
 } as const
 

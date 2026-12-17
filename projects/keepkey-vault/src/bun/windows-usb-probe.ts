@@ -115,7 +115,7 @@ function classify(list: Signal, w: Windows): Pick<UsbDiagnosticReport, "likelyCa
     return { likelyCause: "unknown", headline: "Windows lists a KeepKey, but its wallet driver could not be verified.", guidance: retry }
   }
   return { likelyCause: list ? "detected" : "A",
-    headline: list ? "Vault lists a KeepKey. This check cannot confirm access." : "Windows lists WinUSB, but Vault did not find the device.",
+    headline: list ? "KeepKey Desktop lists a KeepKey. This check cannot confirm access." : "Windows lists WinUSB, but KeepKey Desktop did not find the device.",
     guidance: "Close other wallet apps and browser tabs using KeepKey. " + retry }
 }
 
@@ -140,10 +140,10 @@ export async function runUsbDiagnostic(appVersion: string, lastDiscovery: UsbDis
   const libusbDetected = windows ? deps.list() : firstLibusbSample
   const result = windows ? classify(libusbDetected, windows) : {
     likelyCause: libusbDetected ? "detected" as const : "non-windows" as const,
-    headline: libusbDetected ? "Vault lists a KeepKey." : "USB driver diagnostics are only available on Windows.",
+    headline: libusbDetected ? "KeepKey Desktop lists a KeepKey." : "USB driver diagnostics are only available on Windows.",
     guidance: "Follow the on-screen guidance for your platform.",
   }
-  const lines = ["KeepKey Vault — USB diagnostic", `Time: ${new Date(timestamp).toISOString()}`,
+  const lines = ["KeepKey Desktop — USB diagnostic", `Time: ${new Date(timestamp).toISOString()}`,
     `App: ${appVersion}`, `OS: ${platform} ${osVersion}`, `Visible to app (libusb): ${signal(libusbDetected)}`]
   if (windows) {
     lines.push(`Initial libusb sample: ${signal(firstLibusbSample)}`, `Last engine discovery: ${lastDiscovery}`,

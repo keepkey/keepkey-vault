@@ -1,9 +1,12 @@
+import { DeviceStatusCard } from "./components/device/DeviceStatusCard"
+import { PreReadyScreen } from "./components/PreReadyScreen"
+import { resolveDeviceView } from "../shared/device-view"
 import { useUiTranslation } from "./i18n/ui"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { autoUnlockKey, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
-import { Box, Flex, Text, Button } from "@chakra-ui/react"
+import { autoUnlockKey, bootloaderView, deviceLockPresentation, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
+import { Box, Dialog, Flex, Portal, Text, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
-import { PinEntry } from "./components/device/PinEntry"
+import { DeviceLockCard } from "./components/device/DeviceLockCard"
 import { PassphraseEntry } from "./components/device/PassphraseEntry"
 import { RecoveryWordEntry } from "./components/device/RecoveryWordEntry"
 import { PairingApproval } from "./components/device/PairingApproval"
@@ -21,8 +24,6 @@ import { PsbtSignDialog } from "./components/PsbtSignDialog"
 import { BroadcastSignedDialog } from "./components/BroadcastSignedDialog"
 import { WatchOnlyImportDialog } from "./components/WatchOnlyImportDialog"
 import { SplashScreen } from "./components/SplashScreen"
-import { ConnectDock, ConnectFlow, ConnectHome } from "./components/flow/ConnectFlow"
-import { connectView, type ConnectView } from "../shared/connect-flow"
 import { isBitcoinOnlyVariant } from "../shared/flags"
 import { useOnline } from "./hooks/useOnline"
 import { useBtcNodeStatus } from "./hooks/useBtcNodeStatus"
@@ -32,13 +33,9 @@ import { NodeStatusBar } from "./components/NodeStatusBar"
 import { NodeConnectedDialog } from "./components/NodeConnectedDialog"
 import { BitcoinOnlyOnboardingDialog } from "./components/BitcoinOnlyOnboardingDialog"
 import { NetworkPickerDialog } from "./components/NetworkPickerDialog"
-import { usbConnectionErrorKind, isPairTimeout, type UsbConnectionErrorKind } from "../shared/usb-connection-error"
-import { DeviceGrid } from "./components/DeviceGrid"
 import type { VaultIdentity } from "../shared/vault-identity"
 import { VaultIdentityDialog } from "./components/VaultCards"
 import { EmulatorWalletChooser, loadEmulatorFirmware, type EmulatorFirmwareChoices } from "./components/EmulatorWalletChooser"
-import { WindowsUsbTroubleshooter } from "./components/WindowsUsbTroubleshooter"
-import { IS_WINDOWS } from "./lib/platform"
 import { OobSetupWizard } from "./components/OobSetupWizard"
 import { TopNav, SplashNav } from "./components/TopNav"
 import { WindowResizeHandles } from "./components/WindowResizeHandles"
@@ -69,26 +66,6 @@ type SigningPhase = "approve" | "sending-payload" | "device-confirm"
 
 const SIGNING_PAYLOAD_MIN_MS = 15000
 
-// Splash copy for a device error: the reason in plain words, then what to do.
-const DEVICE_ERROR_COPY: Record<UsbConnectionErrorKind, { status: string; hint: string }> = {
-	"in-use": { status: "deviceErrorInUse", hint: "deviceErrorInUseHint" },
-	disconnected: { status: "deviceErrorDisconnected", hint: "deviceErrorDisconnectedHint" },
-	"not-responding": { status: "deviceErrorNotResponding", hint: "deviceErrorNotRespondingHint" },
-	unknown: { status: "deviceErrorUnknown", hint: "tryUnplugging" },
-}
-const DEVICE_ERROR_DEFAULTS: Record<UsbConnectionErrorKind, { status: string; hint: string }> = {
-	"in-use": { status: "Another app is using your KeepKey", hint: "Close other wallet apps or browser tabs connected to it, then unplug and replug your KeepKey." },
-	disconnected: { status: "Your KeepKey was disconnected", hint: "Plug it back in. If it keeps dropping, try another cable or USB port." },
-	"not-responding": { status: "Your KeepKey stopped responding", hint: "Unplug and replug your KeepKey. If it happens again, try another cable or USB port." },
-	unknown: { status: "Can't connect to your KeepKey", hint: "Try unplugging and replugging your KeepKey." },
-}
-
-// Pairing timed out on the claimed screen, which keeps retrying: mostly a KeepKey
-// counting down after wrong PINs. It answers nothing until the wait ends, and a
-// replug starts the wait again, so say to leave it plugged in.
-const NOT_ANSWERING = { status: "deviceErrorNotAnswering", hint: "deviceErrorNotAnsweringHint" }
-const NOT_ANSWERING_DEFAULTS = { status: "Your KeepKey isn't answering yet", hint: "If its screen says \"Previous PIN Failures: Wait\", leave it plugged in and keep this window open: Desktop connects by itself when the wait ends. Unplugging starts the wait again. If the KeepKey shows no countdown, try another cable or USB port." }
-
 function App() {
   const uiText = useUiTranslation()
   const multisigEnabled = useBtcMultisigEnabled()
@@ -113,8 +90,9 @@ function App() {
 	// we deliberately never persist this — it resets on disconnect so the update
 	// is re-offered on every reconnect.
 	const [firmwareSkipped, setFirmwareSkipped] = useState(false)
-	// Asked for from the bootloader screen: run setup's firmware step on a device that needs nothing.
-	const [reinstallOfficial, setReinstallOfficial] = useState(false)
+	// "Install official firmware" chosen on a bootloader-mode view: setup takes over.
+	const [bootloaderInstall, setBootloaderInstall] = useState(false)
+	useEffect(() => { if (deviceState.state !== "bootloader") setBootloaderInstall(false) }, [deviceState.state])
 	// Ref-based OOB lock: once the device enters an OOB state, keep the wizard
 	// mounted through disconnects. The state-based setupInProgress can lose races
 	// with React render batching on fast USB detach/reattach cycles (Windows).
@@ -142,8 +120,6 @@ function App() {
 		prevDeviceStateRef.current = deviceState.state
 	}, [deviceState.state])
 	const [portfolioLoaded, setPortfolioLoaded] = useState(false)
-	// The connect flow closed by the user, for the screen it was closed on: a new screen reopens it.
-	const [flowClosedFor, setFlowClosedFor] = useState<ConnectView | null>(null)
 	// Hold the bitcoin-only branded splash for a beat on startup so it's actually
 	// seen — a purged btc-only device loads its (BTC-only) portfolio near-instantly,
 	// which would otherwise flash the splash by. Cleared by a timer once connected.
@@ -432,8 +408,10 @@ function App() {
 	}, [])
 
 	const handlePinWipe = useCallback(async () => {
-		// Errors propagate to PinEntry, which shows them and keeps the overlay open.
-		await rpcRequest("wipeDevice", undefined, 0)
+		// Keep the lock card open if the wipe fails or needs a replug.
+		const result = await rpcRequest<{ deferred?: boolean }>("wipeDevice", undefined, 0)
+		// Scheduled for the replug: the overlay stays and shows the replug step.
+		if (result?.deferred) return { deferred: true }
 		setPinRequestType(null)
 		setPinFailed(false)
 	}, [])
@@ -449,7 +427,7 @@ function App() {
 	}, [])
 
 	const handlePassphraseSubmit = useCallback(async (passphrase: string) => {
-		try { await rpcRequest("sendPassphrase", { passphrase }) } catch (e) { console.error("sendPassphrase:", e) }
+		await rpcRequest("sendPassphrase", { passphrase })
 		setPinRequestType(null)
 		// Don't dismiss overlay here — sendPassphrase returns instantly (omitLock/noWait)
 		// but the device still needs physical confirmation. The overlay stays visible
@@ -971,8 +949,10 @@ function App() {
 	// Track OOB entry — once the wizard is shown, lock it through disconnects.
 	// A skipped firmware update is the one exception: don't re-arm the OOB lock,
 	// otherwise the user would be yanked back into the wizard after skipping.
-	// Bootloader mode with current firmware and bootloader: nothing for setup to do.
-	const bootloaderIdle = !reinstallOfficial && deviceState.state === "bootloader" && !deviceState.needsFirmwareUpdate && !deviceState.needsBootloaderUpdate
+	// Bootloader mode shows what is installed first (official, in-house, unrecognised,
+	// none); setup only once the user chooses to install, or for an official update.
+	const blView = bootloaderView(deviceState)
+	const bootloaderIdle = !!blView && !bootloaderInstall
 	if (!wizardComplete && !firmwareSkipped && !bootloaderIdle && ["bootloader", "needs_firmware", "needs_init"].includes(deviceState.state)) {
 		oobEnteredRef.current = true
 	}
@@ -992,6 +972,11 @@ function App() {
 	const oobLock = !wizardComplete && (setupInProgress || oobEnteredRef.current)
 
 	const phase = resolveAppPhase({ state: deviceState.state, oobLock, isClaimed, firmwareSkipped, wizardComplete, bootloaderIdle, lockedPortfolioAvailable: deviceState.lockedPortfolioAvailable })
+
+	useEffect(() => {
+		document.documentElement.dataset.appPhase = phase
+		return () => { delete document.documentElement.dataset.appPhase }
+	}, [phase])
 
 	// Bun lets a Bitcoin-only saved wallet use the user's own node only while it is on screen.
 	const watchOnlyShown = showWatchOnly(watchOnlyMode, phase)
@@ -1037,21 +1022,34 @@ function App() {
 		{pairRequest && <PairingApproval request={pairRequest} onApprove={handleApprovePairing} onReject={handleRejectPairing} />}
 	</>
 
-	// Before the wallet opens, PIN and passphrase are the Unlock step of the connect flow.
-	const flowView = connectView({ phase, state: deviceState.state, linuxUdevBlocked: !!deviceState.linuxUdevPermissionDenied, wipePending: deviceState.wipePending })
-	// Closing hides the flow for that screen only: any other screen (or the wallet opening) reopens it next time.
-	if (flowClosedFor && flowView !== flowClosedFor) setFlowClosedFor(null)
-	const unlockTrack = flowView ? { step: "unlock" as const } : undefined
-	const passphraseOverlay = passphraseRequested ? (
-		<PassphraseEntry onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} track={unlockTrack} />
-	) : null
-
-	const waitingForPin = deviceState.state === "needs_pin" && deviceState.pinUnlockWaiting
+	const deviceView = resolveDeviceView(deviceState)
+	const preReady = !!deviceView && !(viewingVault && !setupInProgress) && !watchOnlyShown
+		&& (phase === "claimed" || phase === "leave-bootloader" || phase === "splash")
+	const pinType = deviceState.pinPromptOpen !== false && !unlockPaused ? pinRequestType : null
 	const wipeDeferred = deviceState.wipePending === "replug"
-	const pinOverlay = (pinRequestType || waitingForPin || wipeDeferred) && !passphraseRequested ? (
-		<PinEntry type={pinRequestType ?? "current"} failed={pinFailed} errorDetail={pinErrorDetail} requestSeq={pinRequestSeq} onSubmit={handlePinSubmit} onCancel={handlePinCancel} onWipe={handlePinWipe}
-			deviceAsking={!!pinRequestType && (deviceState.pinPromptOpen ?? true)} wipeDeferred={wipeDeferred}
-			onCancelDeferredWipe={() => rpcRequest("cancelDeferredWipe")} track={unlockTrack} />
+	const lockPresentation = deviceLockPresentation({ preReady, view: deviceView, pinType, wipeDeferred, passphraseRequested })
+	const lockCard = lockPresentation ? (
+		<DeviceLockCard device={deviceState}
+			view={wipeDeferred ? "wipe-pending" : deviceView ?? "locked"} pinType={pinType} requestSeq={pinRequestSeq}
+			failed={pinFailed} errorDetail={pinErrorDetail} unlockError={unlockError} showUnlockButton={showUnlockButton}
+			onUnlock={handleRequestUnlock} onSubmit={handlePinSubmit} onCancel={handlePinCancel} onWipe={handlePinWipe}
+			onCancelDeferredWipe={() => rpcRequest("cancelDeferredWipe")} />
+	) : null
+	const pinOverlay = lockPresentation === "overlay" && (
+		<Dialog.Root open placement="center" closeOnEscape={false} closeOnInteractOutside={false}>
+			<Portal>
+				<Dialog.Backdrop bg="rgba(11,11,14,0.28)" backdropFilter="blur(20px) saturate(140%)" zIndex={Z.overlay + 10} />
+				<Dialog.Positioner zIndex={Z.overlay + 11} p="4" overflowY="auto">
+					<Dialog.Content aria-label={t("pin.unlock", { ns: "device" })} maxW="var(--kk-pin-card-width)" my="auto" flexShrink={0} bg="transparent" borderRadius="22px" boxShadow="none">
+						{lockCard}
+					</Dialog.Content>
+				</Dialog.Positioner>
+			</Portal>
+		</Dialog.Root>
+	)
+	const inlinePassphrase = preReady && passphraseRequested
+	const passphraseOverlay = passphraseRequested && !inlinePassphrase ? (
+		<PassphraseEntry onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />
 	) : null
 
 	const charOverlay = (charRequest || recoveryError) ? (
@@ -1195,68 +1193,24 @@ function App() {
 	const showNodeBar = !offline && !!nodeStatus?.active
 	const bottomBar = offline || showNodeBar
 
-	// Before the wallet opens (no KeepKey, detected, locked, can't connect): the
-	// connect flow over the view-only screen. Closing the flow shows the saved
-	// wallets; the dock brings it back. PIN and passphrase replace it while open.
-	if (flowView) {
-		const errorKind = usbConnectionErrorKind(deviceState.error)
-		const countingDown = flowView === "claimed" && isPairTimeout(deviceState.error)
-		const errorKeys = countingDown ? NOT_ANSWERING : DEVICE_ERROR_COPY[errorKind]
-		const errorDefaults = countingDown ? NOT_ANSWERING_DEFAULTS : DEVICE_ERROR_DEFAULTS[errorKind]
-		const errorCopy = {
-			title: t(errorKeys.status, { ns: "nav", defaultValue: errorDefaults.status }),
-			lede: t(errorKeys.hint, { ns: "nav", defaultValue: errorDefaults.hint }),
-		}
-		// Claim "up to date" only from a live bootloader read with no flash in
-		// progress or failed; features are cleared while a flash reboots.
-		const installed = deviceState.bootloaderMode && deviceState.updatePhase === "idle"
-			? deviceState.resolvedFwVersion?.replace(/^v/, "").replace(/-.*$/, "")
-			: undefined
-		const variant = deviceState.installedBitcoinOnly ? "Bitcoin-only firmware" : "Firmware"
-		const copy: Record<ConnectView, { title: string; lede?: string }> = {
-			searching: { title: uiText("Plug in your KeepKey"), lede: uiText("Use the USB cable that came with it. KeepKey Desktop finds it on its own.") },
-			connecting: { title: t("keepkeyDetectedConnecting", { ns: "nav" }), lede: uiText("Keep it plugged in. This takes a few seconds.") },
-			error: errorCopy,
-			claimed: errorCopy,
-			udev: { title: uiText("KeepKey detected, but Linux is blocking access"), lede: uiText("Your KeepKey is plugged in, but this user account doesn't have permission to talk to it. Linux requires a one-time udev rule to grant USB access to the device.") },
-			bootloader: {
-				title: t("leaveBootloader.title", { ns: "nav", defaultValue: "Your KeepKey is in bootloader mode" }),
-				lede: installed
-					? t("leaveBootloader.hintVersion", { ns: "nav", defaultValue: "{{variant}} v{{version}} is installed and up to date. Unplug your KeepKey and plug it back in without holding the button.", version: installed, variant })
-					: t("leaveBootloader.hint", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in without holding the button." }),
-			},
-			locked: { title: t("unlockYourKeepKey", { ns: "nav" }), lede: uiText("Enter your PIN using the scrambled grid on your KeepKey’s screen.") },
-			passphrase: { title: t("passphraseRequired", { ns: "nav" }), lede: uiText("Your KeepKey uses a passphrase. Enter it to open this wallet.") },
-			"wipe-confirm": { title: t("confirmWipeOnDevice", { ns: "nav", defaultValue: "Confirm the wipe on your KeepKey" }),
-				// The device has no reject button on this screen: unplugging is the way out.
-				lede: t("unplugToCancelWipe", { ns: "nav", defaultValue: "Changed your mind? Unplug your KeepKey to cancel." }) },
-			"wipe-replug": { title: t("replugToWipe", { ns: "nav", defaultValue: "Unplug your KeepKey and plug it back in to wipe it" }) },
-		}
-		const retry = () => { rpcRequest("retryConnect").catch(() => {}) }
-		const unlockPrompt = !!pinOverlay || !!passphraseOverlay
-		const flowOpen = flowClosedFor !== flowView
+	if (preReady && deviceView) {
+		// Keep the in-progress credential form mounted when a paired app asks for
+		// approval. Its pending request is presented after unlock or cancellation.
+		const activeCredential = !!pinType || passphraseRequested || wipeDeferred
+		const awaitingDevice = activeCredential || deviceView === "pin-wait"
 		return (
-			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<ConnectHome>
-					{/* Unified device grid — registered devices + emulator wallets */}
-					<DeviceGrid
-						onOpenVault={handleOpenVault}
-						onViewPortfolio={(id, label) => { setWatchOnlyDeviceId(id); setWatchOnlyLabel(label); setWatchOnlyMode(true) }}
-						emulatorEnabled={emulatorEnabled}
-						bitcoinOnly={splashBitcoinOnly}
-					/>
-				</ConnectHome>
-				{!unlockPrompt && (flowOpen
-					? <ConnectFlow view={flowView} title={copy[flowView].title} lede={copy[flowView].lede} errorCode={deviceState.error} errorStatus={errorCopy.title}
-						bitcoinOnly={splashBitcoinOnly || (flowView === "bootloader" && !!deviceState.installedBitcoinOnly)}
-						onClose={() => setFlowClosedFor(flowView)} onRetry={retry} onUnlock={handleRequestUnlock}
-						// Always offered here (the installed version is often unknown in bootloader mode); the install page warns about any wipe.
-						onReinstallOfficial={deviceState.updatePhase === "idle" ? () => { setReinstallOfficial(true); setWizardComplete(false) } : undefined}
-						unlocking={unlockBusy} unlockError={unlockError} showUnlockButton={showUnlockButton}
-						// Windows: a connected KeepKey can be invisible to the app if WinUSB
-						// didn't bind. Offer a read-only diagnostic when nothing is detected.
-						troubleshooter={IS_WINDOWS && deviceState.state === "disconnected" ? <WindowsUsbTroubleshooter /> : undefined} />
-					: <ConnectDock view={flowView} errorStatus={errorCopy.title} onOpen={() => setFlowClosedFor(null)} />)}
+			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}
+				{!awaitingDevice && <>{signingOverlay}{pairingOverlay}{charOverlay}</>}
+				<PreReadyScreen device={deviceState} view={deviceView}
+					lockCard={inlinePassphrase
+						? <DeviceStatusCard device={deviceState} view="passphrase" actions={<PassphraseEntry embedded onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />} />
+						: lockPresentation === "inline" ? lockCard : undefined}
+					enteringCredential={activeCredential}
+					bitcoinOnly={splashBitcoinOnly || !!deviceState.installedBitcoinOnly} emulatorEnabled={emulatorEnabled}
+					showUnlockButton={showUnlockButton} unlockError={unlockError} onUnlock={handleRequestUnlock}
+					onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} onInstall={() => setBootloaderInstall(true)}
+					onOpenVault={handleOpenVault}
+					onViewPortfolio={(id, label) => { setWatchOnlyDeviceId(id); setWatchOnlyLabel(label); setWatchOnlyMode(true) }} />
 			</>
 		)
 	}
@@ -1264,7 +1218,7 @@ function App() {
 	if (phase === "setup") {
 		return (
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}{signingOverlay}{pairingOverlay}{passphraseOverlay}{charOverlay}{pinOverlay}
-				<OobSetupWizard reinstallOfficial={reinstallOfficial} onComplete={() => { setReinstallOfficial(false); setWizardComplete(true); setSetupInProgress(false) }} onSkipFirmware={() => { setFirmwareSkipped(true); setWizardComplete(true); setSetupInProgress(false) }} onSetupInProgress={setSetupInProgress} onWordCountChange={setRecoveryWordCount} onWalletCreated={handleWalletCreated} />
+				<OobSetupWizard reinstallOfficial={bootloaderInstall} statusCard={deviceView && <DeviceStatusCard compact device={deviceState} view={deviceView} />} onComplete={() => { setWizardComplete(true); setSetupInProgress(false); setBootloaderInstall(false) }} onSkipFirmware={() => { setFirmwareSkipped(true); setWizardComplete(true); setSetupInProgress(false); setBootloaderInstall(false) }} onSetupInProgress={setSetupInProgress} onWordCountChange={setRecoveryWordCount} onWalletCreated={handleWalletCreated} />
 				{/* Developer-only: shown once the emulator is enabled in Settings. */}
 				{emulatorEnabled && <Box position="fixed" right="24px" bottom="24px" zIndex={1900} textAlign="right">
 					{emulatorStartError && <Text mb="2" maxW="340px" fontSize="12px" color="kk.error">{emulatorStartError}</Text>}
@@ -1300,7 +1254,7 @@ function App() {
 	}
 	// Before the Dashboard mounts, so the first load already skips what was turned off.
 	if (!networksChosen && !splashBitcoinOnly) {
-		return <NetworkPickerDialog chains={pickerChains} initialDisabled={disabledNetworks} onDone={saveNetworks} />
+		return <><NetworkPickerDialog chains={pickerChains} initialDisabled={disabledNetworks} onDone={saveNetworks} />{passphraseOverlay}{pinOverlay}</>
 	}
 
 	// ── Ready phase ─────────────────────────────────────────────────
@@ -1472,7 +1426,7 @@ function App() {
 								</svg>
 								<Text fontSize="md" fontWeight="600" color="kk.textPrimary">{uiText("WalletConnect")}</Text>
 							</Flex>
-							<Text fontSize="sm" color="kk.textSecondary" lineHeight="1.6" mb="3">{uiText("WalletConnect is not supported in KeepKey Vault. Please use the KeepKey Browser Extension instead.")}</Text>
+							<Text fontSize="sm" color="kk.textSecondary" lineHeight="1.6" mb="3">{uiText("WalletConnect is not supported in KeepKey Desktop. Please use the KeepKey Browser Extension instead.")}</Text>
 							<Box
 								as="a"
 								href="#"

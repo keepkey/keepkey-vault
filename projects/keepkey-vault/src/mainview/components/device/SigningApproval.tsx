@@ -213,7 +213,7 @@ function SolanaDecodeFailureBanner({
 			<Text fontSize="2xs" color="kk.textSecondary">
 				{t(
 					"signing.solanaDecodeFailedDescription",
-					"The Vault could not decode this Solana transaction for preview. Approving will sign an opaque message — verify the details on your KeepKey screen before confirming.",
+					"KeepKey Desktop could not decode this Solana transaction for preview. Approving will sign an opaque message — verify the details on your KeepKey screen before confirming.",
 				)}
 			</Text>
 			{error && (
@@ -276,7 +276,7 @@ function SolanaBlindSigningConsent({
 					<Text fontSize="2xs" color="kk.textSecondary">
 						{t(
 							"signing.solanaBlindSignConsentDescription",
-							"The Vault and device cannot fully verify this transaction. Only continue if you trust the requesting app and independently verified the payload. This permission applies once.",
+							"KeepKey Desktop and the device cannot fully verify this transaction. Only continue if you trust the requesting app and independently verified the payload. This permission applies once.",
 						)}
 					</Text>
 				</Box>
@@ -769,7 +769,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 				</Text>
 			) : (
 				<Text fontSize="2xs" color="orange.300" bg="rgba(255,140,0,0.1)" px="2" py="1" borderRadius="md">
-					⚠ {t("signing.solanaUnknownProgram", "Contains instructions from programs the Vault can't clear-sign.")}
+					⚠ {t("signing.solanaUnknownProgram", "Contains instructions from programs KeepKey Desktop can't clear-sign.")}
 				</Text>
 			))}
 			{decoded.altResolutionIncomplete && (
@@ -1262,7 +1262,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		: request.method === "/solana/sign-transfer-two-step"
 		? <p className="kk-pf-lede">{uiText("Review the SOL transfer on KeepKey. Desktop refreshes the blockhash before your final hold. The recipient, amount and fee must stay the same.")}</p>
 		: request.method === "/api/v2/swap/execute-solana-two-step" &&
-		<p className="kk-pf-lede">{uiText("For eligible Solana deposits, Vault refreshes only the blockhash after you review the transaction on KeepKey. Confirm on the device to sign. Other deposits use standard review.")}</p>
+		<p className="kk-pf-lede">{uiText("For eligible Solana deposits, KeepKey Desktop refreshes only the blockhash after you review the transaction on KeepKey. Confirm on the device to sign. Other deposits use standard review.")}</p>
 	const whoLine = (
 		<div className="kk-pf-vers kk-pf-who" aria-label={uiText("From {{from}} to {{to}}", { from: safeAppName, to: account || networkName || '' })}>
 			<span className="kk-pf-app"><span className="kk-pf-appic">{safeAppName.slice(0, 2).toUpperCase()}</span>{safeAppName}</span>

@@ -435,7 +435,7 @@ export function VolumesView() {
       </Flex>}
       {managementAvailable && <Box borderTop="1px solid" borderColor="kk.borderAlt" pt="3">
         <Text as="h3" fontSize="sm" fontWeight="600">{uiText('Recovery details')}</Text>
-        <Text {...secondary} mt="1">{uiText('Keep the entire KeepKey volume folder. Its recovery file sits beside the encrypted image so Vault can read it before unlock. On a replacement computer, use the same operating system and a compatible KeepKey restored with your recovery phrase and the same optional wallet passphrase.')}</Text>
+        <Text {...secondary} mt="1">{uiText('Keep the entire KeepKey volume folder. Its recovery file sits beside the encrypted image so KeepKey Desktop can read it before unlock. On a replacement computer, use the same operating system and a compatible KeepKey restored with your recovery phrase and the same optional wallet passphrase.')}</Text>
       </Box>}
     </>}
   </Flex>

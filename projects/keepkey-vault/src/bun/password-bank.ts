@@ -283,7 +283,7 @@ export class PasswordBank {
         this.guard()
         if (this.epoch !== epoch) throw new Error('Password bank changed during device unlock. Try again.')
         const setting = this.bankSetting()
-        if (!setting) throw new Error('Wait for Vault to verify the connected KeepKey wallet, then try again.')
+        if (!setting) throw new Error('Wait for KeepKey Desktop to verify the connected KeepKey wallet, then try again.')
         const stored = this.deps.read(setting)
         if ((create || imported || recoverLegacy) && stored) throw new Error('A password bank already exists for this KeepKey wallet')
         let legacy: string | null = null

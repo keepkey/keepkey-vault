@@ -296,6 +296,8 @@ import { mergeUnconfirmedOwnerBalance } from '../shared/evm-owner-balance'
 import { gateDeviceRpc } from "./device-rpc"
 import { backgroundDeviceRead, deviceOperationContext } from './device-operation'
 import { restRequest } from "./device-gate"
+import { buildSupportReport, formatSupportReport, SupportUsbChecks } from './support-report'
+import { supportReportSchema } from '../shared/support-report-schema'
 import { runUsbDiagnostic as runUsbDiagnosticProbe } from "./windows-usb-probe"
 import { startRestApi, clearFeaturesCache, setUiActive, uiHeartbeat, MONERO_NOT_IN_BUILD, type RestApiCallbacks } from "./rest-api"
 import { supportsMoneroSigning } from "../shared/monero-capability"
@@ -1152,6 +1154,7 @@ const perf = (label: string) => console.log(`[PERF] +${Date.now() - BOOT_START}m
 // ── Engine Controller (constructors are lightweight — no I/O) ────────
 const engine = new EngineController()
 const alphaReview = createAlphaReviewController(import.meta.dir)
+const supportUsbChecks = new SupportUsbChecks()
 setClearSignAuditGate(() => engine.isEmulator && !offlineMode && !engine.isPassphraseWallet)
 // An emulator trusts the root its library declares. The bundled certified
 // library's manifest names the root its receipt qualified (production since
@@ -1288,7 +1291,7 @@ const passwordBank = new PasswordBank({
 			const wallet = engine.wallet
 			const { deviceId } = engine.getDeviceState()
 			const { session, cipher } = getPasswordBankDevice()
-			if (!deviceId) throw new Error('Wait for Vault to verify the connected KeepKey wallet, then try again.')
+			if (!deviceId) throw new Error('Wait for KeepKey Desktop to verify the connected KeepKey wallet, then try again.')
 			const selector = await passwordWalletSelector(cipher)
 			passwordScope = { wallet, session, value: `${deviceId}:${selector}` }
 		}
@@ -5551,13 +5554,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			clearsignAddProvider: async (params) => {
 				if (getAdvancedModeEnabled() !== true) throw new Error('ClearSign providers need AdvancedMode on the connected device')
 				const db = getDb()
-				if (!db) throw new Error('Vault database is unavailable')
+				if (!db) throw new Error('KeepKey Desktop database is unavailable')
 				addClearSignProvider(db, params)
 				return listClearSignProviders(db)
 			},
 			clearsignRemoveProvider: async (params) => {
 				const db = getDb()
-				if (!db) throw new Error('Vault database is unavailable')
+				if (!db) throw new Error('KeepKey Desktop database is unavailable')
 				removeClearSignProvider(db, params.id)
 				return listClearSignProviders(db)
 			},
@@ -5830,8 +5833,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { ok: true }
 			},
 			wipeDevice: async () => {
-				await engine.wipeDevice(engine.isEmulator ? emuConfirmOp : undefined)
-				return { success: true }
+				const outcome = await engine.wipeDevice(engine.isEmulator ? emuConfirmOp : undefined)
+				return outcome === 'deferred' ? { success: false, deferred: true } : { success: true }
 			},
 			cancelDeferredWipe: async () => { engine.cancelDeferredWipe() },
 			getPublicKeys: async (params) => {
@@ -6498,7 +6501,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const info: SigningRequestInfo = {
 						id: crypto.randomUUID(),
 						method: '/eth/sign-typed-data',
-						appName: 'KeepKey Vault',
+						appName: 'KeepKey Desktop',
 						chain: 'eth',
 						chainId: normalizeEvmChainId(params.typedData.domain?.chainId),
 						typedDataDecoded: decodeEIP712(params.typedData),
@@ -12237,6 +12240,24 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 
 			// ── Utility ──────────────────────────────────────────────
+			getSupportReport: async ({deviceView, appPhase, ...options}) => {
+				const [version, channel] = await Promise.all([Updater.localInfo.version(), Updater.localInfo.channel()])
+				return buildSupportReport({
+					app: {version,channel,platform:process.platform,release:os.release(),arch:os.arch(),offline:offlineMode,
+						apiBridge:restApiEnabled,customServer:getPioneerApiBase() !== DEFAULT_API_BASE},
+					state:engine.getDeviceState(),diagnostics:engine.getSupportDiagnostics(),usbCheck:supportUsbChecks.get(engine.supportConnectionEpoch),deviceView,appPhase,
+				}, options)
+			},
+			saveSupportReport: async ({json}) => {
+				const report = supportReportSchema.parse(json)
+				const dir = path.join(os.homedir(), 'Downloads')
+				await fs.promises.mkdir(dir, {recursive:true})
+				const file = path.join(dir, 'keepkey-support-'+randomUUID()+'.txt')
+				await fs.promises.writeFile(file, formatSupportReport(report), {flag:'wx',mode:0o600})
+				if (process.platform === 'darwin') Bun.spawn(['open','-R',file])
+				else if (process.platform === 'win32') Bun.spawn(['explorer','/select,'+file])
+				else Bun.spawn(['xdg-open',dir])
+			},
 			openUrl: async (params) => {
 				try {
 					const parsed = new URL(params.url)
@@ -12278,7 +12299,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					return { success: false, error: 'Only available on Linux' }
 				}
 				const RULE_PATH = '/etc/udev/rules.d/51-keepkey.rules'
-				const RULE_BODY = `# KeepKey hardware wallet — installed by KeepKey Vault
+				const RULE_BODY = `# KeepKey hardware wallet — installed by KeepKey Desktop
 # Grants the active seat user raw USB + hidraw access to the device.
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="2b24", ATTRS{idProduct}=="0001", TAG+="uaccess"
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="2b24", ATTRS{idProduct}=="0002", TAG+="uaccess"
@@ -12325,7 +12346,7 @@ udevadm trigger --subsystem-match=usb --attr-match=idVendor=2b24 || udevadm trig
 			// text) for the device-not-detected wizard. Never throws.
 			runUsbDiagnostic: async () => {
 				const version = await Updater.localInfo.version().catch(() => 'unknown')
-				return runUsbDiagnosticProbe(version, engine.lastUsbDiscovery)
+				return supportUsbChecks.run(() => runUsbDiagnosticProbe(version, engine.lastUsbDiscovery), () => engine.supportConnectionEpoch)
 			},
 
 			// ── App Updates ──────────────────────────────────────────
@@ -12964,7 +12985,7 @@ const initialWindowFrame = fitWindowFrame((() => {
 	} catch { return null }
 })())
 const mainWindow = new BrowserWindow({
-	title: `KeepKey Vault v${pkg.version}`,
+	title: `KeepKey Desktop v${pkg.version}`,
 	url,
 	rpc,
 	// titleBarStyle left as default — "hidden" breaks WKWebView keyboard input

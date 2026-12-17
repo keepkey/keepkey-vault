@@ -78,6 +78,7 @@ export function createReconnectBudget({ max = 3, windowMs = 10 * 60_000, now = D
       attempts.push(at)
       return true
     },
+    remaining() { return max - attempts.filter(t => now() - t < windowMs).length },
     reset() { attempts = [] },
   }
 }

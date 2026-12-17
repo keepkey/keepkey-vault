@@ -171,6 +171,6 @@
 	"zcashNoTransparentFunds": "No transparent funds found to shield.",
 	"zcashUtxosUnconfirmed": "All {{count}} transparent funds are within {{confirmations}} confirmations of the chain tip. Wait a few minutes and try again.",
 	"zcashShieldPartial": "Shielded {{done}} of {{total}} transactions ({{txids}}); transaction {{failed}} failed: {{reason}}. Shield the rest again.",
-	"zcashShieldFirmware": "Shielding needs firmware that can sign transparent inputs, and yours cannot yet. Vault needs firmware {{version}} or newer for Zcash; shielding on a physical device is not qualified yet.",
+	"zcashShieldFirmware": "Shielding needs firmware that can sign transparent inputs, and yours cannot yet. KeepKey Desktop needs firmware {{version}} or newer for Zcash; shielding on a physical device is not qualified yet.",
 	"zcashShieldInsufficient": "Not enough transparent balance: you can shield at most {{max}} ZAT after fees, but asked for {{amount}} ZAT."
 }

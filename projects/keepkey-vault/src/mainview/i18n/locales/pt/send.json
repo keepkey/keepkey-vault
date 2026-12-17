@@ -171,6 +171,6 @@
 	"zcashNoTransparentFunds": "Nenhum saldo transparente encontrado para blindar.",
 	"zcashUtxosUnconfirmed": "Todos os {{count}} saldos transparentes têm menos de {{confirmations}} confirmações. Aguarde alguns minutos e tente de novo.",
 	"zcashShieldPartial": "{{done}} de {{total}} transações blindadas ({{txids}}); a transação {{failed}} falhou: {{reason}}. Blinde o restante de novo.",
-	"zcashShieldFirmware": "A blindagem exige um firmware que assine entradas transparentes, e o seu ainda não faz isso. O Vault exige firmware {{version}} ou mais novo para Zcash; a blindagem em dispositivo físico ainda não foi homologada.",
+	"zcashShieldFirmware": "A blindagem exige um firmware que assine entradas transparentes, e o seu ainda não faz isso. O KeepKey Desktop exige firmware {{version}} ou mais novo para Zcash; a blindagem em dispositivo físico ainda não foi homologada.",
 	"zcashShieldInsufficient": "Saldo transparente insuficiente: dá para blindar no máximo {{max}} ZAT depois das taxas, mas foram pedidos {{amount}} ZAT."
 }

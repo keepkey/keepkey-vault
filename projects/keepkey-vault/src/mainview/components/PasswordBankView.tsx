@@ -140,7 +140,7 @@ export function PasswordBankView() {
     </>}
     {details && <Box {...card} mt="5">
       <Text fontWeight="600" mb="2">{uiText('Recovery and privacy')}</Text>
-      <Text fontSize="sm" color="kk.textSecondary" mb="3">{uiText('Vault stores the encrypted password bank in its local database. Recovery requires the bank data and the same seed and wallet passphrase.')}</Text>
+      <Text fontSize="sm" color="kk.textSecondary" mb="3">{uiText('KeepKey Desktop stores the encrypted password bank in its local database. Recovery requires the bank data and the same seed and wallet passphrase.')}</Text>
       <Flex gap="2" wrap="wrap">
         {bank?.unlocked && <Button size="sm" disabled={busy} onClick={() => void run(() => rpcRequest('passwordBankLock'))}>{uiText('Lock now')}</Button>}
         {bank?.unlocked && <Button size="sm" disabled={busy} onClick={() => void run(async () => { setSavedTo((await rpcRequest<{ filePath: string }>('passwordBankSaveBackup')).filePath) })}>{uiText('Save encrypted backup')}</Button>}

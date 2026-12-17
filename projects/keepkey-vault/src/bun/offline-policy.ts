@@ -1,5 +1,5 @@
 export const OFFLINE_OPERATION_ERROR =
-  'OFFLINE: Vault is in offline (airplane) mode — network balance, history, build, and broadcast operations are disabled.'
+  'OFFLINE: KeepKey Desktop is in offline (airplane) mode — network balance, history, build, and broadcast operations are disabled.'
 
 export function assertOnline(offline: boolean, operation: string): void {
   if (offline) throw new Error(`${OFFLINE_OPERATION_ERROR} (${operation})`)

@@ -11,7 +11,7 @@
 	"tokensCount_one": "+{{count}} jeton",
 	"tokensCount_other": "+{{count}} jetons",
 	"watchOnlyBanner": "Lecture seule — Connectez l'appareil pour un accès complet",
-	"welcomeTitle": "Bienvenue sur KeepKey Vault",
+	"welcomeTitle": "Bienvenue sur KeepKey Desktop",
 	"welcomeSubtitle": "Votre portefeuille est prêt. Voici comment démarrer :",
 	"welcomeTip1": "Appuyez sur une chaîne ci-dessous, puis sur Recevoir pour obtenir votre adresse de dépôt",
 	"welcomeTip2": "Envoyez des cryptos à votre adresse — votre solde apparaîtra ici automatiquement",

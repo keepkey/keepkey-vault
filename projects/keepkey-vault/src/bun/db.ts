@@ -43,7 +43,7 @@ export function getLegacyClearSignRows(from: number, to: number): Array<{
 }> {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new Error('invalid replay time range')
   if (to - from > 31 * 24 * 60 * 60 * 1000) throw new Error('legacy replay range exceeds 31 days')
-  if (!db) throw new Error('Vault database is unavailable')
+  if (!db) throw new Error('KeepKey Desktop database is unavailable')
   return db.query(
     `SELECT id, timestamp, route, status, request_body AS requestBody
        FROM api_log
@@ -102,6 +102,9 @@ export function initDb() {
         PRIMARY KEY (device_id, chain_id)
       )
     `)
+    db.exec(`CREATE TABLE IF NOT EXISTS pin_history (
+      device_id TEXT PRIMARY KEY, count INTEGER NOT NULL, last_wrong_pin_at INTEGER NOT NULL
+    )`)
     migratePublicKeyCache(db, 'balances')
     // Custom-token balances are local data: one row per owner, chain and contract, written whenever the gateway
     // returns the token, read by the token list whatever the gateway says later.
@@ -798,6 +801,30 @@ export function factoryResetDb() {
   // Re-create a fresh vault database
   initDb()
   console.log('[db] Factory reset — fresh database initialized')
+}
+
+// Local observations only. Older firmware exposes no stored failure count.
+export function readPinHistory(deviceId: string): { count: number; lastWrongPinAt: number } | undefined {
+  if (!db) return
+  try {
+    const row = db.query('SELECT count, last_wrong_pin_at AS lastWrongPinAt FROM pin_history WHERE device_id = ?').get(deviceId)
+    return row as { count: number; lastWrongPinAt: number } | null ?? undefined
+  } catch (err) {
+    console.warn('[db] Reading PIN history failed:', err)
+    return undefined
+  }
+}
+
+export function recordWrongPin(deviceId: string, at: number) {
+  try {
+    db?.run(`INSERT INTO pin_history(device_id, count, last_wrong_pin_at) VALUES (?, 1, ?)
+      ON CONFLICT(device_id) DO UPDATE SET count = count + 1, last_wrong_pin_at = excluded.last_wrong_pin_at`, [deviceId, at])
+  } catch (err) { console.warn('[db] Recording PIN failure failed:', err) }
+}
+
+export function clearPinHistory(deviceId: string) {
+  try { db?.run('DELETE FROM pin_history WHERE device_id = ?', [deviceId]) }
+  catch (err) { console.warn('[db] Clearing PIN history failed:', err) }
 }
 
 // ── Balance Cache ──────────────────────────────────────────────────────
@@ -2818,6 +2845,7 @@ export function deleteDeviceSnapshot(deviceId: string) {
   try {
     if (!db) return
     db.run('DELETE FROM device_snapshot WHERE device_id = ?', [deviceId])
+    db.run('DELETE FROM pin_history WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM cached_pubkeys WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM balances WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM reports WHERE device_id = ?', [deviceId])

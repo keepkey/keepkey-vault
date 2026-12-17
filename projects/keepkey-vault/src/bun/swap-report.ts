@@ -120,7 +120,7 @@ export async function generateSwapPdf(records: SwapHistoryRecord[]): Promise<Buf
   const brand = { r: 0.14, g: 0.86, b: 0.78 }
 
   // ── Title Page ──────────────────────────────────────────────────
-  drawText('KeepKey Vault', ML, y, bold, 22, dark)
+  drawText('KeepKey Desktop', ML, y, bold, 22, dark)
   y -= 28
   drawText('Swap History Report', ML, y, bold, 16, brand)
   y -= 20

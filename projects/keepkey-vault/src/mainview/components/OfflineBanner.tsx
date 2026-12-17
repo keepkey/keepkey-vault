@@ -38,7 +38,7 @@ export function OfflineBanner({ airplane, unreachableServer }: { airplane?: bool
           ? t("offlineBannerAirplane", { defaultValue: "Offline mode on — no network. Device, addresses, receiving & PSBT signing (drop a PSBT here) work; balances, history & sending are paused." })
           : unreachableServer
           ? t("offlineBannerServer", { host: unreachableServer, defaultValue: "{{host}} is not responding — your internet connection works. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })
-          : t("offlineBannerNoNet", { defaultValue: "No network — Vault is offline. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })}
+          : t("offlineBannerNoNet", { defaultValue: "No network — KeepKey Desktop is offline. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })}
       </Text>
     </Flex>
   )

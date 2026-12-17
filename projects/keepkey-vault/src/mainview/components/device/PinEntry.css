@@ -1,0 +1,34 @@
+.kk-pin-form {
+  width: 100%;
+}
+
+/* The form receives programmatic focus for keyboard entry when the matrix arrives. */
+.kk-pin-form:focus {
+  outline: none;
+}
+.kk-pin-form .kk-pin-guide {
+  font-size: var(--chakra-font-sizes-xs);
+  color: var(--gold);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.kk-pin-form :is(button, a):focus-visible {
+  outline: 2px solid var(--gold, #e9c46a);
+  outline-offset: 3px;
+}
+
+.kk-pin-form .kk-pin-mask-dot {
+  display: inline-block;
+  animation: kk-pin-dot-pop 0.15s ease-out both;
+}
+
+@keyframes kk-pin-dot-pop {
+  from { transform: scale(0.5); opacity: 0; }
+  60% { transform: scale(1.2); }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kk-pin-form .kk-pin-mask-dot { animation: none; }
+  .kk-pin-form button { transition: none; }
+}
