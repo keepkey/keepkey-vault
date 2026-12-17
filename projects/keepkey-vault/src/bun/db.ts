@@ -14,7 +14,8 @@ import { withNativeTxFee, withNativeTxFeeDisplay } from './txbuilder/cosmos'
 // which throws anywhere outside a running app (unit tests import this module).
 import * as Utils from 'electrobun/main/utils'
 import { join, dirname } from 'node:path'
-import { mkdirSync, unlinkSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { unlinkSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { DB_FILES, ensurePrivateDataDir, restrictDbFiles } from './data-permissions'
 import { createHash, randomUUID } from 'crypto'
 import type { ChainBalance, TokenBalance, CustomToken, CustomChain, PairedAppInfo, ApiLogEntry, ReportMeta, ReportData, SwapHistoryRecord, SwapHistoryFilter, SwapTrackingStatus, SwapHistoryStats, Bip85SeedMeta, PioneerServer, AddressBookEntry, AddressBookTx, AddressBookFilter, AddressBookKind, ClearSignEvent, ClearSignObservation, ClearSignObservationDraft, ClearSignObservationOutcome, ClearSignProtectionLevel, ClearSignEventSource, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignPromotionBundle, ClearSignPromotionReview, ClearSignPromotionRecord } from '../shared/types'
 import { authenticatedClearSignLevel, clearSignExposurePriority, expandClearSignAuditDrafts } from './clearsign-observation'
@@ -70,10 +71,11 @@ export function initDb() {
   } catch {}
   try {
     const dir = Utils.paths.userData
-    mkdirSync(dir, { recursive: true })
+    ensurePrivateDataDir(dir)
     const dbPath = join(dir, 'vault.db')
     db = new Database(dbPath)
     db.exec('PRAGMA journal_mode = WAL')
+    restrictDbFiles(dir)
     db.exec('PRAGMA synchronous = NORMAL')
 
     // Schema versioning — bump SCHEMA_VERSION to nuke stale schema
@@ -772,12 +774,11 @@ export function closeDb() {
  *  This is a full factory reset of all local app data including Zcash sidecar. */
 export function factoryResetDb() {
   const dir = Utils.paths.userData
-  const dbPath = join(dir, 'vault.db')
   // Close the current connection
   closeDb()
   // Remove vault DB file + WAL/SHM journals
-  for (const suffix of ['', '-wal', '-shm']) {
-    const f = dbPath + suffix
+  for (const name of DB_FILES) {
+    const f = join(dir, name)
     try { if (existsSync(f)) unlinkSync(f) } catch { /* ignore */ }
   }
   console.log('[db] Factory reset — vault database deleted')
