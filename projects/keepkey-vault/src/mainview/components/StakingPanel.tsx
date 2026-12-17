@@ -2,7 +2,7 @@ import { AmountField } from './AmountControls'
 import { useMarketPrice } from '../hooks/useMarketPrice'
 import { normalizeAmountInput } from '../../shared/locale'
 import { useUiTranslation } from "../i18n/ui"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { chakra, Box, Button, Flex, HStack, IconButton, Input, Spinner, Text, VStack, Badge } from "@chakra-ui/react"
 import { actionToneProps } from "./ui/ActionButton"
 import { FaCoins, FaExternalLinkAlt, FaMinus, FaPlus, FaSyncAlt, FaCopy, FaCheck } from "react-icons/fa"
@@ -26,6 +26,34 @@ interface StakingPanelProps {
 }
 
 type TxPhase = "input" | "built" | "signing" | "signed" | "broadcast"
+
+/** What was sent to the build. The review shows this, never the live form. */
+type BuiltRequest = { validatorAddress: string; amount: string; isMax: boolean; memo?: string }
+
+/** Review rows for a built request; a long memo or address wraps. */
+function BuiltRequestRows({ request, symbol }: { request: BuiltRequest; symbol: string }) {
+	const { t } = useTranslation("staking")
+	return (
+		<>
+			<HStack justify="space-between">
+				<Text fontSize="xs" color="kk.textMuted">{t('amount')}</Text>
+				<Text fontSize="sm" color="kk.textPrimary">{request.isMax ? 'MAX' : request.amount} {symbol}</Text>
+			</HStack>
+			<HStack justify="space-between" mt="1">
+				<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
+				<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
+					{request.validatorAddress}
+				</Text>
+			</HStack>
+			{request.memo && (
+				<HStack justify="space-between" align="start" mt="1">
+					<Text fontSize="xs" color="kk.textMuted">{t('memoLabelShort', { ns: 'send' })}</Text>
+					<Text fontSize="xs" color="kk.textPrimary" textAlign="right" overflowWrap="anywhere" minW="0">{request.memo}</Text>
+				</HStack>
+			)}
+		</>
+	)
+}
 
 function getExplorerTxUrl(chain: ChainDef, txid: string): string | null {
 	if (chain.id === "cosmos") return `https://www.mintscan.io/cosmos/tx/${txid}`
@@ -75,6 +103,9 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 	const signOnDevice = useDialogSigning(isOpen)
 	const [phase, setPhase] = useState<TxPhase>("input")
 	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
+	const [builtRequest, setBuiltRequest] = useState<BuiltRequest | null>(null)
+	// Bumped on every open and close: a build started in an earlier session is ignored.
+	const session = useRef(0)
 	const [signedTx, setSignedTx] = useState<any>(null)
 	const [txid, setTxid] = useState("")
 	const [loading, setLoading] = useState(false)
@@ -87,7 +118,9 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 	const isValidValidator = validatorAddress.startsWith(expectedPrefix)
 
 	useEffect(() => {
+		session.current++
 		if (!isOpen) return
+		setBuiltRequest(null)
 		setValidatorAddress("")
 		setAmount("")
 		setIsMax(false)
@@ -114,19 +147,18 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 
 	const handleBuild = useCallback(async () => {
 		if (!canBuild || watchOnly) return
+		const request: BuiltRequest = { validatorAddress: validatorAddress.trim(), amount: isMax ? '0' : canonicalAmount!, isMax, memo: memo || undefined }
+		const started = session.current
 		setLoading(true)
 		setError(null)
 		try {
-			const result = await rpcRequest<BuildTxResult>('buildDelegateTx', {
-				chainId: chain.id,
-				validatorAddress: validatorAddress.trim(),
-				amount: isMax ? '0' : canonicalAmount!,
-				memo: memo || undefined,
-				isMax,
-			}, 60000)
+			const result = await rpcRequest<BuildTxResult>('buildDelegateTx', { chainId: chain.id, ...request }, 60000)
+			if (started !== session.current) return
 			setBuildResult(result)
+			setBuiltRequest(request)
 			setPhase("built")
 		} catch (e: any) {
+			if (started !== session.current) return
 			setError(describeBalanceError(e.message || '', t, getNumberLocale()) || e.message || t('failedToBuildDelegation'))
 		}
 		setLoading(false)
@@ -223,6 +255,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 							<Input
 								placeholder={`${expectedPrefix}...`}
 								value={validatorAddress}
+								disabled={loading}
 								onChange={(e) => setValidatorAddress(e.target.value)}
 								bg="kk.bg"
 								borderColor={!validatorAddress || isValidValidator ? "kk.border" : "red.500"}
@@ -248,6 +281,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 											p="0"
 											h="auto"
 											_hover={{ color: "kk.gold" }}
+											disabled={loading}
 											onClick={() => setValidatorAddress("osmovaloper1q5xvvmf03dx8amz66ku6z0x4u39f0aphqf42wc")}
 										>{uiText("osmovaloper1q5xvvmf03dx8amz66ku6z0x4u39f0aphqf42wc (Meria)")}</Button>
 										<Button
@@ -259,6 +293,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 											p="0"
 											h="auto"
 											_hover={{ color: "kk.gold" }}
+											disabled={loading}
 											onClick={() => setValidatorAddress("osmovaloper1pxphtfhqnx9ny27d53z4052e3r76e7qq495ehm")}
 										>{uiText("osmovaloper1pxphtfhqnx9ny27d53z4052e3r76e7qq495ehm (AutoStake)")}</Button>
 									</VStack>
@@ -274,6 +309,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 											p="0"
 											h="auto"
 											_hover={{ color: "kk.gold" }}
+											disabled={loading}
 											onClick={() => setValidatorAddress("cosmosvaloper1sjllsnramtg3ewxqwwrwjxfgc4n4ef9u2lcnj0")}
 										>{uiText("cosmosvaloper1sjllsnramtg3ewxqwwrwjxfgc4n4ef9u2lcnj0 (Stake.fish)")}</Button>
 										<Button
@@ -285,6 +321,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 											p="0"
 											h="auto"
 											_hover={{ color: "kk.gold" }}
+											disabled={loading}
 											onClick={() => setValidatorAddress("cosmosvaloper14lultfckehtszvzw4ehu0apvsr77afvyju5zzy")}
 										>{uiText("cosmosvaloper14lultfckehtszvzw4ehu0apvsr77afvyju5zzy (DokiaCapital)")}</Button>
 									</VStack>
@@ -324,6 +361,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 							<Input
 								placeholder={t('defaultDelegationMemo')}
 								value={memo}
+								disabled={loading}
 								onChange={(e) => setMemo(e.target.value)}
 								bg="kk.bg"
 								borderColor="kk.border"
@@ -337,16 +375,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 				{phase !== "input" && (
 					<VStack align="stretch" gap="2" mb="3">
 						<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">
-							<HStack justify="space-between">
-								<Text fontSize="xs" color="kk.textMuted">{t('amount')}</Text>
-								<Text fontSize="sm" color="kk.textPrimary">{isMax ? 'MAX' : amount} {chain.symbol}</Text>
-							</HStack>
-							<HStack justify="space-between" mt="1">
-								<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
-								<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
-									{validatorAddress}
-								</Text>
-							</HStack>
+							{builtRequest && <BuiltRequestRows request={builtRequest} symbol={chain.symbol} />}
 						</Box>
 						<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">
 							<Text fontSize="xs" color="kk.textMuted">{t('fee')}</Text>
@@ -467,6 +496,9 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 	const signOnDevice = useDialogSigning(isOpen)
 	const [phase, setPhase] = useState<TxPhase>("input")
 	const [buildResult, setBuildResult] = useState<BuildTxResult | null>(null)
+	const [builtRequest, setBuiltRequest] = useState<BuiltRequest | null>(null)
+	// Bumped on every open and close: a build started in an earlier session is ignored.
+	const session = useRef(0)
 	const [signedTx, setSignedTx] = useState<any>(null)
 	const [txid, setTxid] = useState("")
 	const [loading, setLoading] = useState(false)
@@ -479,7 +511,9 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 	const unbondingPeriodKey = getUnbondingPeriod(chain.id)
 
 	useEffect(() => {
+		session.current++
 		if (!isOpen) return
+		setBuiltRequest(null)
 		setSelected("")
 		setAmount("")
 		setMemo(t('defaultUndelegationMemo'))
@@ -501,18 +535,20 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 
 	const handleBuild = useCallback(async () => {
 		if (!canBuild || watchOnly || !selectedPosition) return
+		const request: BuiltRequest = { validatorAddress: selectedPosition.validatorAddress || selected, amount: canonicalAmount!, isMax: false, memo: memo || undefined }
+		const started = session.current
 		setLoading(true)
 		setError(null)
 		try {
 			const result = await rpcRequest<BuildTxResult>('buildUndelegateTx', {
-				chainId: chain.id,
-				validatorAddress: selectedPosition.validatorAddress || selected,
-				amount: canonicalAmount!,
-				memo: memo || undefined,
+				chainId: chain.id, validatorAddress: request.validatorAddress, amount: request.amount, memo: request.memo,
 			}, 60000)
+			if (started !== session.current) return
 			setBuildResult(result)
+			setBuiltRequest(request)
 			setPhase("built")
 		} catch (e: any) {
+			if (started !== session.current) return
 			setError(describeBalanceError(e.message || '', t, getNumberLocale()) || e.message || t('failedToBuildUndelegation'))
 		}
 		setLoading(false)
@@ -611,6 +647,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 								color="white"
 								fontSize="sm"
 								value={selected}
+								disabled={loading}
 								onChange={(e: any) => { setSelected(e.target.value); setAmount("") }}
 							>
 								<option value="">{t('selectDelegation')}</option>
@@ -638,6 +675,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 							<Input
 								placeholder={t('defaultUndelegationMemo')}
 								value={memo}
+								disabled={loading}
 								onChange={(e) => setMemo(e.target.value)}
 								bg="kk.bg"
 								borderColor="kk.border"
@@ -651,18 +689,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 				{phase !== "input" && (
 					<VStack align="stretch" gap="2" mb="3">
 						<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">
-							<HStack justify="space-between">
-								<Text fontSize="xs" color="kk.textMuted">{t('amount')}</Text>
-								<Text fontSize="sm" color="kk.textPrimary">{amount} {chain.symbol}</Text>
-							</HStack>
-							{selectedPosition && (
-								<HStack justify="space-between" mt="1">
-									<Text fontSize="xs" color="kk.textMuted">{t('validator')}</Text>
-									<Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" textAlign="right" wordBreak="break-all" minW="0">
-										{selectedPosition.validatorAddress || ''}
-									</Text>
-								</HStack>
-							)}
+							{builtRequest && <BuiltRequestRows request={builtRequest} symbol={chain.symbol} />}
 						</Box>
 						<Box p="3" bg="kk.bg" border="1px solid" borderColor="kk.border" borderRadius="md">
 							<Text fontSize="xs" color="kk.textMuted">{t('fee')}</Text>
