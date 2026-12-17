@@ -1,6 +1,7 @@
 // KEEPKEY-294: the real StakingPanel dialogs. A price change while the build is pending
 // must not change the amount the review shows. Deferred synthetic builds; no device or network.
 import { JSDOM } from 'jsdom'
+import { stakingBuild } from './staking-build'
 import { mock } from 'bun:test'
 import * as React from 'react'
 import { CHAINS } from '../../src/shared/chains'
@@ -56,7 +57,7 @@ await click('cosmosvaloper1sjll')
 await click('USD'); await type(field(), '10')
 await click('Build')
 await render(10)
-await act(async () => builds.at(-1)!.resolve({ fee: '0.005', unsignedTx: {} })); await settle()
+await act(async () => builds.at(-1)!.resolve(stakingBuild(builds.at(-1)!))); await settle()
 out.delegate = { built: builds.at(-1)!.params.amount, review: reviewAmount() }
 await render(8)
 await click('Cancel')
@@ -67,7 +68,7 @@ await type(document.querySelector('select')!, 'cosmosvaloper1test', 'change')
 await click('USD'); await type(field(), '10')
 await click('Build')
 await render(10)
-await act(async () => builds.at(-1)!.resolve({ fee: '0.005', unsignedTx: {} })); await settle()
+await act(async () => builds.at(-1)!.resolve(stakingBuild(builds.at(-1)!))); await settle()
 out.undelegate = { built: builds.at(-1)!.params.amount, review: reviewAmount() }
 out.unexpected = unexpected
 await act(async () => { root.unmount() })
