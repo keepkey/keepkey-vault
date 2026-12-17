@@ -10,6 +10,51 @@ import { supportedBtcScriptTypes, btcAccountPath } from '../shared/chains'
 import { masterFingerprintFromDepth1Xpub } from './btc-psbt/codec'
 import type { BtcScriptType, BtcXpub, BtcAccount, BtcAccountSet } from '../shared/types'
 
+/** The account xpubs saved for this device, and whether the wallet session that
+ *  read them is still the live one. Null when nothing may be restored (passphrase). */
+export type SavedBtcAccounts = { xpubs: ReadonlySet<string>; isCurrent: () => boolean }
+
+/** Reads the device's saved Bitcoin xpubs (cached_pubkeys keeps the xpub in `path`, with
+ *  no account index). A passphrase wallet never reads the cache: it holds only the
+ *  standard wallet's keys. `session` identifies the wallet session; any change in it
+ *  makes the derived accounts stale. */
+export function cachedBtcAccountSource(deps: {
+  deviceId: () => string | null | undefined
+  isPassphraseWallet: () => boolean
+  session: () => readonly unknown[]
+  readCache: (deviceId: string) => Array<{ chainId: string; xpub: string }>
+}): () => SavedBtcAccounts | null {
+  return () => {
+    const deviceId = deps.deviceId()
+    if (deps.isPassphraseWallet() || !deviceId) return null
+    const session = deps.session()
+    return {
+      xpubs: new Set(deps.readCache(deviceId).filter(row => row.chainId === 'bitcoin' && row.xpub).map(row => row.xpub)),
+      isCurrent: () => {
+        const now = deps.session()
+        return !deps.isPassphraseWallet() && deps.deviceId() === deviceId
+          && now.length === session.length && now.every((part, i) => part === session[i])
+      },
+    }
+  }
+}
+
+/** Save every loaded account's xpubs as soon as an account is added, so it comes back
+ *  after a restart even if no balance answer arrived first. The caller saves without
+ *  `force`, which never overwrites a known balance, and never for a passphrase wallet. */
+export function saveBtcAccountXpubs(mgr: BtcAccountManager, save: (xpub: string, scriptType: BtcScriptType) => void): void {
+  for (const x of mgr.getAllXpubMeta()) save(x.xpub, x.scriptType)
+}
+
+function readMasterFingerprint(depth1: string | undefined): string | null {
+  try {
+    return depth1 ? Buffer.from(masterFingerprintFromDepth1Xpub(depth1)).toString('hex') : null
+  } catch (e: any) {
+    console.warn(`[btc-accounts] Master fingerprint unreadable: ${e?.message || String(e)}`)
+    return null
+  }
+}
+
 export class BtcAccountManager extends EventEmitter {
   private accounts: BtcAccount[] = []
   private selectedXpub: { accountIndex: number; scriptType: BtcScriptType } = { accountIndex: 0, scriptType: 'p2wpkh' }
@@ -18,35 +63,128 @@ export class BtcAccountManager extends EventEmitter {
   pioneerFetched = false
   /** BIP32 master fingerprint (8 hex) read with account 0; null = unknown. */
   masterFingerprint: string | null = null
+  private savedAccounts: (() => SavedBtcAccounts | null) | null = null
+  /** Bumped by reset(): any initialize or addAccount started before it is discarded. */
+  private generation = 0
+  private queue: Promise<unknown> = Promise.resolve()
+  /** A saved account failed to derive; balances and sends may miss it until retrySavedAccounts succeeds. */
+  restoreIncomplete = false
 
-  /** Initialize account 0 with the device-supported BTC account types. */
+  /** Where initialize finds the accounts added in an earlier session. */
+  setSavedAccountSource(source: () => SavedBtcAccounts | null): void {
+    this.savedAccounts = source
+  }
+
+  /** Initialize account 0 plus the saved accounts of this seed, published together:
+   *  isInitialized stays false until all of them are ready, so a consumer that does
+   *  "if (!isInitialized) await initialize()" joins this call instead of reading
+   *  account 0 alone. A reset() during the call discards it: callers get an error,
+   *  never accounts from the earlier session. */
   async initialize(wallet: any): Promise<BtcAccountSet> {
     if (this.initPromise) return this.initPromise
-    this.initPromise = this._doInitialize(wallet)
+    const generation = this.generation
+    const run = this.serial(() => this._doInitialize(wallet, generation))
+    this.initPromise = run
     try {
-      return await this.initPromise
+      return await run
     } finally {
-      this.initPromise = null
+      // A discarded run must not clear the promise of a newer one.
+      if (this.initPromise === run) this.initPromise = null
     }
   }
 
-  private async _doInitialize(wallet: any): Promise<BtcAccountSet> {
+  private async _doInitialize(wallet: any, generation: number): Promise<BtcAccountSet> {
+    this.assertGeneration(generation)
     this.accounts = []
     this.selectedXpub = { accountIndex: 0, scriptType: 'p2wpkh' }
     this.masterFingerprint = null
-    await this.fetchAccount(wallet, 0)
+    this.restoreIncomplete = false
+    const first = await this.deriveAccount(wallet, 0)
+    this.assertGeneration(generation)
+    const list = [first.account]
+    const incomplete = await this.restoreSavedAccounts(wallet, list)
+    this.assertGeneration(generation)
+    this.accounts = list
+    this.masterFingerprint = readMasterFingerprint(first.depth1)
+    this.restoreIncomplete = incomplete
     const set = this.toAccountSet()
     this.emit('change', set)
     return set
   }
 
-  /** Add the next account (N+1). */
+  /** Add the next account (N+1). Runs after any initialize in progress, so the index
+   *  counts the restored accounts too: with account 1 saved, the next one is 2. */
   async addAccount(wallet: any): Promise<BtcAccountSet> {
-    const nextIndex = this.accounts.length
-    await this.fetchAccount(wallet, nextIndex)
-    const set = this.toAccountSet()
-    this.emit('change', set)
-    return set
+    const generation = this.generation
+    return this.serial(async () => {
+      this.assertGeneration(generation)
+      const nextIndex = this.accounts.length
+      const { account, depth1 } = await this.deriveAccount(wallet, nextIndex)
+      this.assertGeneration(generation)
+      if (!this.accounts.some(a => a.accountIndex === nextIndex)) this.accounts.push(account)
+      if (nextIndex === 0) this.masterFingerprint = readMasterFingerprint(depth1)
+      const set = this.toAccountSet()
+      this.emit('change', set)
+      return set
+    })
+  }
+
+  /** A saved account could not be derived in the last initialize (device busy or a
+   *  transient error). Try again; called on each balance refresh while it is pending. */
+  async retrySavedAccounts(wallet: any): Promise<void> {
+    if (!this.restoreIncomplete || this.initPromise) return
+    const generation = this.generation
+    await this.serial(async () => {
+      this.assertGeneration(generation)
+      if (!this.restoreIncomplete || !this.accounts.length) return
+      const list = [...this.accounts]
+      const incomplete = await this.restoreSavedAccounts(wallet, list)
+      this.assertGeneration(generation)
+      const added = list.length !== this.accounts.length
+      this.accounts = list
+      this.restoreIncomplete = incomplete
+      if (added || !incomplete) this.emit('change', this.toAccountSet())
+    })
+  }
+
+  /** Bring back accounts 1, 2, … added in an earlier session, into `list`. Accounts are
+   *  added in order (addAccount uses accounts.length), so derive them in order and stop
+   *  when every saved xpub is matched, or at the first account none of whose xpubs was
+   *  saved: a different seed matches nothing and restores nothing. A session change also
+   *  stops here. Returns true when a derive failed, so the restore is still incomplete;
+   *  nothing saved is ever removed. No prompt on the device: every path asks showDisplay false. */
+  private async restoreSavedAccounts(wallet: any, list: BtcAccount[]): Promise<boolean> {
+    const saved = this.savedAccounts?.()
+    if (!saved || !saved.isCurrent()) return false
+    const unmatched = new Set(saved.xpubs)
+    for (const account of list) for (const xp of account.xpubs) unmatched.delete(xp.xpub)
+    // Loaded accounts are a contiguous prefix. Their keys have already been
+    // removed from unmatched, so resume at the first missing account on retry.
+    for (let index = list.length; unmatched.size > 0; index++) {
+      let account: BtcAccount
+      try {
+        account = (await this.deriveAccount(wallet, index)).account
+      } catch (e: any) {
+        console.warn(`[btc-accounts] Saved account ${index} could not be derived; will retry on the next refresh: ${e?.message || String(e)}`)
+        return true
+      }
+      if (!saved.isCurrent()) return false
+      if (!account.xpubs.some(x => unmatched.has(x.xpub))) return false
+      for (const xp of account.xpubs) unmatched.delete(xp.xpub)
+      list.push(account)
+    }
+    return false
+  }
+
+  /** One manager operation at a time; reset() starts a fresh queue. */
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task)
+    this.queue = run.catch(() => undefined)
+    return run
+  }
+
+  private assertGeneration(generation: number): void {
+    if (generation !== this.generation) throw new Error('Bitcoin accounts were reset; discarding a result from the earlier session')
   }
 
   /** Fetch the three established xpubs first, then optional capabilities.
@@ -58,10 +196,7 @@ export class BtcAccountManager extends EventEmitter {
    *  optional failure erased the historical three accounts and the selector
    *  rendered as an unexplained blank. Required account types fail loudly;
    *  optional account types degrade without taking Bitcoin offline. */
-  private async fetchAccount(wallet: any, accountIndex: number): Promise<void> {
-    // Safety: skip if this account index already exists (prevents race-condition duplicates)
-    if (this.accounts.some(a => a.accountIndex === accountIndex)) return
-
+  private async deriveAccount(wallet: any, accountIndex: number): Promise<{ account: BtcAccount; depth1?: string }> {
     const supportedScriptTypes = await supportedBtcScriptTypes(wallet)
     const requiredScriptTypes = supportedScriptTypes.filter(st => st.scriptType !== 'p2tr')
     const optionalScriptTypes = supportedScriptTypes.filter(st => st.scriptType === 'p2tr')
@@ -70,6 +205,7 @@ export class BtcAccountManager extends EventEmitter {
       coin: 'Bitcoin',
       scriptType: st.scriptType,
       curve: 'secp256k1',
+      showDisplay: false,
     }))
 
     // Account 0 also asks for m/84': a depth-1 key's parent fingerprint is the master
@@ -97,6 +233,7 @@ export class BtcAccountManager extends EventEmitter {
         coin: 'Bitcoin',
         scriptType: config.scriptType,
         curve: 'secp256k1',
+        showDisplay: false,
       }
       try {
         const optionalResults = await wallet.getPublicKeys([path])
@@ -110,9 +247,6 @@ export class BtcAccountManager extends EventEmitter {
       }
     }
 
-    // Re-check after await (another call may have added it while we were waiting)
-    if (this.accounts.some(a => a.accountIndex === accountIndex)) return
-
     const xpubs: BtcXpub[] = derived.map(({ config: st, result }) => ({
       scriptType: st.scriptType,
       purpose: st.purpose,
@@ -123,19 +257,28 @@ export class BtcAccountManager extends EventEmitter {
       balanceUsd: 0,
     }))
 
-    this.accounts.push({
-      accountIndex,
-      xpubs,
-      totalBalanceUsd: 0,
-    })
+    return {
+      account: { accountIndex, xpubs, totalBalanceUsd: 0 },
+      depth1: fingerprintPath.length ? requiredResults?.[requiredPaths.length]?.xpub : undefined,
+    }
+  }
 
-    if (fingerprintPath.length) {
-      const depth1 = requiredResults?.[requiredPaths.length]?.xpub
-      try {
-        this.masterFingerprint = depth1 ? Buffer.from(masterFingerprintFromDepth1Xpub(depth1)).toString('hex') : null
-      } catch (e: any) {
-        console.warn(`[btc-accounts] Master fingerprint unreadable: ${e?.message || String(e)}`)
-      }
+  /** Every balance refresh retries an interrupted restore before taking its snapshot. */
+  async refreshForBalance(wallet: any): Promise<void> {
+    if (!this.isInitialized) await this.initialize(wallet)
+    else await this.retrySavedAccounts(wallet)
+  }
+
+  /** Pair coverage with exactly the keys requested. A later successful retry
+   *  cannot turn an earlier, partial request into a confirmed whole-wallet total. */
+  balanceInventory(caip: string) {
+    return { entries: this.getAllPubkeyEntries(caip), complete: this.isInitialized && !this.restoreIncomplete }
+  }
+
+  /** Swap MAX is wallet-wide. A manually selected account can still be used on its own. */
+  assertReadyForMax(): void {
+    if (!this.isInitialized || this.restoreIncomplete) {
+      throw new Error('Some Bitcoin accounts have not loaded. Refresh Bitcoin before using MAX.')
     }
   }
 
@@ -226,6 +369,10 @@ export class BtcAccountManager extends EventEmitter {
 
   /** Reset on device disconnect. */
   reset(): void {
+    this.generation++
+    // A stale derive may still be waiting on the device; new work must not queue behind it.
+    this.queue = Promise.resolve()
+    this.restoreIncomplete = false
     this.accounts = []
     this.selectedXpub = { accountIndex: 0, scriptType: 'p2wpkh' }
     this.initPromise = null
@@ -250,6 +397,7 @@ export class BtcAccountManager extends EventEmitter {
     }
     return {
       accounts: this.accounts,
+      ...(this.restoreIncomplete ? { restoreIncomplete: true } : {}),
       totalBalanceUsd,
       totalBalance: totalSats > 0 ? totalSats.toFixed(8).replace(/0+$/, '').replace(/\.$/, '') : '0',
       selectedXpub: { ...this.selectedXpub },

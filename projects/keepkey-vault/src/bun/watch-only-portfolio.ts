@@ -153,9 +153,11 @@ export function utxoNetworkFault(caip: string, meta?: {
 }
 
 /** One UTXO network at a time. An omitted, conflicting or untrusted owner
- * invalidates the entire account/chain, including otherwise positive totals. */
-export function confirmedPortfolioNativeMatches(pubkeys: PortfolioKey[], entries: any[], failed: ReadonlySet<string>) {
+ * invalidates the entire account/chain, including otherwise positive totals.
+ * All requested keys can succeed even when account discovery itself was partial. */
+export function confirmedPortfolioNativeMatches(pubkeys: PortfolioKey[], entries: any[], failed: ReadonlySet<string>, inventoryComplete = true) {
   const matches = new Map<string, any>()
+  if (!inventoryComplete) return { matches, confirmed: false, aggregate: null }
   const usedRows = new Set<unknown>()
   const breakdown: NonNullable<ChainBalance['breakdown']> = []
   let total = 0n, usd = 0, address = ''

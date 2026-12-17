@@ -1011,6 +1011,8 @@ export interface BtcAccount {
 }
 
 export interface BtcAccountSet {
+  /** At least one saved account could not be restored. Totals cover the loaded subset only. */
+  restoreIncomplete?: boolean
   accounts: BtcAccount[]
   totalBalanceUsd: number
   totalBalance: string

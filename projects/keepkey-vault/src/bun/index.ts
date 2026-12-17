@@ -371,7 +371,7 @@ import { firmwareShowsFullHiveKeys, versionCompare } from "../shared/firmware-ve
 import { supportsZcashPrivacyBuild } from "./zcash-capability"
 import type { ChainDef } from "../shared/chains"
 import { assertAccountIndex, isPathElement } from "../shared/bip32-account"
-import { BtcAccountManager } from "./btc-accounts"
+import { BtcAccountManager, cachedBtcAccountSource, saveBtcAccountXpubs } from "./btc-accounts"
 import { alreadySigned, analyze as analyzePsbt, deriveAddress as deriveBtcAddress, feeFromPrevTxs, finalizeSigned, parseForBroadcast, toSignTx, type BtcPsbtScriptType, type PsbtAnalysis } from "./btc-psbt/psbt"
 import { accountPathFromXpub, formatPath, masterFingerprintFromDepth1Xpub, toSlip132, toStandardXpub, writeElectrumWallet } from "./btc-psbt/codec"
 import {parseMultisigPolicy,deriveMultisig,type MultisigPolicy} from './btc-psbt/multisig-policy'
@@ -1194,6 +1194,16 @@ function recordClearSignEvent(
 	return insertClearSignEvent(complete)
 }
 const btcAccounts = new BtcAccountManager()
+/** Bitcoin accounts loaded for balances and Send; History scans the same ones. */
+const btcAccountIndices = () => btcAccounts.isInitialized ? btcAccounts.toAccountSet().accounts.map(account => account.accountIndex) : undefined
+// Accounts added in an earlier session come back on initialize, but only after the
+// device derives the same xpubs (proof of this seed). A hidden wallet reads nothing.
+btcAccounts.setSavedAccountSource(cachedBtcAccountSource({
+	deviceId: () => engine.getDeviceState().deviceId,
+	isPassphraseWallet: () => engine.isPassphraseWallet,
+	session: () => [engine.wallet, activitySessionEpoch],
+	readCache: getCachedPubkeys,
+}))
 /** A Bitcoin-only saved wallet is on screen in watch-only (watchOnlySetView): the Bitcoin-only RPC boundary applies. */
 let watchOnlyViewBtcOnly = false
 let watchOnlyViewDeviceId: string | null = null
@@ -2947,15 +2957,15 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 	const pubkeys: Array<{ caip: string; pubkey: string; sourcePubkey?: string; scriptType?: string; path?: string }> = []
 	let displayAddress = '' // address shown in UI / used for swaps
 
+	let inventoryComplete = true
 	if (chain.id === 'bitcoin') {
-		// BTC multi-account: send ALL xpubs (mirrors getBalances lines 1065-1086)
-		if (!btcAccounts.isInitialized) {
-			try { await btcAccounts.initialize(wallet) } catch (e: any) {
-				console.warn(`[getBalance] BTC accounts init failed:`, e.message)
-			}
+		try { await btcAccounts.refreshForBalance(wallet) } catch (e: any) {
+			console.warn('[getBalance] BTC accounts refresh failed:', e.message)
 		}
 		assertCurrent()
-		let btcPubkeyEntries = btcAccounts.getAllPubkeyEntries(chain.caip)
+		const inventory = btcAccounts.balanceInventory(chain.caip)
+		inventoryComplete = inventory.complete
+		let btcPubkeyEntries = inventory.entries
 		// Fallback: if btcAccounts empty, try cached pubkeys from DB (mirrors getBalances line 1069-1080)
 		if (btcPubkeyEntries.length === 0) {
 			const devId = engine.getDeviceState().deviceId
@@ -3237,6 +3247,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			pubkeys.map(p => ({ ...p, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: p.path || '', scriptType: p.scriptType || '' })),
 			pureNatives,
 			new Set(),
+			inventoryComplete,
 		) : null
 		if (utxoResponses && !utxoResponses.confirmed) {
 			pioneerConfirmed = false
@@ -3455,6 +3466,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		syncState = 'stale'
 		cachedBalance = latestSnapshot
 	}
+	if (!inventoryComplete && latestSnapshot) cachedBalance = latestSnapshot
 	const result: ChainBalance = isUtxo && !pioneerConfirmed && cachedBalance ? { ...cachedBalance, syncState } : {
 		chainId: chain.id,
 		symbol: chain.symbol,
@@ -3866,7 +3878,7 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 		scope,
 		chains: getAllChains().filter(c => (c.id !== 'hive' || hiveEnabled) && networkOn(c.id)),
 		firmwareVersion: engine.getDeviceState().firmwareVersion,
-		options: { chainId, dryRun: hidden, collectRows: true, forceRefresh, refreshReason },
+		options: { chainId, dryRun: hidden, collectRows: true, forceRefresh, refreshReason, accountIndices: btcAccountIndices() },
 		isCurrent,
 	})
 	if (!isCurrent()) return { rows: [], added: 0, txs: 0, updated: 0 }
@@ -4279,6 +4291,18 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	if (params.amount.length > 200 || !/^\d+(?:\.\d+)?$/.test(params.amount) || !Number.isFinite(Number(params.amount)) || Number(params.amount) <= 0
 		|| (!params.isMax && (params.amount.split('.')[1] || '').replace(/0+$/, '').length > fromAsset.decimals)) throw new Error('Invalid source amount or token precision')
 	params = { ...params, fromCaip: fromAsset.caip, toCaip: toAsset.caip }
+	if (params.isMax && fromAsset.chainId === 'bitcoin') {
+		// A swap can be opened before the first portfolio refresh. Join any
+		// in-flight restore instead of falling back to account 0 for MAX.
+		if (!btcAccounts.isInitialized) {
+			const { truth } = await ensureManagersForSeed('Bitcoin MAX')
+			if (sessionEpoch !== activitySessionEpoch || wallet !== engine.wallet) throw new Error('Wallet changed. Get a new quote.')
+			await btcAccounts.initialize(wallet)
+			if (sessionEpoch !== activitySessionEpoch || wallet !== engine.wallet) throw new Error('Wallet changed. Get a new quote.')
+			stampManagers(truth)
+		}
+		btcAccounts.assertReadyForMax()
+	}
 	const { getSwapQuote } = await import('./swap')
 
 	// Firmware gate (see buildTx): selling a THORChain/Maya bank token (TCY,
@@ -4488,6 +4512,7 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 	}
 	if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet or API session changed. Get a new quote.')
 	checkRestSession?.()
+	if (params.isMax && params.fromChainId === 'bitcoin') btcAccounts.assertReadyForMax()
 	const lease = swapQuoteLeases.claim(params, sessionEpoch)
 	const cachedQuote = lease.quote
 	const execParams = lease.params
@@ -7119,10 +7144,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const loadT0 = Date.now()
 				const { truth: liveSeedIdentity } = await progress.task('wallet-identity', () => ensureManagersForSeed('getBalances'))
 
-				// Initialize BTC multi-account on first balance fetch
-				if (!btcAccounts.isInitialized) {
+				// Revisit a partial restore even when account 0 is already initialized.
+				if (!btcAccounts.isInitialized || btcAccounts.restoreIncomplete) {
 					const btcT0 = Date.now()
-					try { await progress.task('bitcoin-accounts', () => btcAccounts.initialize(wallet)); console.log(`[getBalances] timing btc-accounts: ${Date.now() - btcT0}ms`) } catch (e: any) {
+					try { await progress.task('bitcoin-accounts', () => btcAccounts.refreshForBalance(wallet)); console.log(`[getBalances] timing btc-accounts: ${Date.now() - btcT0}ms`) } catch (e: any) {
 						console.warn('[getBalances] BTC accounts init failed:', e.message)
 					}
 				}
@@ -7261,7 +7286,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 				// 3. Add ALL BTC xpubs from multi-account manager
 				const btcChain = allChains.find(c => c.id === 'bitcoin')!
-				let btcPubkeyEntries = btcAccounts.getAllPubkeyEntries(btcChain.caip)
+				const btcInventory = btcAccounts.balanceInventory(btcChain.caip)
+				if (!btcInventory.complete) incompleteUtxoDerivation.add('bitcoin')
+				let btcPubkeyEntries = btcInventory.entries
 
 				// Fallback: if btcAccounts didn't initialize, try cached pubkeys from DB
 				if (btcPubkeyEntries.length === 0) {
@@ -7840,6 +7867,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						pubkeys.filter(p => p.chainId === 'bitcoin').map(p => ({ ...p, path: p.path || '', scriptType: p.scriptType || '' })),
 						pureNatives,
 						failedPubkeySetForDb,
+						btcInventory.complete,
 					)
 
 					// Aggregate EVM entries per-chain (sum across address indices)
@@ -8602,12 +8630,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const { truth } = await ensureManagersForSeed('getBtcAccounts')
 				if (!btcAccounts.isInitialized) {
 					await btcAccounts.initialize(engine.wallet as any)
+				} else {
+					await btcAccounts.retrySavedAccounts(engine.wallet as any).catch((e: any) => console.warn('[getBtcAccounts] saved accounts retry failed:', e?.message || e))
 				}
 				stampManagers(truth)
 				// Hydrate per-xpub balances from DB cache only on first load (before Pioneer has responded).
 				// Once pioneerFetched=true, the in-memory values are authoritative — don't overwrite with stale DB rows.
 				const devId = engine.getDeviceState().deviceId
-				if (devId && !btcAccounts.pioneerFetched) {
+				if (devId && !engine.isPassphraseWallet && !btcAccounts.pioneerFetched) {
 					const cachedPks = getCachedPubkeys(devId).filter(p => p.chainId === 'bitcoin' && p.xpub)
 					for (const pk of cachedPks) {
 						if (pk.balance !== '0' || pk.balanceUsd > 0) {
@@ -8621,6 +8651,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!engine.wallet) throw new Error('No device connected')
 				const scope = currentBalanceRefreshScope()
 				const result = await btcAccounts.addAccount(engine.wallet as any)
+				// Saved now, not only after a confirmed balance refresh: restore after a restart needs it.
+				const devId = engine.getDeviceState().deviceId
+				if (devId && !engine.isPassphraseWallet && sameBalanceRefreshScope(scope, currentBalanceRefreshScope())) {
+					saveBtcAccountXpubs(btcAccounts, (xpub, scriptType) => saveCachedPubkey(devId, 'bitcoin', xpub, xpub, '', scriptType))
+				}
 				const btc = getAllChains().find(chain => chain.id === 'bitcoin')
 				if (btc && scope) publishWalletWatchPubkeys(btcAccounts.getAllPubkeyEntries(btc.caip).map(entry => ({ ...entry, chainId: 'bitcoin' })), scope)
 				return result
@@ -10614,6 +10649,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			previewSwapBuild: async (params) => {
 				if (!engine.wallet) throw new Error('No device connected')
 				const { previewSwapBuild, NOOP_PUSH_SUBSTAGE } = await import('./swap')
+				if (params.isMax && params.fromChainId === 'bitcoin') btcAccounts.assertReadyForMax()
 				const preview: VaultRPCSchema['bun']['requests']['previewSwapBuild']['response'] = await previewSwapBuild(params, {
 					wallet: engine.wallet,
 					getAllChains,
@@ -11103,6 +11139,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				console.log(`[cache-health] ${result.balances.length} cached chains, ${supportedChains.length} supported, ${missingChains.length} missing`)
 
 				// Missing BTC xpub balances: BTC has a cached aggregate but no per-xpub breakdown
+				if (btcAccounts.restoreIncomplete) staleReasons.push('btc_accounts_incomplete')
 				const btcCached = result.balances.find(b => b.chainId === 'bitcoin')
 				if (btcCached && parseFloat(btcCached.balance || '0') > 0) {
 					const allBtcPks = getCachedPubkeys(deviceId).filter(p => p.chainId === 'bitcoin')
@@ -12744,15 +12781,23 @@ engine.on('state-change', (state) => {
 			const scope = getWalletDbScope()
 			if (!scope || !engine.wallet) { activityScanRunning = false; return }
 			console.log('[activity] Auto-scanning history on device ready...')
-			rebuildActivityHistory({
-				wallet: engine.wallet,
+			const wallet = engine.wallet
+			// Load the saved accounts first (same seed check as getBtcAccounts), so History
+			// covers the same accounts as the balance. On failure the scan keeps account 0.
+			ensureManagersForSeed('activity-auto-scan').then(async ({ truth }) => {
+				if (!btcAccounts.isInitialized) await btcAccounts.initialize(wallet as any)
+				stampManagers(truth)
+			}).catch(e => console.warn('[activity] Bitcoin accounts unavailable for the auto-scan:', e?.message || e))
+				.then(() => rebuildActivityHistory({
+				wallet,
 				scope,
 				chains: localHistoryChains,
 				firmwareVersion: engine.getDeviceState().firmwareVersion,
+				options: { accountIndices: btcAccountIndices() },
 				// A PIN/passphrase prompt mid-scan must not let another wallet's
 				// history land on disk under this walletId.
 				isCurrent: () => !engine.isPassphraseWallet && engine.getDeviceState().state === 'ready' && getWalletDbScope()?.walletId === scope.walletId,
-				}).then(result => {
+				})).then(result => {
 				console.log(`[activity] Auto-scan complete: ${result.totals.inserted} new txs across ${result.totals.chains} chains`)
 				try { rpc.send['activity-scan-complete']({ inserted: result.totals.inserted, chains: result.totals.chains }) } catch { /* webview not ready */ }
 			}).catch(e => {

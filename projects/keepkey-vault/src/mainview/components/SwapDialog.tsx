@@ -740,6 +740,10 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const [sourceBalanceReads, setSourceBalanceReads] = useState<Record<string, 'pending' | 'settled' | 'blocked'>>({})
   const swapOpenGeneration = useRef(0)
   const balancePushRevision = useRef(0)
+  // The cached amount can still be useful while one saved account is missing.
+  // Its presence alone cannot authorize wallet-wide MAX or a percentage.
+  const [btcRestoreIncomplete, setBtcRestoreIncomplete] = useState(false)
+  const btcAccountsRevision = useRef(0)
   const chainBalancePushRevision = useRef(new Map<string, number>())
   // User-added custom tokens, refetched whenever the asset picker opens so a
   // freshly-added contract shows up on the next open without restarting.
@@ -1285,12 +1289,16 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     let cancelled = false
     const generation = swapOpenGeneration.current
     const requestedRevision = balancePushRevision.current
+    const accountRevision = btcAccountsRevision.current
     setLoadingBalances(true)
     setBalanceInitialLoaded(false)
-    rpcRequest<{ balances: ChainBalance[]; updatedAt: number } | null>('getCachedBalances', undefined, 5000)
+    rpcRequest<{ balances: ChainBalance[]; updatedAt: number; staleReasons?: string[] } | null>('getCachedBalances', undefined, 5000)
       .catch(() => null) // A cache miss/failure still gets one live read.
       .then(async (result) => {
         if (cancelled || generation !== swapOpenGeneration.current) return
+        if (result && btcAccountsRevision.current === accountRevision) {
+          setBtcRestoreIncomplete(result.staleReasons?.includes('btc_accounts_incomplete') ?? false)
+        }
         if (result?.balances?.length) {
           mergeBalanceRead(result.balances, requestedRevision)
           return
@@ -1328,7 +1336,17 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     })
   }, [open])
 
+  useEffect(() => {
+    if (!open) return
+    return onRpcMessage('btc-accounts-update', accounts => {
+      btcAccountsRevision.current++
+      setBtcRestoreIncomplete(!!accounts.restoreIncomplete)
+    })
+  }, [open])
+
   useEffect(() => onRpcMessage('wallet-data-purged', () => {
+    btcAccountsRevision.current++
+    setBtcRestoreIncomplete(false)
     swapOpenGeneration.current++
     balancePushRevision.current++
     chainBalancePushRevision.current.clear()
@@ -1606,8 +1624,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     assets.filter(a => a.chainFamily === 'evm').map(a => a.chainId)).map(b => withNativeProof(b)!), [balances, balance, evmAddresses, effectiveEvmIndex, assets, withNativeProof])
   const fromBalanceEntry = useMemo(() => fromAsset ? accountBalances.find(b => b.chainId === fromAsset.chainId) : undefined,
     [fromAsset, accountBalances])
-  const fromBalance = useMemo(() => fromAsset ? swapAccountAmount(fromBalanceEntry, fromAsset) : null,
-    [fromAsset, fromBalanceEntry])
+  const btcSourceIncomplete = fromAsset?.chainId === 'bitcoin' && btcRestoreIncomplete
+  const fromBalance = useMemo(() => fromAsset && !btcSourceIncomplete ? swapAccountAmount(fromBalanceEntry, fromAsset) : null,
+    [fromAsset, fromBalanceEntry, btcSourceIncomplete])
 
   /* Confidence in the ASSET being swapped. A token proven directly over RPC
    * keeps its real figure even while its parent chain is degraded — exactly
@@ -4612,7 +4631,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {fromAsset && amountTooPrecise && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)' }}>{t('tooManyDecimals', { ns: 'send', symbol: fromAsset.symbol, decimals: fromAmountDecimals })}</p>}
                   {fromAsset && exceedsBalance && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>{t("insufficientBalance")}</p>}
                   <div className="kk-sw-live" role="status" aria-live="polite">
-                    {fromAsset && fromBalanceUnverified && (fromBalancePending ? (
+                    {btcSourceIncomplete ? (
+                      <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--gold)' }}>{uiText("Some Bitcoin accounts haven’t loaded. Refresh Bitcoin to see your full balance.")}</p>
+                    ) : fromAsset && fromBalanceUnverified && (fromBalancePending ? (
                       <p className="kk-pf-detail" style={{ margin: 0 }}>{t("balanceLoading", { defaultValue: "Loading {{symbol}} balance… MAX is available once it arrives.", symbol: fromAsset.symbol })}</p>
                     ) : sourceBalanceRead === 'blocked' ? (
                       <p className="kk-pf-detail" style={{ margin: 0 }}>{uiText('Balance unverified')}</p>

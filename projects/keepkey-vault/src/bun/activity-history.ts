@@ -25,6 +25,8 @@ export type ActivityHistoryRebuildOptions = {
   includeHidden?: boolean
   dryRun?: boolean
   accountIndex?: number
+  /** Bitcoin: scan these accounts (every one loaded for balances and Send), not only accountIndex. */
+  accountIndices?: number[]
   /** Collect normalized RecentActivity rows into result.rows. Used with dryRun
    *  by hidden (passphrase) sessions: fetch live, return rows, write nothing. */
     collectRows?: boolean
@@ -421,12 +423,21 @@ export async function rebuildActivityHistory(params: {
     const seenTxids = new Set<string>()
 
     try {
-      const cacheKey = `${params.scope.walletId}|${chain.id}|${accountIndex}`
-      let queries = params.cachedQueries ? (params.cachedQueries[chain.id] || []) : queryCache.get(cacheKey)
+      let queries = params.cachedQueries ? (params.cachedQueries[chain.id] || []) : undefined
       if (!queries) {
-        queries = await deriveHistoryQueries(params.wallet, chain, accountIndex)
-        if (params.isCurrent && !params.isCurrent()) throw new Error('Wallet session changed during scan')
-        if (queries.length) queryCache.set(cacheKey, queries)
+        // One cache entry per account: a newly added account is derived, never hidden by an older list.
+        const indices = chain.id === 'bitcoin' && options.accountIndices?.length ? [...new Set(options.accountIndices)] : [accountIndex]
+        queries = []
+        for (const index of indices) {
+          const cacheKey = `${params.scope.walletId}|${chain.id}|${index}`
+          let accountQueries = queryCache.get(cacheKey)
+          if (!accountQueries) {
+            accountQueries = await deriveHistoryQueries(params.wallet, chain, index)
+            if (params.isCurrent && !params.isCurrent()) throw new Error('Wallet session changed during scan')
+            if (accountQueries.length) queryCache.set(cacheKey, accountQueries)
+          }
+          queries.push(...accountQueries)
+        }
       }
       result.totals.queries += queries.length
 

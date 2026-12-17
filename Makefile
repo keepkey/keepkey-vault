@@ -650,6 +650,8 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/swap-support-matrix.test.ts __tests__/swap-support-matrix-transition.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/portfolio-owner-confidence.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/activity-history-accounts.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/btc-saved-accounts.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/btc-history-accounts.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/partial-history.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/selected-token-balance.test.ts __tests__/evm-owner-balance.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/evm-addresses-loading.test.ts __tests__/evm-stale-owner-row.test.ts
