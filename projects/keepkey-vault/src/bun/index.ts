@@ -239,6 +239,7 @@ try {
 }
 
 import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, ApplicationMenu, Screen } from "electrobun/main"
+import { quitMenuItem, wireAppQuit } from "./app-quit"
 import { backendText } from './i18n'
 import { supportedLanguage } from '../mainview/i18n/languages'
 import { validNumberLocale } from '../shared/locale'
@@ -12811,7 +12812,8 @@ ApplicationMenu.setApplicationMenu([
 			{ role: "hideOtherApplications" },
 			{ role: "unhideAllApplications" },
 			{ type: "separator" },
-			{ label: text("Quit"), role: "terminate", accelerator: "Cmd+Q" },
+			// Not role "terminate": Electrobun has no such role, so Cmd+Q did nothing (KEEPKEY-282).
+			quitMenuItem(text("Quit")),
 		],
 	},
 	{
@@ -13230,6 +13232,8 @@ function cleanupAndQuit() {
 
 // Quit the app when the main window is closed
 mainWindow.on("close", cleanupAndQuit)
+// Cmd+Q / menu Quit run the cleanup; a native quit (Dock, logout, update restart) starts it too.
+wireAppQuit(Electrobun.events, cleanupAndQuit, () => quitting)
 
 // Explicit Cmd+Q / app terminate handler (Electrobun may not fire window "close")
 if (typeof process !== 'undefined') {
