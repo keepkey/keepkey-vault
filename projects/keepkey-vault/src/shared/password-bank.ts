@@ -2,12 +2,21 @@ export const PASSWORD_BANK_ALGORITHM = 'keepkey-ckv-base64url-v1' as const
 /** The unlock session lasts this long and is never extended; a cached password
  *  ends with it, so it is also the longest cache duration the bank accepts. */
 export const PASSWORD_CACHE_MAX_MINUTES = 15
+export type PasswordRiskKind = 'compromised' | 'reused' | 'weak'
+export interface PasswordRiskFinding {
+  kind: PasswordRiskKind
+  source: 'user' | 'chrome-password-checkup'
+  mode: 'user-reported'
+  observedAt: number
+  slot: number | null // null: the pre-migration website password is not in KeepKey
+  resolvedAt?: number
+}
 export interface PasswordProfile {
   id: string
   origin: string
   account: string
   slot: number
-  /** Stored for older Vault versions; always settled to 'active' on unlock. */
+  riskFindings?: PasswordRiskFinding[]
   pendingSlot?: number
   rotationState: 'active' | 'prepared' | 'submitted'
   changedAt?: number
@@ -21,7 +30,9 @@ export interface PasswordBankView {
   unlocked: boolean
   bankId?: string
   algorithm: typeof PASSWORD_BANK_ALGORITHM
-  profiles: (PasswordProfile & { cachedUntil?: number; due: boolean })[]
+  backupRequired?: boolean
+  capacity?: { allocated: number; remaining: number; sessionExpiresAt: number }
+  profiles: (PasswordProfile & { pendingCachedUntil?: number; cachedUntil?: number; due: boolean })[]
   readySlots: { slot: number; symbolFormat: boolean; cachedUntil?: number }[]
   revision: number
 }

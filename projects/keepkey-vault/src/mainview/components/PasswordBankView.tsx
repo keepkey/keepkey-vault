@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Button, Flex, Input, Text } from '@chakra-ui/react'
+import { PASSWORD_BANK_ROTATION } from '../../shared/flags'
 import { PASSWORD_CACHE_MAX_MINUTES, type PasswordBankView as BankView } from '../../shared/password-bank'
 import { orderedPasswordProfiles } from '../../shared/password-inventory'
 import { onRpcMessage, rpcRequest } from '../lib/rpc'
@@ -34,6 +35,7 @@ export function PasswordBankView() {
       setBank(null)
       setAdding(false)
       setConfirming(null)
+      setSavedTo('')
       setOrigin('')
       setAccount('')
       setError('')
@@ -63,12 +65,12 @@ export function PasswordBankView() {
       await deviceCall('passwordBankGenerate', { count: 1, ttlMinutes: PASSWORD_CACHE_MAX_MINUTES })
     }
   }
-  const ensureCached = async (p: Profile) => {
+  const ensureCached = async (p: Profile, pending = false) => {
     const status = await rpcRequest<BankView>('passwordBankStatus')
     const current = status.profiles.find(profile => profile.id === p.id)
     if (!current) throw new Error(uiText('Unlock with KeepKey'))
-    if ((current.cachedUntil || 0) <= Date.now()) {
-      await deviceCall('passwordBankRehydrate', { id: p.id, ttlMinutes: PASSWORD_CACHE_MAX_MINUTES })
+    if (((pending ? current.pendingCachedUntil : current.cachedUntil) || 0) <= Date.now()) {
+      await deviceCall('passwordBankRehydrate', { id: p.id, ...(pending ? { pending } : {}), ttlMinutes: PASSWORD_CACHE_MAX_MINUTES })
     }
   }
   const add = () => run(async () => {
@@ -79,7 +81,10 @@ export function PasswordBankView() {
   })
   const change = (p: Profile) => run(async () => {
     await ready(true)
-    await rpcRequest('passwordBankChange', { id: p.id })
+    if (PASSWORD_BANK_ROTATION) {
+      await rpcRequest('passwordBankRotate', { id: p.id, action: 'prepare' })
+      setSavedTo('')
+    } else await rpcRequest('passwordBankChange', { id: p.id })
     setConfirming(null)
   })
   const day = (ms: number) => new Date(ms).toLocaleDateString(getDateLocale())
@@ -118,6 +123,14 @@ export function PasswordBankView() {
       {(bank.exists || bank.walletPending) && <Button disabled={busy} onClick={() => void run(() => deviceCall('passwordBankUnlock', { create: false }))}>{uiText('Unlock with KeepKey')}</Button>}
     </Box>}
     {bank?.unlocked && <>
+      {PASSWORD_BANK_ROTATION && bank.backupRequired && <Flex align="center" wrap="wrap" gap="3" mb="3">
+        <Text color="kk.gold">{uiText('Save a recovery backup before using a replacement password.')}</Text>
+        <Button size="sm" disabled={busy} onClick={() => void run(async () => {
+          const { filePath } = await rpcRequest<{ filePath: string }>('passwordBankSaveBackup')
+          setSavedTo(filePath)
+          setDetails(true)
+        })}>{uiText('Save encrypted backup')}</Button>
+      </Flex>}
       {!bank.profiles.length && !adding && <Box {...card}><Text color="kk.textSecondary">{uiText('No saved passwords yet.')}</Text></Box>}
       <Flex direction="column" gap="3">
         {orderedPasswordProfiles(bank.profiles).map(p => <Box {...card} key={p.id}>
@@ -127,11 +140,37 @@ export function PasswordBankView() {
               <Text fontSize="sm" color="kk.textSecondary" overflowWrap="anywhere">{new URL(p.origin).hostname}</Text>
               <Text fontSize="xs" color="kk.textMuted">{uiText('Created {{date}}', { date: day(p.createdAt) })}{p.changedAt ? ` · ${uiText('Changed {{date}}', { date: day(p.changedAt) })}` : ''}</Text>
             </Box>
-            <Button size="sm" variant="ghost" color="kk.textSecondary" disabled={busy} aria-expanded={confirming === p.id} onClick={() => setConfirming(confirming === p.id ? null : p.id)}>{uiText('Change password')}</Button>
+            <Button size="sm" variant="ghost" color="kk.textSecondary" disabled={busy || p.pendingSlot !== undefined} aria-expanded={confirming === p.id} onClick={() => setConfirming(confirming === p.id ? null : p.id)}>{uiText('Change password')}</Button>
           </Flex>
           <PasswordValue key={`${p.id}:${p.slot}`} id={p.id} disabled={busy} beforeReveal={() => ensureCached(p)} />
+          {PASSWORD_BANK_ROTATION && p.pendingSlot !== undefined && <Box borderTop="1px solid" borderColor="kk.border" pt="3" mt="3">
+            <Text fontSize="sm" color="kk.gold">{uiText('New password')}</Text>
+            <PasswordValue key={p.id + ':pending:' + p.pendingSlot} id={p.id} pending
+              disabled={busy || (p.rotationState === 'prepared' && !!bank.backupRequired)}
+              beforeReveal={() => ensureCached(p, true)} />
+            <Flex gap="2" wrap="wrap" mt="3">
+              {p.rotationState === 'prepared' ? <>
+                <Button size="sm" disabled={busy || bank.backupRequired} onClick={() => void run(() => rpcRequest('passwordBankRotate', { id: p.id, action: 'submitted' }))}>
+                  {uiText('I changed it on the website')}
+                </Button>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => rpcRequest('passwordBankRotate', { id: p.id, action: 'cancel' }))}>{uiText('Cancel')}</Button>
+              </> : <Button size="sm" disabled={busy} onClick={() => void run(() => rpcRequest('passwordBankRotate', { id: p.id, action: 'verify', confirmed: true }))}>
+                {uiText('I signed in with the new password')}
+              </Button>}
+            </Flex>
+          </Box>}
+          {PASSWORD_BANK_ROTATION && <Flex wrap="wrap" align="center" gap="2" mt="3">
+            <Text fontSize="xs" color="kk.textSecondary">{uiText('Mark a risk you noticed')}</Text>
+            {(['compromised', 'reused', 'weak'] as const).map(kind => {
+              const reported = p.riskFindings?.some(f => f.kind === kind && f.resolvedAt === undefined)
+              return <Button key={kind} size="xs" variant="outline" color={reported ? 'kk.gold' : undefined} aria-pressed={!!reported}
+                disabled={busy || reported || p.pendingSlot !== undefined} onClick={() => void run(() => rpcRequest('passwordBankReportRisk', { id: p.id, kind, source: 'user' }))}>
+                {kind === 'compromised' ? uiText('Compromised') : kind === 'reused' ? uiText('Reused') : uiText('Weak')}
+              </Button>
+            })}
+          </Flex>}
           {confirming === p.id && <Box mt="4" pt="4" borderTop="1px solid" borderColor="kk.border">
-            <Text fontSize="sm" color="kk.textSecondary" mb="3">{uiText('KeepKey creates a new password for this entry. The current one is no longer shown here, so copy it first if the website asks for it.')}</Text>
+            <Text fontSize="sm" color="kk.textSecondary" mb="3">{PASSWORD_BANK_ROTATION ? uiText('Keep both passwords until you verify the new login.') : uiText('KeepKey creates a new password for this entry. The current one is no longer shown here, so copy it first if the website asks for it.')}</Text>
             <Button size="sm" disabled={busy} onClick={() => void change(p)}>{uiText('Create new password')}</Button>
             <Button ml="2" size="sm" variant="ghost" color="kk.textSecondary" disabled={busy} onClick={() => setConfirming(null)}>{uiText('Cancel')}</Button>
           </Box>}

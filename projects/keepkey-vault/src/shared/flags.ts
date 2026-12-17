@@ -82,3 +82,4 @@ export const AUTO_LOCK_CHOICES: ReadonlyArray<{ ms: number; labelKey: string }> 
 
 // Source-only opt-ins for disposable development and QA builds.
 export const FILE_VAULT = false
+export const PASSWORD_BANK_ROTATION = false

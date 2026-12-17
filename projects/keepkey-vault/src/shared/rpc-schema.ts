@@ -4,7 +4,7 @@ import type { SyncProgress } from './sync-progress'
 import type { NftView } from './nfts'
 import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBuild } from './types'
 import type { MultisigPolicyPreview,MultisigCosignerExport,BtcPsbtSigned } from "./multisig-policy"
-import type { PasswordBankView } from './password-bank'
+import type { PasswordBankView, PasswordRiskFinding, PasswordRiskKind } from './password-bank'
 import type { FileVaultAction, FileVaultResult } from './file-vault'
 import type { SafeAccount, SafeContext, SafeCreateParams, SafeProposal, SafeTransfer, SafeTxReview, VaultAddParams, VaultAddReview } from './safe-multisig'
 import type { VaultIdentity } from './vault-identity'
@@ -397,9 +397,11 @@ export type VaultRPCSchema = {
       passwordBankLock: { params: void; response: PasswordBankView }
       passwordBankGenerate: { params: { count: number; ttlMinutes: number }; response: PasswordBankView }
       passwordBankAssign: { params: { origin: string; account: string; reviewDays: number }; response: PasswordBankView }
-      passwordBankRehydrate: { params: { id: string; ttlMinutes: number }; response: PasswordBankView }
-      passwordBankReveal: { params: { id: string }; response: { password: string; expiresAt: number } }
-      passwordBankCopy: { params: { id: string }; response: void }
+      passwordBankRehydrate: { params: { id: string; pending?: boolean; ttlMinutes: number }; response: PasswordBankView }
+      passwordBankReveal: { params: { id: string; pending?: boolean }; response: { password: string; expiresAt: number } }
+      passwordBankCopy: { params: { id: string; pending?: boolean }; response: void }
+      passwordBankRotate: { params: { id: string; action: 'prepare' | 'submitted' | 'verify' | 'cancel'; confirmed?: boolean }; response: PasswordBankView }
+      passwordBankReportRisk: { params: { id: string; kind: PasswordRiskKind; source: PasswordRiskFinding['source'] }; response: PasswordBankView }
       passwordBankChange: { params: { id: string }; response: PasswordBankView }
       passwordBankImport: { params: { json: string }; response: PasswordBankView }
       passwordBankSaveBackup: { params: void; response: { filePath: string } }

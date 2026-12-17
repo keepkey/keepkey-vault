@@ -49,6 +49,7 @@ import { createSolanaSubmissions, solanaSendIdentity, readSolanaSignatureStatus,
 import { retainHeldSplTokens } from '../shared/solana-retain'
 import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { PasswordBank } from './password-bank'
+import { savePasswordBackup } from './password-backup'
 import { secretClipboard } from './secret-clipboard'
 import { withKeepKeyFido, readStatus, runReset, waitForReplug } from './passkeys'
 import { setFidoPin, listPasskeys, deletePasskey } from './passkeys-manage'
@@ -304,7 +305,7 @@ import { AuthStore, HttpError } from "./auth"
 import { txBuildParams } from "./rest-tx-build"
 import { cachedPioneerEvmReadSupport, ensurePioneerQueryKeyRegistered, getPioneer, getPioneerApiBase, resetPioneer, setPioneerOffline, DEFAULT_API_BASE, getQueryKey as getPioneerQueryKey } from "./pioneer"
 import { setBtcBackendOffline, setBtcNodeConfig, setBtcNodeDeviceEligible, setBtcNodeWatchOnlyEligible, isBtcNodeActive, getBtcBackend, getWatchOnlyBtcBackend, getPsbtBroadcastRoute, broadcastBtcTx } from "./btc-backend"
-import { FILE_VAULT, isBitcoinOnlyVariant } from "../shared/flags"
+import { PASSWORD_BANK_ROTATION, FILE_VAULT, isBitcoinOnlyVariant } from "../shared/flags"
 import { createFileVault } from './file-vault'
 import { fitWindowFrame } from "../shared/window-frame"
 import { bitcoinOnlyActivityList, bitcoinOnlyAddressBookHistoryList, bitcoinOnlyBalanceList, bitcoinOnlyChainList, bitcoinOnlyLedgerJournalList, bitcoinOnlyLedgerSummaryList, bitcoinOnlyPendingSigningRejection, bitcoinOnlyReportAllowed, bitcoinOnlyWatchOnlyScope, enforceBitcoinOnlyRpcBoundary } from "./bitcoin-only-boundary"
@@ -1286,6 +1287,7 @@ async function getLegacyPasswordBankScope() {
 }
 
 const passwordBank = new PasswordBank({
+	rotationEnabled: PASSWORD_BANK_ROTATION,
 	read: getSetting,
 	write: setSetting,
 	walletScope: getPasswordBankScope,
@@ -9691,14 +9693,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			passwordBankLock: async () => { passwordBank.lock(); passwordClipboard.clear(); return passwordBank.view() },
 			passwordBankGenerate: async (params) => passwordBank.generate(params.count, params.ttlMinutes),
 			passwordBankAssign: async (params) => passwordBank.assign(params.origin, params.account, params.reviewDays),
-			passwordBankRehydrate: async (params) => passwordBank.rehydrate(params.id, params.ttlMinutes),
-			passwordBankReveal: async (params) => passwordBank.reveal(params.id),
+			passwordBankRehydrate: async (params) => passwordBank.rehydrate(params.id, params.ttlMinutes, params.pending === true),
+			passwordBankReveal: async (params) => passwordBank.reveal(params.id, params.pending === true),
 			passwordBankCopy: async (params) => {
-				passwordClipboard.copy(passwordBank.reveal(params.id).password)
+				passwordClipboard.copy(passwordBank.reveal(params.id, params.pending === true).password)
 			},
 			passwordBankChange: async (params) => passwordBank.change(params.id),
+			passwordBankRotate: async (params) => passwordBank.rotate(params.id, params.action, params.confirmed === true),
+			passwordBankReportRisk: async (params) => passwordBank.reportRisk(params.id, params.kind, params.source),
 			passwordBankImport: async (params) => passwordBank.unlock(false, params.json),
 			passwordBankSaveBackup: async () => {
+				if (PASSWORD_BANK_ROTATION) return savePasswordBackup(passwordBank, path.join(os.homedir(), 'Documents', 'KeepKey Password Backups'))
 				const json = passwordBank.backup()
 				const stamp = new Date().toISOString().replace(/[:.]/g, '-')
 				const filePath = path.join(os.homedir(), 'Downloads', `keepkey-password-bank-${stamp}.json`)

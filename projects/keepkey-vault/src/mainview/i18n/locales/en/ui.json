@@ -3195,5 +3195,10 @@
   "m24646589": "Keep the original. Decryption requires the same wallet and creates a readable copy.",
   "m3d15af1": "Encrypt a file",
   "m242c9256": "Decrypt a copy",
-  "m889861da": "Follow the prompts on this computer and your KeepKey."
+  "m889861da": "Follow the prompts on this computer and your KeepKey.",
+  "m20362df9": "Save a recovery backup before using a replacement password.",
+  "mdbde9414": "I changed it on the website",
+  "m1fd36479": "I signed in with the new password",
+  "me6e90ea9": "Mark a risk you noticed",
+  "m9dab313": "Keep both passwords until you verify the new login."
 }

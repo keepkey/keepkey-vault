@@ -501,3 +501,78 @@ describe('password bank release gates', () => {
     for (const origin of ['http://example.com', 'https://user:secret@example.com', 'https://example.com/password', 'https://example.com?next=evil', 'https://example.com:1234', 'localhost']) expect(() => passwordOrigin(origin)).toThrow()
   })
 })
+
+describe('opt-in password rotation', () => {
+  async function rotation() {
+    const f = fixture()
+    const config = { ...f.deps, rotationEnabled: true }
+    const bank = new PasswordBank(config)
+    bank.setEnabled(true)
+    await bank.unlock(true)
+    await bank.generate(2, 5)
+    const { id } = bank.assign('https://example.com', 'demo', 30).profiles[0]
+    return { ...f, bank, id, config }
+  }
+  test('preview methods reject requests in the default build', async () => {
+    const { bank } = fixture()
+    bank.setEnabled(true)
+    await bank.unlock(true)
+    expect(() => bank.rotate('x', 'prepare', false)).toThrow('disabled')
+    expect(() => bank.exportBackup()).toThrow('disabled')
+    expect(() => bank.acknowledgeBackup(0)).toThrow('disabled')
+    expect(() => bank.reportRisk('x', 'weak', 'user')).toThrow('disabled')
+    expect(bank.view().capacity).toBeUndefined()
+  })
+  test('retains both credentials on restart and requires successful sign-in before retiring the old one', async () => {
+    const { bank, id, deps } = await rotation()
+    const prior = bank.reveal(id).password
+    bank.reportRisk(id, 'reused', 'chrome-password-checkup')
+    const risk = bank.reportRisk(id, 'reused', 'chrome-password-checkup').profiles[0].riskFindings!
+    expect(risk.length).toBe(1)
+    expect(risk[0].mode).toBe('user-reported')
+    expect(bank.rotate(id, 'prepare', false).backupRequired).toBe(true)
+    expect(() => bank.change(id)).toThrow('staged')
+    expect(() => bank.reveal(id, true)).toThrow('backup')
+    expect(() => bank.rotate(id, 'submitted', true)).toThrow('backup')
+    const backup = bank.exportBackup()
+    expect(backup.json).not.toContain('example.com')
+    expect(backup.json).not.toContain(prior)
+    expect(backup.json).not.toContain('chrome-password-checkup')
+    expect(bank.view().backupRequired).toBe(true)
+    expect(bank.acknowledgeBackup(backup.revision).backupRequired).toBe(false)
+    const next = bank.reveal(id, true).password
+    expect(next).not.toEqual(prior)
+    bank.rotate(id, 'submitted', false)
+    expect(() => bank.acknowledgeBackup(backup.revision)).toThrow('changed')
+    expect(() => bank.rotate(id, 'cancel', true)).toThrow('cannot be discarded')
+    expect(() => bank.rotate(id, 'verify', false)).toThrow('sign-in')
+    bank.lock()
+    const disabled = new PasswordBank(deps)
+    await expect(disabled.unlock()).rejects.toThrow('rotation preview')
+    expect((await bank.unlock()).profiles[0].rotationState).toBe('submitted')
+    await bank.rehydrate(id, 5)
+    await bank.rehydrate(id, 5, true)
+    expect(bank.reveal(id).password).toBe(prior)
+    expect(bank.reveal(id, true).password).toBe(next)
+    const verified = bank.rotate(id, 'verify', true)
+    expect(verified.profiles[0].riskFindings?.[0].resolvedAt).toBeDefined()
+    expect(verified.profiles[0].pendingSlot).toBeUndefined()
+    expect(verified.backupRequired).toBe(true)
+    expect(bank.reveal(id).password).toBe(next)
+    expect(() => bank.reveal(id, true)).toThrow('pending')
+  })
+  test('cancel consumes the reserved slot and a failed registry write leaves the saved password accessible', async () => {
+    const { bank, id, config } = await rotation()
+    const old = bank.reveal(id).password
+    const prepared = bank.rotate(id, 'prepare', false)
+    const write = config.write
+    config.write = () => { throw new Error('Synthetic write failure') }
+    expect(() => bank.rotate(id, 'cancel', false)).toThrow('Synthetic')
+    expect(bank.reveal(id).password).toBe(old)
+    expect(bank.view().profiles[0].pendingSlot).toBe(prepared.profiles[0].pendingSlot)
+    config.write = write
+    expect(bank.rotate(id, 'cancel', false).readySlots).toHaveLength(0)
+    expect(bank.reveal(id).password).toBe(old)
+    expect(() => bank.rotate(id, 'prepare', false)).toThrow('ready password')
+  })
+})
