@@ -332,6 +332,7 @@ import { auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys } fro
 import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, utxoNetworkFault, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
 import { createTxWatch, MAX_WATCH_MS, UNSEEN_GIVE_UP_MS } from "./tx-watch"
+import { createTokenChangeRescan } from "./token-change-rescan"
 import { activityBalanceTarget, createPostTxBalanceRefresh, sameBalanceRefreshScope, type BalanceRefreshScope } from "./post-tx-balance"
 import { getRequiredConfs } from "../shared/confirmations"
 import { addSessionActivity, getSessionActivity, clearSessionActivity } from "./session-activity"
@@ -3435,6 +3436,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 				result.txPending = true
 			}
 			rectifyWallet(deviceId, [result])
+			if (result.syncState === 'confirmed') tokenChangeRescan.observe([{ previous: latestSnapshot, next: result }])
 		}
 	} catch { /* never block on cache failure */ }
 	// Report the final chain result, including missing native/xpub rows detected
@@ -3844,6 +3846,22 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 // when the tx lands in a block.
 // KEEPKEY-233: a tx the chain rejected shows a notice right away, not only in Activity.
 const failedTxNotices = createFailedTxNotifier(notice => rpc.send['tx-failed'](notice))
+// KEEPKEY-305: a token balance that moved with no Activity row gets one manual (on-demand) history scan.
+// Hidden wallets never reach it: their balances are not cached, so there is no previous snapshot.
+const tokenChangeRescan = createTokenChangeRescan({
+	evmChainSymbol: chainId => { const chain = getAllChains().find(row => row.id === chainId); return chain?.chainFamily === 'evm' ? chain.symbol : undefined },
+	scopeKey: () => {
+		const scope = getWalletDbScope()
+		return scope && !engine.isPassphraseWallet && !offlineMode && walletMonitoringAllowed() ? `${activitySessionEpoch}:${scope.walletId}` : null
+	},
+	recentActivity: chainId => {
+		const scope = getWalletDbScope()
+		return scope ? getRecentActivityFromLog(50, chainId, scope.deviceId, scope.walletId) : []
+	},
+	scan: chainId => scanOneChain(chainId, true, () => true, 'manual'),
+	log: message => console.log(message),
+})
+
 const txWatch = createTxWatch({
 	// forceRefresh is false while the chain backs off after a failure (KEEPKEY-207).
 	scanChain: async (chainId,txids=[],{forceRefresh=true}={forceRefresh:true}) => {
@@ -8014,6 +8032,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							// A chain Pioneer itself reports failed or stale is not confirmed for
 							// the cache: a forced write would clear its pending tx mark (H3).
 							setCachedBalances(deviceId, results.filter(r => (r.chainId !== 'bitcoin' && !utxoChains.some(c => c.id === r.chainId)) || cacheConfirmed.has(r.chainId)), cacheConfirmed, readStartedAt)
+							tokenChangeRescan.observe(results.filter(r => cacheConfirmed.has(r.chainId)).map(next => ({ previous: previousSnapshots?.find(row => row.chainId === next.chainId), next })))
 							rectifyWallet(deviceId, results.filter(r => !incompleteUtxo.has(r.chainId)))
 						}
 					} catch { /* never block on cache failure */ }
@@ -11222,6 +11241,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// Never pass partial positives to the guarded DB upsert: it accepts them.
 				const confirmedResults = results.filter(r => !failedChainIds.has(r.chainId))
 				setCachedBalances(deviceId, confirmedResults, new Set(confirmedResults.map(r => r.chainId)), readStartedAt)
+				tokenChangeRescan.observe(confirmedResults.map(next => ({ previous: latestCachedBalances.find(row => row.chainId === next.chainId), next })))
 				for (const row of confirmedResults) {
 					for (const part of row.breakdown || []) {
 						saveCachedPubkey(deviceId, row.chainId, part.path || part.xpub, part.xpub, '', part.scriptType, part.balance, part.balanceUsd, true)

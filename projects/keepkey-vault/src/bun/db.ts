@@ -2629,6 +2629,7 @@ export function getRecentActivityFromLog(limit?: number, chainFilter?: string, d
         assetCaip: typeof meta?.assetCaip === 'string' ? meta.assetCaip : undefined,
         assetDecimals: Number.isInteger(meta?.assetDecimals) ? meta.assetDecimals : undefined,
         txKind: typeof meta?.txKind === 'string' ? meta.txKind : undefined,
+        nativeReceiveVerified: isScan && r.activity_type === 'receive' && meta?.nativeReceiveVerified === true,
       }
     })
 
