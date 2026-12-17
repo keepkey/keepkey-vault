@@ -13,7 +13,7 @@ import bs58 from 'bs58'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
 import { COIN_MAP_LONG } from '@pioneer-platform/pioneer-coins'
 import { parseSwapFeeDisclosure } from './swap-fees'
-import { isPlainSwapDeposit, ZCASH_SWAP_MEMO_UNSUPPORTED } from '../shared/swap-deposit-routing'
+import { isNearIntentsRoute, isPlainSwapDeposit, ZCASH_SWAP_MEMO_UNSUPPORTED } from '../shared/swap-deposit-routing'
 import { extractRelayRequestId } from '../shared/relay-utils'
 import { sameAddress } from '../shared/address-validation'
 import { sameNearDeposit } from '../shared/near-deposit'
@@ -352,8 +352,9 @@ function parseSingleQuote(
   // Prebuilt deposit-channel transactions use this path for EVM sources. For
   // Bitcoin sources (Chainflip / NEAR Intents), txParams.to is a Bitcoin address
   // and the normal UTXO builder uses inboundAddress (isMemolessTransfer below).
-  const DEPOSIT_CHANNEL_SWAPPERS = new Set(['Chainflip', 'NEAR Intents'])
-  const isDepositChannel = !hasRealCalldata && params.fromCaip.startsWith('eip155:') && !!txParams.to && DEPOSIT_CHANNEL_SWAPPERS.has(swapper ?? '')
+  const near = isNearIntentsRoute({ swapper, integration })
+  const fromEvm = params.fromCaip.startsWith('eip155:')
+  const isDepositChannel = !hasRealCalldata && fromEvm && !!txParams.to && (swapper === 'Chainflip' || near)
   // Solana prebuilt tx: Relay SOL→EVM bridge ships serializedTx (base64 wire tx) instead
   // of EVM calldata. No `data` or `to` field — detected by serializedTx presence.
   const hasSolanaPrebuiltTx = !!txParams.serializedTx && params.fromCaip.startsWith('solana:')
@@ -411,8 +412,10 @@ function parseSingleQuote(
   // Relay quotes don't use memos — the calldata IS the swap instruction
   const memo = txParams.memo || quote.memo || raw.memo || ''
   assertSwapMemoFitsSource(memo, params.fromCaip)
-  // Router: raw.router or txParams.recipientAddress (Pioneer sets recipient = router for EVM)
-  const router = raw.router || quote.router || txParams.recipientAddress
+  // On NEAR EVM deposits recipientAddress is the deposit itself. Treating
+  // it as a router rejects a valid 1Click payment. Preserve explicit routers
+  // so the signed-order verifier still rejects routed transactions.
+  const router = raw.router || quote.router || (near && fromEvm ? undefined : txParams.recipientAddress)
   // Vault/inbound address — check both snake_case and camelCase across all layers
   let inboundAddress = quote.inbound_address || quote.inboundAddress
     || raw.inbound_address || raw.inboundAddress
@@ -420,7 +423,7 @@ function parseSingleQuote(
     || txParams.to
     || best.inbound_address || best.inboundAddress
 
-  if (!inboundAddress && swapper === 'NEAR Intents') {
+  if (!inboundAddress && near) {
     inboundAddress = txParams.recipientAddress
       || (quote.meta as any)?.depositAddress
       || raw.quote?.depositAddress
@@ -525,14 +528,14 @@ function parseSingleQuote(
   // txParams.recipientAddress (same as quote.meta.depositAddress). This is the
   // address funds are actually sent to — distinct from inboundAddress which may
   // resolve to the token contract for relay routes.
-  const nearIntentsDepositAddress = swapper === 'NEAR Intents'
+  const nearIntentsDepositAddress = near
     ? (txParams.recipientAddress || (quote.meta as any)?.depositAddress || undefined)
     : undefined
 
   // For NEAR Intents UTXO/Solana swaps, Pioneer sets refundTo = senderAddress and
   // includes it in txParams.senderAddress. Extracting it here lets swap.ts verify
   // the refund destination before the user signs (Layer 1 of the refund-safety check).
-  const nearIntentsRefundTo = swapper === 'NEAR Intents'
+  const nearIntentsRefundTo = near
     ? (txParams.senderAddress as string | undefined) || quote.meta?.refundTo || undefined
     : undefined
 
@@ -574,7 +577,7 @@ function parseSingleQuote(
       } : null }),
   } : undefined
 
-  const nearIntentsTracking = swapper === 'NEAR Intents' ? {
+  const nearIntentsTracking = near ? {
     depositAddress: nearIntentsDepositAddress,
     refundTo: nearIntentsRefundTo,
     recipient: quote.meta?.recipient,

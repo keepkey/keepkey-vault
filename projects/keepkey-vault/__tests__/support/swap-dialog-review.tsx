@@ -40,7 +40,8 @@ const quote = (params: any) => {
       nearIntentsDepositAddress: second, relayOrder: undefined, relayOrderRecipient: undefined,
       relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: 8453 },
     } : {}),
-    ...(params.preferNearOneClick ? {
+    // The backend binds the signed order only after selecting NEAR.
+    ...(nearPreview && params.fromCaip === eth.caip && params.toCaip === usdt.caip && deviceState.capabilities.includes(37) ? {
       expectedOutput: '15', minimumOutput: '14.85', integration: 'nearIntents', swapper: 'NEAR Intents',
       inboundAddress: second, nearIntentsDepositAddress: second, relayOrder: undefined, relayOrderRecipient: undefined,
       relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: 1, isDepositChannel: true },
@@ -78,7 +79,7 @@ const evm = {
   evmAddresses: { addresses: [{ addressIndex: 0, address: owner, chainBalances: degraded(owner) }, { addressIndex: 1, address: second, chainBalances: degraded(second) }], selectedIndex: 0, totalBalanceUsd: 0 },
   initialLoaded: true, refresh: async () => {}, selectIndex() {},
 }
-const deviceState = { firmwareVersion: '7.14.2' }
+const deviceState = { firmwareVersion: '7.17.0', capabilities: [] as number[] }
 mock.module('../../src/mainview/hooks/useEvmAddresses', () => ({ useEvmAddresses: () => evm }))
 mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => deviceState }))
 
@@ -175,29 +176,50 @@ try {
   if (count('checkNearDepositAddress')) throw Error('Duplicate 1Click RPC from swap review')
   nearPreview = undefined
 
-  // 1Click orders are never requested merely by choosing an eligible pair.
+  // A capable device doesn't force NEAR ahead of other providers. On a
+  // selected NEAR route the verified proof should flow straight to review.
   const mainnet = { fromAsset: eth.asset, fromAssetDefinition: eth, toAsset: usdt.asset, toAssetDefinition: usdt }
-  const choice = () => Array.from(container.querySelectorAll('label'))
-    .find(label => label.textContent?.includes('NEAR 1Click'))?.querySelector('input')
-  await toInput(mainnet)
-  if (choice()) throw Error('Offered 1Click without capability 37')
-  Object.assign(deviceState, { capabilities: [37] })
-  await toInput({ ...mainnet, amount: '0.02' })
-  await until(() => !!choice() && !choice()!.disabled, 'NEAR 1Click opt-in')
-  if (choice()?.checked || calls.some(c => c.method === 'getSwapQuote' && c.params.preferNearOneClick)) {
-    throw Error('Requested a direct order before opt-in')
+  const oneClick = () => container.querySelector('[data-near-oneclick]')
+  const rerender = async () => {
+    await act(async () => { root.render(<ChakraProvider value={defaultSystem}><SwapDialog open onClose={() => {}} /></ChakraProvider>) })
+    await settle()
   }
+  const newQuote = async (previous: string) => until(() => state.phase === 'input' && !!state.quote?.quoteId
+    && state.quote.quoteId !== previous, 'a freshly selected route')
+  const beforeNear = count('executeSwap')
+  const priorId = state.quote.quoteId
+  deviceState.capabilities = [37]
+  await toInput(mainnet)
+  await newQuote(priorId)
+  if (state.quote.swapper !== 'relay' || text().includes('NEAR 1Click')) throw Error('1Click offered for Relay')
+  const relayId = state.quote.quoteId
+  deviceState.capabilities = []
   nearPreview = { address: second, network: 'eip155:1', verdict: 'verified' }
-  await click(choice())
-  await until(() => calls.some(c => c.method === 'getSwapQuote' && c.params.preferNearOneClick) && state.phase === 'input', 'direct 1Click quote')
+  await toInput({ ...mainnet, amount: '0.02' })
+  await newQuote(relayId)
+  if (state.quote.swapper !== 'NEAR Intents' || text().includes('NEAR 1Click')) throw Error('1Click offered without firmware support')
+  const olderId = state.quote.quoteId
+  deviceState.capabilities = [37]
+  await rerender()
+  await newQuote(olderId)
+  if (!oneClick() || Array.from(container.querySelectorAll('label')).some(label => label.textContent?.includes('NEAR 1Click'))) {
+    throw Error('Expected automatic 1Click review without an opt-in')
+  }
+  if (calls.some(c => c.method === 'getSwapQuote' && c.params.preferNearOneClick)) throw Error('Bypassed route selection')
   await command({ kind: 'advance' })
   await until(() => !!container.querySelector('[role="timer"]') && !!container.querySelector('[data-near-deposit="verified"]'), 'signed order review')
   if (!text().includes('14.85 USDT') || !text().includes('0.02 USDT') || !text().includes('0.0001 ETH')) {
     throw Error('Missing 1Click minimum, withdrawal or refund fee')
   }
   if (!calls.filter(c => c.method === 'previewSwapBuild').at(-1)?.params.oneClickReview) throw Error('Preview lost the 1Click proof reference')
+  const signedId = state.quote.quoteId
+  deviceState.capabilities = []
+  await rerender()
+  await newQuote(signedId)
+  if (oneClick() || state.quote.oneClickReview || container.querySelector('[role="timer"]')) throw Error('Kept 1Click after firmware change')
+  if (count('executeSwap') !== beforeNear) throw Error('1Click initiated signing without confirmation')
+  result.automaticOneClick = true
   nearPreview = undefined
-  Object.assign(deviceState, { capabilities: [] })
 
   // H1: an external recipient is red-flagged at the top of the review.
   await toReview({ useCustomAddress: true, customToAddress: external })

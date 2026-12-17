@@ -23,7 +23,7 @@ import { nameRuntimeProvider, resolveProviderTxMetadata } from './clearsign-prov
 import { evmCallRequiresAdvancedMode } from './evm-signing-policy'
 import { selectSwapRoute, isRelaySolverDeposit } from './swap-route-selection'
 import { resolveSwapEvmSchema } from './swap-evm-review'
-import { ONE_CLICK_CAPABILITY, oneClickDirection, ONE_CLICK_USDT } from '../shared/near-oneclick'
+import { supportsOneClick, oneClickDirection, ONE_CLICK_USDT } from '../shared/near-oneclick'
 import { bindOneClickQuote, quoteOneClick, requireOneClick, oneClickExpectation } from './near-oneclick'
 import { oneClickRoute, previewOneClickPayment, signOneClickSwap } from './near-oneclick-sign'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
@@ -42,7 +42,7 @@ import { getPioneer } from './pioneer'
 import { planNonceRewrite, getNonceStatus, buildNonceSetupTx, holdNonceUntilUsed, type NonceRpc, type NonceHoldDeps } from './solana-nonce'
 import { DEFAULT_SOLANA_RPC_ENDPOINT, type AltAccountFetcher } from './solana-alt'
 import { pioneerSupportsRelaySolverDeposit } from '../shared/swap-server-capabilities'
-import { isNearIntentsPlainDepositSource, isPlainSwapDeposit } from '../shared/swap-deposit-routing'
+import { isNearIntentsPlainDepositSource, isNearIntentsRoute, isPlainSwapDeposit } from '../shared/swap-deposit-routing'
 import { encodeDepositWithExpiry, encodeApprove, parseUnits, toHex, readPioneerBalance } from './txbuilder/evm'
 import { getEvmGasPrice, getEvmFeeData, getEvmNonce, getEvmBalance, getErc20Allowance, getErc20Balance, getErc20Decimals, broadcastEvmTx, EvmSignerVerificationError, EvmBroadcastMismatchError, waitForApprovalReceipt, estimateGas, isPioneerEvmSource } from './evm-rpc'
 import * as txb from './txbuilder'
@@ -504,8 +504,10 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
   //   B) EVM→* deposit-channel: relay.value >> requested amount means the provider
   //      returned its minimum (not the user's amount). Detect and throw early so the
   //      user sees "too small" at quote time instead of "insufficient balance" at build.
-  if (result.swapper === 'NEAR Intents' || result.integration === 'nearIntents') {
-    if (device.capabilities?.includes(ONE_CLICK_CAPABILITY) && oneClickDirection(params.fromCaip, params.toCaip)) {
+  if (isNearIntentsRoute(result)) {
+    // Bind the selected order in place. Never create a second order or
+    // downgrade a failed verification to a plain deposit.
+    if (supportsOneClick(params.fromCaip, params.toCaip, device.capabilities)) {
       await bindOneClickQuote(params, result, slippageBps)
     }
     if (isNearIntentsPlainDepositSource(params.fromCaip)) {
@@ -819,8 +821,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   // registered channel can expire or receive a deposit after quote time.
   // Check the actual source chain as well as the caller's CAIP so a mismatched
   // chain ID cannot move a plain transfer around this boundary.
-  if ((params.swapper === 'NEAR Intents' || params.integration === 'nearIntents')
-    && isNearIntentsPlainDepositSource(fromChain.caip)) {
+  if (isNearIntentsRoute(params) && isNearIntentsPlainDepositSource(fromChain.caip)) {
     if (params.fromCaip.split('/')[0] !== fromChain.networkId
       || params.toCaip.split('/')[0] !== toChain.networkId) {
       throw new Error('NEAR Intents: swap assets do not match the execution chains. Get a new quote.')

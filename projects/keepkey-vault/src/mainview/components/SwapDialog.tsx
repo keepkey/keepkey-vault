@@ -46,8 +46,9 @@ import { useEvmAddresses } from "../hooks/useEvmAddresses"
 import { useDeviceState } from "../hooks/useDeviceState"
 import { ClearSignReportCard } from "./ClearSignReportCard"
 import { SwapNearDeposit } from './NearDeposit'
-import { OneClickChoice, OneClickSummary } from './OneClickReview'
-import { ONE_CLICK_CAPABILITY, oneClickDirection } from '../../shared/near-oneclick'
+import { OneClickSummary } from './OneClickReview'
+import { supportsOneClick } from '../../shared/near-oneclick'
+import { isNearIntentsRoute } from '../../shared/swap-deposit-routing'
 import { namedProviderLine, swapReportNeedsAttention } from "../../shared/clearsign-report"
 import { versionCompare } from "../../shared/firmware-versions"
 import { scopeSwapBalances, swapAccountAmount } from "../../shared/swap-account-balances"
@@ -763,11 +764,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const [healthRefreshing, setHealthRefreshing] = useState(false)
   const [quoteDetailsOpen, setQuoteDetailsOpen] = useState(false)
   const [quote, setQuote] = useState<SwapQuote | null>(null)
-  const [preferNearOneClick, setPreferNearOneClick] = useState(false)
-  const oneClickPair = oneClickDirection(fromAsset?.caip ?? '', toAsset?.caip ?? '')
-  useEffect(() => {
-    if (!open || !oneClickPair) setPreferNearOneClick(false)
-  }, [open, oneClickPair])
+  // This only invalidates stale quotes. The engine selects the route and
+  // verifies the signed order against the connected device's capabilities.
+  const oneClickAvailable = supportsOneClick(fromAsset?.caip ?? '', toAsset?.caip ?? '', capabilities)
   // ts when the current quote was received — used to detect staleness on Confirm
   const [quoteFetchedAt, setQuoteFetchedAt] = useState<number>(0)
   const [refreshingQuote, setRefreshingQuote] = useState(false)
@@ -2250,15 +2249,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     previewBalanceBlocked ? t("insufficientBalanceButton", "Insufficient balance") :
     null
 
-  const oneClickDisabled = !capabilities?.includes(ONE_CLICK_CAPABILITY) ? uiText('Connect a KeepKey with NEAR 1Click support.')
-    : effectiveEvmIndex || !fromAddress || !toAddress || fromAddress.toLowerCase() !== toAddress.toLowerCase()
-      ? uiText('Use Ethereum account 1 for both sides.')
-      : slippageBps > 500 ? uiText('Set slippage to 5% or less.') : undefined
-  const oneClickChoice = oneClickPair && (capabilities?.includes(ONE_CLICK_CAPABILITY) || preferNearOneClick)
-    ? <OneClickChoice checked={preferNearOneClick} disabledReason={oneClickDisabled}
-        onChange={enabled => { setQuote(null); setError(null); setPreferNearOneClick(enabled) }} />
-    : null
-
   // ── Quote fetching ────────────────────────────────────────────────
   const quoteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const quoteVersionRef = useRef(0)
@@ -2276,11 +2266,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     const version = ++quoteVersionRef.current
     const generation = executionUiGeneration.current
 
-    if (preferNearOneClick && oneClickPair && oneClickDisabled) {
-      setPhase('input')
-      setError(oneClickDisabled)
-      return
-    }
     if (!canQuote) {
       if (phase === 'quoting') setPhase('input')
       // Surface the two non-obvious reasons canQuote can be false so the user
@@ -2312,7 +2297,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           fromAddress,
           toAddress,
           slippageBps,
-          preferNearOneClick: !!oneClickPair && preferNearOneClick,
           isMax: sendIsMax,
           fromEvmAddressIndex: fromAsset!.chainFamily === 'evm' ? effectiveEvmIndex : undefined,
         }, 60000, () => generation === executionUiGeneration.current && version === quoteVersionRef.current)
@@ -2357,7 +2341,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     return () => {
       if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current)
     }
-  }, [fromAsset?.caip, toAsset?.caip, networkMismatch, sendAmount, sendIsMax, fromAddress, toAddress, exceedsBalance, fromBalance, slippageBps, requoteTick, destAddressError, toAddressIsXpub, effectiveEvmIndex, preferNearOneClick, oneClickPair, oneClickDisabled])
+  }, [fromAsset?.caip, toAsset?.caip, networkMismatch, sendAmount, sendIsMax, fromAddress, toAddress, exceedsBalance, fromBalance, slippageBps, requoteTick, destAddressError, toAddressIsXpub, effectiveEvmIndex, oneClickAvailable])
 
   // ── Flip ──────────────────────────────────────────────────────────
   const handleFlip = useCallback(() => {
@@ -2384,6 +2368,14 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setQuoteRetryable(false)
     setRequoteTick(tick => tick + 1)
   }, [])
+
+  // Device support can change while the review is open. Discard the old
+  // proof and preview, then require review of the newly selected quote.
+  useEffect(() => {
+    if (phase === 'review' && quote && isNearIntentsRoute(quote) && !!quote.oneClickReview !== oneClickAvailable) {
+      handleBackToInput()
+    }
+  }, [phase, quote, oneClickAvailable, handleBackToInput])
 
   // ── Execute swap ──────────────────────────────────────────────────
   const handleExecuteSwap = useCallback(async () => {
@@ -2421,7 +2413,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           toCaip: toAsset.caip!,
           amount: sendAmount,
           fromAddress, toAddress, slippageBps,
-          preferNearOneClick: !!quote.oneClickReview,
           isMax: sendIsMax,
           fromEvmAddressIndex: fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : undefined,
         }, 60000, () => generation === executionUiGeneration.current)
@@ -4662,7 +4653,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     </div>
                   )}
                   {sameAsset && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>{t("sameAsset")}</p>}
-                  {oneClickChoice}
+                  {quote?.oneClickReview && oneClickAvailable && (
+                    <p className="kk-pf-detail" style={{ margin: 0 }} data-near-oneclick>
+                      <strong>NEAR 1Click</strong> · {uiText("Review swap on KeepKey")}
+                    </p>
+                  )}
                   {/* Ids and full addresses: there when wanted, out of the way otherwise. */}
                   {(fromAsset || toAsset) && (
                     <details className="kk-pf-tech" style={{ marginTop: 'auto' }}>

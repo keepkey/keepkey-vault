@@ -2,25 +2,6 @@ import { useUiTranslation } from '../i18n/ui'
 import { useEffect, useState } from 'react'
 import type { OneClickReview } from '../../shared/near-oneclick'
 
-/** A direct order discloses the two addresses to 1Click and starts the
- * short review window. It must be an explicit, per-dialog choice. */
-export function OneClickChoice({ checked, disabledReason, onChange }: {
-  checked: boolean; disabledReason?: string; onChange: (enabled: boolean) => void
-}) {
-  const uiText = useUiTranslation()
-  return <label style={{ display: 'flex', alignItems: 'flex-start', gap: 9, margin: '8px 0',
-    fontSize: 13, lineHeight: 1.45, cursor: disabledReason && !checked ? 'default' : 'pointer' }}>
-    <input type="checkbox" checked={checked} disabled={!!disabledReason && !checked}
-      onChange={event => onChange(event.currentTarget.checked)}
-      style={{ accentColor: '#e9c46a', flexShrink: 0, marginTop: 3 }} />
-    <span><strong>{'NEAR 1Click'}</strong> · {uiText("Review swap on KeepKey")}
-      <span style={{ display: 'block', fontSize: 12, opacity: 0.78 }}>
-        {disabledReason || uiText("Request a direct quote with your Ethereum address and amount. Review within 60 seconds.")}
-      </span>
-    </span>
-  </label>
-}
-
 export function OneClickSummary({ review, input, output, expires }: {
   review: OneClickReview; input: string; output: string; expires?: number
 }) {

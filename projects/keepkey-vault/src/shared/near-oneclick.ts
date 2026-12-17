@@ -12,6 +12,11 @@ export function oneClickDirection(from: string, to: string): 'eth' | 'usdt' | un
   if (from === ONE_CLICK_TOKENS.usdt && to === ONE_CLICK_TOKENS.eth) return 'usdt'
 }
 
+/** The connected device advertises the wire operation. Version alone is insufficient. */
+export function supportsOneClick(from: string, to: string, capabilities?: readonly number[]): boolean {
+  return !!capabilities?.includes(ONE_CLICK_CAPABILITY) && !!oneClickDirection(from, to)
+}
+
 /** Only non-secret review information can leave the backend. The proof is
  * fetched independently again for signing and before any broadcast. */
 export interface OneClickReview {

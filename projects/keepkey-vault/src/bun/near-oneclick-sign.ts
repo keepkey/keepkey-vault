@@ -1,7 +1,8 @@
 import { utils } from 'ethers'
 import { BinaryWriter } from 'google-protobuf'
 import { EthereumSignTx, type EthereumTxRequest } from '@keepkey/device-protocol/lib/messages-ethereum_pb'
-import { ONE_CLICK_CAPABILITY, oneClickDirection } from '../shared/near-oneclick'
+import { supportsOneClick } from '../shared/near-oneclick'
+import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
 import type { ExecuteSwapParams } from '../shared/types'
 import { readNearDeposit } from './near-deposit-identity'
 import {
@@ -26,8 +27,8 @@ const be = (n: bigint) => utils.stripZeros(utils.arrayify(utils.hexlify(n)))
 
 /** Capability is a wire promise. A version string alone never selects 1713. */
 export function oneClickRoute(params: ExecuteSwapParams, capabilities?: readonly number[]) {
-  const near = params.integration === 'nearIntents' || params.swapper === 'NEAR Intents'
-  const supported = capabilities?.includes(ONE_CLICK_CAPABILITY) && oneClickDirection(params.fromCaip, params.toCaip)
+  const near = isNearIntentsRoute(params)
+  const supported = supportsOneClick(params.fromCaip, params.toCaip, capabilities)
   if (!params.oneClickReview && !(near && supported)) return false
   requireOneClick(supported && params.oneClickReview && near && params.relayTx?.isDepositChannel &&
     !params.runtimeProvider && !params.memo && !params.router && !params.fromEvmAddressIndex,
