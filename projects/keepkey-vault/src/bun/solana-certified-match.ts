@@ -26,7 +26,7 @@ import {
   type SolanaSchemaSpec,
 } from './solana-certified-schema'
 import type { ParsedSolanaMessage, SolanaInstruction } from './solana-tx'
-import { supportsSolanaV1 } from './solana-certified-policy'
+import { supportsSolanaV1, BASE_CERTIFIED_SOLANA_LUT_MAX, EXTENDED_CERTIFIED_SOLANA_LUT_MAX, type CertifiedSolanaLutMax } from './solana-certified-policy'
 import {
   decodeSolanaRc15Instruction, solanaLookupCount, solanaLookupSlotsRepeat, solanaRc15ExposesInstructions,
   solanaRc15FeeValid, solanaRc15StructureValid, SOLANA_RC15_MAX_ACCOUNTS,
@@ -35,9 +35,8 @@ import {
 
 /** SOL_MAX_INSTRUCTIONS: a longer message parses with no instructions at all. */
 const SOL_MAX_INSTRUCTIONS = 12
-/** SOL_MAX_ACCOUNTS (static plus trusted LUT keys) and SOL_MAX_LUT_ACCOUNTS. */
-const SOL_MAX_ACCOUNTS = 32
-const SOL_MAX_LUT_ACCOUNTS = 8
+const BASE_SOL_MAX_ACCOUNTS = 32
+const EXTENDED_SOL_MAX_ACCOUNTS = 64
 
 const SYSTEM_PROGRAM = bs58.decode('11111111111111111111111111111111')
 const COMPUTE_BUDGET_PROGRAM = bs58.decode('ComputeBudget111111111111111111111111111111')
@@ -71,6 +70,8 @@ export function solanaInstructionMatchesSchema(
   return sameBytes(message.staticAccounts[instruction.programIdIndex], bs58.decode(spec.programId))
     && data.length === solanaSchemaCoverage(spec)
     && sameBytes(data.subarray(0, spec.discriminator.length), spec.discriminator)
+    && (!spec.guard || (accounts === spec.guard.accountCount
+      && sameBytes(data.subarray(data.length - spec.guard.suffix.length), spec.guard.suffix)))
     && (spec.accounts || []).every((account) => account.index < accounts)
     && (spec.args || []).every((arg) => arg.type !== ARG_TOKEN_AMOUNT || arg.mintAccount! < accounts)
 }
@@ -135,12 +136,12 @@ function isCertifiedCompanion(message: ParsedSolanaMessage, instruction: SolanaI
  * serialized LUT index (none without lookup tables).
  */
 function withinCertifiedAccountBounds(
-  message: ParsedSolanaMessage, trustedLutCount: number, maxAccounts: number,
+  message: ParsedSolanaMessage, trustedLutCount: number, maxAccounts: number, maxLutAccounts: CertifiedSolanaLutMax,
 ): boolean {
   const lutAccounts = solanaLookupCount(message)
   if (trustedLutCount !== lutAccounts) return false
   const total = message.staticAccounts.length + lutAccounts
-  if (total > maxAccounts || lutAccounts > SOL_MAX_LUT_ACCOUNTS) return false
+  if (total > maxAccounts || lutAccounts > maxLutAccounts) return false
   // Lookup tables require a nonempty certified LUT proof.
   if (message.altEntries.length > 0 && lutAccounts === 0) return false
   return message.instructions.every((instruction) =>
@@ -174,6 +175,8 @@ function priorityFeeValid(message: ParsedSolanaMessage): boolean {
 
 export interface CertifiedSolanaReviewContext {
   firmwareVersion?: string
+  maxLutAccounts?: CertifiedSolanaLutMax
+  allowGuardedSchema?: boolean
   signerAddress?: string
   /** Base58 keys from the proof, in runtime order, when a proof is available. */
   lutKeys?: string[]
@@ -226,7 +229,9 @@ function matchCertifiedSolanaInstruction(
   lookupKeysPending: boolean,
 ): number | undefined {
   const rc15 = supportsSolanaV1(context.firmwareVersion)
-  if (!withinCertifiedAccountBounds(message, trustedLutCount, rc15 ? SOLANA_RC15_MAX_ACCOUNTS : SOL_MAX_ACCOUNTS)) {
+  const maxLut = context.maxLutAccounts ?? BASE_CERTIFIED_SOLANA_LUT_MAX
+  const maxAccounts = rc15 ? SOLANA_RC15_MAX_ACCOUNTS : maxLut === EXTENDED_CERTIFIED_SOLANA_LUT_MAX ? EXTENDED_SOL_MAX_ACCOUNTS : BASE_SOL_MAX_ACCOUNTS
+  if (!withinCertifiedAccountBounds(message, trustedLutCount, maxAccounts, maxLut)) {
     return undefined
   }
   const staticKeys = rc15 ? message.staticAccounts.map(key => bs58.encode(key)) : []
@@ -259,12 +264,19 @@ function matchCertifiedSolanaInstruction(
     rc15CertifiedCompanion(message, instruction, keys, signer, lookupKeysPending))) ? match : undefined
 }
 
+function guardedLayoutAllowed(message: ParsedSolanaMessage, context: CertifiedSolanaReviewContext): boolean {
+  return context.allowGuardedSchema === true && context.maxLutAccounts === EXTENDED_CERTIFIED_SOLANA_LUT_MAX &&
+    message.version === 'v0' && message.staticAccounts.length === 19 &&
+    solanaLookupCount(message) === EXTENDED_CERTIFIED_SOLANA_LUT_MAX && message.header.numRequiredSignatures === 1
+}
+
 export function certifiedSolanaSchemaApplies(
   message: ParsedSolanaMessage,
   spec: SolanaSchemaSpec,
   trustedLutCount = solanaLookupCount(message),
   context: CertifiedSolanaReviewContext = {},
 ): number | undefined {
+  if (spec.guard && !guardedLayoutAllowed(message, context)) return undefined
   return certifiedSolanaInstructionApplies(message,
     instruction => solanaInstructionMatchesSchema(message, instruction, spec), trustedLutCount, context)
 }
@@ -279,6 +291,7 @@ export function findLocalCertifiedSolanaMatch(
 ): { catalogKey: string; spec: SolanaSchemaSpec; instructionIndex: number } | undefined {
   const lookupKeysPending = message.version === 'v0' && context.lutKeys === undefined
   const found = Object.entries(CERTIFIED_SOLANA_CATALOG).flatMap(([catalogKey, spec]) => {
+    if (spec.guard && !guardedLayoutAllowed(message, context)) return []
     const instructionIndex = matchCertifiedSolanaInstruction(message,
       instruction => solanaInstructionMatchesSchema(message, instruction, spec),
       solanaLookupCount(message), context, lookupKeysPending)

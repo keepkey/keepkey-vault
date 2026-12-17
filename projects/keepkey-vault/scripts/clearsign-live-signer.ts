@@ -140,6 +140,9 @@ const server = Bun.serve({
       if (!rawTxBase64 || !spec) {
         return json({ error: 'rawTx and a recognized catalogKey are required' }, 400)
       }
+      if (spec.guard) {
+        return json({ classification: 'OPAQUE', error: 'guarded Solana enrollment requires the guarded proof issuer' }, 422)
+      }
       try {
         const fullTx = Buffer.from(rawTxBase64, 'base64')
         const parsedTx = parseSolanaTx(fullTx)

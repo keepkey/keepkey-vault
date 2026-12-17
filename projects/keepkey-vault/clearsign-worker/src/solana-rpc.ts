@@ -37,6 +37,12 @@ interface RpcHealth {
   failedProviders: number
   checkedAt: string
 }
+
+interface SolanaAccountQuery {
+  commitment: 'confirmed' | 'finalized'
+  minContextSlot?: number
+  dataSlice?: { offset: number; length: number }
+}
 const health = new Map<string, { value: RpcHealth; expiresAt: number }>()
 const pendingHealth = new Map<string, Promise<RpcHealth>>()
 const keyFor = (env: SolanaRpcConfig) =>
@@ -50,6 +56,7 @@ export function createResilientSolanaAccountFetcher<T>(
   validate: (value: any, key: string) => T,
   fetcher: typeof fetch = fetch,
   timeoutMs = TIMEOUT_MS,
+  query: SolanaAccountQuery = { commitment: 'confirmed' },
 ): (keys: string[]) => Promise<T[]> {
   return async keys => {
     if (!keys.length) return []
@@ -66,12 +73,17 @@ export function createResilientSolanaAccountFetcher<T>(
           (async () => {
             const response = await fetcher(endpoint, {
               method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [keys, { encoding, commitment: 'confirmed' }] }),
+              body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getMultipleAccounts', params: [keys, { encoding, ...query }] }),
               signal: controller.signal,
             })
             if (!response.ok) { reason = `http_${response.status}`; throw new Error(reason) }
             const body: any = await response.json()
             if (body.error) { reason = 'rpc_error'; throw new Error(reason) }
+            const slot = body.result?.context?.slot
+            if (query.minContextSlot !== undefined && (!Number.isSafeInteger(slot) || slot < query.minContextSlot)) {
+              reason = 'stale_context'
+              throw new Error(reason)
+            }
             const values = body.result?.value
             if (!Array.isArray(values) || values.length !== keys.length) { reason = 'invalid_response'; throw new Error(reason) }
             reason = 'invalid_account'

@@ -74,6 +74,7 @@ import { buildSolanaMessageDecodedInfo, solanaSignerChangedError } from './solan
 import { ethMessagePreview } from './eth-message-preview'
 import bs58 from 'bs58'
 import { assessSigningRisk } from '../shared/clearsign-risk'
+import { certifiedSolanaLutMax, supportsGuardedSolanaSchema } from './solana-certified-policy'
 import { applyRestSolanaSigningGates, buildRestSolanaSignRequest, type CertifiedSolanaProof } from './solana-certified-registry'
 import { requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode, solanaFirmwareCannotSign } from './solana-consent'
 import { certifiedTokenIdentities, describeCertifiedSolanaTransaction } from './solana-certified-describe'
@@ -2401,10 +2402,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // unavailable service keeps the opaque path unchanged: the device
               // refuses an opaque transaction unless the AdvancedMode policy is
               // on (fsm_msgSolanaSignTx, "Enable AdvancedMode to blind-sign").
+              const capabilities = engine.getDeviceState().capabilities
               const certifiedProof = await applyRestSolanaSigningGates(
                 signingInfo,
                 preview,
                 firmwareVersion,
+                capabilities,
               )
               if (certifiedProof && typeof preview.raw_tx === 'string') {
                 activeSolanaCertified = { rawTx: preview.raw_tx, proof: certifiedProof }
@@ -2417,6 +2420,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 // the overlay shows the same values the device will.
                 signingInfo.solanaCertified = describeCertifiedSolanaTransaction(preview.raw_tx, certifiedProof, {
                   firmwareVersion: signingInfo.firmwareVersion, signerAddress: signingInfo.from,
+                  maxLutAccounts: certifiedSolanaLutMax(capabilities), allowGuardedSchema: supportsGuardedSolanaSchema(capabilities),
                 })
               }
               // The report card takes its level from what the device will show,

@@ -4,7 +4,7 @@
  * RPC replies, the signer and the broadcaster are SYNTHETIC test doubles; the
  * swap, nonce and rewrite code under test is real.
  */
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import bs58 from 'bs58'
 import { createHash } from 'node:crypto'
 import { CHAINS } from '../src/shared/chains'
@@ -15,7 +15,9 @@ const broadcasts: any[] = []
 let signFails = false
 let broadcastFails = false
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => ({}), getPioneerApiBase: () => 'https://fixture.invalid', getQueryKey: () => 'fixture' }))
-const realTxb = await import('../src/bun/txbuilder')
+// Bun module mocks persist across test files. Restore the real dispatcher for the wire-limit tests.
+const realTxb = { ...await import('../src/bun/txbuilder') }
+afterAll(() => { mock.module('../src/bun/txbuilder', () => realTxb) })
 mock.module('../src/bun/txbuilder', () => ({
   ...realTxb,
   signTx: async (_w: any, _c: any, tx: any) => {

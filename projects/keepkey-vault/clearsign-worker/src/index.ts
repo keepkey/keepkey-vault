@@ -54,9 +54,15 @@ import {
 } from '../../src/bun/solana-certified-schema'
 import { certifiedSolanaSchemaApplies, solanaInstructionMatchesSchema } from '../../src/bun/solana-certified-match'
 import { resolveCanonicalLutAccounts } from '../../src/bun/solana-lut-resolver'
+import {
+  BASE_CERTIFIED_SOLANA_LUT_MAX, EXTENDED_CERTIFIED_SOLANA_LUT_MAX,
+} from '../../src/bun/solana-certified-policy'
 import { createResilientSolanaAltFetcher, solanaRpcHealth, SolanaRpcUnavailableError } from './solana-rpc'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from '../../src/bun/solana-tx'
 import { certifySchemaTokens } from './solana-token'
+import { GUARDED_SOLANA_ISSUER } from '../../src/shared/flags'
+import { PUMP_SWAP_SELL_KEY, verifyPumpSwapSellApproval } from '../../src/bun/solana-pump-swap-approval'
+import { issueReviewedPumpSwapSellProof } from './solana-pump-swap'
 
 interface Env {
   CLEARSIGN_ENVIRONMENT?: string
@@ -67,6 +73,7 @@ interface Env {
   CLEARSIGN_EVM_CERTIFICATES_JSON?: string
   CLEARSIGN_SOLANA_RPC_ENDPOINT?: string
   CLEARSIGN_SOLANA_RPC_ENDPOINTS?: string
+  CLEARSIGN_PUMP_SWAP_SELL_REVIEW_SIGNATURE?: string
   CLEARSIGN_SOURCE_REVISION?: string
   CF_VERSION_METADATA?: { id: string; tag: string; timestamp: string }
 }
@@ -140,7 +147,15 @@ const uniswapEntryId = (chainId: number, router: string) => `eip155:${chainId}:$
 const pinnedSpender = (spec: EvmSchemaSpec) => spec.selector === ERC20_APPROVE &&
   spec.args[0]?.format === EVM_ARG_ADDRESS_PINNED ? spec.args[0].pinned : undefined
 
-function reviewedCatalog() {
+function pumpSwapSellApproved(env: Env): boolean {
+  return GUARDED_SOLANA_ISSUER && verifyPumpSwapSellApproval(
+    ALPHA_ROOT_PUBLIC_KEY,
+    ALPHA_DELEGATE_PUBLIC_KEY,
+    env.CLEARSIGN_PUMP_SWAP_SELL_REVIEW_SIGNATURE,
+  )
+}
+
+function reviewedCatalog(env: Env) {
   const evm = [...Object.values(CERTIFIED_EVM_CATALOG), ...reviewedTokenEntries(), ...relayErc20DepositEntries(), ...opolisEntries()].map((spec) => ({
     id: evmEntryId(spec),
     family: 'evm',
@@ -188,7 +203,8 @@ function reviewedCatalog() {
       tokenList: 'https://tokens.uniswap.org',
     },
   }))
-  const solana = Object.entries(CERTIFIED_SOLANA_CATALOG).map(([key, spec]) => ({
+  const solana = Object.entries(CERTIFIED_SOLANA_CATALOG)
+    .filter(([, spec]) => !spec.guard || pumpSwapSellApproved(env)).map(([key, spec]) => ({
     id: `solana:${key}`,
     family: 'solana',
     network: 'Solana',
@@ -315,7 +331,7 @@ async function publicStatus(env: Env, origin: string) {
       solanaRequest: ['unsigned transaction', 'reviewed catalog id (optional)'],
       note: 'Solana lookup-table certification sends the unsigned transaction to this service so it can resolve and bind the exact accounts. No seed, private key, PIN, passphrase, or device signature is sent.',
     },
-    catalogEntries: reviewedCatalog().length,
+    catalogEntries: reviewedCatalog(env).length,
     provisioning: state.issues,
     provenance: PROVENANCE,
   }
@@ -391,7 +407,7 @@ export default {
       return json(status, url.pathname === '/ready' && status.status !== 'ready' ? 503 : 200)
     }
     if (request.method === 'GET' && url.pathname === '/v1/catalog') {
-      return json({ version: 1, entries: reviewedCatalog(), provenance: PROVENANCE }, 200, 'public, max-age=300')
+      return json({ version: 1, entries: reviewedCatalog(env), provenance: PROVENANCE }, 200, 'public, max-age=300')
     }
     if (request.method === 'GET' && url.pathname === '/signer') {
       const status = await publicStatus(env, url.origin)
@@ -487,7 +503,18 @@ export default {
       try { body = await readJson(request) } catch (error: any) {
         return json({ error: error.message }, error.message === 'request too large' ? 413 : 400)
       }
+      if (!GUARDED_SOLANA_ISSUER && (body?.guardedSchema === true || body?.maxLutAccounts !== undefined)) {
+        return json({ classification: 'OPAQUE', error: 'extended Solana review is disabled' }, 422)
+      }
+      if (body?.maxLutAccounts !== undefined &&
+          body.maxLutAccounts !== EXTENDED_CERTIFIED_SOLANA_LUT_MAX) {
+        return json({ classification: 'OPAQUE', error: 'unsupported certified Solana lookup limit' }, 422)
+      }
+      const maxLutAccounts = body?.maxLutAccounts === EXTENDED_CERTIFIED_SOLANA_LUT_MAX
+        ? EXTENDED_CERTIFIED_SOLANA_LUT_MAX : BASE_CERTIFIED_SOLANA_LUT_MAX
       const requestedKey = body?.catalogKey === undefined ? undefined : String(body.catalogKey)
+      const guarded = requestedKey === PUMP_SWAP_SELL_KEY && body?.guardedSchema === true &&
+        maxLutAccounts === EXTENDED_CERTIFIED_SOLANA_LUT_MAX && pumpSwapSellApproved(env)
       if (requestedKey !== undefined && !Object.hasOwn(CERTIFIED_SOLANA_CATALOG, requestedKey)) {
         return json({ classification: 'OPAQUE', error: 'catalogKey is not in the reviewed catalog' }, 422)
       }
@@ -504,7 +531,8 @@ export default {
         return json({ classification: 'OPAQUE', error: error?.message || 'malformed Solana transaction' }, 422)
       }
 
-      const candidates = Object.entries(CERTIFIED_SOLANA_CATALOG).filter(([key]) => requestedKey === undefined || key === requestedKey)
+      const candidates = Object.entries(CERTIFIED_SOLANA_CATALOG).filter(([key, spec]) =>
+        (requestedKey === undefined || key === requestedKey) && (!spec.guard || guarded))
       // Every (entry, instruction) pair that matches. Firmware refuses a schema
       // that matches two instructions, so exactly one pair may certify.
       const matches = candidates.flatMap(([key, spec]) => message.instructions.filter((instruction) => {
@@ -537,8 +565,8 @@ export default {
       // refuses a certified envelope its certified rule does not apply to,
       // with no blind-sign fallback, while the caller's opaque path could
       // still sign it. So certify it only when that rule holds.
-      if (requestedKey === undefined &&
-          certifiedSolanaSchemaApplies(message, spec) !== message.instructions.indexOf(instruction)) {
+      if ((requestedKey === undefined || maxLutAccounts === EXTENDED_CERTIFIED_SOLANA_LUT_MAX) &&
+          certifiedSolanaSchemaApplies(message, spec, undefined, { maxLutAccounts, allowGuardedSchema: guarded }) !== message.instructions.indexOf(instruction)) {
         return json({ classification: 'OPAQUE', error: 'firmware would not apply the reviewed schema to this transaction (instruction count or companion instructions)' }, 422)
       }
 
@@ -549,7 +577,25 @@ export default {
 
       let proofStage = 'schema'
       try {
-        const schema = signCertifiedSolanaSchema(env.CLEARSIGN_SOLANA_CERTIFICATE_HEX, env.CLEARSIGN_DELEGATE_PRIVATE_KEY, spec, ALPHA_ROOT_PUBLIC_KEY)
+        let resolution: Awaited<ReturnType<typeof resolveCanonicalLutAccounts>> | undefined
+        if (message.altEntries.length > 0) {
+          proofStage = 'lookup-resolution'
+          resolution = await resolveCanonicalLutAccounts(message, createResilientSolanaAltFetcher(env), maxLutAccounts)
+        }
+        proofStage = 'guarded-sale'
+        const guardedProof = spec.guard && resolution
+          ? await issueReviewedPumpSwapSellProof(env, messageBytes, resolution.accounts, {
+            certificate: env.CLEARSIGN_SOLANA_CERTIFICATE_HEX,
+            delegateKey: env.CLEARSIGN_DELEGATE_PRIVATE_KEY,
+            rootPublicKey: ALPHA_ROOT_PUBLIC_KEY,
+          })
+          : undefined
+        if (spec.guard && (!guardedProof || 'error' in guardedProof)) {
+          return json({ classification: 'OPAQUE', error: guardedProof?.error || 'missing guarded lookup resolution' }, 422)
+        }
+        proofStage = 'schema'
+        const schema = guardedProof?.schema ||
+          signCertifiedSolanaSchema(env.CLEARSIGN_SOLANA_CERTIFICATE_HEX, env.CLEARSIGN_DELEGATE_PRIVATE_KEY, spec, ALPHA_ROOT_PUBLIC_KEY)
         const response: any = {
           catalogKey,
           success: true,
@@ -564,15 +610,13 @@ export default {
         }
         // Firmware indexes static accounts, then the resolved lookup accounts.
         let accountKeys: Uint8Array[] = message.staticAccounts
-        if (message.altEntries.length > 0) {
-          proofStage = 'lookup-resolution'
-          const resolution = await resolveCanonicalLutAccounts(
-            message,
-            createResilientSolanaAltFetcher(env),
-          )
+        if (resolution) {
           proofStage = 'lookup-signature'
           const messageHash = createHash('sha256').update(messageBytes).digest()
-          const proof = signCertifiedSolanaLutAttestation(env.CLEARSIGN_SOLANA_CERTIFICATE_HEX, env.CLEARSIGN_DELEGATE_PRIVATE_KEY, messageHash, resolution.accounts, ALPHA_ROOT_PUBLIC_KEY)
+          const proof = guardedProof?.lutProof || signCertifiedSolanaLutAttestation(
+            env.CLEARSIGN_SOLANA_CERTIFICATE_HEX, env.CLEARSIGN_DELEGATE_PRIVATE_KEY,
+            messageHash, resolution.accounts, ALPHA_ROOT_PUBLIC_KEY, maxLutAccounts,
+          )
           response.lutProof = {
             accounts: resolution.accounts.map((account) => account.toString('base64')),
             signature: proof.lutSignature,

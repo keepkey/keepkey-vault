@@ -369,6 +369,23 @@ describe('ClearSign Worker public surface', () => {
     expect((await response.json() as any).classification).toBe('UNAVAILABLE')
   })
 
+  it('matches expanded certified lookup proofs only within the advertised bounds', async () => {
+    const catalogKey = 'relayDepositNative'
+    const withLookups = (count: number) => editSolanaTx(relayLegacyTx(), (message) => {
+      message.version = 'v0'
+      message.altEntries = [{
+        accountKey: Buffer.alloc(32, 0x71),
+        writableIndices: Array.from({ length: count }, (_, index) => index),
+        readonlyIndices: [],
+      }]
+    })
+    expect((await post('/v1/solana/certify', { rawTx: withLookups(20) })).status).toBe(422)
+    // 503 indicates a match that reached the test worker's unprovisioned signer.
+    const { GUARDED_SOLANA_ISSUER } = await import('../../src/shared/flags')
+    expect((await post('/v1/solana/certify', { rawTx: withLookups(20), catalogKey, maxLutAccounts: 20 })).status).toBe(GUARDED_SOLANA_ISSUER ? 503 : 422)
+    expect((await post('/v1/solana/certify', { rawTx: withLookups(21), catalogKey, maxLutAccounts: 20 })).status).toBe(422)
+  })
+
   it('without a catalog key, certifies a Pump buy only when firmware will apply the schema', async () => {
     // 9 instructions with the signer's own WSOL create, sync and close: the
     // device applies the schema, so it reaches provisioning.

@@ -11,8 +11,9 @@
  */
 import bs58 from 'bs58'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from './solana-certified-schema'
+import { GUARDED_SOLANA_ISSUER } from '../shared/flags'
 import { certifiedSolanaSchemaApplies, findLocalCertifiedSolanaMatch, type CertifiedSolanaReviewContext } from './solana-certified-match'
-import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
+import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1, BASE_CERTIFIED_SOLANA_LUT_MAX, certifiedSolanaLutMax, supportsGuardedSolanaSchema, type CertifiedSolanaLutMax } from './solana-certified-policy'
 import { applySolanaSigningGates, requiresSolanaBlindSigningConsent, solanaFirmwareCannotSign } from './solana-consent'
 import { parseSolanaMessage, parseSolanaTx, solanaDeviceMessageSizeError, solanaMessageSlice, type ParsedSolanaMessage } from './solana-tx'
 import type { SigningRequestInfo, SolanaTxDecodedInfo } from '../shared/types'
@@ -112,8 +113,12 @@ export async function findCertifiedSolanaProof(
   rawTxBase64: string,
   /** Omit to let the service match the transaction against the whole catalog. */
   catalogKey?: string,
+  maxLutAccounts: CertifiedSolanaLutMax = BASE_CERTIFIED_SOLANA_LUT_MAX,
+  allowGuardedSchema = false,
 ): Promise<CertifiedSolanaProof | undefined> {
+  if ((allowGuardedSchema || maxLutAccounts > BASE_CERTIFIED_SOLANA_LUT_MAX) && !GUARDED_SOLANA_ISSUER) return undefined
   if (catalogKey !== undefined && !Object.prototype.hasOwnProperty.call(CERTIFIED_SOLANA_CATALOG, catalogKey)) return undefined
+  if (catalogKey !== undefined && CERTIFIED_SOLANA_CATALOG[catalogKey].guard && !allowGuardedSchema) return undefined
   const base = String(process.env.CLEARSIGN_SERVICE_URL || DEFAULT_CLEARSIGN_SERVICE_URL)
     .trim()
     .replace(/\/+$/, '')
@@ -123,7 +128,12 @@ export async function findCertifiedSolanaProof(
     response = await fetch(`${base}/v1/solana/certify`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(catalogKey === undefined ? { rawTx: rawTxBase64 } : { rawTx: rawTxBase64, catalogKey }),
+      body: JSON.stringify({
+        rawTx: rawTxBase64,
+        catalogKey,
+        ...(maxLutAccounts > BASE_CERTIFIED_SOLANA_LUT_MAX ? { maxLutAccounts } : {}),
+        ...(allowGuardedSchema ? { guardedSchema: true } : {}),
+      }),
       signal: AbortSignal.timeout(10_000),
     })
   } catch (error: any) {
@@ -155,7 +165,8 @@ export async function findCertifiedSolanaProof(
   if (hasAnyLutProof && (
     !result?.lutProof?.signature ||
     !Array.isArray(result?.lutProof?.accounts) ||
-    result.lutProof.accounts.length === 0
+    result.lutProof.accounts.length === 0 ||
+    result.lutProof.accounts.length > maxLutAccounts
   )) {
     throw new Error('ClearSign verification service returned a partial LUT proof')
   }
@@ -204,6 +215,7 @@ export function certifiedSolanaProofApplies(
   rawTxBase64: string, catalogKey: string, proof: CertifiedSolanaProof, context: CertifiedSolanaReviewContext = {},
 ): boolean {
   const spec = CERTIFIED_SOLANA_CATALOG[catalogKey]
+  if (spec?.guard && (!GUARDED_SOLANA_ISSUER || !context.allowGuardedSchema)) return false
   if (!spec || proof.schema.payload.toLowerCase() !== serializeSolanaSchema(spec).toString('hex')) return false
   let message: ParsedSolanaMessage
   try {
@@ -217,7 +229,7 @@ export function certifiedSolanaProofApplies(
   if (message.version === 'v1' && proof.lutProof !== undefined) return false
   const lutCount = proof.lutProof?.accounts.length ?? 0
   if (!supportsSolanaV1(context.firmwareVersion)) {
-    return certifiedSolanaSchemaApplies(message, spec, lutCount) !== undefined
+    return certifiedSolanaSchemaApplies(message, spec, lutCount, context) !== undefined
   }
   const lutKeys = proof.lutProof?.accounts.map(account => Uint8Array.from(Buffer.from(account, 'base64')))
   if (lutKeys?.some(key => key.length !== 32)) return false
@@ -250,6 +262,7 @@ export async function prepareExternalSolanaProof(
   body: { raw_tx?: unknown; schema?: unknown; lutProof?: unknown; certificate?: unknown },
   firmwareVersion: string | undefined,
   signerAddress?: string,
+  capabilities?: readonly number[],
 ): Promise<CertifiedSolanaProof | undefined> {
   if (
     !supportsCertifiedClearSign(firmwareVersion) || typeof body.raw_tx !== 'string' ||
@@ -267,7 +280,8 @@ export async function prepareExternalSolanaProof(
     return undefined
   }
   if (message.version === 'v1' && !supportsSolanaV1(firmwareVersion)) return undefined
-  const context = { firmwareVersion, signerAddress }
+  const maxLutAccounts = certifiedSolanaLutMax(capabilities)
+  const context = { firmwareVersion, signerAddress, maxLutAccounts, allowGuardedSchema: supportsGuardedSolanaSchema(capabilities) }
   const match = findLocalCertifiedSolanaMatch(message, context)
   if (!match) {
     console.log(`[REST] certified Solana: no local catalog match (${message.instructions.length} instructions) — opaque path`)
@@ -276,7 +290,7 @@ export async function prepareExternalSolanaProof(
 
   let proof: CertifiedSolanaProof | undefined
   try {
-    proof = await findCertifiedSolanaProof(body.raw_tx, match.catalogKey)
+    proof = await findCertifiedSolanaProof(body.raw_tx, match.catalogKey, maxLutAccounts, match.spec.guard !== undefined)
   } catch (error: any) {
     console.warn(`[REST] certified Solana ClearSign lookup unavailable: ${error?.message || error}`)
     return undefined
@@ -301,6 +315,7 @@ export async function routeExternalSolanaTransaction(
   body: { raw_tx?: unknown; schema?: unknown; lutProof?: unknown; certificate?: unknown },
   firmwareVersion: string | undefined,
   signerAddress?: string,
+  capabilities?: readonly number[],
 ): Promise<{ requiresBlindSigningConsent: boolean; certifiedProof?: CertifiedSolanaProof }> {
   const callerMetadata = body.lutProof !== undefined || body.schema !== undefined
   const rawTx = typeof body.raw_tx === 'string' ? body.raw_tx : undefined
@@ -308,7 +323,7 @@ export async function routeExternalSolanaTransaction(
     !requiresSolanaBlindSigningConsent(decoded, callerMetadata, firmwareVersion, rawTx)) {
     return { requiresBlindSigningConsent: false }
   }
-  const certifiedProof = await prepareExternalSolanaProof(body, firmwareVersion, signerAddress)
+  const certifiedProof = await prepareExternalSolanaProof(body, firmwareVersion, signerAddress, capabilities)
   return certifiedProof
     ? { requiresBlindSigningConsent: false, certifiedProof }
     : { requiresBlindSigningConsent: true }
@@ -326,11 +341,12 @@ export async function applyRestSolanaSigningGates(
   info: SigningRequestInfo,
   body: { raw_tx?: unknown; schema?: any; lutProof?: any; certificate?: any },
   firmwareVersion: string | undefined,
+  capabilities?: readonly number[],
 ): Promise<CertifiedSolanaProof | undefined> {
   // Native JupiterZ review is entirely in the firmware. Avoid a schema
   // lookup, and retain the ordinary unverified-transaction policy.
   const route = info.solanaDecoded?.jupiterZ ? { certifiedProof: undefined }
-    : await routeExternalSolanaTransaction(info.solanaDecoded, body, firmwareVersion, info.from)
+    : await routeExternalSolanaTransaction(info.solanaDecoded, body, firmwareVersion, info.from, capabilities)
   applySolanaSigningGates(
     info,
     typeof body.raw_tx === 'string' ? body.raw_tx : undefined,

@@ -1,7 +1,7 @@
 /** Run in its own Bun process, like solana-nonce-execute.test.ts. Exercise
  * executeSwap, quote binding, proof lookup and lifetime verification offline.
  * The signer and broadcaster are test doubles. No keys or device are used. */
-import { afterEach, beforeEach, expect, mock, test } from 'bun:test'
+import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test'
 import bs58 from 'bs58'
 import fixture from './fixtures/relay/solana-deposit-quote.json'
 import { CHAINS } from '../src/shared/chains'
@@ -32,7 +32,9 @@ let failure: 'refresh' | 'schema' | 'instructions' | 'lease' | 'lifetime' | 'sub
 
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/private/tmp/vault-solana-two-step-unused' } }))
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => ({}), getPioneerApiBase: () => endpoint, getQueryKey: () => 'fixture' }))
-const builder = await import('../src/bun/txbuilder')
+// Bun module mocks persist across test files. Restore the real dispatcher for the wire-limit tests.
+const builder = { ...await import('../src/bun/txbuilder') }
+afterAll(() => { mock.module('../src/bun/txbuilder', () => builder) })
 mock.module('../src/bun/txbuilder', () => ({
   ...builder,
   signTx: async (_wallet: unknown, _chain: unknown, tx: any) => {
