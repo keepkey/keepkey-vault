@@ -186,6 +186,12 @@ export class EvmAddressManager extends EventEmitter {
   }
 
   /** Store the selected chain's balance for a specific EVM address. */
+  /** The owner's current row for one chain (in memory), if any. */
+  getAddressChainBalance(address: string, chainId: string): EvmAddressChainBalance | undefined {
+    const lower = address.toLowerCase()
+    return this.addresses.find(a => a.address.toLowerCase() === lower)?.chainBalances?.[chainId]
+  }
+
   setAddressChainBalance(address: string, chainId: string, balance: EvmAddressChainBalance): void {
     const lower = address.toLowerCase()
     for (const a of this.addresses) {
@@ -193,16 +199,26 @@ export class EvmAddressManager extends EventEmitter {
         if (!this.balanceWatermarks.accept(address, chainId, balance)) return
         // Saved custom tokens are local: stamp what the gateway returned, keep what it left out.
         const saved = savedCustomCaips(getCustomTokens())
-        if (saved.size && (!this.canPersist || this.canPersist())) {
-          for (const token of balance.tokens ?? []) if (saved.has(normalizeAssetCaip(token.caip))) saveLocalTokenBalance(address, chainId, token, balance.updatedAt ?? Date.now())
+        if (saved.size) {
+          const previous = a.chainBalances?.[chainId]?.tokens
+          // A degraded row can include a prior value carried forward by the merge.
+          // Only an observed token may advance the custom-token cache timestamp.
+          const confirmedAt = balance.syncState === 'confirmed' ? balance.updatedAt ?? Date.now() : undefined
+          if (confirmedAt !== undefined && (!this.canPersist || this.canPersist())) {
+            for (const token of balance.tokens ?? []) {
+              if (saved.has(normalizeAssetCaip(token.caip))) saveLocalTokenBalance(address, chainId, token, confirmedAt)
+            }
+          }
+          balance = { ...balance, tokens: withLocalTokens(previous, balance.tokens, saved, confirmedAt) }
         }
-        if (saved.size) balance = { ...balance, tokens: withLocalTokens(a.chainBalances?.[chainId]?.tokens, balance.tokens, saved, balance.updatedAt ?? Date.now()) }
         a.chainBalances = {
           ...(a.chainBalances || {}),
           [chainId]: balance,
         }
         this.recalculateBalanceUsd(a)
-        if (balance.syncState !== 'degraded' && balance.updatedAt && (!this.canPersist || this.canPersist())) saveEvmOwnerBalance(address, chainId, balance, balance.updatedAt)
+        // Only a confirmed read becomes the stored figure: a stale one may carry
+        // a provider's expired snapshot (KEEPKEY-278), and it is shown, not kept.
+        if (balance.syncState === 'confirmed' && balance.updatedAt && (!this.canPersist || this.canPersist())) saveEvmOwnerBalance(address, chainId, balance, balance.updatedAt)
         break
       }
     }

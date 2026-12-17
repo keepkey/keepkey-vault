@@ -7,13 +7,17 @@ export function withLocalTokens(
   previous: TokenBalance[] | undefined,
   incoming: TokenBalance[] | undefined,
   savedCaips: ReadonlySet<string>,
-  confirmedAt: number,
+  confirmedAt: number | undefined,
 ): TokenBalance[] {
   const seen = new Set<string>()
   const out = (incoming ?? []).map(token => {
     const key = normalizeAssetCaip(token.caip)
     seen.add(key)
-    return savedCaips.has(key) ? { ...token, local: true, localUpdatedAt: confirmedAt } : token
+    if (!savedCaips.has(key)) return token
+    if (confirmedAt === undefined) {
+      return previous?.find(t => t.local && normalizeAssetCaip(t.caip) === key) ?? token
+    }
+    return { ...token, local: true, localUpdatedAt: confirmedAt }
   })
   for (const token of previous ?? []) {
     if (token.local && !seen.has(normalizeAssetCaip(token.caip)) && savedCaips.has(normalizeAssetCaip(token.caip))) out.push(token)

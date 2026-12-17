@@ -268,6 +268,7 @@ process.on('unhandledRejection', (reason) => {
 })
 
 import { EngineController, withTimeout } from "./engine-controller"
+import { mergeUnconfirmedOwnerBalance } from '../shared/evm-owner-balance'
 import { gateDeviceRpc } from "./device-rpc"
 import { backgroundDeviceRead, deviceOperationContext } from './device-operation'
 import { restRequest } from "./device-gate"
@@ -419,7 +420,7 @@ import { utils as evmUtils } from 'ethers'
 import { VaultAddressBook, certifiableAddressBookEntries } from './vault-addressbook'
 import { assertVaultDestination, safeVaultIdentity, safeAccountFromVault, bitcoinVaultIdentity, type VaultIdentity } from '../shared/vault-identity'
 import { deviceErrorMessage } from "../shared/device-error"
-import type { BtcBroadcastReview, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyImport, BtcWatchOnlyPsbt, BtcWatchOnlyReceive, ChainBalance, TokenBalance, CustomToken, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, EvmAddressSet, Bip85SeedMeta, StakingPosition, SwapAsset, AuditToken, DefiPosition, RecentActivity, ClearSignEvent, ClearSignSolanaSchemaArtifact } from "../shared/types"
+import type { BtcBroadcastReview, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyImport, BtcWatchOnlyPsbt, BtcWatchOnlyReceive, ChainBalance, TokenBalance, CustomToken, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, EvmAddressSet, EvmAddressChainBalance, Bip85SeedMeta, StakingPosition, SwapAsset, AuditToken, DefiPosition, RecentActivity, ClearSignEvent, ClearSignSolanaSchemaArtifact } from "../shared/types"
 import type { VaultRPCSchema } from "../shared/rpc-schema"
 import type { WipeReason } from "../shared/flash-wipe"
 import { collectAndAnalyzeWithGate, MAX_CHUNK_BYTES } from "./rng-audit"
@@ -2804,6 +2805,13 @@ function sendPortfolioFault(payload: VaultRPCSchema['bun']['messages']['pioneer-
 	send(payload)
 }
 
+/** An 18-decimal native amount in wei as a plain decimal string. */
+function formatWei18(wei: bigint): string {
+	const whole = (wei / 10n ** 18n).toString()
+	const frac = (wei % 10n ** 18n).toString().padStart(18, '0').replace(/0+$/, '')
+	return frac ? `${whole}.${frac}` : whole
+}
+
 /** Fetch one chain for manual refreshes and backend transaction updates. */
 async function getChainBalance(params: { chainId: string; forceRefresh?: boolean; refreshReason?: ProviderRefreshReason }, isCurrent: () => boolean = () => true): Promise<ChainBalance> {
 	const balanceReadStartedAt = Date.now()
@@ -3004,8 +3012,18 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 	} catch { /* cache lookup failed, non-fatal */ }
 
+	// What each owner row knew before this read: an unconfirmed answer is merged
+	// into it instead of replacing it (KEEPKEY-278). The in-memory row wins; the
+	// stored figure the reset falls back to covers a fresh session.
+	const previousOwnerRows = new Map<string, EvmAddressChainBalance | undefined>()
+	if (isEvm) for (const pk of pubkeys) previousOwnerRows.set(pk.pubkey.toLowerCase(), evmAddresses.getAddressChainBalance(pk.pubkey, chain.id))
+
 	// Reset this chain's per-address balances before single-chain refresh.
 	if (isEvm) evmAddresses.resetBalances(chain.id, balanceReadStartedAt)
+	if (isEvm) for (const pk of pubkeys) {
+		const key = pk.pubkey.toLowerCase()
+		if (!previousOwnerRows.get(key)) previousOwnerRows.set(key, evmAddresses.getAddressChainBalance(pk.pubkey, chain.id))
+	}
 
 	try {
 		const extraContracts = getCustomTokens()
@@ -3268,6 +3286,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 
 		if (isEvm) {
+			const ownerRows: Array<{ pubkey: string; row: EvmAddressChainBalance }> = []
 			for (const pk of pubkeys) {
 				const ownerAddress = pk.pubkey.toLowerCase()
 				const native = evmNativeByPubkey.get(ownerAddress) || { balance: 0, usd: 0 }
@@ -3275,7 +3294,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 				const tokenUsdTotal = ownerTokens.reduce((sum, t) => sum + t.balanceUsd, 0)
 				const ownerDefi = ownerDefiPositions.get(ownerAddress)
 				const ownerDefiUsd = ownerDefi?.reduce((sum, p) => sum + (p.balanceUsd || 0), 0) || 0
-				evmAddresses.setAddressChainBalance(pk.pubkey, chain.id, {
+				ownerRows.push({ pubkey: pk.pubkey, row: {
 					...ownerPortfolioConfidence(allEntries, pk.pubkey, chain.caip,
 						syncState === 'stale' ? { ...portfolioMeta, staleChains: [{ caip: chain.caip }] } : portfolioMeta, balanceReadStartedAt),
 					chainId: chain.id,
@@ -3285,8 +3304,20 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 					nativeBalanceUsd: native.usd,
 					tokens: ownerTokens.length > 0 ? ownerTokens : undefined,
 					defiPositions: ownerDefi && ownerDefi.length > 0 ? ownerDefi : undefined,
-				})
+				} })
 			}
+			// Unconfirmed owner rows: read the native on chain (our nodes, as the asset
+			// page's proof does) and keep what the previous row knew (KEEPKEY-278).
+			const onChainNatives = await Promise.all(ownerRows.map(({ pubkey, row }) => row.syncState === 'confirmed' || !chain.networkId
+				? Promise.resolve(undefined)
+				: withTimeout(getEvmBalance(chain.networkId, pubkey), 8000, `eth_getBalance(${chain.symbol})`)
+					.then(formatWei18)
+					.catch((e: any) => { console.warn(`[getBalance] ${chain.coin}: on-chain native check failed:`, e?.message || e); return undefined })))
+			assertCurrent()
+			ownerRows.forEach(({ pubkey, row }, i) => {
+				evmAddresses.setAddressChainBalance(pubkey, chain.id,
+					mergeUnconfirmedOwnerBalance(previousOwnerRows.get(pubkey.toLowerCase()), row, onChainNatives[i]))
+			})
 		}
 
 		if (wantsDefi && allChainDefi.length > 0) {
