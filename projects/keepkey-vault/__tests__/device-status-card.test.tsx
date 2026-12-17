@@ -6,6 +6,8 @@ import { resolveDeviceView, type DeviceView } from '../src/shared/device-view'
 
 const element = (tag: string) => ({ children, as, type, role, 'aria-label': label }: any) =>
   React.createElement(as || tag, { type, role, 'aria-label': label }, children)
+mock.module('../src/mainview/lib/rpc', () => ({ rpcRequest: async () => {}, rpcFire: () => {} }))
+mock.module('../src/mainview/components/AssetIcon', () => ({ AssetIcon: () => null }))
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Text: element('span'), Flex: element('div'), Button: element('button') }))
 mock.module('../src/mainview/i18n/ui', () => ({ useUiTranslation: () => (s: string) => s }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (k: string, o: any = {}) =>

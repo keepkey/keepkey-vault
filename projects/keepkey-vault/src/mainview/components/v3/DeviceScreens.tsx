@@ -12,6 +12,17 @@
  */
 import type { ReactNode } from "react";
 
+/** The scrambled PIN matrix as a shape only: the real digits are on the KeepKey. */
+export function OledPinMatrix() {
+	return (
+		<div style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 28 }}>
+			<div style={{ display: "grid", gridTemplateColumns: "repeat(3, 34px)", rowGap: 4, fontSize: 26, fontWeight: 700, lineHeight: 1.2, textAlign: "center", opacity: 0.9 }}>
+				{Array.from({ length: 9 }, (_, i) => <span key={i}>?</span>)}
+			</div>
+		</div>
+	)
+}
+
 /** Kicker / headline / detail — the generic two-or-three line screen. */
 export function OledText({ kicker, headline, sub }: { kicker?: ReactNode; headline?: ReactNode; sub?: ReactNode }) {
 	return (

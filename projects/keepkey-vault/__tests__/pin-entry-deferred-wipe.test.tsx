@@ -10,14 +10,16 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'Ev
 const KEEP = new Set(['onClick', 'onChange', 'checked', 'disabled', 'type', 'children', 'role', 'open', 'aria-label', 'data-device-view'])
 const element = (tag: string) => ({ as, ...props }: any) =>
   React.createElement(typeof as === 'string' ? as : tag, Object.fromEntries(Object.entries(props).filter(([key]) => KEEP.has(key))))
+mock.module('../src/mainview/components/AssetIcon', () => ({ AssetIcon: () => null }))
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), VStack: element('div'), Text: element('span'), Button: element('button') }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o: any = {}) =>
   o.error ? `${key}: ${o.error}` : o.seconds !== undefined ? `${key} ${o.seconds}` : o.position ? `Position ${o.position}` : key }) }))
-mock.module('../src/mainview/i18n/ui', () => ({ useUiTranslation: () => (text: string) => text }))
+mock.module('../src/mainview/i18n/ui', () => ({ useUiTranslation: () => (text: string, vars?: { count: number }) =>
+  vars ? text.replace('{{count}}', String(vars.count)) : text }))
 mock.module('../src/mainview/components/DocsLink', () => ({ DocsLink: () => null }))
 
 const helpRequests: any[] = []
-mock.module('../src/mainview/lib/rpc', () => ({ rpcRequest: async (_method: string, params: any) => {
+mock.module('../src/mainview/lib/rpc', () => ({ rpcFire: () => {}, rpcRequest: async (_method: string, params: any) => {
   helpRequests.push(params)
   return { json: { state: 'needs_pin' }, text: 'synthetic report' }
 } }))
@@ -165,4 +167,62 @@ test('Help from the active lock card opens its own headline and context above an
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 180)) })
   expect(helpRequests.at(-1)).toMatchObject({ deviceView: 'locked', appPhase: 'main' })
   expect(document.querySelector('dialog')?.textContent).toContain('pin.enterPin')
+})
+
+test('PIN review keeps the device, entry and pinned controls in one preflight panel', async () => {
+  const values: string[] = []
+  const v = await mount({ view: 'locked', pinType: 'current', onSubmit: value => values.push(value) })
+  const frame = v.container.querySelector('[data-flow="pin"]')!
+  const pad = frame.querySelector<HTMLFormElement>('[data-pin-pad]')!
+  const cells = frame.querySelectorAll('.kk-flow-device [role="img"] .kk-sd-stage span')
+  expect([...cells].map(cell => cell.textContent)).toEqual(Array(9).fill('?'))
+  expect(frame.querySelector('.kk-flow-steps [aria-current="step"]')?.textContent).toContain('Unlock')
+  expect(pad.querySelectorAll('.kk-pin-grid button')).toHaveLength(9)
+  const count = pad.querySelector('.kk-pin-side [role="status"]')!
+  expect(count.textContent).toBe('0 digits entered')
+  const submit = frame.querySelector<HTMLButtonElement>('.kk-pf-foot button[type="submit"]')!
+  expect(submit.form).toBe(pad)
+  expect(submit.disabled).toBe(true)
+  await v.key('8')
+  await v.key('2')
+  expect(count.textContent).toBe('2 digits entered')
+  expect(pad.querySelector('.kk-pin-dots')?.textContent).toBe('')
+  await v.click(pad.querySelector<HTMLButtonElement>('.kk-pin-back')!)
+  expect(count.textContent).toBe('1 digits entered')
+  await v.click(submit)
+  expect(values).toEqual(['8'])
+  expect(submit.disabled).toBe(true)
+  expect(count.textContent).toBe('0 digits entered')
+})
+
+test('setup keeps the matrix and its own step without offering unlock or wipe controls', async () => {
+  const v = await mount({ view: 'not-set-up', pinType: 'new-first' })
+  expect(v.container.querySelector('.kk-pf-kicker')?.textContent).toBe('pin.setupStep')
+  expect(v.container.querySelectorAll('.kk-pin-key')).toHaveLength(9)
+  expect(v.container.querySelector('.kk-flow-steps, .kk-pin-forgot, .kk-pf-cancel')).toBeNull()
+  await v.key('2')
+  await v.render({ requestSeq: 2, pinType: 'new-second' })
+  expect(v.text()).toContain('pin.confirmDescription')
+  expect(v.button('confirm').disabled).toBe(true)
+  expect(v.container.querySelector('.kk-pin-count')?.textContent).toBe('0 digits entered')
+})
+
+test('passphrase uses the same preflight panel and cannot be dismissed during device confirmation', async () => {
+  const { PassphraseEntry } = await import('../src/mainview/components/device/PassphraseEntry')
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  cleanups.push(async () => { await act(async () => root.unmount()); container.remove() })
+  let submissions = 0, cancellations = 0
+  const device = { state: 'needs_passphrase', deviceId: 'test' } as DeviceLockCardProps['device']
+  await act(async () => root.render(<PassphraseEntry device={device}
+    onSubmit={async () => { submissions++ }} onCancel={() => { cancellations++ }} />))
+  const panel = container.querySelector('[data-flow="passphrase"]')!
+  expect(panel.querySelector('input[type="password"]')).toBeTruthy()
+  expect(panel.querySelector('.kk-flow-device [role="img"]')).toBeTruthy()
+  await act(async () => panel.querySelector<HTMLButtonElement>('.kk-pf-go')!.click())
+  expect(submissions).toBe(1)
+  expect(panel.textContent).toContain('passphrase.confirmOnDevice')
+  expect(panel.querySelector('input, .kk-pf-cancel, .kk-pf-go, .kk-flow-close')).toBeNull()
+  await act(async () => { panel.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+  expect(cancellations).toBe(0)
 })

@@ -11,7 +11,6 @@ import { SplashScreen } from './SplashScreen'
 import { LinuxUdevWarning } from './LinuxUdevWarning'
 import { WindowsUsbTroubleshooter } from './WindowsUsbTroubleshooter'
 import { actionToneProps } from './ui/ActionButton'
-import { NAV_HEIGHT } from '../layout'
 
 interface Props {
   device: DeviceStateInfo
@@ -36,13 +35,13 @@ export function PreReadyScreen(p: Props) {
   const showWallets = retry || unlock || p.view === 'pin-wait' || p.view === 'connecting'
   const wallets = showWallets && !p.enteringCredential && <DeviceGrid onOpenVault={p.onOpenVault} onViewPortfolio={p.onViewPortfolio}
     emulatorEnabled={p.emulatorEnabled} bitcoinOnly={p.bitcoinOnly} />
-  if (p.lockCard && p.view !== 'passphrase') {
-    return <Box as="main" className="kk-pin-stage" top={NAV_HEIGHT}>
+  if (p.lockCard) {
+    return <Box as="main" className="kk-pin-stage">
       <div className="kk-pin-stage-content">{p.lockCard}{wallets}</div>
     </Box>
   }
   return <SplashScreen statusText="" variant="claimed" childrenReady isBitcoinOnly={p.bitcoinOnly}>
-      {p.lockCard ?? <DeviceStatusCard device={p.device} view={p.view} onInstall={p.onInstall} actions={<>
+      <DeviceStatusCard device={p.device} view={p.view} onInstall={p.onInstall} actions={<>
         {unlock && p.showUnlockButton && <Box mt="3">
           <Button {...actionToneProps('primary')} size="sm" onClick={p.onUnlock}>{t('pin.unlock', { ns: 'device' })}</Button>
           {p.unlockError && <Text role="alert" mt="2" color="kk.error">{p.unlockError}</Text>}
@@ -50,7 +49,7 @@ export function PreReadyScreen(p: Props) {
         {retry && <Button mt="3" size="sm" onClick={p.onRetry}>{t('retry', { ns: 'common' })}</Button>}
         {IS_WINDOWS && p.view === 'no-device' && <WindowsUsbTroubleshooter />}
         {p.view === 'linux-udev-blocked' && <LinuxUdevWarning />}
-      </>} />}
+      </>} />
       {wallets}
     </SplashScreen>
 }

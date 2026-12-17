@@ -1,19 +1,17 @@
 :root {
-  --kk-pin-card-width: 464px;
+  --kk-device-flow-width: 940px;
+  --kk-device-flow-top: calc(50px + var(--kk-update-banner-h, 0px));
 }
 
 .kk-pin-stage {
   position: absolute;
-  inset-inline: 0;
-  bottom: 0;
+  inset: var(--kk-device-flow-top) 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   overflow-y: auto;
-  padding: 16px;
-  background: rgba(11, 11, 14, 0.28);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  backdrop-filter: blur(20px) saturate(140%);
+  padding: 14px 16px;
+  background: rgba(0,0,0,.72);
 }
 
 .kk-pin-stage-content {
@@ -22,45 +20,67 @@
   flex-direction: column;
   align-items: center;
   gap: 20px;
-  width: min(100%, 760px);
+  width: min(100%, var(--kk-device-flow-width));
   margin-block: auto;
 }
 
-.kk-pin-card {
-  flex: none;
-  max-width: var(--kk-pin-card-width);
-  padding: clamp(18px, 3.4vh, 32px) clamp(18px, 5vw, 32px);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  border-radius: 22px;
-  color: var(--text-0);
-  text-align: center;
-  background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015)), rgba(16,16,21,0.62);
-  -webkit-backdrop-filter: blur(32px) saturate(160%);
-  backdrop-filter: blur(32px) saturate(160%);
-  box-shadow: 0 0 0 1px rgba(233,196,106,0.22), 0 0 40px -6px rgba(233,196,106,0.18),
-    0 24px 60px -16px rgba(0,0,0,0.8), 0 4px 12px -4px rgba(0,0,0,0.5);
+.kk-device-flow {
+  width: min(100%, var(--kk-device-flow-width));
+  margin-inline: auto;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
-.kk-pin-footer {
+.kk-device-flow .kk-pf.kk-flow {
+  max-height: calc(100vh - var(--kk-device-flow-top) - 28px);
+}
+
+.kk-device-flow .kk-pf-actions button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  min-height: 42px;
+}
+.kk-device-flow .kk-pf-actions { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
+.kk-pin-ack { display: flex; gap: 10px; align-items: baseline; font-size: 14px; line-height: 1.5; }
+.kk-pin-ack input { flex: none; accent-color: var(--gold); }
+
+.kk-device-info {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 12px;
   color: var(--text-2);
-  text-align: start;
-  font-size: 0.75rem;
+  font-size: 12px;
+}
+.kk-device-info details[open] { flex-basis: 100%; min-width: 0; }
+.kk-device-info summary { cursor: pointer; }
+.kk-device-info button { font: inherit; color: inherit; }
+.kk-device-info summary:hover, .kk-device-info button:hover { color: var(--text-0); }
+
+@media (max-height: 540px), (max-width: 760px) {
+  .kk-pin-stage { padding: 8px; }
+  .kk-device-flow .kk-pf.kk-flow { max-height: calc(100vh - var(--kk-device-flow-top) - 16px); }
 }
 
-.kk-pin-footer > details[open] { flex-basis: 100%; }
-.kk-pin-footer summary { cursor: pointer; }
-.kk-pin-footer button { font: inherit; color: inherit; }
-
-.kk-pin-mark {
-  width: 28px;
-  height: 28px;
-  margin-inline-start: auto;
-  padding: 3px;
-  border: 1px solid rgba(233,196,106,0.3);
-  border-radius: 6px;
+/* Keep all three rows above the pinned actions in a 600 × 400 window. */
+@media (max-height: 540px) and (max-width: 760px) {
+  .kk-device-flow .kk-flow .kk-pf-left:not(.kk-pf-split) {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 18px 0;
+    gap: 4px 10px;
+  }
+  .kk-device-flow .kk-device-info:has(details[open]) { flex-basis: 100%; }
+  .kk-device-flow .kk-flow .kk-pf-split > .kk-pf-body { padding: 8px 18px; }
+  .kk-device-flow .kk-flow .kk-pf-split > .kk-pf-foot:has(> .kk-pin-forgot) {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 12px;
+  }
+  .kk-device-flow .kk-pf-foot > .kk-pf-actions { flex: 1; min-width: 0; }
+  .kk-device-flow .kk-pf-foot > .kk-pin-forgot { max-width: 36%; }
+  .kk-device-flow .kk-pf-body .kk-flow-body { gap: 8px; }
 }
-.kk-pin-mark svg { opacity: 0.5; }

@@ -8,21 +8,10 @@
 import type { ReactNode } from "react"
 import { useUiTranslation } from "../../i18n/ui"
 import { NAV_HEIGHT } from "../../layout"
-import { OledText } from "../v3"
+import { OledText, OledPinMatrix } from "../v3/DeviceScreens"
 import { FlowFrame } from "./FlowFrame"
 import { connectStep, type ConnectView } from "../../../shared/connect-flow"
 import { LinuxUdevWarning } from "../LinuxUdevWarning"
-
-/** The scrambled PIN matrix as a shape only: the real digits are on the KeepKey. */
-export function OledPinMatrix() {
-	return (
-		<div style={{ width: "100%", display: "flex", alignItems: "center", justifyContent: "center", gap: 28 }}>
-			<div style={{ display: "grid", gridTemplateColumns: "repeat(3, 34px)", rowGap: 4, fontSize: 26, fontWeight: 700, lineHeight: 1.2, textAlign: "center", opacity: 0.9 }}>
-				{Array.from({ length: 9 }, (_, i) => <span key={i}>?</span>)}
-			</div>
-		</div>
-	)
-}
 
 const ROSE = "var(--rose)", GOLD = "var(--gold)", TEAL = "var(--teal)", DIM = "var(--text-3)"
 

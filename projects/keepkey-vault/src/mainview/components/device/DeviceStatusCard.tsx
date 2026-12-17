@@ -9,10 +9,18 @@ import { deviceErrorCode, deviceErrorCopy } from '../../lib/device-error-copy'
 import { openSupportDialog } from '../../lib/support-dialog'
 import { useUiTranslation } from '../../i18n/ui'
 import { BootloaderModeView } from '../BootloaderModeView'
-import { KeepKeyUILogo } from '../logo/keepkey-ui'
+import { FlowFrame, type FlowFrameProps } from '../flow/FlowFrame'
 import './DeviceLockCard.css'
 
-type Props = { device: DeviceStateInfo; view: DeviceView; compact?: boolean; lockScreen?: boolean; heading?: string; actions?: ReactNode; onInstall?: () => void }
+type Props = {
+  device: DeviceStateInfo
+  view: DeviceView
+  compact?: boolean
+  heading?: string
+  actions?: ReactNode
+  onInstall?: () => void
+  flow?: Omit<FlowFrameProps, 'title' | 'children' | 'aside' | 'embedded'>
+}
 
 function ElapsedWait({ start }: { start: number }) {
   const { t } = useTranslation('nav')
@@ -24,7 +32,7 @@ function ElapsedWait({ start }: { start: number }) {
   return <Text>{t('status.elapsed', { defaultValue: 'Waiting for {{seconds}} s', seconds: Math.max(0, Math.floor((now - start) / 1000)) })}</Text>
 }
 
-export function DeviceStatusCard({ device: d, view, actions, compact, lockScreen, heading, onInstall }: Props) {
+export function DeviceStatusCard({ device: d, view, actions, compact, flow, heading, onInstall }: Props) {
   const { t } = useTranslation('nav')
   const uiText = useUiTranslation()
   const nav = (key: string, fallback: string) => t(key, { defaultValue: fallback })
@@ -96,29 +104,42 @@ export function DeviceStatusCard({ device: d, view, actions, compact, lockScreen
     [uiText("Connection"), d.activeTransport?.toUpperCase() || unknown],
     [uiText("Lock"), lock],
   ]
+  const details = (
+    <div className={flow ? 'kk-device-info' : undefined}>
+      <details open={bootloader ? true : undefined}>
+        <summary style={{ cursor: 'pointer' }}>{uiText("Details")}</summary>
+        <Box as="dl" display="grid" gridTemplateColumns="minmax(0, max-content) minmax(0, 1fr)" overflowWrap="anywhere" columnGap="4" rowGap="1" mt="2">
+          {facts.map(([name, value]) => <div key={name} style={{ display: 'contents' }}><dt>{name}</dt><dd>{value}</dd></div>)}
+        </Box>
+        {d.error && <Text fontSize="xs" overflowWrap="anywhere">{t('deviceErrorDetail', { defaultValue: 'Error code: {{code}}', code:
+          d.error === DEVICE_UNRESPONSIVE_MESSAGE ? 'DEVICE_UNRESPONSIVE' : usbConnectionErrorKind(d.error) + ' · ' + deviceErrorCode(d.error) })}</Text>}
+        {d.connectionRetries !== undefined && <Text fontSize="xs">{t('status.retries', { defaultValue: 'Connection attempts: {{count}}', count: d.connectionRetries })}</Text>}
+      </details>
+      <Box mt={flow ? 0 : "2"}>{help}</Box>
+    </div>
+  )
+  const content = <>
+    {view === 'pin-wait' && !heading && d.unlockRequestedAt !== undefined && <ElapsedWait start={d.unlockRequestedAt} />}
+    {(d.usbDeviceCount ?? 0) > 1 && <Text mt="2" fontSize="sm">{nav('status.multiple', 'More than one KeepKey is connected.')}</Text>}
+    {actions}
+  </>
+
+  if (flow) {
+    return <section className="kk-device-flow" data-device-view={view} aria-label={title}>
+      <FlowFrame {...flow} embedded title={title} lede={flow.lede ?? hint} aside={details}>
+        {content}
+      </FlowFrame>
+    </section>
+  }
   return (
     <Box as="section" data-device-view={view} aria-label={title} w="100%"
-      {...(lockScreen ? { className: 'kk-pin-card' } : { borderWidth: '1px', borderColor: 'var(--line-2)', borderRadius: 'lg', bg: 'var(--ink-1)', maxW: '640px', p: '5', mb: '4' })}>
+      borderWidth="1px" borderColor="var(--line-2)" borderRadius="lg" bg="var(--ink-1)" maxW="640px" p="5" mb="4">
       {bootloader && onInstall ? <BootloaderModeView embedded view={bootloader} device={d} onInstall={onInstall} /> : <>
-        <Text as="h2" fontWeight={lockScreen ? 'bold' : '600'} fontSize={lockScreen ? 'xl' : 'lg'} role="status">{title}</Text>
+        <Text as="h2" fontWeight="600" fontSize="lg" role="status">{title}</Text>
         {hint && <Text mt="2" fontSize="sm" color="var(--text-1)">{hint}</Text>}
       </>}
-      {view === 'pin-wait' && !heading && d.unlockRequestedAt !== undefined && <ElapsedWait start={d.unlockRequestedAt} />}
-      {(d.usbDeviceCount ?? 0) > 1 && <Text mt="2" fontSize="sm">{nav('status.multiple', 'More than one KeepKey is connected.')}</Text>}
-      {actions}
-      <Box mt="3" fontSize="sm" className={lockScreen ? 'kk-pin-footer' : undefined}>
-        <details open={bootloader ? true : undefined}>
-          <summary style={{ cursor: 'pointer' }}>{uiText("Details")}</summary>
-          <Box as="dl" display="grid" gridTemplateColumns="max-content 1fr" columnGap="4" rowGap="1" mt="2">
-            {facts.map(([name, value]) => <div key={name} style={{ display: 'contents' }}><dt>{name}</dt><dd>{value}</dd></div>)}
-          </Box>
-          {d.error && <Text fontSize="xs" overflowWrap="anywhere">{t('deviceErrorDetail', { defaultValue: 'Error code: {{code}}', code:
-            d.error === DEVICE_UNRESPONSIVE_MESSAGE ? 'DEVICE_UNRESPONSIVE' : usbConnectionErrorKind(d.error) + ' · ' + deviceErrorCode(d.error) })}</Text>}
-          {d.connectionRetries !== undefined && <Text fontSize="xs">{t('status.retries', { defaultValue: 'Connection attempts: {{count}}', count: d.connectionRetries })}</Text>}
-        </details>
-        <Box mt={lockScreen ? 0 : "2"}>{help}</Box>
-        {lockScreen && <span aria-hidden="true" className="kk-pin-mark"><KeepKeyUILogo /></span>}
-      </Box>
+      {content}
+      <Box mt="3" fontSize="sm">{details}</Box>
     </Box>
   )
 }

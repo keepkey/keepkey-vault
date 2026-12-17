@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Box, Button, Flex, Text } from '@chakra-ui/react'
 import { useTranslation } from 'react-i18next'
 import type { DeviceStateInfo, PinRequestType } from '../../../shared/types'
 import type { DeviceView } from '../../../shared/device-view'
 import { DeviceStatusCard } from './DeviceStatusCard'
-import { PinEntry, pinTitles } from './PinEntry'
+import { PinEntry } from './PinEntry'
+import { OledText } from '../v3/DeviceScreens'
+import { useUiTranslation } from '../../i18n/ui'
 
 export type DeviceLockCardProps = {
   device: DeviceStateInfo
@@ -25,14 +26,16 @@ export type DeviceLockCardProps = {
 function StopWaiting({ onCancel }: { onCancel: () => void }) {
   const { t } = useTranslation('device')
   const [confirming, setConfirming] = useState(false)
-  if (!confirming) return <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(true)}>{t('cancel', { ns: 'common' })}</Button>
-  return <Box>
-    <Text fontSize="sm" mb="2">{t('pin.stopWhileWaiting')}</Text>
-    <Flex gap="2" wrap="wrap" justify="center">
-      <Button type="button" size="sm" onClick={() => setConfirming(false)}>{t('pin.keepWaiting')}</Button>
-      <Button type="button" size="sm" variant="outline" onClick={onCancel}>{t('pin.stopAnyway')}</Button>
-    </Flex>
-  </Box>
+  if (!confirming) return <div className="kk-pf-actions kk-pf-wrap">
+    <button type="button" className="kk-pf-outline" onClick={() => setConfirming(true)}>{t('cancel', { ns: 'common' })}</button>
+  </div>
+  return <div data-testid="pin-stop-confirm">
+    <p className="kk-pf-note">{t('pin.stopWhileWaiting')}</p>
+    <div className="kk-pf-actions kk-pf-wrap">
+      <button type="button" className="kk-pf-cancel" onClick={onCancel}>{t('pin.stopAnyway')}</button>
+      <button type="button" className="kk-pf-go" onClick={() => setConfirming(false)}>{t('pin.keepWaiting')}</button>
+    </div>
+  </div>
 }
 
 export function DeviceLockCard(props: DeviceLockCardProps) {
@@ -44,6 +47,7 @@ export function DeviceLockCard(props: DeviceLockCardProps) {
 function LockReview({ device, view, pinType, requestSeq, failed, errorDetail, unlockError, showUnlockButton,
   onUnlock, onSubmit, onCancel, onWipe, onCancelDeferredWipe }: DeviceLockCardProps) {
   const { t } = useTranslation('device')
+  const uiText = useUiTranslation()
   const [reviewWipe, setReviewWipe] = useState(false)
   const [acknowledged, setAcknowledged] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -103,37 +107,61 @@ function LockReview({ device, view, pinType, requestSeq, failed, errorDetail, un
   const waiting = !pinType && view === 'pin-wait' && !paused
   const shellView = pending ? 'wipe-pending' : view
   const shellDevice = pending && !device.wipePending ? { ...device, wipePending: pending } : device
-  const heading = !pending && (reviewWipe ? t('pin.wipeWarningTitle') : pinType ? t(pinTitles[pinType]) : undefined)
-  return <DeviceStatusCard lockScreen device={shellDevice} view={shellView} heading={heading || undefined} actions={
-    <Box mt={pinType ? "2" : "3"}>
-      {pending ? (
-        pending === 'replug' && <Button type="button" size="sm" variant="outline" onClick={cancelWipe} disabled={busy}>{t('cancel', { ns: 'common' })}</Button>
-      ) : reviewWipe ? <Box bg="rgba(255,59,48,0.06)" borderWidth="1px" borderColor="rgba(255,59,48,0.3)" borderRadius="lg" p="4" textAlign="start">
-        <Text fontSize="sm" mb="3">{t('pin.wipeWarningDescription')}</Text>
-        <label style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+  const onForgot = () => setReviewWipe(true)
+
+  // Never mount a keypad for a simulated device state or during a wipe.
+  if (pinType && !pending && !reviewWipe) {
+    return <PinEntry type={pinType} requestSeq={requestSeq} device={device} view={view}
+      error={error || undefined} onSubmit={onSubmit} onCancel={onCancel} onForgot={onForgot} />
+  }
+
+  const danger = !!pending || reviewWipe
+  const status = pending === 'replug' ? uiText("Unplug and replug")
+    : pending === 'confirm' || busy ? uiText("Confirm on the KeepKey")
+    : waiting ? uiText("Waiting for your KeepKey") : uiText("Detected · locked")
+  const cancel = <button type="button" className="kk-pf-cancel" onClick={cancelWipe} disabled={busy}>
+    {t('cancel', { ns: 'common' })}
+  </button>
+  const foot = pending ? (
+    pending === 'replug' && <div className="kk-pf-actions kk-pf-wrap">{cancel}</div>
+  ) : reviewWipe ? <div className="kk-pf-actions kk-pf-wrap">
+    {cancel}
+    <button type="button" className="kk-pf-go kk-pf-go-danger" onClick={wipe} disabled={!acknowledged || busy}>
+      {busy ? t('pin.wiping') : t('pin.wipeDevice')}
+    </button>
+  </div> : <>
+    {waiting ? <StopWaiting key={device.unlockRequestedAt} onCancel={onCancel} /> : showUnlockButton && (
+      <div className="kk-pf-actions kk-pf-wrap">
+        <button type="button" className="kk-pf-go" onClick={onUnlock}>{t('pin.unlock')}</button>
+      </div>
+    )}
+    <button type="button" className="kk-pf-link kk-pin-forgot" onClick={onForgot}>{t('pin.forgotPinWipe')}</button>
+  </>
+
+  return <DeviceStatusCard device={shellDevice} view={shellView}
+    heading={!pending && reviewWipe ? t('pin.wipeWarningTitle') : undefined}
+    flow={{
+      testId: shellView, kicker: uiText("Unlock your KeepKey"), track: { step: 'unlock', problem: danger || !!error },
+      screen: <OledText kicker="KEEPKEY" />, screenLabel: status,
+      status: { text: status, color: danger ? 'var(--rose)' : 'var(--gold)', pulse: waiting || !!pending },
+      foot,
+    }} actions={<>
+      {!pending && (reviewWipe ? <>
+        <p className="kk-flow-error">{t('pin.wipeWarningDescription')}</p>
+        <label className="kk-pin-ack">
           <input type="checkbox" checked={acknowledged} disabled={busy} onChange={event => setAcknowledged(event.target.checked)} />
           {t('pin.wipeAcknowledge')}
         </label>
-        <Flex mt="3" gap="2" justify="center">
-          <Button type="button" size="sm" variant="outline" onClick={cancelWipe} disabled={busy}>{t('cancel', { ns: 'common' })}</Button>
-          <Button type="button" size="sm" colorPalette="red" onClick={wipe} disabled={!acknowledged || busy}>{busy ? t('pin.wiping') : t('pin.wipeDevice')}</Button>
-        </Flex>
-        {busy && <Text role="status" mt="2">{t('pin.wipeConfirmOnDevice')}</Text>}
-      </Box> : <>
-        {error && <Text role="alert" color="kk.error" bg="rgba(255,59,48,0.08)" border="1px solid rgba(255,59,48,0.3)"
-          borderRadius="md" fontSize="sm" fontWeight="600" px="3" py="2" mb="3">{error}</Text>}
+        {busy && <p role="status">{t('pin.wipeConfirmOnDevice')}</p>}
+      </> : <>
+        {error && <p className="kk-flow-error" role="alert">{error}</p>}
         {(waiting || paused) && <>
-          <Text fontSize="sm" mb="2">{paused ? t('pin.stopWhileWaiting') : t('pin.waitingForDevice')}</Text>
-          {failures >= 3 && <Text fontSize="sm">{t('pin.waitKnownFailures', { number: failures })}</Text>}
-          {device.retryAfterWrongPin && failures >= 4 && failures < 32 && <Text fontSize="sm">{t('pin.waitDoubled')}</Text>}
-          {device.unlockRequester === 'paired-app' && <Text fontSize="sm">{t('pin.waitRequester')}</Text>}
+          <p className="kk-pf-note">{paused ? t('pin.stopWhileWaiting') : t('pin.waitingForDevice')}</p>
+          {failures >= 3 && <p className="kk-pf-note">{t('pin.waitKnownFailures', { number: failures })}</p>}
+          {device.retryAfterWrongPin && failures >= 4 && failures < 32 && <p className="kk-pf-note">{t('pin.waitDoubled')}</p>}
+          {device.unlockRequester === 'paired-app' && <p className="kk-pf-note">{t('pin.waitRequester')}</p>}
         </>}
-        {pinType ? <PinEntry type={pinType} requestSeq={requestSeq} onSubmit={onSubmit} onCancel={onCancel} />
-          : waiting ? <StopWaiting key={device.unlockRequestedAt} onCancel={onCancel} />
-          : showUnlockButton && <Button type="button" size="sm" bg="kk.gold" color="black" onClick={onUnlock}>{t('pin.unlock')}</Button>}
-        {(!pinType || pinType === 'current') && <Button type="button" size="xs" variant="ghost" color="kk.textMuted" fontWeight="normal" mt="1" onClick={() => setReviewWipe(true)}>{t('pin.forgotPinWipe')}</Button>}
-      </>}
-      {wipeError && <Text role="alert" color="kk.error" mt="2">{t('pin.wipeFailed', { error: wipeError })}</Text>}
-    </Box>
-  } />
+      </>)}
+      {wipeError && <p className="kk-flow-error" role="alert">{t('pin.wipeFailed', { error: wipeError })}</p>}
+    </>} />
 }

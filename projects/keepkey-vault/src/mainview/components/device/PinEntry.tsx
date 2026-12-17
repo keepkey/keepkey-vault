@@ -1,14 +1,20 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Box, Button, Flex, Text } from '@chakra-ui/react'
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { PinRequestType } from '../../../shared/types'
+import type { DeviceView } from '../../../shared/device-view'
+import type { DeviceStateInfo, PinRequestType } from '../../../shared/types'
 import { DOCS_LINKS, watch } from '../../../shared/docs-links'
 import { useUiTranslation } from '../../i18n/ui'
 import { DocsLink } from '../DocsLink'
 import { rpcRequest } from '../../lib/rpc'
+import { OledPinMatrix } from '../v3/DeviceScreens'
+import { DeviceStatusCard } from './DeviceStatusCard'
 import './PinEntry.css'
 
 type Props = {
+  device: DeviceStateInfo
+  view: DeviceView
+  error?: string
+  onForgot: () => void
   type: PinRequestType
   requestSeq: number
   onSubmit: (positions: string) => void
@@ -32,9 +38,10 @@ export function PinEntry(props: Props) {
   return <MatrixForm key={`${props.type}-${props.requestSeq}`} {...props} />
 }
 
-function MatrixForm({ type, onSubmit, onCancel }: Props) {
+function MatrixForm({ type, device, view, error, onSubmit, onCancel, onForgot }: Props) {
   const { t } = useTranslation('device')
   const uiText = useUiTranslation()
+  const formId = useId()
   const form = useRef<HTMLFormElement>(null)
   const sent = useRef(false)
   const [positionsEntered, setPositionsEntered] = useState('')
@@ -79,49 +86,61 @@ function MatrixForm({ type, onSubmit, onCancel }: Props) {
     }
   }
 
-  return <form ref={form} className="kk-pin-form" aria-label={t(pinTitles[type])} tabIndex={-1} onKeyDown={keyDown}
-    onSubmit={event => { event.preventDefault(); submit() }}>
-    {type !== 'current' && <Flex justify="center" mb="3">
-      <Text fontSize="xs" fontWeight="700" letterSpacing="0.08em" textTransform="uppercase"
-        color="kk.gold" border="1px solid" borderColor="rgba(233,196,106,0.45)" borderRadius="full" px="3" py="1">
-        {t('pin.setupStep', { step: type === 'new-first' ? 1 : 2 })}
-      </Text>
-    </Flex>}
-    <Text textAlign="center" fontSize="sm" color="kk.textSecondary" mb="2">{t(descriptions[type])}</Text>
-    <Flex justify="center" align="center" gap="3" mb="5">
-      <button type="button" className="kk-pin-guide"
-        onClick={() => rpcRequest('openUrl', { url: DOCS_LINKS.pinScrambled }).catch(() => {})}>{t('pin.howPinWorks')}</button>
-      <DocsLink href={watch('intro-more-forgot-pin')} label={uiText('Watch video')} />
-    </Flex>
-    <Box aria-hidden="true" bg="transparent" border="1px solid" borderRadius="12px"
-      borderColor={positionsEntered ? 'kk.gold' : 'rgba(255,255,255,0.10)'} px="3" py="2" mb="5" minH="48px"
-      textAlign="center" fontFamily="mono" fontSize="2xl" letterSpacing="8px" color="kk.gold" transition="border-color 0.2s ease">
-      {positionsEntered.length ? Array.from({ length: positionsEntered.length }, (_, i) =>
-        <span className="kk-pin-mask-dot" key={i} style={{ animationDelay: `${i * 0.03}s` }}>•</span>) : '\u00a0'}
-    </Box>
-    <Box display="grid" gridTemplateColumns="repeat(3, minmax(0, 1fr))" maxW="324px" mx="auto" gap="3" mb="5">
-      {positions.map(position => <Button type="button" key={position} w="100%" minW="0" h="clamp(52px, calc(16vh - 57px), 72px)" fontSize="xl" fontWeight="bold"
-        color="kk.textPrimary" bg="rgba(255,255,255,0.03)" border="1px solid rgba(255,255,255,0.10)" borderRadius="16px"
-        transition="all 0.15s ease" css={{ backdropFilter: 'blur(12px) saturate(140%)' }}
-        _hover={{ borderColor: 'rgba(233,196,106,0.6)', bg: 'rgba(233,196,106,0.08)', transform: 'scale(1.05)' }}
-        _active={{ bg: 'kk.gold', borderColor: 'kk.gold', color: 'black', transform: 'scale(0.95)' }}
-        aria-label={t('pin.position', { position })} disabled={submitted || positionsEntered.length >= 9}
-        onClick={() => enter(position)}>•</Button>)}
-    </Box>
-    <Flex justify="center" gap="3">
-      <Button type="button" size="md" flex={1} borderRadius="12px" bg="rgba(255,255,255,0.03)"
-        border="1px solid rgba(255,255,255,0.10)" color="kk.textSecondary" transition="all 0.15s ease"
-        css={{ backdropFilter: 'blur(12px) saturate(140%)' }}
-        _hover={{ borderColor: 'rgba(233,196,106,0.6)', color: 'kk.textPrimary', bg: 'rgba(233,196,106,0.06)' }}
-        _active={{ transform: 'scale(0.97)' }} disabled={!positionsEntered || submitted}
-        onClick={backspace}>{t('pin.backspace')}</Button>
-      <Button type="submit" size="md" flex={1} borderRadius="12px" bg="kk.gold" color="black" fontWeight="semibold"
-        transition="all 0.15s ease" _hover={{ bg: 'kk.goldHover', transform: 'scale(1.02)', boxShadow: '0 0 24px -4px rgba(233,196,106,0.5)' }}
-        _active={{ transform: 'scale(0.97)' }} disabled={!positionsEntered || submitted}>
-        {type === 'current' ? t('pin.unlock') : t('confirm', { ns: 'common' })}
-      </Button>
-    </Flex>
-    {type === 'current' && <Button type="button" size="sm" variant="ghost" w="100%" mt="3" color="kk.textMuted"
-      transition="color 0.15s ease" _hover={{ color: 'kk.error' }} onClick={onCancel}>{t('cancel', { ns: 'common' })}</Button>}
-  </form>
+  const current = type === 'current'
+  const step = type === 'new-first' ? 1 : 2
+  const foot = <>
+    <div className={current ? 'kk-pf-actions' : 'kk-pf-actions kk-pf-wrap'}>
+      {current && <button type="button" className="kk-pf-cancel" onClick={onCancel}>{t('cancel', { ns: 'common' })}</button>}
+      <button type="submit" form={formId} className="kk-pf-go" disabled={!positionsEntered || submitted}>
+        {current ? t('pin.unlock') : t('confirm', { ns: 'common' })}
+      </button>
+    </div>
+    {current && <button type="button" className="kk-pf-link kk-pin-forgot" onClick={onForgot} disabled={submitted}>
+      {t('pin.forgotPinWipe')}
+    </button>}
+  </>
+  return <DeviceStatusCard device={device} view={view} heading={t(pinTitles[type])} flow={{
+    testId: 'pin',
+    kicker: current ? uiText("Unlock your KeepKey") : t('pin.setupStep', { step }),
+    keepKicker: !current,
+    lede: t(descriptions[type]),
+    screen: <OledPinMatrix />,
+    screenLabel: uiText("Your KeepKey shows a scrambled number grid"),
+    status: { text: uiText("Look at your KeepKey"), color: 'var(--gold)' },
+    track: current ? { step: 'unlock' } : undefined,
+    foot,
+  }} actions={<>
+    <div className="kk-flow-links">
+      <button type="button" className="kk-pf-link" onClick={() => rpcRequest('openUrl', { url: DOCS_LINKS.pinScrambled }).catch(() => {})}>
+        {t('pin.howPinWorks')}
+      </button>
+      <DocsLink href={watch('intro-more-forgot-pin')} label={uiText("Watch video")} />
+    </div>
+    <form id={formId} ref={form} className="kk-pin-form" data-pin-pad aria-label={t(pinTitles[type])}
+      tabIndex={-1} onKeyDown={keyDown} onSubmit={event => { event.preventDefault(); submit() }}>
+      <div className="kk-pin-grid">
+        {positions.map(position => <button type="button" key={position} className="kk-pf-pos kk-pin-key"
+          aria-label={t('pin.position', { position })} disabled={submitted || positionsEntered.length >= 9}
+          onClick={() => enter(position)}><span aria-hidden="true" /></button>)}
+      </div>
+      <div className="kk-pin-side">
+        <div className="kk-pin-field" data-error={error ? '' : undefined}>
+          <span className="kk-pin-count" role="status" aria-atomic="true">
+            {uiText("{{count}} digits entered", { count: positionsEntered.length })}
+          </span>
+          <span className="kk-pin-dots" aria-hidden="true">
+            {Array.from({ length: positionsEntered.length }, (_, i) => <span key={i} />)}
+          </span>
+          <button type="button" className="kk-pin-back" onClick={backspace} disabled={!positionsEntered || submitted}
+            aria-label={t('pin.backspace')}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+              strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z" /><path d="M12 9l6 6M18 9l-6 6" />
+            </svg>
+          </button>
+        </div>
+        {error && <p className="kk-flow-error" role="alert">{error}</p>}
+      </div>
+    </form>
+  </>} />
 }

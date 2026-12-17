@@ -306,8 +306,9 @@ export function SpinningDevice({
 					</div>
 				</Face>
 
-				{/* BACK — matte anodized aluminum + etched wordmark */}
-				<Face
+				{/* A stationary or swaying device never turns over. WebKit can otherwise
+				    paint the rear over the OLED when an ancestor flattens the 3D layers. */}
+				{motion === "spin" && <Face
 					w={L}
 					h={W}
 					transform={`translateZ(${-D / 2}px) rotateY(180deg)`}
@@ -370,7 +371,7 @@ export function SpinningDevice({
 							)
 						})()}
 					</div>
-				</Face>
+				</Face>}
 
 				{/* TOP edge — long horizontal sliver, glossy black + matte aluminum
 				    split, with a small button bump near one end. */}

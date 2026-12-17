@@ -99,6 +99,8 @@ describe('device error dialog copy', () => {
 // timeout ends with "Unplug and reconnect your KeepKey before trying again."
 // Under a "leave it plugged in" hint that was opposite advice on one card.
 const element = (tag: string) => ({ children }: any) => React.createElement(tag, null, children)
+mock.module('../src/mainview/lib/rpc', () => ({ rpcRequest: async () => {}, rpcFire: () => {} }))
+mock.module('../src/mainview/components/AssetIcon', () => ({ AssetIcon: () => null }))
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), Button: element('button') }))
 mock.module('../src/mainview/i18n/ui', () => ({ useUiTranslation: () => (text: string) => text }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: any) => o?.defaultValue?.replace('{{code}}', o.code) ?? key }) }))

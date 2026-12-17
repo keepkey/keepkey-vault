@@ -1,34 +1,25 @@
-.kk-pin-form {
-  width: 100%;
-}
-
-/* The form receives programmatic focus for keyboard entry when the matrix arrives. */
-.kk-pin-form:focus {
-  outline: none;
-}
-.kk-pin-form .kk-pin-guide {
-  font-size: var(--chakra-font-sizes-xs);
-  color: var(--gold);
-  text-decoration: underline;
-  cursor: pointer;
-}
-.kk-pin-form :is(button, a):focus-visible {
-  outline: 2px solid var(--gold, #e9c46a);
-  outline-offset: 3px;
-}
-
-.kk-pin-form .kk-pin-mask-dot {
-  display: inline-block;
-  animation: kk-pin-dot-pop 0.15s ease-out both;
-}
-
-@keyframes kk-pin-dot-pop {
-  from { transform: scale(0.5); opacity: 0; }
-  60% { transform: scale(1.2); }
-  to { transform: scale(1); opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .kk-pin-form .kk-pin-mask-dot { animation: none; }
-  .kk-pin-form button { transition: none; }
+.kk-pin-form { display: flex; gap: 18px; align-items: stretch; flex-wrap: wrap; }
+.kk-pin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: clamp(144px, 100% - 150px, 222px); max-width: 100%; flex: none;
+  border-top: 1px solid rgba(255,255,255,.1); border-left: 1px solid rgba(255,255,255,.1); border-radius: 12px; overflow: hidden; }
+.kk-pin-grid .kk-pin-key { height: clamp(44px, 8.5vh, 64px); }
+@media (max-height: 540px) and (max-width: 760px) { .kk-pin-grid .kk-pin-key { height: 38px; } .kk-pin-form { gap: 12px; } }
+.kk-pin-grid .kk-pin-key span { width: 7px; height: 7px; }
+.kk-pin-side { flex: 1 1 132px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.kk-pin-field { display: flex; align-items: center; gap: 8px; border-bottom: 1px solid rgba(255,255,255,.14); padding: 4px 0 6px; }
+.kk-pin-field[data-error] { border-bottom-color: var(--rose); }
+.kk-pin-dots { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 2px; font-family: var(--font-mono); font-size: 20px; color: var(--gold); line-height: 1.2; text-align: center; }
+.kk-pin-field[data-error] .kk-pin-dots { color: var(--rose); }
+.kk-pin-dots > span { display: block; width: 6px; height: 6px; margin: 9px auto; border-radius: 50%; background: currentColor; font-size: 0; }
+.kk-pin-back { flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--text-1); cursor: pointer; display: grid; place-items: center; }
+.kk-pin-back:hover:not(:disabled) { color: var(--text-0); background: rgba(255,255,255,.06); }
+.kk-pin-back:disabled { opacity: .35; cursor: default; }
+.kk-pin-back:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.kk-pin-form:focus { outline: none; }
+.kk-pin-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.kk-pin-grid .kk-pin-key:focus-visible { outline: 2px solid var(--gold); outline-offset: -3px; }
+.kk-pf-foot .kk-pin-forgot { justify-self: start; color: var(--text-2); font-size: 12px; }
+.kk-pf-foot .kk-pin-forgot:hover:not(:disabled) { color: var(--rose); }
+@media (prefers-reduced-motion: no-preference) {
+  .kk-pin-dots > span { animation: kk-pin-pop .16s ease-out; }
+  @keyframes kk-pin-pop { from { opacity: 0; transform: scale(.5); } }
 }

@@ -1034,8 +1034,8 @@ function App() {
 		<Dialog.Root open placement="center" closeOnEscape={false} closeOnInteractOutside={false}>
 			<Portal>
 				<Dialog.Backdrop bg="rgba(11,11,14,0.28)" backdropFilter="blur(20px) saturate(140%)" zIndex={Z.overlay + 10} />
-				<Dialog.Positioner zIndex={Z.overlay + 11} p="4" overflowY="auto">
-					<Dialog.Content aria-label={t("pin.unlock", { ns: "device" })} maxW="var(--kk-pin-card-width)" my="auto" flexShrink={0} bg="transparent" borderRadius="22px" boxShadow="none">
+				<Dialog.Positioner zIndex={Z.overlay + 11} p="2" pt="calc(var(--kk-device-flow-top) + 8px)" overflowY="auto">
+					<Dialog.Content aria-label={t("pin.unlock", { ns: "device" })} maxW="var(--kk-device-flow-width)" w="100%" my="auto" flexShrink={0} bg="transparent" borderRadius="18px" boxShadow="none">
 						{lockCard}
 					</Dialog.Content>
 				</Dialog.Positioner>
@@ -1193,7 +1193,7 @@ function App() {
 				{!awaitingDevice && <>{signingOverlay}{pairingOverlay}{charOverlay}</>}
 				<PreReadyScreen device={deviceState} view={deviceView}
 					lockCard={inlinePassphrase
-						? <DeviceStatusCard device={deviceState} view="passphrase" actions={<PassphraseEntry embedded onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />} />
+						? <PassphraseEntry device={deviceState} onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />
 						: lockPresentation === "inline" ? lockCard : undefined}
 					enteringCredential={activeCredential}
 					bitcoinOnly={splashBitcoinOnly || !!deviceState.installedBitcoinOnly} emulatorEnabled={emulatorEnabled}
