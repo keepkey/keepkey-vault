@@ -143,7 +143,7 @@ export class BtcAccountManager extends EventEmitter {
       const added = list.length !== this.accounts.length
       this.accounts = list
       this.restoreIncomplete = incomplete
-      if (added) this.emit('change', this.toAccountSet())
+      if (added || !incomplete) this.emit('change', this.toAccountSet())
     })
   }
 
@@ -158,11 +158,12 @@ export class BtcAccountManager extends EventEmitter {
     if (!saved || !saved.isCurrent()) return false
     const unmatched = new Set(saved.xpubs)
     for (const account of list) for (const xp of account.xpubs) unmatched.delete(xp.xpub)
-    for (let index = 1; unmatched.size > 0; index++) {
-      const loaded = list.find(a => a.accountIndex === index)
+    // Loaded accounts are a contiguous prefix. Their keys have already been
+    // removed from unmatched, so resume at the first missing account on retry.
+    for (let index = list.length; unmatched.size > 0; index++) {
       let account: BtcAccount
       try {
-        account = loaded || (await this.deriveAccount(wallet, index)).account
+        account = (await this.deriveAccount(wallet, index)).account
       } catch (e: any) {
         console.warn(`[btc-accounts] Saved account ${index} could not be derived; will retry on the next refresh: ${e?.message || String(e)}`)
         return true
@@ -170,7 +171,7 @@ export class BtcAccountManager extends EventEmitter {
       if (!saved.isCurrent()) return false
       if (!account.xpubs.some(x => unmatched.has(x.xpub))) return false
       for (const xp of account.xpubs) unmatched.delete(xp.xpub)
-      if (!loaded) list.push(account)
+      list.push(account)
     }
     return false
   }
@@ -259,6 +260,25 @@ export class BtcAccountManager extends EventEmitter {
     return {
       account: { accountIndex, xpubs, totalBalanceUsd: 0 },
       depth1: fingerprintPath.length ? requiredResults?.[requiredPaths.length]?.xpub : undefined,
+    }
+  }
+
+  /** Every balance refresh retries an interrupted restore before taking its snapshot. */
+  async refreshForBalance(wallet: any): Promise<void> {
+    if (!this.isInitialized) await this.initialize(wallet)
+    else await this.retrySavedAccounts(wallet)
+  }
+
+  /** Pair coverage with exactly the keys requested. A later successful retry
+   *  cannot turn an earlier, partial request into a confirmed whole-wallet total. */
+  balanceInventory(caip: string) {
+    return { entries: this.getAllPubkeyEntries(caip), complete: this.isInitialized && !this.restoreIncomplete }
+  }
+
+  /** Swap MAX is wallet-wide. A manually selected account can still be used on its own. */
+  assertReadyForMax(): void {
+    if (!this.isInitialized || this.restoreIncomplete) {
+      throw new Error('Some Bitcoin accounts have not loaded. Refresh Bitcoin before using MAX.')
     }
   }
 
@@ -377,6 +397,7 @@ export class BtcAccountManager extends EventEmitter {
     }
     return {
       accounts: this.accounts,
+      ...(this.restoreIncomplete ? { restoreIncomplete: true } : {}),
       totalBalanceUsd,
       totalBalance: totalSats > 0 ? totalSats.toFixed(8).replace(/0+$/, '').replace(/\.$/, '') : '0',
       selectedXpub: { ...this.selectedXpub },

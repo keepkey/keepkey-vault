@@ -2953,15 +2953,15 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 	const pubkeys: Array<{ caip: string; pubkey: string; sourcePubkey?: string; scriptType?: string; path?: string }> = []
 	let displayAddress = '' // address shown in UI / used for swaps
 
+	let inventoryComplete = true
 	if (chain.id === 'bitcoin') {
-		// BTC multi-account: send ALL xpubs (mirrors getBalances lines 1065-1086)
-		if (!btcAccounts.isInitialized) {
-			try { await btcAccounts.initialize(wallet) } catch (e: any) {
-				console.warn(`[getBalance] BTC accounts init failed:`, e.message)
-			}
+		try { await btcAccounts.refreshForBalance(wallet) } catch (e: any) {
+			console.warn('[getBalance] BTC accounts refresh failed:', e.message)
 		}
 		assertCurrent()
-		let btcPubkeyEntries = btcAccounts.getAllPubkeyEntries(chain.caip)
+		const inventory = btcAccounts.balanceInventory(chain.caip)
+		inventoryComplete = inventory.complete
+		let btcPubkeyEntries = inventory.entries
 		// Fallback: if btcAccounts empty, try cached pubkeys from DB (mirrors getBalances line 1069-1080)
 		if (btcPubkeyEntries.length === 0) {
 			const devId = engine.getDeviceState().deviceId
@@ -3243,6 +3243,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			pubkeys.map(p => ({ ...p, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: p.path || '', scriptType: p.scriptType || '' })),
 			pureNatives,
 			new Set(),
+			inventoryComplete,
 		) : null
 		if (utxoResponses && !utxoResponses.confirmed) {
 			pioneerConfirmed = false
@@ -3461,6 +3462,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		syncState = 'stale'
 		cachedBalance = latestSnapshot
 	}
+	if (!inventoryComplete && latestSnapshot) cachedBalance = latestSnapshot
 	const result: ChainBalance = isUtxo && !pioneerConfirmed && cachedBalance ? { ...cachedBalance, syncState } : {
 		chainId: chain.id,
 		symbol: chain.symbol,
@@ -4285,6 +4287,18 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	if (params.amount.length > 200 || !/^\d+(?:\.\d+)?$/.test(params.amount) || !Number.isFinite(Number(params.amount)) || Number(params.amount) <= 0
 		|| (!params.isMax && (params.amount.split('.')[1] || '').replace(/0+$/, '').length > fromAsset.decimals)) throw new Error('Invalid source amount or token precision')
 	params = { ...params, fromCaip: fromAsset.caip, toCaip: toAsset.caip }
+	if (params.isMax && fromAsset.chainId === 'bitcoin') {
+		// A swap can be opened before the first portfolio refresh. Join any
+		// in-flight restore instead of falling back to account 0 for MAX.
+		if (!btcAccounts.isInitialized) {
+			const { truth } = await ensureManagersForSeed('Bitcoin MAX')
+			if (sessionEpoch !== activitySessionEpoch || wallet !== engine.wallet) throw new Error('Wallet changed. Get a new quote.')
+			await btcAccounts.initialize(wallet)
+			if (sessionEpoch !== activitySessionEpoch || wallet !== engine.wallet) throw new Error('Wallet changed. Get a new quote.')
+			stampManagers(truth)
+		}
+		btcAccounts.assertReadyForMax()
+	}
 	const { getSwapQuote } = await import('./swap')
 
 	// Firmware gate (see buildTx): selling a THORChain/Maya bank token (TCY,
@@ -4494,6 +4508,7 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 	}
 	if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet or API session changed. Get a new quote.')
 	checkRestSession?.()
+	if (params.isMax && params.fromChainId === 'bitcoin') btcAccounts.assertReadyForMax()
 	const lease = swapQuoteLeases.claim(params, sessionEpoch)
 	const cachedQuote = lease.quote
 	const execParams = lease.params
@@ -7125,15 +7140,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const loadT0 = Date.now()
 				const { truth: liveSeedIdentity } = await progress.task('wallet-identity', () => ensureManagersForSeed('getBalances'))
 
-				// Initialize BTC multi-account on first balance fetch
-				if (!btcAccounts.isInitialized) {
+				// Revisit a partial restore even when account 0 is already initialized.
+				if (!btcAccounts.isInitialized || btcAccounts.restoreIncomplete) {
 					const btcT0 = Date.now()
-					try { await progress.task('bitcoin-accounts', () => btcAccounts.initialize(wallet)); console.log(`[getBalances] timing btc-accounts: ${Date.now() - btcT0}ms`) } catch (e: any) {
+					try { await progress.task('bitcoin-accounts', () => btcAccounts.refreshForBalance(wallet)); console.log(`[getBalances] timing btc-accounts: ${Date.now() - btcT0}ms`) } catch (e: any) {
 						console.warn('[getBalances] BTC accounts init failed:', e.message)
 					}
-				} else {
-					// A saved account the last initialize could not derive: try again on every refresh.
-					await btcAccounts.retrySavedAccounts(wallet).catch((e: any) => console.warn('[getBalances] BTC saved accounts retry failed:', e?.message || e))
 				}
 
 				// Filter chains by firmware version — don't derive addresses for unsupported chains
@@ -7270,7 +7282,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 				// 3. Add ALL BTC xpubs from multi-account manager
 				const btcChain = allChains.find(c => c.id === 'bitcoin')!
-				let btcPubkeyEntries = btcAccounts.getAllPubkeyEntries(btcChain.caip)
+				const btcInventory = btcAccounts.balanceInventory(btcChain.caip)
+				if (!btcInventory.complete) incompleteUtxoDerivation.add('bitcoin')
+				let btcPubkeyEntries = btcInventory.entries
 
 				// Fallback: if btcAccounts didn't initialize, try cached pubkeys from DB
 				if (btcPubkeyEntries.length === 0) {
@@ -7849,6 +7863,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						pubkeys.filter(p => p.chainId === 'bitcoin').map(p => ({ ...p, path: p.path || '', scriptType: p.scriptType || '' })),
 						pureNatives,
 						failedPubkeySetForDb,
+						btcInventory.complete,
 					)
 
 					// Aggregate EVM entries per-chain (sum across address indices)
@@ -8618,7 +8633,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// Hydrate per-xpub balances from DB cache only on first load (before Pioneer has responded).
 				// Once pioneerFetched=true, the in-memory values are authoritative — don't overwrite with stale DB rows.
 				const devId = engine.getDeviceState().deviceId
-				if (devId && !btcAccounts.pioneerFetched) {
+				if (devId && !engine.isPassphraseWallet && !btcAccounts.pioneerFetched) {
 					const cachedPks = getCachedPubkeys(devId).filter(p => p.chainId === 'bitcoin' && p.xpub)
 					for (const pk of cachedPks) {
 						if (pk.balance !== '0' || pk.balanceUsd > 0) {
@@ -10628,6 +10643,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			previewSwapBuild: async (params) => {
 				if (!engine.wallet) throw new Error('No device connected')
 				const { previewSwapBuild, NOOP_PUSH_SUBSTAGE } = await import('./swap')
+				if (params.isMax && params.fromChainId === 'bitcoin') btcAccounts.assertReadyForMax()
 				const preview: VaultRPCSchema['bun']['requests']['previewSwapBuild']['response'] = await previewSwapBuild(params, {
 					wallet: engine.wallet,
 					getAllChains,
@@ -11117,6 +11133,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				console.log(`[cache-health] ${result.balances.length} cached chains, ${supportedChains.length} supported, ${missingChains.length} missing`)
 
 				// Missing BTC xpub balances: BTC has a cached aggregate but no per-xpub breakdown
+				if (btcAccounts.restoreIncomplete) staleReasons.push('btc_accounts_incomplete')
 				const btcCached = result.balances.find(b => b.chainId === 'bitcoin')
 				if (btcCached && parseFloat(btcCached.balance || '0') > 0) {
 					const allBtcPks = getCachedPubkeys(deviceId).filter(p => p.chainId === 'bitcoin')

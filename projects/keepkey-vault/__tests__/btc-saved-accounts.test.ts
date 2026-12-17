@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HDKey } from '@scure/bip32'
 import { mnemonicToSeedSync } from 'bip39'
+import type { BtcAccountManager } from '../src/bun/btc-accounts'
 import { formatPath, toSlip132 } from '../src/bun/btc-psbt/codec'
 
 const dir = mkdtempSync(join(tmpdir(), 'vault-btc-saved-accounts-'))
@@ -268,6 +269,69 @@ describe('no partial account list, and reset discards older work', () => {
     release()
     expect(await add).toContain('reset')
     expect(indices(mgr)).toEqual([0])
+  })
+
+  test('retry restores account 2 after a transient failure with account 1 already loaded', async () => {
+    const wallet = testWallet(SEED_A)
+    const first = await twoAccountSession(wallet)
+    await first.addAccount(wallet)
+    saveAccounts(first)
+    const mgr = restartedManager()
+    await mgr.initialize(testWallet(SEED_A, { failAccount: 2 }))
+    expect(indices(mgr)).toEqual([0, 1])
+    expect(mgr.restoreIncomplete).toBe(true)
+    const retried: number[] = []
+    await mgr.retrySavedAccounts(testWallet(SEED_A, { onDerive: i => { retried.push(i) } }))
+    expect({ indices: indices(mgr), incomplete: mgr.restoreIncomplete, retried }).toEqual({
+      indices: [0, 1, 2], incomplete: false, retried: [2],
+    })
+    expect(mgr.getAllXpubMeta()).toEqual(first.getAllXpubMeta())
+  })
+
+  test('partial restore cannot confirm zero, overwrite a verified total or authorize wallet MAX', async () => {
+    const { confirmedPortfolioNativeMatches } = await import('../src/bun/watch-only-portfolio')
+    const { mergeTrustedBalanceSnapshot } = await import('../src/shared/balance-reconciliation')
+    const wallet = testWallet(SEED_A)
+    const first = await twoAccountSession(wallet)
+    await first.addAccount(wallet)
+    const funded = first.getAllXpubMeta().find((x: any) => x.accountIndex === 2 && x.scriptType === 'p2wpkh')
+    saveAccounts(first, { [funded.xpub]: ['0.01', 1000] })
+
+    const mgr = restartedManager()
+    expect(() => mgr.assertReadyForMax()).toThrow('Refresh Bitcoin')
+    await mgr.refreshForBalance(testWallet(SEED_A, { failAccount: 2 }))
+    const partial = mgr.balanceInventory(BITCOIN.caip)
+    expect(partial.complete).toBe(false)
+    expect(mgr.toAccountSet().restoreIncomplete).toBe(true)
+    expect(mgr.getSelectedXpub()?.xpub).toBeTruthy()
+    expect(() => mgr.assertReadyForMax()).toThrow('Refresh Bitcoin')
+
+    const aggregate = (inventory: ReturnType<BtcAccountManager['balanceInventory']>) => {
+      const keys = inventory.entries.map(entry => ({
+        ...entry, pubkey: utxoDiscoveryKey(entry.pubkey, entry.scriptType), sourcePubkey: entry.pubkey,
+        chainId: 'bitcoin', symbol: 'BTC', networkId: BITCOIN.networkId, path: '',
+      }))
+      const rows = keys.map(k => ({
+        caip: k.caip, pubkey: k.pubkey, balance: k.sourcePubkey === funded.xpub ? '0.01' : '0',
+        valueUsd: k.sourcePubkey === funded.xpub ? 1000 : 0,
+      }))
+      return confirmedPortfolioNativeMatches(keys, rows, new Set(), inventory.complete)
+    }
+    expect(aggregate(partial).aggregate).toBeNull()
+    // The retry finishes before the response to the first request arrives.
+    await mgr.refreshForBalance(wallet)
+    expect(mgr.toAccountSet().restoreIncomplete).toBeFalsy()
+    expect(() => mgr.assertReadyForMax()).not.toThrow()
+    const complete = aggregate(mgr.balanceInventory(BITCOIN.caip))
+    expect(complete.confirmed).toBe(true)
+    expect(complete.aggregate?.balance).toBe('0.01')
+    const late = aggregate(partial)
+    expect(late.confirmed).toBe(false)
+    expect(late.aggregate).toBeNull()
+    expect(late.matches.size).toBe(0)
+    const prior = { chainId: 'bitcoin', symbol: 'BTC', balance: '0.01', balanceUsd: 1000, address: '', syncState: 'confirmed' as const }
+    const incoming = { ...prior, balance: '0', balanceUsd: 0, syncState: late.confirmed ? 'confirmed' as const : 'degraded' as const }
+    expect(mergeTrustedBalanceSnapshot(prior, incoming, false)?.balance).toBe('0.01')
   })
 
   test('a saved account that failed to derive is retried on the next refresh', async () => {

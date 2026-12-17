@@ -1168,12 +1168,20 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	}
 	const bitcoinAccountControls = !watchOnly && isBtc && (
 							btcAccounts.accounts.length > 0 ? (
-								<BtcXpubSelector
-									btcAccounts={btcAccounts}
-									onSelectXpub={selectXpub}
-									onAddAccount={addAccount}
-									addingAccount={btcLoading}
-								/>
+								<>
+									{btcAccounts.restoreIncomplete && (
+										<Flex role="status" align="center" gap="2" mb="2">
+											<Text color="var(--gold)" fontSize="12px">{uiText("Some Bitcoin accounts haven’t loaded. Refresh Bitcoin to see your full balance.")}</Text>
+											<Button size="xs" variant="outline" disabled={btcLoading} onClick={() => void refreshBtcAccounts()}>{uiText("Retry")}</Button>
+										</Flex>
+									)}
+									<BtcXpubSelector
+										btcAccounts={btcAccounts}
+										onSelectXpub={selectXpub}
+										onAddAccount={addAccount}
+										addingAccount={btcLoading}
+									/>
+								</>
 							) : btcLoading ? (
 								<Flex align="center" gap="2" minH="38px" color="var(--text-2)">
 									<Spinner size="xs" color="var(--gold)" />
