@@ -9236,7 +9236,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					engine.exclusiveHolder = null
 				}
 				const txHash = await broadcastEvmTx(source, signed?.serialized || signed?.serializedTx, payer.address)
-				const receipt = await waitForTxReceipt(source, txHash, 180_000)
+				const receipt = await waitForTxReceipt(source, txHash, 180_000, 3_000, payer.address)
 				if (!receipt) throw new Error(`Sent ${txHash}, but it was not mined within 3 minutes. Check it in a block explorer before trying again.`)
 				if (!receipt.status) throw new Error(`The create transaction ${txHash} failed on chain`)
 				await checkCreatedSafe(plan, read)

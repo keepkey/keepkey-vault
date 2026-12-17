@@ -23,6 +23,7 @@ const pioneer: Record<string, unknown> = {
   GetFeeRateByNetwork: async () => ({ data: { slow: 1, average: 1, fast: 1 } }),
   GetPubkeyInfo: async () => ({ data: [] }),
   GetAvailableAssets: async () => ({ data: [] }),
+  GetGasPriceByNetwork: async () => ({ data: { average: 20 } }),
   GetNonceByNetwork: async () => ({ data: { nonce: 7 } }),
   GetBalanceAddressByNetwork: async () => ({ data: { nativeBalance } }),
   GetTokenDecimals: () => decimals(),
@@ -33,7 +34,7 @@ const pioneer: Record<string, unknown> = {
     broadcasts.push(serialized)
     return { data: { txid: ethers.utils.keccak256(serialized) } }
   },
-  LookupTx: async () => ({ data: { data: { receipt: { status: 1, gasUsed: 46000, blockNumber: 1 } } } }),
+  LookupTx: async ({ txid }: { txid: string }) => ({ data: { data: { receipt: { transactionHash: txid, from: signer.address, status: 1, gasUsed: 46000, blockNumber: 1 } } } }),
 }
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => pioneer, getPioneerApiBase: () => 'https://fixture.invalid', getQueryKey: () => 'fixture' }))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/private/tmp/vault-audit10-swaps-test' } } }))

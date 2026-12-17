@@ -44,7 +44,7 @@ import { DEFAULT_SOLANA_RPC_ENDPOINT, type AltAccountFetcher } from './solana-al
 import { pioneerSupportsRelaySolverDeposit } from '../shared/swap-server-capabilities'
 import { isNearIntentsPlainDepositSource, isPlainSwapDeposit } from '../shared/swap-deposit-routing'
 import { encodeDepositWithExpiry, encodeApprove, parseUnits, toHex, readPioneerBalance } from './txbuilder/evm'
-import { getEvmGasPrice, getEvmFeeData, getEvmNonce, getEvmBalance, getErc20Allowance, getErc20Balance, getErc20Decimals, broadcastEvmTx, EvmSignerVerificationError, waitForTxReceipt, estimateGas, isPioneerEvmSource } from './evm-rpc'
+import { getEvmGasPrice, getEvmFeeData, getEvmNonce, getEvmBalance, getErc20Allowance, getErc20Balance, getErc20Decimals, broadcastEvmTx, EvmSignerVerificationError, EvmBroadcastMismatchError, waitForApprovalReceipt, estimateGas, isPioneerEvmSource } from './evm-rpc'
 import * as txb from './txbuilder'
 import { normalizeBchAddress } from './txbuilder'
 import { isBurnAddress, sameAddress, validateAddress } from '../shared/address-validation'
@@ -976,22 +976,12 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
           : (signedApprove?.serializedTx || signedApprove?.serialized || '')
         if (!approveHex) throw new Error('Failed to extract serialized approve tx (relay path)')
         if (!approveHex.startsWith('0x')) approveHex = '0x' + approveHex
-        const rpcUrl = getEvmRpcSource(fromChain)
+        const rpcUrl = getEvmRpcSource(fromChain) || fromChain.networkId
         stage('approve-broadcasting')
-        if (rpcUrl) {
-          approvalTxid = await broadcastEvmTx(rpcUrl, approveHex, fromAddress)
-          swapLog(`${TAG} Relay-path approve broadcast: ${approvalTxid}`)
-          stage('approve-waiting-receipt')
-          const receipt = await waitForTxReceipt(rpcUrl, approvalTxid, 180_000)
-          if (receipt && !receipt.status) {
-            throw new Error(`Relay-path ERC-20 approve reverted (txid: ${approvalTxid}). Swap aborted — no relay tx sent.`)
-          }
-          if (!receipt) console.warn(`${TAG} Relay-path approve receipt not confirmed in 180s — proceeding (nonce gap risk)`)
-        } else {
-          const approveResult = await pioneer.Broadcast({ networkId: fromChain.networkId, serialized: approveHex })
-          approvalTxid = approveResult?.data?.txid || approveResult?.data?.tx_hash || approveResult?.data?.hash
-          swapLog(`${TAG} Relay-path approve broadcast (Pioneer): ${approvalTxid}`)
-        }
+        approvalTxid = await broadcastEvmTx(rpcUrl, approveHex, fromAddress)
+        swapLog(`${TAG} Relay-path approve broadcast: ${approvalTxid}`)
+        stage('approve-waiting-receipt')
+        await waitForApprovalReceipt(rpcUrl, approvalTxid, fromAddress)
       }
     } else {
       throw new Error(`Unsupported prebuilt swap transaction for ${fromChain.coin}`)
@@ -1425,7 +1415,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   if (oneClick) checkOneClickSession()
   stage('swap-broadcasting')
   let txid: string
-  const swapRpcUrl = fromChain.chainFamily === 'evm' ? getEvmRpcSource(fromChain) : undefined
+  const swapRpcUrl = fromChain.chainFamily === 'evm' ? (getEvmRpcSource(fromChain) || fromChain.networkId) : undefined
   if (swapRpcUrl && fromChain.chainFamily === 'evm') {
     // Extract serialized tx hex from signed result
     const serializedHex: string | undefined = typeof signedTx === 'string' ? signedTx
@@ -1440,7 +1430,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       // A signer-verification failure is a local safety decision, not an RPC
       // availability problem. Never route the rejected bytes around the guard
       // through Pioneer.
-      if (directErr instanceof EvmSignerVerificationError) throw directErr
+      if (directErr instanceof EvmSignerVerificationError || directErr instanceof EvmBroadcastMismatchError) throw directErr
       // The built-in path already called Pioneer. Preserve its error rather
       // than submitting the same transaction to the same service a second time.
       if (isPioneerEvmSource(swapRpcUrl)) throw directErr
@@ -1456,7 +1446,10 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       console.warn(`${TAG} Direct RPC broadcast failed (${directErr.message}), falling back to Pioneer...`)
       try {
         const result = await txb.broadcastTx(pioneer, fromChain, signedTx)
-        txid = result.txid
+        const { ethers } = await import('ethers')
+        const hash = ethers.utils.keccak256(serializedHex.startsWith('0x') ? serializedHex : '0x' + serializedHex)
+        if (result.txid?.toLowerCase() !== hash) throw new EvmBroadcastMismatchError(hash)
+        txid = hash
       } catch (pioneerErr: any) {
         console.error(`${TAG} BROADCAST FAILED (both direct RPC and Pioneer):`)
         console.error(`${TAG}   Direct: ${directErr.message}`)
@@ -2689,15 +2682,8 @@ async function buildEvmSwapTx(
       // 180s tolerates busy mainnet (some hours: pending pool 30-60s, then mining).
       swapLog(`${TAG} Waiting for approval receipt (up to 180s)...`)
       stage('approve-waiting-receipt')
-      const receipt = await waitForTxReceipt(rpcUrl, approvalTxid, 180_000)
-      if (receipt && !receipt.status) {
-        throw new Error(`ERC-20 approve tx reverted on-chain (txid: ${approvalTxid}). Swap aborted — no deposit was sent.`)
-      }
-      if (!receipt) {
-        console.warn(`${TAG} Approval receipt not confirmed within 180s — proceeding with deposit (nonce gap risk)`)
-      } else {
-        swapLog(`${TAG} Approval confirmed on-chain (gas used: ${receipt.gasUsed})`)
-      }
+      const receipt = await waitForApprovalReceipt(rpcUrl, approvalTxid, fromAddress)
+      swapLog(`${TAG} Approval confirmed on-chain (gas used: ${receipt.gasUsed})`)
 
       nonce += 1
       } // end !previewMode

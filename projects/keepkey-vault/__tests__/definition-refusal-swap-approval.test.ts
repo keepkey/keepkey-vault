@@ -27,6 +27,7 @@ const FLAT = 'Certified description invalid or not for this tx'
 const signer = new ethers.Wallet('0x' + '11'.repeat(32))
 
 const pioneer: Record<string, unknown> = {
+  GetGasPriceByNetwork: async () => ({ data: { average: 20 } }),
   GetNonceByNetwork: async () => ({ data: { nonce: 7 } }),
   GetBalanceAddressByNetwork: async () => ({ data: { nativeBalance: '1' } }),
   GetTokenDecimals: async () => ({ data: { decimals: 6 } }),
@@ -34,7 +35,7 @@ const pioneer: Record<string, unknown> = {
   GetTokenAllowance: async () => ({ data: { data: { allowance: '0' } } }),
   EvmReadRpc: async () => ({ data: { data: '0x' } }),
   Broadcast: async ({ serialized }: { serialized: string }) => ({ data: { txid: ethers.utils.keccak256(serialized) } }),
-  LookupTx: async () => ({ data: { data: { receipt: { status: 1, gasUsed: 46000, blockNumber: 1 } } } }),
+  LookupTx: async ({ txid }: { txid: string }) => ({ data: { data: { receipt: { transactionHash: txid, from: signer.address, status: 1, gasUsed: 46000, blockNumber: 1 } } } }),
 }
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => pioneer, getPioneerApiBase: () => 'https://fixture.invalid', getQueryKey: () => 'fixture' }))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/private/tmp/vault-swap-approval-refusal-test' } } }))

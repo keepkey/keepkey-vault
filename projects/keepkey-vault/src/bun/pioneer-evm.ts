@@ -90,6 +90,9 @@ export async function pioneerEvmRpc(pioneer: any, networkId: string, method: str
       if (status !== '0x0' && status !== '0x1') throw new Error('Pioneer returned an invalid receipt status')
       return {
         status,
+        // Preserve the provider's evidence. Never fill these from the lookup request.
+        transactionHash: receipt.transactionHash,
+        from: receipt.from,
         gasUsed: quantity(receipt.gasUsed, 'receipt gasUsed'),
         blockNumber: quantity(receipt.blockNumber, 'receipt blockNumber'),
       }
