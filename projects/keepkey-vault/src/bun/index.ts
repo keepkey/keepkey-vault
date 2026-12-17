@@ -305,7 +305,7 @@ import { AuthStore, HttpError } from "./auth"
 import { txBuildParams } from "./rest-tx-build"
 import { cachedPioneerEvmReadSupport, ensurePioneerQueryKeyRegistered, getPioneer, getPioneerApiBase, resetPioneer, setPioneerOffline, DEFAULT_API_BASE, getQueryKey as getPioneerQueryKey } from "./pioneer"
 import { setBtcBackendOffline, setBtcNodeConfig, setBtcNodeDeviceEligible, setBtcNodeWatchOnlyEligible, isBtcNodeActive, getBtcBackend, getWatchOnlyBtcBackend, getPsbtBroadcastRoute, broadcastBtcTx } from "./btc-backend"
-import { PASSWORD_BANK_ROTATION, FILE_VAULT, isBitcoinOnlyVariant } from "../shared/flags"
+import { MAGI_SWAPS, PASSWORD_BANK_ROTATION, FILE_VAULT, isBitcoinOnlyVariant } from "../shared/flags"
 import { createFileVault } from './file-vault'
 import { fitWindowFrame } from "../shared/window-frame"
 import { bitcoinOnlyActivityList, bitcoinOnlyAddressBookHistoryList, bitcoinOnlyBalanceList, bitcoinOnlyChainList, bitcoinOnlyLedgerJournalList, bitcoinOnlyLedgerSummaryList, bitcoinOnlyPendingSigningRejection, bitcoinOnlyReportAllowed, bitcoinOnlyWatchOnlyScope, enforceBitcoinOnlyRpcBoundary } from "./bitcoin-only-boundary"
@@ -2685,6 +2685,36 @@ async function resumeLocalMoneroNode() {
 // Wraps signing/address-display operations that need user confirmation
 // on the emulator window. Setup ops (loadDevice, wipe) keep using
 // emuConfirmOp for auto-confirm.
+/** Device prompts and pending quotes belong to one unlocked wallet session. */
+function magiContext(): import('./swap/magi-runtime').MagiRuntimeContext {
+	if (!MAGI_SWAPS || getSetting('hive_enabled') !== '1') throw new Error('Magi swaps are disabled')
+	const wallet = engine.wallet
+	const deviceState = engine.getDeviceState()
+	const scope = getWalletDbScope()
+	if (!wallet || deviceState.state !== 'ready' || !scope || isBitcoinOnlyVariant(deviceState.firmwareVariant)) {
+		throw new Error('Unlock a compatible KeepKey first')
+	}
+	const epoch = activitySessionEpoch
+	const hidden = engine.isPassphraseWallet
+	const assertCurrent = () => {
+		if (getSetting('hive_enabled') !== '1' || epoch !== activitySessionEpoch || wallet !== engine.wallet ||
+			hidden !== engine.isPassphraseWallet || getWalletDbScope()?.walletId !== scope.walletId ||
+			engine.getDeviceState().state !== 'ready') throw new Error('The Hive wallet session changed')
+	}
+	return {
+		wallet, deviceState, assertCurrent, walletScope: scope.walletId,
+		session: `${epoch}:${hidden}:${scope.walletId}`,
+		signOp: (fn, details) => engine.withDeviceOperation(async () => {
+			assertCurrent()
+			const sign = () => { assertCurrent(); return fn() }
+			const result = engine.isEmulator ? await emuSigningOp(sign, details) : await sign()
+			assertCurrent()
+			return result
+		}, { rejectIfBusy: true, origin: 'desktop' }),
+		store: hidden ? null : { get: getSetting, set: setSetting },
+	}
+}
+
 async function emuSigningOp(
 	fn: () => Promise<any>,
 	details: { operation: string; opLabel?: string; chain?: string; to?: string; toLabel?: string; value?: string; fee?: string; memo?: string },
@@ -6972,6 +7002,43 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}))
 				}
 				return { status: resp.status, ...body }
+			},
+			// ── Magi (VSC) swaps ───────────────────────────────────────────
+			magiCapability: async () => {
+				const { magiCapability } = await import('./swap/magi-runtime')
+				return { capability: await magiCapability(magiContext()) }
+			},
+			magiQuote: async (params) => {
+				const { getMagiQuote } = await import('./swap/magi-runtime')
+				return getMagiQuote(magiContext(), params)
+			},
+			magiExecute: async (params) => {
+				const { executeMagiQuote } = await import('./swap/magi-runtime')
+				return executeMagiQuote(magiContext(), params.quoteId)
+			},
+			magiRecords: async () => {
+				const { listMagiRecords } = await import('./swap/magi-runtime')
+				return listMagiRecords(magiContext())
+			},
+			magiReviewRetry: async (params) => {
+				const { reviewMagiRetry } = await import('./swap/magi-runtime')
+				return reviewMagiRetry(magiContext(), params.id)
+			},
+			magiRetry: async (params) => {
+				const { retryMagiRecord } = await import('./swap/magi-runtime')
+				return retryMagiRecord(magiContext(), params.reviewId)
+			},
+			magiBalance: async () => {
+				const { getMagiBalance } = await import('./swap/magi-runtime')
+				return getMagiBalance(magiContext())
+			},
+			magiWithdraw: async (params) => {
+				const { withdrawMagi } = await import('./swap/magi-runtime')
+				return withdrawMagi(magiContext(), params)
+			},
+			magiBtcDepositAddress: async (params) => {
+				const { getMagiBtcDepositAddress } = await import('./swap/magi-runtime')
+				return getMagiBtcDepositAddress(magiContext(), params.assetOut)
 			},
 			hiveSignTx: async (params) => {
 				if (!engine.wallet) throw new Error('No device connected')

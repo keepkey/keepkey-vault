@@ -84,3 +84,7 @@ export const AUTO_LOCK_CHOICES: ReadonlyArray<{ ms: number; labelKey: string }> 
 export const FILE_VAULT = false
 export const PASSWORD_BANK_ROTATION = false
 export const GUARDED_SOLANA_ISSUER = false
+
+// Pending support in shipping Hive firmware. Require a separate build opt-in per flow.
+export const MAGI_SWAPS = false
+export const HIVE_POSTING_AUTHORITY = false

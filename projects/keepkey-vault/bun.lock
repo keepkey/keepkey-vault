@@ -23,6 +23,8 @@
         "@scure/bip32": "1.7.0",
         "@scure/btc-signer": "1.8.1",
         "@ton/core": "^0.63.1",
+        "@vsc.eco/crosschain-core": "0.0.3",
+        "@vsc.eco/crosschain-sdk": "0.0.3",
         "@walletconnect/core": "^2.23.9",
         "@walletconnect/jsonrpc-utils": "^1.0.8",
         "@walletconnect/types": "^2.23.9",
@@ -724,6 +726,10 @@
     "@types/yargs-parser": ["@types/yargs-parser@21.0.3", "", {}, "sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ=="],
 
     "@vitejs/plugin-react": ["@vitejs/plugin-react@4.7.0", "", { "dependencies": { "@babel/core": "^7.28.0", "@babel/plugin-transform-react-jsx-self": "^7.27.1", "@babel/plugin-transform-react-jsx-source": "^7.27.1", "@rolldown/pluginutils": "1.0.0-beta.27", "@types/babel__core": "^7.20.5", "react-refresh": "^0.17.0" }, "peerDependencies": { "vite": "^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0" } }, "sha512-gUu9hwfWvvEDBBmgtAowQCojwZmJ5mcLn3aufeCsitijs3+f2NsrPtlAWIR6OPiqljl96GVCUbLe0HyqIpVaoA=="],
+
+    "@vsc.eco/crosschain-core": ["@vsc.eco/crosschain-core@0.0.3", "", {}, "sha512-ZumGOwoVP04etO5m/3mGd5jbb9oais1OFFMll6sj8RFlE/zfCunRwQ5N3HJS5aXPTSy3248Q4XZkQ/b157Sq8Q=="],
+
+    "@vsc.eco/crosschain-sdk": ["@vsc.eco/crosschain-sdk@0.0.3", "", { "dependencies": { "@vsc.eco/crosschain-core": "0.0.3" } }, "sha512-/8k1n4WoA2JDoKk7/dV8bj8b/DcZApDo5fPdm4HhH+pCsW3j6m8g3Hd8EW8CWGwLhruy5cCKkLZjA3XgF/wYow=="],
 
     "@walletconnect/auth-client": ["@walletconnect/auth-client@2.1.2", "", { "dependencies": { "@ethersproject/hash": "^5.7.0", "@ethersproject/transactions": "^5.7.0", "@stablelib/random": "^1.0.2", "@stablelib/sha256": "^1.0.1", "@walletconnect/core": "^2.10.1", "@walletconnect/events": "^1.0.1", "@walletconnect/heartbeat": "^1.2.1", "@walletconnect/jsonrpc-utils": "^1.0.8", "@walletconnect/logger": "^2.0.1", "@walletconnect/time": "^1.0.2", "@walletconnect/utils": "^2.10.1", "events": "^3.3.0", "isomorphic-unfetch": "^3.1.0" } }, "sha512-ubJLn+vGb8sTdBFX6xAh4kjR5idrtS3RBngQWaJJJpEPBQmxMb8pM2q0FIRs8Is4K6jKy+uEhusMV+7ZBmTzjw=="],
 
