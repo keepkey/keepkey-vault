@@ -38,10 +38,6 @@ interface DeviceGridProps {
 	bitcoinOnly?: boolean
 }
 
-const REVEAL_DELAY_MS = 2500
-
-let hasRevealedOnce = false // module-level: skip delay after first reveal (e.g. returning from X)
-
 export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = false, bitcoinOnly = false }: DeviceGridProps) {
 	const multisigEnabled = useBtcMultisigEnabled()
   const uiText = useUiTranslation()
@@ -61,13 +57,9 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 	const [error, setError] = useState<string | null>(null)
 	const [slow, setSlow] = useState(false)
 	const [showValues, setShowValues] = useState(false)
-	const [revealed, setRevealed] = useState(hasRevealedOnce)
-
-	useEffect(() => {
-		if (hasRevealedOnce) { setRevealed(true); return }
-		const timer = setTimeout(() => { setRevealed(true); hasRevealedOnce = true }, REVEAL_DELAY_MS)
-		return () => clearTimeout(timer)
-	}, [])
+	// The startup dialog now covers this grid. Show it as soon as the user
+	// chooses view-only, even on a fast first click after launch.
+	const [loaded, setLoaded] = useState(false)
 
 	const refresh = useCallback(async () => {
 		try {
@@ -87,7 +79,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 			setError(null)
 		} catch (e: any) {
 			setError(e?.message || String(e))
-		} finally { setSlow(false) }
+		} finally { setSlow(false); setLoaded(true) }
 	}, [emulatorEnabled])
 
 	useEffect(() => {
@@ -185,8 +177,6 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 	const emuRunning = emuStatus?.state === "running"
 	const hasContent = devices.length > 0 || emuWallets.length > 0 || vaults.length > 0
 
-	if (!revealed) return null
-
 	// ── Render ───────────────────────────────────────────────────────
 	return (
 		<Box
@@ -194,9 +184,34 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 			maxW="720px"
 			style={{ animation: 'fadeIn 0.4s ease' }}
 		>
-			{hasContent && <Text as="h2" mb="4" textAlign="center" fontSize="lg">{uiText("Choose a wallet")}</Text>}
+			<Flex direction="column" align="center" mb="5" gap="1">
+				<Text
+					fontSize="11px"
+					color="var(--text-3)"
+					letterSpacing="0.18em"
+					textTransform="uppercase"
+					fontFamily="mono"
+				>
+					{hasContent ? uiText("Workspace") : uiText("Welcome")}
+				</Text>
+				<Text
+					as="h2"
+					fontSize="28px"
+					fontWeight="500"
+					color="var(--text-0)"
+					letterSpacing="-0.01em"
+					lineHeight="1.1"
+				>
+					{hasContent ? uiText("Choose a wallet") : uiText("Connect your KeepKey")}
+				</Text>
+				<Text fontSize="13px" color="var(--text-2)" textAlign="center" maxW="460px" mt="1" letterSpacing="-0.005em">
+					{hasContent
+						? uiText("Plug in your KeepKey to sign live, or open a saved wallet in view-only mode.")
+						: uiText("Plug in your device with the supplied USB cable to start a session. View-only wallets will appear here once you’ve paired a device.")}
+				</Text>
+			</Flex>
 
-			{slow && !error && (
+			{(!loaded || slow) && !error && (
 				<Text mb="3" fontSize="11px" color="var(--text-2)" role="status">{uiText("KeepKey Desktop is busy starting up — still loading your wallets…")}</Text>
 			)}
 			{/* Error banner */}
@@ -204,6 +219,41 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 				<Flex mb="3" px="3" py="2" gap="3" align="center" bg="rgba(224,140,123,0.12)" border="1px solid" borderColor="rgba(224,140,123,0.32)" borderRadius="lg">
 					<Text flex="1" fontSize="11px" color="var(--rose)" wordBreak="break-all">{error || vaultError}</Text>
 					{error && <ActionButton tone="rose" size="xs" onClick={() => { void refresh() }}>{uiText("Retry")}</ActionButton>}
+				</Flex>
+			)}
+
+			{/* Empty-state hero — when there's nothing registered yet */}
+			{loaded && !hasContent && !error && !vaultError && (
+				<Flex direction="column" align="center" gap="3" py="2" mb="4">
+					<Box
+						w="100%"
+						maxW="440px"
+						borderRadius="18px"
+						border="1px solid var(--ink-3)"
+						bg="rgba(11,11,14,0.55)"
+						backdropFilter="blur(8px)"
+						p="5"
+					>
+						<Flex align="flex-start" gap="3">
+							<Box
+								w="40px" h="40px" borderRadius="10px" flexShrink={0}
+								bg="rgba(233,196,106,0.10)"
+								border="1px solid rgba(233,196,106,0.25)"
+								display="flex" alignItems="center" justifyContent="center"
+							>
+								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+									<rect x="2" y="6" width="14" height="12" rx="2"/>
+									<line x1="16" y1="10" x2="20" y2="10"/>
+									<line x1="16" y1="14" x2="20" y2="14"/>
+									<rect x="20" y="8" width="2" height="8" rx="0.5"/>
+								</svg>
+							</Box>
+							<Box flex="1" minW="0">
+								<Text fontSize="13px" fontWeight="600" color="var(--text-0)" mb="1">{uiText("Connect a KeepKey to begin")}</Text>
+								<Text fontSize="12px" color="var(--text-2)" lineHeight="1.5">{uiText("Once paired, your wallet keys never leave the device. KeepKey Desktop talks to the device over the cable — no servers in between.")}</Text>
+							</Box>
+						</Flex>
+					</Box>
 				</Flex>
 			)}
 
@@ -241,6 +291,16 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 									</Text>
 								</Box>
 							</Flex>
+
+							{/* Balance */}
+							{d.totalUsd != null && d.totalUsd > 0 && (
+								<Box mb="2.5">
+									<Text fontSize="10px" color="var(--text-3)" letterSpacing="0.06em" textTransform="uppercase" fontFamily="mono">{uiText("Cached balance")}</Text>
+									<Text fontSize="17px" fontWeight="500" color={showValues ? "var(--text-0)" : "var(--text-3)"} lineHeight="1.1">
+										{showValues ? `$${formatUsd(d.totalUsd)}` : '$ ••••'}
+									</Text>
+								</Box>
+							)}
 
 							</div>
 							<VaultLinkChips vaults={vaults.filter(v => d.vaultIds?.includes(v.id))} onOpen={openVaultById} />

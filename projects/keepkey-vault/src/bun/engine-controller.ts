@@ -183,6 +183,7 @@ export class EngineController extends EventEmitter {
   // Quarantined handles are never reused, even after the PIN delay ends.
   // Preserve the reason while enumerating for a fresh object.
   private readonly timedOutPairHandles = new WeakMap<object, string>()
+  private usbNeedsReplug = false
   /** Automatic reopens after a device timeout; a replug or a manual retry refills it. */
   private reconnectBudget = createReconnectBudget()
   /** Wait before reopening a timed-out device (tests set 0). */
@@ -787,6 +788,7 @@ export class EngineController extends EventEmitter {
     const previousState = this.lastState
     if (previousState !== state) this.supportEvents.record({type:'state',from:previousState,to:state})
     this.lastState = state
+    if (state !== 'connected_unpaired') this.usbNeedsReplug = false
     const id = this.cachedFeatures?.deviceId
     if (id && (state === 'ready' || state === 'needs_passphrase' || state === 'needs_init')) {
       clearPinHistory(id)
@@ -1256,6 +1258,7 @@ export class EngineController extends EventEmitter {
         this.lastError = null
         this.updateState('disconnected')
       } else if (result.usbDetected) {
+        this.usbNeedsReplug = !!result.usbNeedsReplug
         this.lastError = result.error || 'Device detected but cannot be claimed'
         console.warn(`[Engine] Device seen but not paired: ${this.lastError}`)
         this.updateState('connected_unpaired')
@@ -1524,6 +1527,7 @@ export class EngineController extends EventEmitter {
   private async initializeWallet(): Promise<{
     wallet: any | undefined
     usbDetected: boolean
+    usbNeedsReplug?: boolean
     /** True when libusb sees a KeepKey on the bus (vendor 0x2B24) regardless of
      *  whether we could open it. Used on Linux to distinguish "no device plugged
      *  in" from "device plugged in but we can't talk to it" (udev rules). */
@@ -1536,6 +1540,7 @@ export class EngineController extends EventEmitter {
     error: string | null
   }> {
     let usbDetected = false
+    let usbNeedsReplug = false
     let permissionDenied = false
     let lastError: string | null = null
     const isPermissionError = (msg: string | null) =>
@@ -1584,6 +1589,7 @@ export class EngineController extends EventEmitter {
         if (isUnreleasable(webUsbDevice)) {
           // Release failed (now or on an earlier retry). Touching this handle
           // again crashed the app, so wait for the user to replug instead.
+          usbNeedsReplug = true
           lastError = this.timedOutPairHandles.get(webUsbDevice) ?? 'Your KeepKey is not responding. Unplug it and plug it back in.'
           console.warn('[Engine] WebUSB device stuck — waiting for a replug')
         } else {
@@ -1610,7 +1616,8 @@ export class EngineController extends EventEmitter {
             // Close the raw USB device so its `opened` flag resets — without this,
             // the next retry sees opened=true and throws "already-connected".
             await forceReleaseWebUsb(webUsbDevice)
-            if (isPairTimeout(lastError) && isUnreleasable(webUsbDevice) && lastError) {
+            usbNeedsReplug = isUnreleasable(webUsbDevice)
+            if (isPairTimeout(lastError) && usbNeedsReplug && lastError) {
               this.timedOutPairHandles.set(webUsbDevice, lastError)
             }
             if (isPermissionError(lastError)) {
@@ -1670,7 +1677,7 @@ export class EngineController extends EventEmitter {
     this.discoveryResult = permissionDenied ? 'access-denied' : usbDetected ? 'pair-failed' :
       listFailed ? 'list-error' : keepKeyOnBus ? 'listed-only' : 'no-match'
     console.log(`[Engine] initializeWallet done — usbDetected=${usbDetected}, keepKeyOnBus=${keepKeyOnBus}, permissionDenied=${permissionDenied}, error=${lastError}`)
-    return { wallet: undefined, usbDetected, keepKeyOnBus, permissionDenied, error: lastError }
+    return { wallet: undefined, usbDetected, keepKeyOnBus, permissionDenied, error: lastError, ...(usbNeedsReplug && { usbNeedsReplug }) }
   }
 
   // ── Emulator Transport ────────────────────────────────────────────────
@@ -2135,6 +2142,7 @@ export class EngineController extends EventEmitter {
       activeTransport: this.activeTransport,
       updatePhase: this.updatePhase,
       connectionRetries: this.retryCount || undefined,
+      usbNeedsReplug: this.usbNeedsReplug || undefined,
       usbDeviceCount: this.usbDeviceCount,
       lastFirmwareModeIdentity: (!features || bootloaderMode) && this.lastFirmwareModeIdentity
         && Date.now() - this.lastFirmwareModeIdentity.disconnectedAt < 5 * 60_000

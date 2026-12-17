@@ -24,7 +24,8 @@ export function connectView(p: { phase: AppPhase; state: string; linuxUdevBlocke
 	if (p.state === "needs_passphrase") return "passphrase"
 	if (p.state === "connected_unpaired") return "connecting"
 	if (p.state === "error") return "error"
-	return "searching"
+	// Setup can still own a device during the hand-off to the wallet.
+	return p.state === "disconnected" ? "searching" : null
 }
 
 /** Where a screen sits on the track; `problem` marks the current step as blocked. */

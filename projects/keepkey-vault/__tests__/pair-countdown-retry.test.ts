@@ -37,6 +37,31 @@ test('a disconnected firmware-mode label is marked historical for five minutes o
 })
 
 describe('pairing retries while the KeepKey does not answer', () => {
+  test('a stuck USB indication reaches the UI and clears on a normal retry or disconnect', async () => {
+    const engine = new EngineController() as any
+    const changes: any[] = []
+    engine.on('state-change', (state: any) => changes.push(state))
+    const timeout = { usbDetected: true, keepKeyOnBus: true, error: 'INITIALIZE timed out after 5000 ms' }
+    try {
+      engine.initializeWallet = async () => ({ ...timeout, usbNeedsReplug: true })
+      await engine.syncState()
+      expect(changes.at(-1)).toMatchObject({ state: 'connected_unpaired', usbNeedsReplug: true })
+      engine.clearRetry()
+      engine.initializeWallet = async () => timeout
+      await engine.syncState()
+      expect(changes.at(-1).usbNeedsReplug).toBeFalsy()
+      engine.clearRetry()
+      engine.initializeWallet = async () => ({ ...timeout, usbNeedsReplug: true })
+      await engine.syncState()
+      expect(changes.at(-1).usbNeedsReplug).toBe(true)
+      engine.updateState('disconnected')
+      expect(changes.at(-1).usbNeedsReplug).toBeFalsy()
+    } finally {
+      engine.clearRetry()
+      engine.stop()
+    }
+  })
+
   test('support diagnostics drop the previous pairing failure on manual reconnect', async () => {
     const engine = new EngineController() as any
     engine.syncState = () => {}
@@ -165,6 +190,7 @@ test('KEEPKEY-295: an INITIALIZE timeout survives handle quarantine and a new ha
   try {
     const first = await engine.initializeWallet()
     expect(isPairTimeout(first.error)).toBe(true)
+    expect(first.usbNeedsReplug).toBe(true)
     expect(isUnreleasable(handle)).toBe(true)
     engine.lastError = first.error
     engine.scheduleRetry()
@@ -173,6 +199,7 @@ test('KEEPKEY-295: an INITIALIZE timeout survives handle quarantine and a new ha
     for (let attempt = 2; attempt <= 27; attempt++) {
       const later = await engine.initializeWallet()
       expect(isPairTimeout(later.error)).toBe(true)
+      expect(later.usbNeedsReplug).toBe(true)
       engine.lastError = later.error
       engine.scheduleRetry()
       expect(engine.retryTimer).not.toBeNull()
@@ -185,6 +212,7 @@ test('KEEPKEY-295: an INITIALIZE timeout survives handle quarantine and a new ha
     engine.webUsbAdapter.getDevice = async () => replacement
     const result = await engine.initializeWallet()
     expect(result.wallet).toBeDefined()
+    expect(result.usbNeedsReplug).toBeFalsy()
     expect(pairCalls).toBe(2)
     expect(isUnreleasable(handle)).toBe(true)
   } finally {

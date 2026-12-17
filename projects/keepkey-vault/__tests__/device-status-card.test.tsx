@@ -85,3 +85,14 @@ test('wizard status carries the live device name, firmware and transport', () =>
 test('the compact post-flash instruction waits for the on-device prompt', () => {
   expect(render({ updatePhase: 'rebooting' }, true)).toContain('until its screen asks you to unplug')
 })
+
+test('a quarantined USB handle requires a fresh connection only after a PIN countdown ends', () => {
+  const stuck = { state: 'connected_unpaired', error: 'INITIALIZE timed out after 5000 ms', usbNeedsReplug: true } as const
+  const html = render(stuck)
+  expect(html).toContain('leave it plugged in until the countdown ends')
+  expect(html).toContain('Once the device is idle, unplug it and plug it back in')
+  expect(html).not.toContain('connects by itself')
+  expect(render({ ...stuck, usbNeedsReplug: false })).toContain('connects by itself')
+  expect(render({ ...stuck, updatePhase: 'flashing' })).toContain('Do not disconnect')
+  expect(render({ ...stuck, state: 'disconnected' })).not.toContain('Once the device is idle')
+})

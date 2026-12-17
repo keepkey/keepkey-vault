@@ -160,6 +160,8 @@ export interface DeviceStateInfo {
    *  is missing the 51-keepkey.rules entry. The UI surfaces an auto-fix flow
    *  (writes the rule via pkexec, reloads udev). */
   connectionRetries?: number
+  /** The old WebUSB handle could not be closed. Only a fresh device can pair. */
+  usbNeedsReplug?: boolean
   usbDeviceCount?: number
   lastFirmwareModeIdentity?: { label: string; disconnectedAt: number }
   linuxUdevPermissionDenied?: boolean

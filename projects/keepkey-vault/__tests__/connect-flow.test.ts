@@ -36,6 +36,7 @@ describe('connectView', () => {
 
 	test('setup and the unlocked app never show the flow', () => {
 		expect(connectView({ phase: 'setup', state: 'needs_init' })).toBeNull()
+		for (const state of ['needs_init', 'needs_firmware', 'ready']) expect(splash(state)).toBeNull()
 		expect(connectView({ phase: 'ready', state: 'ready' })).toBeNull()
 		// A wallet the auto-lock locked keeps the app (and its own unlock), not the flow.
 		expect(connectView({ phase: 'ready', state: 'needs_pin' })).toBeNull()

@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { DeviceStateInfo, PinRequestType } from '../../../shared/types'
 import type { DeviceView } from '../../../shared/device-view'
-import { DeviceStatusCard } from './DeviceStatusCard'
+import { DeviceStatusCard, type ConnectionDialog } from './DeviceStatusCard'
 import { PinEntry } from './PinEntry'
 import { OledText } from '../v3/DeviceScreens'
 import { useUiTranslation } from '../../i18n/ui'
 
 export type DeviceLockCardProps = {
+  /** Before a PIN is requested, the startup dialog can offer view-only access. */
+  connection?: ConnectionDialog
   device: DeviceStateInfo
   view: DeviceView
   pinType: PinRequestType | null
@@ -45,7 +47,7 @@ export function DeviceLockCard(props: DeviceLockCardProps) {
 }
 
 function LockReview({ device, view, pinType, requestSeq, failed, errorDetail, unlockError, showUnlockButton,
-  onUnlock, onSubmit, onCancel, onWipe, onCancelDeferredWipe }: DeviceLockCardProps) {
+  onUnlock, onSubmit, onCancel, onWipe, onCancelDeferredWipe, connection }: DeviceLockCardProps) {
   const { t } = useTranslation('device')
   const uiText = useUiTranslation()
   const [reviewWipe, setReviewWipe] = useState(false)
@@ -115,6 +117,20 @@ function LockReview({ device, view, pinType, requestSeq, failed, errorDetail, un
       error={error || undefined} onSubmit={onSubmit} onCancel={onCancel} onForgot={onForgot} />
   }
 
+  const forgot = <button type="button" className="kk-pf-link kk-pin-forgot" onClick={onForgot}>{t('pin.forgotPinWipe')}</button>
+  const failureHints = <>
+    {failures >= 3 && <p className="kk-pf-note">{t('pin.waitKnownFailures', { number: failures })}</p>}
+    {device.retryAfterWrongPin && failures >= 4 && failures < 32 && <p className="kk-pf-note">{t('pin.waitDoubled')}</p>}
+    {device.unlockRequester === 'paired-app' && <p className="kk-pf-note">{t('pin.waitRequester')}</p>}
+  </>
+  // Only the idle lock can be dismissed for view-only. The same owner keeps
+  // the PIN failure context and any wipe review until its own action ends.
+  if (connection && !pending && !reviewWipe && !waiting && !busy && !wipeError) {
+    return <DeviceStatusCard device={device} view={view}
+      connection={{ ...connection, unlockError: error || null }}
+      actions={<>{paused && failureHints}{forgot}</>} />
+  }
+
   const danger = !!pending || reviewWipe
   const status = pending === 'replug' ? uiText("Unplug and replug")
     : pending === 'confirm' || busy ? uiText("Confirm on the KeepKey")
@@ -135,7 +151,7 @@ function LockReview({ device, view, pinType, requestSeq, failed, errorDetail, un
         <button type="button" className="kk-pf-go" onClick={onUnlock}>{t('pin.unlock')}</button>
       </div>
     )}
-    <button type="button" className="kk-pf-link kk-pin-forgot" onClick={onForgot}>{t('pin.forgotPinWipe')}</button>
+    {forgot}
   </>
 
   return <DeviceStatusCard device={shellDevice} view={shellView}
@@ -157,9 +173,7 @@ function LockReview({ device, view, pinType, requestSeq, failed, errorDetail, un
         {error && <p className="kk-flow-error" role="alert">{error}</p>}
         {(waiting || paused) && <>
           <p className="kk-pf-note">{paused ? t('pin.stopWhileWaiting') : t('pin.waitingForDevice')}</p>
-          {failures >= 3 && <p className="kk-pf-note">{t('pin.waitKnownFailures', { number: failures })}</p>}
-          {device.retryAfterWrongPin && failures >= 4 && failures < 32 && <p className="kk-pf-note">{t('pin.waitDoubled')}</p>}
-          {device.unlockRequester === 'paired-app' && <p className="kk-pf-note">{t('pin.waitRequester')}</p>}
+          {failureHints}
         </>}
       </>)}
       {wipeError && <p className="kk-flow-error" role="alert">{t('pin.wipeFailed', { error: wipeError })}</p>}

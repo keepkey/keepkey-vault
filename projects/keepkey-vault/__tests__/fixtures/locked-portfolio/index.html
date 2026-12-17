@@ -14,7 +14,8 @@ case'getAppVersion':value={version:'synthetic',channel:'dev'};break;
 case'getAppSettings':value={restApiEnabled:true,walletConnectEnabled:false,emulatorEnabled:false,hiveEnabled:false,offlineMode:false,btcOnboardingShown:true,btcNodeEnabled:false,networksChosen:true,disabledNetworks:[],zcashPrivacyEnabled:false};break;
 case'getUpdateInfo':value=null;break;
 case'checkWatchOnlyCache':value={available:false};break;
-case'listSavedVaults':case'getRegisteredDevices':case'getVaultPortfolios':case'getCustomChains':case'getSessionActivity':case'getPendingSwaps':value=[];break;
+case'getRegisteredDevices':value=new URLSearchParams(location.search).has('saved')?[{deviceId:'synthetic-a',label:'Example wallet',firmwareVer:'7.14.2',updatedAt:Date.now(),totalUsd:12.34}]:[];break;
+case'listSavedVaults':case'getVaultPortfolios':case'getCustomChains':case'getSessionActivity':case'getPendingSwaps':value=[];break;
 case'requestDeviceUnlock':
   unlockPacket=p;
   if(window.__device.state==='needs_passphrase') return;

@@ -20,6 +20,7 @@
 	"walletConnect": "WalletConnect",
 	"offlineBannerServer": "{{host}} không phản hồi — kết nối internet của bạn vẫn hoạt động. Thiết bị, địa chỉ, nhận và ký PSBT (thả PSBT vào đây) vẫn hoạt động; số dư, lịch sử và gửi đang tạm dừng.",
 	"deviceErrorNotAnswering": "KeepKey chưa phản hồi",
+	"deviceErrorStuckUsbHint": "Nếu KeepKey hiển thị thời gian đếm ngược để nhập mã PIN, hãy giữ kết nối cho đến khi đếm ngược kết thúc. Khi thiết bị không thực hiện thao tác nào, hãy rút cáp rồi cắm lại.",
 	"deviceErrorNotAnsweringHint": "Nếu màn hình hiện \"Previous PIN Failures: Wait\", hãy để thiết bị cắm và giữ cửa sổ này mở: Desktop sẽ tự kết nối khi hết thời gian chờ. Rút ra sẽ bắt đầu chờ lại từ đầu. Nếu KeepKey không hiện đếm ngược, hãy thử cáp hoặc cổng USB khác.",
 	"deviceErrorWaitHint": "Hãy để thiết bị cắm: nếu màn hình hiện \"Previous PIN Failures: Wait\", rút ra sẽ bắt đầu chờ lại từ đầu. Khi thiết bị hiện lưới PIN hoặc màn hình chính, hãy nhấn Thử lại một lần.",
 	"deviceErrorReconnecting": "Đang kết nối lại với KeepKey của bạn",

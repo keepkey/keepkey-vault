@@ -83,6 +83,10 @@ describe('device error dialog copy', () => {
     expect(en[shown('WebUSB pairRawDevice timed out', true).copy.hint]).toBe(shown('WebUSB pairRawDevice timed out', true).copy.hintDefault)
   })
 
+  test('stuck USB recovery advice is present in every language', () => {
+    for (const language of SUPPORTED_LANGUAGES) expect(nav(language).deviceErrorStuckUsbHint).toBeTruthy()
+  })
+
   test('the stay-plugged-in copy is translated in every language', () => {
     for (const error of [M.UNLOCK_TIMEOUT_MESSAGE, M.DEVICE_RECONNECTING_MESSAGE, M.WIPE_AFTER_REPLUG_MESSAGE,
       M.EMULATOR_UNLOCK_TIMEOUT_MESSAGE, giveUp('LIBUSB_ERROR_BUSY')]) {

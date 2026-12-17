@@ -11,7 +11,6 @@ import { NAV_HEIGHT } from "../../layout"
 import { OledText, OledPinMatrix } from "../v3/DeviceScreens"
 import { FlowFrame } from "./FlowFrame"
 import { connectStep, type ConnectView } from "../../../shared/connect-flow"
-import { LinuxUdevWarning } from "../LinuxUdevWarning"
 
 const ROSE = "var(--rose)", GOLD = "var(--gold)", TEAL = "var(--teal)", DIM = "var(--text-3)"
 
@@ -20,8 +19,9 @@ export interface ConnectFlowProps {
 	/** The step's instruction and its one-line explanation (copy lives with the caller's i18n keys). */
 	title: string
 	lede?: string
-	/** Raw technical code (libusb / WebUSB) for support, error screens only. */
-	errorCode?: string | null
+	/** Current transport, device facts and support stay available on every step. */
+	aside?: ReactNode
+	children?: ReactNode
 	/** Localized reason shared with the heading; a timeout is not another app. */
 	errorStatus?: string
 	onClose: () => void
@@ -31,7 +31,7 @@ export interface ConnectFlowProps {
 	unlockError: string | null
 	/** False while the automatic PIN prompt is opening: no second Unlock. */
 	showUnlockButton: boolean
-	/** Windows: offered while no KeepKey is seen (WinUSB may not have bound). */
+	/** Platform-specific USB checks for Windows and Linux. */
 	troubleshooter?: ReactNode
 	/** Bitcoin-only firmware: the flow carries the orange ₿ mark, as the splash did. */
 	bitcoinOnly?: boolean
@@ -39,7 +39,7 @@ export interface ConnectFlowProps {
 	onReinstallOfficial?: () => void
 }
 
-export function ConnectFlow({ view, title, lede, errorCode, errorStatus, onClose, onRetry, onUnlock, unlocking, unlockError, showUnlockButton, troubleshooter, bitcoinOnly, onReinstallOfficial }: ConnectFlowProps) {
+export function ConnectFlow({ view, title, lede, aside, children, errorStatus, onClose, onRetry, onUnlock, unlocking, unlockError, showUnlockButton, troubleshooter, bitcoinOnly, onReinstallOfficial }: ConnectFlowProps) {
 	const uiText = useUiTranslation()
 	const { step, problem } = connectStep(view)
 	const kicker = bitcoinOnly
@@ -78,9 +78,11 @@ export function ConnectFlow({ view, title, lede, errorCode, errorStatus, onClose
 	return (
 		<FlowFrame
 			testId={view}
+			allowHeader
 			kicker={kicker}
 			title={title}
 			lede={lede}
+			aside={aside}
 			screen={s.screen}
 			screenLabel={s.label}
 			unplugged={view === "searching"}
@@ -98,12 +100,9 @@ export function ConnectFlow({ view, title, lede, errorCode, errorStatus, onClose
 				</>
 			}
 		>
-			{(view === "error" || view === "claimed") && errorCode && (
-				<p className="kk-flow-code">{uiText("Error code: {{code}}", { code: errorCode })}</p>
-			)}
-			{view === "udev" && <LinuxUdevWarning />}
+			{children}
 			{unlockView && unlockError && <p className="kk-flow-error" role="alert">{unlockError}</p>}
-			{view === "searching" && troubleshooter}
+			{troubleshooter}
 			{view === "bootloader" && onReinstallOfficial && (
 				<details>
 					<summary style={{ cursor: "pointer", color: DIM, fontSize: 12 }}>{uiText("Advanced")}</summary>
@@ -115,9 +114,9 @@ export function ConnectFlow({ view, title, lede, errorCode, errorStatus, onClose
 }
 
 /** The view-only screen under the flow: saved wallets and watch-only import. */
-export function ConnectHome({ children }: { children: ReactNode }) {
+export function ConnectHome({ children, covered }: { children: ReactNode; covered?: boolean }) {
 	return (
-		<div style={{ position: "fixed", top: NAV_HEIGHT, left: 0, right: 0, bottom: 0, overflowY: "auto", overflowX: "hidden" }}>
+		<div hidden={covered} style={{ position: "fixed", top: NAV_HEIGHT, left: 0, right: 0, bottom: 0, overflowY: "auto", overflowX: "hidden" }}>
 			<div style={{ maxWidth: 760, margin: "0 auto", padding: "24px 16px 96px", display: "flex", flexDirection: "column", alignItems: "center", gap: 20 }}>
 				{children}
 			</div>
@@ -145,7 +144,7 @@ export function ConnectDock({ view, onOpen, errorStatus }: { view: ConnectView; 
 	const color = problem ? ROSE : view === "searching" ? DIM : view === "connecting" ? TEAL : GOLD
 	return (
 		<div style={{ position: "fixed", left: 0, right: 0, bottom: 16, display: "flex", justifyContent: "center", padding: "0 12px", pointerEvents: "none", zIndex: 900 }}>
-			<button type="button" onClick={onOpen} data-connect-dock={view}
+			<button type="button" autoFocus onClick={onOpen} data-connect-dock={view}
 				style={{ pointerEvents: "auto", display: "inline-flex", alignItems: "center", gap: 10, maxWidth: "100%", height: 44, padding: "0 6px 0 16px", borderRadius: 999, border: 0, cursor: "pointer",
 					background: "rgba(16,16,21,.92)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.1), 0 12px 32px -12px rgba(0,0,0,.8)", color: "var(--text-0)", fontFamily: "var(--font-ui-sans)", fontSize: 13 }}>
 				<span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: color, flex: "none" }} />

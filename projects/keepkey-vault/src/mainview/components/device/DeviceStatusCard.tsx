@@ -10,7 +10,13 @@ import { openSupportDialog } from '../../lib/support-dialog'
 import { useUiTranslation } from '../../i18n/ui'
 import { BootloaderModeView } from '../BootloaderModeView'
 import { FlowFrame, type FlowFrameProps } from '../flow/FlowFrame'
+import { ConnectDock, ConnectFlow, type ConnectFlowProps } from '../flow/ConnectFlow'
 import './DeviceLockCard.css'
+
+export type ConnectionDialog = Omit<ConnectFlowProps, 'title' | 'lede' | 'aside' | 'children' | 'errorStatus'> & {
+  closed: boolean
+  onOpen: () => void
+}
 
 type Props = {
   device: DeviceStateInfo
@@ -20,6 +26,7 @@ type Props = {
   actions?: ReactNode
   onInstall?: () => void
   flow?: Omit<FlowFrameProps, 'title' | 'children' | 'aside' | 'embedded'>
+  connection?: ConnectionDialog
 }
 
 function ElapsedWait({ start }: { start: number }) {
@@ -32,7 +39,7 @@ function ElapsedWait({ start }: { start: number }) {
   return <Text>{t('status.elapsed', { defaultValue: 'Waiting for {{seconds}} s', seconds: Math.max(0, Math.floor((now - start) / 1000)) })}</Text>
 }
 
-export function DeviceStatusCard({ device: d, view, actions, compact, flow, heading, onInstall }: Props) {
+export function DeviceStatusCard({ device: d, view, actions, compact, flow, connection, heading, onInstall }: Props) {
   const { t } = useTranslation('nav')
   const uiText = useUiTranslation()
   const nav = (key: string, fallback: string) => t(key, { defaultValue: fallback })
@@ -46,12 +53,23 @@ export function DeviceStatusCard({ device: d, view, actions, compact, flow, head
     : view === 'bootloader-inhouse' ? 'in-house' : view === 'bootloader-unrecognised' || view === 'bootloader-unknown' ? 'unrecognised' : null
 
   function message(): [string, string?] {
+    if (d.usbNeedsReplug && d.state === 'connected_unpaired' && view !== 'wipe-pending' && !d.wipePending && d.updatePhase === 'idle') {
+      return [
+        nav('deviceErrorNotResponding', 'Your KeepKey stopped responding'),
+        nav('deviceErrorStuckUsbHint', 'If your KeepKey shows a PIN countdown, leave it plugged in until the countdown ends. Once the device is idle, unplug it and plug it back in.'),
+      ]
+    }
     switch (view) {
       case 'flashing': return [setup('bootloader.followDeviceTitle', 'Follow the instructions on your KeepKey'), setup('firmware.doNotDisconnect', 'Do not disconnect your device during the update')]
       case 'awaiting-replug-after-flash': return [nav('status.waitToReplug', 'Keep your KeepKey connected until its screen asks you to unplug it.'), nav('status.replugWhenAsked', 'When prompted, unplug it and plug it back in without holding the button.')]
-      case 'linux-udev-blocked': return [uiText("KeepKey detected, but Linux is blocking access")]
-      case 'no-device': return [nav('searchingForKeepKey', 'Searching for KeepKey'), uiText("Plug in your KeepKey to sign live, or open a saved wallet in view-only mode.")]
-      case 'connecting': return [nav('keepkeyDetectedConnecting', 'KeepKey detected — connecting')]
+      case 'linux-udev-blocked': return [uiText("KeepKey detected, but Linux is blocking access"),
+        uiText("Your KeepKey is plugged in, but this user account doesn't have permission to talk to it. Linux requires a one-time udev rule to grant USB access to the device.")]
+      case 'no-device': return connection
+        ? [uiText("Plug in your KeepKey"), uiText("Use the USB cable that came with it. KeepKey Desktop finds it on its own.")]
+        : [nav('searchingForKeepKey', 'Searching for KeepKey'), uiText("Plug in your KeepKey to sign live, or open a saved wallet in view-only mode.")]
+      case 'connecting': return d.error
+        ? [nav(copy.status, copy.statusDefault), nav(copy.hint, copy.hintDefault)]
+        : [nav('keepkeyDetectedConnecting', 'KeepKey detected — connecting'), uiText("Keep it plugged in. This takes a few seconds.")]
       case 'cant-open': return [nav('deviceErrorCantOpen', "Can't open your KeepKey"), nav('deviceErrorCantOpenHint', copy.hintDefault)]
       case 'not-answering': case 'emulator-error': case 'error': return [nav(copy.status, copy.statusDefault), nav(copy.hint, copy.hintDefault)]
       case 'wipe-pending':
@@ -59,8 +77,9 @@ export function DeviceStatusCard({ device: d, view, actions, compact, flow, head
           : d.wipePending === 'confirm' ? [nav('confirmWipeOnDevice', 'Confirm the wipe on your KeepKey'), nav('unplugToCancelWipe', 'Changed your mind? Unplug your KeepKey to cancel.')]
           : [nav(copy.status, copy.statusDefault), nav(copy.hint, copy.hintDefault)]
       case 'pin-wait': return [nav('status.waitForPin', 'Waiting for your KeepKey to ask for the PIN')]
-      case 'locked': return [nav('unlockYourKeepKey', 'Unlock your KeepKey')]
-      case 'passphrase': return [nav('passphraseRequired', 'Passphrase required')]
+      case 'locked': return [nav('unlockYourKeepKey', 'Unlock your KeepKey'), !connection ? undefined
+        : d.pinUnlockPaused ? t('pin.stopWhileWaiting', { ns: 'device' }) : uiText("Enter your PIN using the scrambled grid on your KeepKey’s screen.")]
+      case 'passphrase': return [nav('passphraseRequired', 'Passphrase required'), connection ? uiText("Your KeepKey uses a passphrase. Enter it to open this wallet.") : undefined]
       case 'bootloader-empty': return [nav('bootloaderMode.noFirmwareTitle', 'Your KeepKey has no firmware')]
       case 'bootloader-unknown': return [nav('bootloaderMode.unconfirmedTitle', "KeepKey Desktop can't confirm this firmware")]
       case 'bootloader-official': case 'bootloader-inhouse': case 'bootloader-unrecognised':
@@ -105,7 +124,7 @@ export function DeviceStatusCard({ device: d, view, actions, compact, flow, head
     [uiText("Lock"), lock],
   ]
   const details = (
-    <div className={flow ? 'kk-device-info' : undefined}>
+    <div className={flow || connection ? 'kk-device-info' : undefined}>
       <details open={bootloader ? true : undefined}>
         <summary style={{ cursor: 'pointer' }}>{uiText("Details")}</summary>
         <Box as="dl" display="grid" gridTemplateColumns="minmax(0, max-content) minmax(0, 1fr)" overflowWrap="anywhere" columnGap="4" rowGap="1" mt="2">
@@ -115,7 +134,7 @@ export function DeviceStatusCard({ device: d, view, actions, compact, flow, head
           d.error === DEVICE_UNRESPONSIVE_MESSAGE ? 'DEVICE_UNRESPONSIVE' : usbConnectionErrorKind(d.error) + ' · ' + deviceErrorCode(d.error) })}</Text>}
         {d.connectionRetries !== undefined && <Text fontSize="xs">{t('status.retries', { defaultValue: 'Connection attempts: {{count}}', count: d.connectionRetries })}</Text>}
       </details>
-      <Box mt={flow ? 0 : "2"}>{help}</Box>
+      <Box mt={flow || connection ? 0 : "2"}>{help}</Box>
     </div>
   )
   const content = <>
@@ -124,6 +143,21 @@ export function DeviceStatusCard({ device: d, view, actions, compact, flow, head
     {actions}
   </>
 
+  if (connection) {
+    const { closed, onOpen, ...dialog } = connection
+    if (closed) return <ConnectDock view={dialog.view} errorStatus={title} onOpen={onOpen} />
+    const frame = (heading: string, body?: ReactNode) => (
+      <section data-device-view={view} aria-label={heading}>
+        <ConnectFlow {...dialog} title={heading} lede={bootloader ? undefined : hint} errorStatus={title} aside={details}>
+          {body}
+          {content}
+        </ConnectFlow>
+      </section>
+    )
+    return bootloader && onInstall
+      ? <BootloaderModeView embedded view={bootloader} device={d} onInstall={onInstall} frame={frame} />
+      : frame(title)
+  }
   if (flow) {
     return <section className="kk-device-flow" data-device-view={view} aria-label={title}>
       <FlowFrame {...flow} embedded title={title} lede={flow.lede ?? hint} aside={details}>

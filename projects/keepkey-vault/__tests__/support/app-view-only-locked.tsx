@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 /** The actual App with a locked KeepKey: auto PIN prompt, Cancel, "Open view-only".
  *  Synthetic RPC replies and device-state pushes only; no device, network or user data. */
 import { JSDOM } from 'jsdom'
@@ -95,6 +96,10 @@ try {
   await push('pair-dismissed', {})
   // Cancel the pending unlock before entering the cached wallet.
   await act(async () => { rejectUnlock?.(new Error('PIN cancelled')) }); await settle()
+  const chooseWallet = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Continue view-only')
+  assert.ok(chooseWallet, 'the paused lock still offers view-only access')
+  await act(async () => { chooseWallet.click() })
+  assert.ok(container.querySelector('[data-connect-dock="locked"]'))
   await act(async () => { container.querySelector('[data-open-view-only]')!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await settle(); await settle()
   result.viewOnlyAfterCancel = { unlockRequests: unlocks(), view: view() }

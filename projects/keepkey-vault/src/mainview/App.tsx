@@ -6,7 +6,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { autoUnlockKey, bootloaderView, deviceLockPresentation, resolveAppPhase, showWatchOnly, unlockErrorText, watchOnlyEndsForDevice } from "../shared/app-phase"
 import { chakra, Box, Dialog, Flex, Portal, Text, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
-import { DeviceLockCard } from "./components/device/DeviceLockCard"
+import { DeviceLockCard, type DeviceLockCardProps } from "./components/device/DeviceLockCard"
 import { PassphraseEntry } from "./components/device/PassphraseEntry"
 import { RecoveryWordEntry } from "./components/device/RecoveryWordEntry"
 import { PairingApproval } from "./components/device/PairingApproval"
@@ -1023,20 +1023,19 @@ function App() {
 	const pinType = deviceState.pinPromptOpen !== false && !unlockPaused ? pinRequestType : null
 	const wipeDeferred = deviceState.wipePending === "replug"
 	const lockPresentation = deviceLockPresentation({ preReady, view: deviceView, pinType, wipeDeferred, passphraseRequested })
-	const lockCard = lockPresentation ? (
-		<DeviceLockCard device={deviceState}
-			view={wipeDeferred ? "wipe-pending" : deviceView ?? "locked"} pinType={pinType} requestSeq={pinRequestSeq}
-			failed={pinFailed} errorDetail={pinErrorDetail} unlockError={unlockError} showUnlockButton={showUnlockButton}
-			onUnlock={handleRequestUnlock} onSubmit={handlePinSubmit} onCancel={handlePinCancel} onWipe={handlePinWipe}
-			onCancelDeferredWipe={() => rpcRequest("cancelDeferredWipe")} />
-	) : null
+	const lockCard: DeviceLockCardProps = {
+		device: deviceState, view: wipeDeferred ? "wipe-pending" : deviceView ?? "locked", pinType, requestSeq: pinRequestSeq,
+		failed: pinFailed, errorDetail: pinErrorDetail, unlockError, showUnlockButton,
+		onUnlock: handleRequestUnlock, onSubmit: handlePinSubmit, onCancel: handlePinCancel, onWipe: handlePinWipe,
+		onCancelDeferredWipe: () => rpcRequest("cancelDeferredWipe"),
+	}
 	const pinOverlay = lockPresentation === "overlay" && (
 		<Dialog.Root open placement="center" closeOnEscape={false} closeOnInteractOutside={false}>
 			<Portal>
 				<Dialog.Backdrop bg="rgba(11,11,14,0.28)" backdropFilter="blur(20px) saturate(140%)" zIndex={Z.overlay + 10} />
 				<Dialog.Positioner zIndex={Z.overlay + 11} p="2" pt="calc(var(--kk-device-flow-top) + 8px)" overflowY="auto">
 					<Dialog.Content aria-label={t("pin.unlock", { ns: "device" })} maxW="var(--kk-device-flow-width)" w="100%" my="auto" flexShrink={0} bg="transparent" borderRadius="18px" boxShadow="none">
-						{lockCard}
+						<DeviceLockCard {...lockCard} />
 					</Dialog.Content>
 				</Dialog.Positioner>
 			</Portal>
@@ -1192,13 +1191,13 @@ function App() {
 			<>{splashNav}{resizeHandles}{updateBanner}{firmwareDropZone}
 				{!awaitingDevice && <>{signingOverlay}{pairingOverlay}{charOverlay}</>}
 				<PreReadyScreen device={deviceState} view={deviceView}
-					lockCard={inlinePassphrase
-						? <PassphraseEntry device={deviceState} onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} />
-						: lockPresentation === "inline" ? lockCard : undefined}
+					phase={phase} unlocking={unlockBusy}
+					lock={lockPresentation === "inline" ? lockCard : undefined}
+					passphrase={inlinePassphrase ? <PassphraseEntry device={deviceState} onSubmit={handlePassphraseSubmit} onCancel={handlePassphraseCancel} /> : undefined}
 					enteringCredential={activeCredential}
 					bitcoinOnly={splashBitcoinOnly || !!deviceState.installedBitcoinOnly} emulatorEnabled={emulatorEnabled}
 					showUnlockButton={showUnlockButton} unlockError={unlockError} onUnlock={handleRequestUnlock}
-					onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} onInstall={() => setBootloaderInstall(true)}
+					onRetry={() => { rpcRequest("retryConnect").catch(() => {}) }} onInstall={() => { setBootloaderInstall(true); setWizardComplete(false) }}
 					onOpenVault={handleOpenVault}
 					onViewPortfolio={(id, label) => { setWatchOnlyDeviceId(id); setWatchOnlyLabel(label); setWatchOnlyMode(true) }} />
 			</>

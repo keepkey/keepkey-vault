@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { Box, Button, Flex, Text } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { actionToneProps } from "./ui/ActionButton"
@@ -10,7 +11,14 @@ type Device = Pick<DeviceStateInfo, "updatePhase" | "installedFirmwareVersion" |
 /** A KeepKey in bootloader mode: what is on it and what to do. Calm: a custom or
  * developer build is the owner's choice, and replugging always keeps it. Installing
  * official firmware goes through setup, which asks to acknowledge any wipe. */
-export function BootloaderModeView({ view, device, onInstall, embedded = false }: { embedded?: boolean; view: BootloaderView; device: Device; onInstall: () => void }) {
+export function BootloaderModeView({ view, device, onInstall, embedded = false, frame }: {
+	embedded?: boolean
+	view: BootloaderView
+	device: Device
+	onInstall: () => void
+	/** Use the same verdict, recovery warning and actions inside the connection dialog. */
+	frame?: (title: string, content: ReactNode) => ReactNode
+}) {
 	const { t } = useTranslation()
 	// Facts describe the firmware as last read; a flash in progress replaces it.
 	const live = device.updatePhase === "idle"
@@ -63,10 +71,8 @@ export function BootloaderModeView({ view, device, onInstall, embedded = false }
 		</Text>
 	)
 
-	return (
-		<Box role={embedded ? undefined : "dialog"} aria-label={title} mx="auto" mb={embedded ? 0 : "6"} maxW={embedded ? undefined : "460px"} w={embedded ? "100%" : "90%"} px={embedded ? 0 : "6"} py={embedded ? 0 : "5"}
-			bg={embedded ? undefined : "linear-gradient(180deg, var(--ink-2), var(--ink-1))"} border={embedded ? undefined : "1px solid var(--line-2)"} borderRadius="var(--r-lg)" boxShadow={embedded ? undefined : "var(--shadow-2)"}>
-			<Text fontSize="16px" fontWeight="600" color="var(--text-0)">{title}</Text>
+	const content = (
+		<>
 			{body && <Text mt="2" fontSize="14px" lineHeight="1.55" color="var(--text-1)">{body}</Text>}
 
 			{live && !embedded && (
@@ -107,6 +113,14 @@ export function BootloaderModeView({ view, device, onInstall, embedded = false }
 					</Text>
 				</Flex>
 			))}
+		</>
+	)
+	if (frame) return frame(title, content)
+	return (
+		<Box role={embedded ? undefined : "dialog"} aria-label={title} mx="auto" mb={embedded ? 0 : "6"} maxW={embedded ? undefined : "460px"} w={embedded ? "100%" : "90%"} px={embedded ? 0 : "6"} py={embedded ? 0 : "5"}
+			bg={embedded ? undefined : "linear-gradient(180deg, var(--ink-2), var(--ink-1))"} border={embedded ? undefined : "1px solid var(--line-2)"} borderRadius="var(--r-lg)" boxShadow={embedded ? undefined : "var(--shadow-2)"}>
+			<Text fontSize="16px" fontWeight="600" color="var(--text-0)">{title}</Text>
+			{content}
 		</Box>
 	)
 }
