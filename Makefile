@@ -469,6 +469,10 @@ test-solana-v1:
 	cd $(PROJECT_DIR) && bun test __tests__/solana-v1.test.ts __tests__/solana-rc15-replay.test.ts
 
 test-solana:
+	cd $(PROJECT_DIR) && bun test __tests__/rest-solana-jupiterz.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-jupiterz.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-token-balance.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-transfer-fee.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/solana-tx.test.ts __tests__/solana-nonce-rewrite.test.ts __tests__/solana-nonce-swap.test.ts __tests__/solana-message-parser.test.ts __tests__/solana-instruction-decoder.test.ts __tests__/solana-alt.test.ts __tests__/solana-certified-match.test.ts __tests__/solana-certified-routing.test.ts __tests__/solana-simulated-outflow.test.ts __tests__/swap-parsing.test.ts src/bun/solana-outflow.test.ts src/bun/solana-nonce.test.ts src/bun/solana-blockhash.test.ts src/bun/solana-certified-schema.test.ts __tests__/rest-tx-build-solana.test.ts
 	# own process: mock.module in this file must not leak into the others
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-execute.test.ts
@@ -478,6 +482,34 @@ test-solana:
 	cd $(PROJECT_DIR) && bun test __tests__/solana-two-step-swap-rest.test.ts
 
 test-unit: test-solana-v1
+	cd $(PROJECT_DIR) && bun test __tests__/swap-erc20-allowance-reset.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/audit10-swaps.test.ts
+	# Run separately to isolate wallet, device, database and network mocks.
+	cd $(PROJECT_DIR) && bun test __tests__/addressbook-local.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/alpha-review.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/amount-panels.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/bip85-metadata.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/clearsign-artifact-resolver.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/device-timeout-recovery.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/evm-rpc-receipt.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/file-vault.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/magi-runtime.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/magi-swap-ui.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/magi-swap.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/market-price.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-deposit-identity.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-oneclick.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/opolis-clearsign.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/opolis-issuer.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/password-backup.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/zcash-scan.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/hive-posting-authority.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/monero-remote-failover.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/swap-approve-gate.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/vault-membership.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/signing-review-ui.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/send-form-review-recipient.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/evm-owner-balance-persist.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/solana-signing.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/support-interactions.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/device-status-card.test.tsx

@@ -1455,7 +1455,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 						  EVM verified-contract trust signal, so hide it there too.
 						*/}
 						{/* An unknown contract is said once, by the risk bar's verdict. */}
-						{!isSimpleTransfer && !request.ethMessageDecoded && !isSolanaRequest && !(trustLevel === 'unknown' && assessSigningRisk(request)) && (
+						{!request.hivePostingReview && !isSimpleTransfer && !request.ethMessageDecoded && !isSolanaRequest && !(trustLevel === 'unknown' && assessSigningRisk(request)) && (
 							<TrustBadge level={trustLevel} hasSigned={hasSignedBlob} schemaOnly={relayBridgeDeposit}
 								label={acrossDeposit ? t("signing.acrossKnownContract", "Across SpokePool · known contract") : undefined} t={t} />
 						)}
@@ -1473,6 +1473,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 						<Row label={uiText("Network")} value={request.swapOutput.network} />
 						<Row label={uiText("Recipient")} value={request.swapOutput.recipient} />
 					</section>}
+					{request.hivePostingReview && summary && <ApprovalCard summary={summary} />}
 					{/* The KeepKey, large, as in the confirm phase: its first screen when exact. */}
 					{deviceOnLeft && <SigningDevicePanel request={request} scale={mirrorScale} />}
 					<PreflightList rows={preflight} />

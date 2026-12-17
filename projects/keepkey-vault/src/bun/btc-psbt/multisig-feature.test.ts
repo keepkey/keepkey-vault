@@ -115,7 +115,8 @@ describe("one Multisig toggle gates Safe and Vaults RPCs", () => {
   const { join } = require("node:path");
   const schema = readFileSync(join(import.meta.dir, "../../shared/rpc-schema.ts"), "utf8");
   const names = [...schema.matchAll(/^\s+'?([A-Za-z]*(?:[Ss]afe|[Vv]ault)[A-Za-z]*)'?: \{ params/gm)].map((m) => m[1]);
-  const EXEMPT = new Set(["checkVaultDestination"]); // Send-side safety check stays live
+  // Send validation and the independent single-file tool have their own gates.
+  const EXEMPT = new Set(["checkVaultDestination", "fileVault"]);
 
   test("off: lists answer empty, the rest refuse; on: handlers run", async () => {
     let on = false;

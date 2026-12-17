@@ -147,6 +147,21 @@ const danger = { id: 'd1', method: '/eth/sign-transaction', appName: 'dapp', cha
   from: '0x' + '11'.repeat(20), to: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', value: '0x0',
   data: '0x095ea7b3' + '0'.repeat(24) + '22'.repeat(20) + 'f'.repeat(64) }
 const enter = async () => { await React.act(async () => { document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter' })) }); await settle() }
+// An app cannot approve the loss of posting access. Both layouts identify every removal.
+const posting = { id: 'hive-posting', method: '/hive/posting-authority', appName: 'Example', firmwareVersion: '7.17.0',
+  hivePostingReview: { account: 'fixtureuser', previousThreshold: 2, droppedApps: ['fixtureapp', 'anotherapp'],
+    droppedKeys: ['STMremovedkey'], postingKey: 'STMremainingkey' } }
+for (const expanded of [false, true]) {
+  await render(<SigningApproval key={'hive' + expanded} request={posting} phase="approve" startExpanded={expanded} {...callbacks} />)
+  const card = container.querySelector('[data-approval-card]')!
+  for (const text of ['@fixtureuser', '@fixtureapp', '@anotherapp', 'STMremovedkey', 'STMremainingkey', '2 → 1']) {
+    expect(card.textContent).toContain(text)
+  }
+  expect(container.textContent).toContain('signing.methodHivePosting')
+  await enter()
+  expect(approved).toBe(0)
+}
+
 await render(<SigningApproval key="short" request={danger} phase="approve" {...callbacks} />)
 expect(container.querySelectorAll('[data-approval-row]')).toHaveLength(3)
 expect(container.querySelector('[data-approval-danger]')).not.toBeNull()
