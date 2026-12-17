@@ -8,6 +8,12 @@
  *
  * The badge is also auto-suppressed below `size={24}` since it would render
  * as visual mush at very small sizes.
+ *
+ * Every logo is clipped to a circle (border-radius 50%, overflow hidden,
+ * object-fit cover), `bare` included: some token logos ship as a square PNG
+ * on a white background (e.g. BSC USDT from api.keepkey.info/coins) and would
+ * otherwise show as a white square. The chain badge is a sibling of the clip
+ * box, so it is never cropped by it.
  */
 import { useEffect, useMemo, useState } from "react"
 import { Box, Image, Text } from "@chakra-ui/react"
@@ -26,7 +32,7 @@ interface AssetIconProps {
   alt?: string
   /** Optional ring color override (default: subtle white) */
   ring?: string
-  /** The official logo alone: no disc, no ring, never cropped. */
+  /** The official logo alone: no disc, no ring (still clipped to a circle). */
   bare?: boolean
 }
 
@@ -67,7 +73,7 @@ export function AssetIcon({ caip, iconUrl, chainCaip, size, alt, ring, bare = fa
         borderRadius="full"
         bg={bare && mainSrc ? "transparent" : FALLBACK_BG}
         border={bare ? "0" : ring ? `2px solid ${ring}` : "2px solid rgba(255,255,255,0.08)"}
-        overflow={bare ? "visible" : "hidden"}
+        overflow="hidden"
         display="flex"
         alignItems="center"
         justifyContent="center"
@@ -79,7 +85,8 @@ export function AssetIcon({ caip, iconUrl, chainCaip, size, alt, ring, bare = fa
             alt=""
             w="100%"
             h="100%"
-            objectFit={bare ? "contain" : "cover"}
+            objectFit="cover"
+            borderRadius="full"
             onError={() => setMainAttempt(attempt => attempt + 1)}
           />
         ) : (
@@ -116,6 +123,7 @@ export function AssetIcon({ caip, iconUrl, chainCaip, size, alt, ring, bare = fa
               alt=""
               w="100%"
               h="100%"
+              objectFit="cover"
               onError={() => setBadgeBroken(true)}
             />
           ) : null}
