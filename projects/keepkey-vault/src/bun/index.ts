@@ -3876,7 +3876,7 @@ const tokenChangeRescan = createTokenChangeRescan({
 
 const txWatch = createTxWatch({
 	// forceRefresh is false while the chain backs off after a failure (KEEPKEY-207).
-	scanChain: async (chainId,txids=[],{forceRefresh=true}={forceRefresh:true}) => {
+	scanChain: async (chainId,txids=[],{forceRefresh=true,senders}={}) => {
         const chain=getAllChains().find(row=>row.id===chainId)
         if(chain?.chainFamily!=='evm'){
             const epoch=activitySessionEpoch,scope=getWalletDbScope()
@@ -3900,7 +3900,7 @@ const txWatch = createTxWatch({
         const source=getEvmRpcSource(chain)
         if(!source)throw Error('EVM confirmation RPC is not configured')
         const epoch=activitySessionEpoch,scope=getWalletDbScope()
-        const rows=await readEvmConfirmationRows(chain,txids,(method,params)=>ethRpc(source,method,params))
+        const rows=await readEvmConfirmationRows(chain,txids,(method,params)=>ethRpc(source,method,params),senders)
         if(epoch!==activitySessionEpoch||scope?.walletId!==getWalletDbScope()?.walletId||engine.getDeviceState().state!=='ready')return []
         if(engine.isPassphraseWallet){
             const existing=getSessionActivity()
@@ -3942,6 +3942,7 @@ function onActivityLogged(entry: ApiLogEntry): void {
 			amount: meta.value,
 			fee: meta.fee,
 			to: meta.to,
+			from: meta.from,
 			asset: meta.asset,
 		}])
 	}
@@ -3952,7 +3953,7 @@ function onActivityLogged(entry: ApiLogEntry): void {
 	if (target) {
 		txidRecentlyPushed(target.txid) // our own tx: the SSE/socket echo must not refetch it again
 		postTxBalances.activity(entry, getAllChains())
-		txWatch.watch(target.chainId, target.txid)
+		txWatch.watch(target.chainId, target.txid, meta.from)
 	}
 }
 
@@ -3979,7 +3980,7 @@ function rearmPendingWatches(scannedWalletId: string): void {
 			// rescans per reconnect for a tx the indexer never shows (TON msg hash,
 			// custom EVM, dropped).
 			: r.createdAt >= now - UNSEEN_GIVE_UP_MS && r.source !== 'scan' && r.chainId !== 'zcash' && (r.type === 'send' || (r.type === 'swap' && r.status === 'broadcast'))
-		if (pending) txWatch.watch(r.chainId, r.txid)
+		if (pending) txWatch.watch(r.chainId, r.txid, r.type === 'send' ? r.from : undefined)
 	}
 }
 
@@ -8188,12 +8189,15 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!params.signedTx) throw new Error('Missing signedTx payload')
 				const chain = getAllChains().find(c => c.id === params.chainId)
 				if (!chain) throw new Error(`Unknown chain: ${params.chainId}`)
+				let signedEvmHash: string | undefined
 				if (params.signedTx.solanaSendId !== undefined && chain.id !== 'solana') throw new Error('Wrong network for a signed Solana send')
 				if (chain.chainFamily === 'evm') {
 					const serialized = params.signedTx?.serializedTx || params.signedTx?.serialized || (typeof params.signedTx === 'string' ? params.signedTx : undefined)
 					if (!serialized || typeof serialized !== 'string') throw new Error('Missing serialized EVM transaction')
 					const parsed = evmUtils.parseTransaction(serialized.startsWith('0x') ? serialized : `0x${serialized}`)
 					if (parsed.chainId !== Number(chain.chainId)) throw new Error('Signed transaction chain does not match the selected network')
+					if (!parsed.hash) throw new Error('Signed EVM transaction has no hash')
+					signedEvmHash = parsed.hash
 					await verifyKnownEvmVaultTransfer(parsed)
 					if (sessionEpoch !== activitySessionEpoch) throw new Error('Wallet changed before broadcast. Review the transfer again.')
 				}
@@ -8246,6 +8250,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}
 				}
 
+				if (signedEvmHash && signedEvmHash.toLowerCase() !== result.txid?.toLowerCase()) {
+					throw new Error(`Broadcast unverified. Check transaction ${signedEvmHash} before resending. The provider returned a different hash.`)
+				}
+
 				// Track broadcast in api_log + notify frontend.
 				// PRIVACY: Skip DB write for passphrase wallets (still push to UI).
 				const scope = getWalletDbScope()
@@ -8253,6 +8261,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// the activity detail panel can show the full record. Without this an in-app
 				// send logs only its txid — getRecentActivityFromLog reads these back as meta.
 				const txMeta = {
+					...(signedEvmHash ? { from: params.fromAddress } : {}),
 					value: params.amount,
 					fee: params.fee,
 					to: params.to,

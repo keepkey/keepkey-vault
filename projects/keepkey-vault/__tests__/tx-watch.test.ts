@@ -283,3 +283,26 @@ describe('tx-watch', () => {
     })
   })
 })
+
+test('a push before the activity log picks up the original sender and clears it on disconnect', async () => {
+  const txid = '0x' + '24'.repeat(32)
+  const original = '0x' + '1c'.repeat(20)
+  const senders: Array<string | undefined> = []
+  let tick = () => {}
+  const watcher = createTxWatch({
+    scanChain: async (_chain, _ids, options) => { senders.push(options?.senders?.get(txid)); return [] },
+    setTimer: fn => { tick = fn; return fn }, clearTimer: () => {},
+    requiredConfs: () => 1, onConfirmed: () => {},
+  })
+  watcher.watch('base', txid)
+  watcher.watch('base', txid, original)
+  watcher.watch('base', txid, '0x' + '2c'.repeat(20))
+  tick()
+  await Promise.resolve()
+  watcher.clear()
+  watcher.watch('base', txid)
+  tick()
+  await Promise.resolve()
+  watcher.clear()
+  expect(senders).toEqual([original, undefined])
+})

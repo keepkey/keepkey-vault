@@ -12,7 +12,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'bun:test'
 import { getTxReceiptOnce } from '../src/bun/evm-rpc'
 
 const ORIG_FETCH = globalThis.fetch
-const TX = '0xabc'
+const TX = '0x' + 'ab'.repeat(32)
 const URL = 'https://rpc.example/'
 
 function mockFetch(jsonResponse: any, opts?: { rejectWith?: Error }) {
@@ -38,7 +38,7 @@ describe('getTxReceiptOnce', () => {
   test('decodes a successful receipt (status 0x1)', async () => {
     mockFetch({
       jsonrpc: '2.0', id: 1,
-      result: { status: '0x1', gasUsed: '0x5208', blockNumber: '0x1f4' },
+      result: { transactionHash: TX, status: '0x1', gasUsed: '0x5208', blockNumber: '0x1f4' },
     })
     const r = await getTxReceiptOnce(URL, TX)
     expect(r).not.toBeNull()
@@ -50,7 +50,7 @@ describe('getTxReceiptOnce', () => {
   test('decodes a reverted receipt (status 0x0) — the case driving revert detection', async () => {
     mockFetch({
       jsonrpc: '2.0', id: 1,
-      result: { status: '0x0', gasUsed: '0x5208', blockNumber: '0x2710' },
+      result: { transactionHash: TX, status: '0x0', gasUsed: '0x5208', blockNumber: '0x2710' },
     })
     const r = await getTxReceiptOnce(URL, TX)
     expect(r).not.toBeNull()
@@ -73,8 +73,13 @@ describe('getTxReceiptOnce', () => {
     expect(r).toBeNull()
   })
 
+  test('ignores another transaction even when it succeeded', async () => {
+    mockFetch({ jsonrpc: '2.0', id: 1, result: { transactionHash: '0x' + 'ce'.repeat(32), status: '0x1' } })
+    expect(await getTxReceiptOnce(URL, TX)).toBeNull()
+  })
+
   test('handles missing gasUsed/blockNumber gracefully (defensive)', async () => {
-    mockFetch({ jsonrpc: '2.0', id: 1, result: { status: '0x1' } })
+    mockFetch({ jsonrpc: '2.0', id: 1, result: { transactionHash: TX, status: '0x1' } })
     const r = await getTxReceiptOnce(URL, TX)
     expect(r).not.toBeNull()
     expect(r!.status).toBe(true)

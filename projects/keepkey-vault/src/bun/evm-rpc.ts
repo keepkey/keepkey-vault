@@ -2,6 +2,7 @@
  * EVM operations. Built-in chains pass a CAIP-2 network ID and use Pioneer.
  * Only explicitly configured custom chains pass a direct RPC URL.
  */
+import { matchesEvmReceipt } from './evm-confirmation-watch'
 import { pioneerEvmRpc, pioneerTokenMetadata } from './pioneer-evm'
 
 /** Arbitrum One sequencer RPC — used for gas estimates and broadcast (Pioneer's
@@ -281,9 +282,9 @@ export async function getTxReceiptOnce(
 ): Promise<{ status: boolean; gasUsed: bigint; blockNumber: number } | null> {
   try {
     const receipt = await ethRpc(rpcUrl, 'eth_getTransactionReceipt', [txHash])
-    if (!receipt || receipt.status === undefined) return null
+    if (!matchesEvmReceipt(receipt, txHash)) return null
     return {
-      status: receipt.status === '0x1',
+      status: Number(receipt.status) === 1,
       gasUsed: BigInt(receipt.gasUsed || '0x0'),
       blockNumber: Number(BigInt(receipt.blockNumber || '0x0')),
     }
@@ -302,9 +303,9 @@ export async function waitForTxReceipt(
   while (Date.now() - start < maxWaitMs) {
     try {
       const receipt = await ethRpc(rpcUrl, 'eth_getTransactionReceipt', [txHash])
-      if (receipt && receipt.status !== undefined) {
+      if (matchesEvmReceipt(receipt, txHash)) {
         return {
-          status: receipt.status === '0x1',
+          status: Number(receipt.status) === 1,
           gasUsed: BigInt(receipt.gasUsed || '0x0'),
         }
       }

@@ -14,7 +14,7 @@ export type TxWatchDeps = {
   /** Rescan one chain from the indexer; resolves to that chain's rows. `forceRefresh` is false while the chain is
    *  backing off after a failure, so a struggling provider is not asked to bypass its cache, except for one probe
    *  after a cached read succeeded. */
-  scanChain: (chainId: string, txids?: string[], options?: { forceRefresh?: boolean }) => Promise<RecentActivity[]>
+  scanChain: (chainId: string, txids?: string[], options?: { forceRefresh?: boolean; senders?: ReadonlyMap<string, string> }) => Promise<RecentActivity[]>
   /** A watched tx just landed in a block — the chain's balance moved. */
   onConfirmed: (chainId: string, txid: string) => void
   requiredConfs: (row: RecentActivity) => number
@@ -36,7 +36,7 @@ export const MAX_WATCH_MS = 3 * 60 * 60_000
 
 // `since` is the give-up clock: time a chain spent failing is added back to it, so a provider outage never uses up a
 // tx's chances to be seen. `added` is the real start, for the MAX_WATCH_MS hard stop while a chain keeps failing.
-type Watched = { chainId: string; txid: string; since: number; added: number; scans: number; seen: boolean; inBlock: boolean }
+type Watched = { sender?: string; chainId: string; txid: string; since: number; added: number; scans: number; seen: boolean; inBlock: boolean }
 
 export function createTxWatch(deps: TxWatchDeps) {
   const setTimer = deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms))
@@ -147,8 +147,11 @@ export function createTxWatch(deps: TxWatchDeps) {
     let error: unknown = null
     const forceRefresh = backoff.failures(chainId) === 0 || probe.has(chainId)
     try {
-      rows = await deps.scanChain(chainId, [...watched.values()].filter(row=>row.chainId===chainId).map(row=>row.txid),
-        { forceRefresh })
+      const batch = [...watched.values()].filter(row => row.chainId === chainId)
+      const senders = new Map<string, string>()
+      for (const item of batch) if (item.sender) senders.set(item.txid, item.sender)
+      rows = await deps.scanChain(chainId, batch.map(row => row.txid),
+        { forceRefresh, ...(senders.size ? { senders } : {}) })
     } catch (e: any) {
       error = e ?? new Error('rescan failed')
     } finally {
@@ -183,10 +186,14 @@ export function createTxWatch(deps: TxWatchDeps) {
 
   return {
     /** Follow a tx until it confirms (idempotent per chain+txid). */
-    watch(chainId: string, txid: string): void {
+    watch(chainId: string, txid: string, sender?: string): void {
       const key = `${chainId}:${txid}`
       const t = now()
       if (!watched.has(key)) watched.set(key, { chainId, txid, since: t, added: t, scans: 0, seen: false, inBlock: false })
+      // A push can arrive before the local broadcast log. Attach the original
+      // sender when it arrives, but never replace it with a later selection.
+      const entry = watched.get(key)!
+      if (!entry.sender && sender && /^0x[0-9a-f]{40}$/i.test(sender)) entry.sender = sender
       schedule(chainId, earliest(chainId, RESCAN_DELAYS_MS[0]))
     },
     /** Rescan a chain once soon (a push that named no txid). A chain backing off keeps its delay. */
