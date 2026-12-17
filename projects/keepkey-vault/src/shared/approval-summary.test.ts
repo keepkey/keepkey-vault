@@ -156,6 +156,25 @@ describe('approval card rows', () => {
     expect(s.enterBlocked).toBe(false)
   })
 
+  test('keeps repeated BTC payees paired to their amounts and omits verified change', () => {
+    const s = sum(tx({ method: '/utxo/sign-transaction', chainId: undefined, rawRequestBody: {
+      coin: 'Bitcoin', inputs: [{ amount: '20000' }], outputs: [
+        { address: 'same-recipient', amount: '1000' },
+        { isChange: true, addressType: 'change', addressNList: [0x80000054, 0x80000000, 0x80000000, 1, 0], amount: '10000' },
+        { address: 'same-recipient', amount: '2000' },
+        { address: 'other-recipient', amount: '2000', isChange: true },
+      ],
+    } }))
+    expect(s.destinations).toEqual([
+      { label: 'Recipient', address: 'same-recipient', amount: '0.00001000 BTC' },
+      { label: 'Recipient', address: 'same-recipient', amount: '0.00002000 BTC' },
+      { label: 'Recipient', address: 'other-recipient', amount: '0.00002000 BTC', unverified: true },
+    ])
+    expect(s.memo).toBeUndefined()
+    expect(s.atStake.badge).not.toBe('device')
+    expect(s.notice).toBeTruthy()
+  })
+
   test('a bare hash request is unknown; Hive keeps the existing view', () => {
     expect(sum(tx({ method: '/ton/sign-transaction' })).enterBlocked).toBe(true)
     expect(approvalSummary(tx({ method: '/hive/sign-transfer' }))).toBeNull()

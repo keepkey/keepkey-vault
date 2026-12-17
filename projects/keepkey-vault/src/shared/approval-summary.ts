@@ -20,7 +20,16 @@ export type ApprovalBadge = 'device' | 'desktop' | 'none'
  *  UiMessage is translated. */
 export type ApprovalLine = string | UiMessage
 export interface ApprovalRow { lines: ApprovalLine[]; badge: ApprovalBadge; unknown?: boolean; addresses: string[] }
+export interface ApprovalDestination {
+  address: string
+  label: 'Recipient' | 'Router'
+  amount?: string
+  unverified?: boolean
+}
 export interface ApprovalSummary {
+  /** Keep output order, including repeated addresses. A memo is separate from verified output facts. */
+  destinations?: ApprovalDestination[]
+  memo?: string
   what: ApprovalRow
   atStake: ApprovalRow
   who: ApprovalRow
@@ -367,7 +376,9 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   const risk = assessSigningRisk(req)
   const utxo = req.method === '/utxo/sign-transaction' ? utxoPreview(req.rawRequestBody) : undefined
   let rows: Partial3
+  let destinations: ApprovalDestination[] | undefined
   if (utxo) {
+    destinations = utxo.sends.map((send) => ({ ...send, label: 'Recipient' }))
     rows = {
       what: { lines: [msg('Send')] },
       atStake: { lines: [...utxo.sends.map((s) => s.amount), ...(utxo.fee ? [msg('Network fee up to {{fee}}', { fee: utxo.fee })] : [])] },
@@ -380,6 +391,8 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   else if (req.method === '/tron/sign-transaction') rows = tron(req, risk)
   else if (req.swapOutput && req.value) {
     const { asset, network, recipient } = req.swapOutput
+    destinations = [{ address: recipient, label: 'Recipient' }]
+    if (req.to) destinations.push({ address: req.to, label: 'Router' })
     rows = {
       what: { lines: [msg('Swap')] },
       atStake: { lines: [req.value, `→ ${asset} (${network})`] },
@@ -424,5 +437,9 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
               ? msg('Your KeepKey cannot show everything in this request.') : null
   const enterBlocked = !!req.solanaDecoded?.jupiterZ || !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
     || Object.values(result).slice(0, 2).some((r) => r.unknown)
-  return { ...result, danger: danger ? msg(danger[1]) : null, notice, enterBlocked }
+  return {
+    ...result, danger: danger ? msg(danger[1]) : null, notice, enterBlocked,
+    ...(destinations ? { destinations } : {}),
+    ...(utxo?.memo ? { memo: utxo.memo } : {}),
+  }
 }

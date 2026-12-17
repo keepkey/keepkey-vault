@@ -22,7 +22,15 @@ export function ApprovalCard({ summary }: { summary: ApprovalSummary }) {
 					<div style={{ maxHeight: 150, overflowY: 'auto', whiteSpace: 'pre-wrap' }}>
 						{r.lines.map((l, i) => <div key={i} style={{ fontSize: i ? 13 : 15, color: i ? 'var(--text-1)' : 'var(--text-0)' }}>{line(l)}</div>)}
 					</div>
-					{r.addresses.map((a) => <div key={a} style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-1)', wordBreak: 'break-all' }}>{a}</div>)}
+					{id === 'who' && summary.destinations ? summary.destinations.map((dest, index) => (
+						<div key={index} data-approval-destination style={{ marginTop: 8 }}>
+							<div style={{ fontSize: 12, color: 'var(--text-1)' }}>
+								{uiText(dest.label)}{dest.unverified && <span> · {uiText('Not verified')}</span>}
+							</div>
+							<bdi dir="ltr" data-approval-address style={{ display: 'block', fontFamily: 'var(--font-mono)', fontSize: 12, wordBreak: 'break-all' }}>{dest.address}</bdi>
+							{dest.amount && <strong data-approval-amount>{dest.amount}</strong>}
+						</div>
+					)) : r.addresses.map((a, index) => <div key={index} style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-1)', wordBreak: 'break-all' }}>{a}</div>)}
 				</div>
 			</div>
 		)
@@ -36,6 +44,12 @@ export function ApprovalCard({ summary }: { summary: ApprovalSummary }) {
 				{row('stake', uiText('At stake'), summary.atStake)}
 				{row('who', uiText('Who'), summary.who)}
 			</div>
+			{summary.memo && (
+				<div data-approval-memo style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+					<strong>{uiText('Memo')}</strong>
+					<bdi style={{ display: 'block', whiteSpace: 'pre-wrap' }}>{summary.memo}</bdi>
+				</div>
+			)}
 			{summary.notice && <div data-approval-notice style={box('rgba(233,196,106,0.7)', 'rgba(233,196,106,0.12)')}>{line(summary.notice)}</div>}
 		</div>
 	)

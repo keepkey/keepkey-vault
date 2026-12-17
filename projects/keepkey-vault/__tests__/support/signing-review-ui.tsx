@@ -66,9 +66,24 @@ await click('Simple')
 expect(container.textContent).toContain('cannot sign this request')
 expect([...container.querySelectorAll('button')].some(node => /Update firmware|Cannot sign|Firmware update/i.test(node.textContent || '') && node.disabled)).toBe(true)
 expect(approved).toBe(0)
-// The payout belongs on the visible approval even when the user chose Simple.
-await render(<SigningApproval key="swap" request={{ ...base, method: '/api/v2/swap/execute', to: 'router-address',
-  swapOutput: { asset: 'example-asset', network: 'Example network', recipient: 'complete-payout-address' } }} phase="approve" {...callbacks} />)
+// The swap handler builds its own request. Do not inherit a decoded sign-in message.
+const swapRequest = {
+  id: 'swap-review', appName: 'Example app', method: '/api/v2/swap/execute',
+  value: '1 (example-input)', to: 'router-address',
+  swapOutput: { asset: 'example-asset', network: 'Example network', recipient: 'complete-payout-address' },
+}
+await render(<SigningApproval key="swap" request={swapRequest} phase="approve" {...callbacks} />)
+const stake = container.querySelector('[data-approval-row="stake"]')
+expect(stake?.textContent).toContain('example-asset')
+expect(stake?.textContent).toContain('Example network')
+const destinations = container.querySelectorAll('[data-approval-destination]')
+expect(destinations).toHaveLength(2)
+expect(destinations[0].textContent).toContain('Recipient')
+expect(destinations[0].querySelector('[data-approval-address]')?.textContent).toBe('complete-payout-address')
+expect(destinations[1].textContent).toContain('Router')
+expect(destinations[1].querySelector('[data-approval-address]')?.textContent).toBe('router-address')
+expect(approved).toBe(0)
+await render(<SigningApproval startExpanded key="swap-full" request={swapRequest} phase="approve" {...callbacks} />)
 const payout = container.querySelector('section[aria-label="You receive"]')
 expect(payout?.textContent).toContain('example-asset')
 expect(payout?.textContent).toContain('Example network')
@@ -83,13 +98,16 @@ await render(<SigningApproval key="utxo" request={{ id: 'utxo-review', appName: 
       { address: 'second-payment-address', amount: '2000' },
     ],
   } }} phase="approve" {...callbacks} />)
-const utxoFacts = Array.from(container.querySelectorAll('.kk-pf-facts dd'), field => field.textContent)
-for (const [address, amount] of [['first-payment-address', '0.00001000 BTC'], ['second-payment-address', '0.00002000 BTC']]) {
-  const addressIndex = utxoFacts.indexOf(address)
-  expect(addressIndex).toBeGreaterThanOrEqual(0)
-  expect(utxoFacts[addressIndex + 1]).toBe(amount)
-}
-expect(utxoFacts).toContain('invoice 42')
+const utxoFacts = Array.from(container.querySelectorAll('[data-approval-destination]'), output => [
+  output.querySelector('[data-approval-address]')?.textContent,
+  output.querySelector('[data-approval-amount]')?.textContent,
+])
+expect(utxoFacts).toEqual([
+  ['first-payment-address', '0.00001000 BTC'],
+  ['second-payment-address', '0.00002000 BTC'],
+])
+expect(container.querySelector('[data-approval-memo] bdi')?.textContent).toBe('invoice 42')
+expect(approved).toBe(0)
 // Physical signing never polls a display RPC; Cancel still reaches the owner.
 calls.length = 0
 await render(<SigningApproval startExpanded key="physical" request={{ ...base, deviceReview: { emulator: false, deviceId: 'physical' } }} phase="device-confirm" {...callbacks} />)

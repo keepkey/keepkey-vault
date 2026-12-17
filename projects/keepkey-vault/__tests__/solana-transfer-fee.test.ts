@@ -32,12 +32,15 @@ describe('solanaTransferLamportsForAmount', () => {
       },
     }
 
-    const previous = globalThis.fetch
-    globalThis.fetch = (async (_url: unknown, init: RequestInit) => {
-      const { method, params } = JSON.parse(String(init.body))
-      expect(method).toBe('getBalance')
-      expect(params).toEqual([solanaAddress, { commitment: 'confirmed' }])
-      return Response.json({ result: { value: 234388590 } })
+    const originalFetch = globalThis.fetch
+    let reads = 0
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const rpc = JSON.parse(String(init?.body))
+      expect(init?.method).toBe('POST')
+      expect(rpc.method).toBe('getBalance')
+      expect(rpc.params).toEqual([solanaAddress, { commitment: 'confirmed' }])
+      reads++
+      return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { value: 234388590 } })
     }) as typeof fetch
     try {
       const result = await buildTx(pioneer, solana, {
@@ -51,6 +54,9 @@ describe('solanaTransferLamportsForAmount', () => {
 
       expect(transferParams.amount).toBe('234383590')
       expect(result.fee).toBe('0.000005')
-    } finally { globalThis.fetch = previous }
+      expect(reads).toBe(1)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })
