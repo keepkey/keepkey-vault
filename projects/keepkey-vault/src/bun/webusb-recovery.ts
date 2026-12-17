@@ -3,7 +3,7 @@
  * and drain that connection's transfers before releasing its USB interface.
  * Keep the legacy reset fallback only for untracked, already-open handles.
  */
-import { createSession, usbHandle } from './webusb-session'
+import { createSession, usbHandle, type UsbTransferStats } from './webusb-session'
 
 export interface ReleasableWebUsbDevice {
   readonly opened: boolean
@@ -42,7 +42,7 @@ const releasing = new WeakMap<object, Promise<boolean>>()
 
 /** One view per pairing or resync. A late disconnect from a retired
  * hdwallet transport must never close its successor on the same device. */
-export function webUsbSession<T extends ReleasableWebUsbDevice>(dev: T): T {
+export function webUsbSession<T extends ReleasableWebUsbDevice>(dev: T, stats?: UsbTransferStats): T {
   const key = usbHandle(dev)
   if (unreleasable.has(key) || releasing.has(key) || owners.has(key)) {
     throw new Error('WebUSB device is not available for a new session')
@@ -52,7 +52,7 @@ export function webUsbSession<T extends ReleasableWebUsbDevice>(dev: T): T {
   const owner = createSession(dev, async () => {
     if (owners.get(key) !== owner) return
     if (!await forceReleaseWebUsb(dev)) throw new Error('WebUSB session could not be released')
-  })
+  }, stats)
   owners.set(key, owner)
   return owner.view
 }

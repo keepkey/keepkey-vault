@@ -24,7 +24,15 @@ export function usbHandle(device: object): object {
   return raw && typeof raw === 'object' ? raw : device
 }
 
-export function createSession<T extends object>(device: T, close: () => Promise<void>) {
+/** Per-session counters, reset on the next request. Never retain report contents. */
+export interface UsbTransferStats {
+  phase?: 'out' | 'first-in' | 'continuation-in'
+  reportsIn: number
+  reportsOut: number
+  status?: number | 'pending' | 'complete' | 'failed'
+}
+
+export function createSession<T extends object>(device: T, close: () => Promise<void>, stats?: UsbTransferStats) {
   // node-usb 2.17 calls this.getEndpoint(...).transferAsync() for both IN
   // and OUT. Keep its WebUSB error, halt, length and DataView conversions.
   // Only this integration point uses a TS-private node-usb method.
@@ -49,16 +57,33 @@ export function createSession<T extends object>(device: T, close: () => Promise<
     return track(() => new Promise<Buffer | number>((resolve, reject) => {
       const input = typeof data === 'number'
       const buffer = input ? Buffer.alloc(data) : data
+      if (stats) {
+        if (!input && stats.phase !== 'out') stats.reportsIn = stats.reportsOut = 0
+        stats.phase = input ? (stats.reportsIn ? 'continuation-in' : 'first-in') : 'out'
+        stats.status = 'pending'
+      }
       // Preserve the driver's deadline. Human confirmation may take minutes.
       const tx = endpoint.makeTransfer(endpoint.timeout, (error, bytes, actual) => {
         transfers.delete(tx)
         if (retired) return reject(new Error('USB session has ended'))
+        if (stats) {
+          const code = (error as NodeJS.ErrnoException | undefined)?.errno
+          stats.status = error ? (typeof code === 'number' ? code : 'failed') : 'complete'
+          if (!error) {
+            if (input) stats.reportsIn++
+            else stats.reportsOut++
+          }
+        }
         if (error) return reject(error)
         resolve(input ? bytes.subarray(0, actual) : actual)
       })
       transfers.add(tx)
       try { tx.submit(buffer) }
-      catch (error) { transfers.delete(tx); reject(error) }
+      catch (error) {
+        transfers.delete(tx)
+        if (stats) stats.status = 'failed'
+        reject(error)
+      }
     }))
   }
 

@@ -92,6 +92,7 @@ test('a quarantined USB handle requires a fresh connection only after a PIN coun
   expect(html).toContain('leave it plugged in until the countdown ends')
   expect(html).toContain('Once the device is idle, unplug it and plug it back in')
   expect(html).not.toContain('connects by itself')
+  expect(render({ ...stuck, state: 'error' })).toContain('Once the device is idle, unplug it and plug it back in')
   expect(render({ ...stuck, usbNeedsReplug: false })).toContain('connects by itself')
   expect(render({ ...stuck, updatePhase: 'flashing' })).toContain('Do not disconnect')
   expect(render({ ...stuck, state: 'disconnected' })).not.toContain('Once the device is idle')

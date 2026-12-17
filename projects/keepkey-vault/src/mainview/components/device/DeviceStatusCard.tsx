@@ -53,7 +53,7 @@ export function DeviceStatusCard({ device: d, view, actions, compact, flow, conn
     : view === 'bootloader-inhouse' ? 'in-house' : view === 'bootloader-unrecognised' || view === 'bootloader-unknown' ? 'unrecognised' : null
 
   function message(): [string, string?] {
-    if (d.usbNeedsReplug && d.state === 'connected_unpaired' && view !== 'wipe-pending' && !d.wipePending && d.updatePhase === 'idle') {
+    if (d.usbNeedsReplug && (d.state === 'connected_unpaired' || d.state === 'error') && view !== 'wipe-pending' && !d.wipePending && d.updatePhase === 'idle') {
       return [
         nav('deviceErrorNotResponding', 'Your KeepKey stopped responding'),
         nav('deviceErrorStuckUsbHint', 'If your KeepKey shows a PIN countdown, leave it plugged in until the countdown ends. Once the device is idle, unplug it and plug it back in.'),

@@ -4,6 +4,7 @@
  */
 import { expect, mock, test } from 'bun:test'
 import { forceReleaseWebUsb, isUnreleasable, webUsbSession } from '../src/bun/webusb-recovery'
+import type { UsbTransferStats } from '../src/bun/webusb-session'
 
 mock.module('usb/dist/usb', () => ({
   LIBUSB_ENDPOINT_IN: 0x80, LIBUSB_ENDPOINT_OUT: 0,
@@ -52,6 +53,30 @@ function fixture() {
   const wrap = () => Object.assign(Object.create(WebUSBDevice.prototype), { device }) as import('usb/dist/webusb/webusb-device').WebUSBDevice
   return { raw: wrap(), wrap, pending, events, mode }
 }
+
+test('transfer diagnostics identify partial replies, keep no data and reset on the next request', async () => {
+  const { raw, pending } = fixture()
+  const stats: UsbTransferStats = { reportsIn: 0, reportsOut: 0 }
+  const session = webUsbSession(raw, stats)
+  const send = async () => {
+    const write = session.transferOut(1, new Uint8Array([1, 2, 3]).buffer)
+    pending.get(1)!()
+    await write
+  }
+  await send()
+  const first = session.transferIn(1, 64)
+  expect(stats).toEqual({ phase: 'first-in', reportsOut: 1, reportsIn: 0, status: 'pending' })
+  pending.get(129)!()
+  await first
+  const continuation = session.transferIn(1, 64)
+  expect(stats).toEqual({ phase: 'continuation-in', reportsOut: 1, reportsIn: 1, status: 'pending' })
+  pending.get(129)!(Object.assign(Error('private details'), { errno: 4 }))
+  await continuation
+  expect(stats).toEqual({ phase: 'continuation-in', reportsOut: 1, reportsIn: 1, status: 4 })
+  await send()
+  expect(stats).toEqual({ phase: 'out', reportsOut: 1, reportsIn: 0, status: 'complete' })
+  await session.close()
+})
 
 test('uses actual node-usb conversions and preserves response lengths, stall and babble', async () => {
   const { raw, pending, events } = fixture()

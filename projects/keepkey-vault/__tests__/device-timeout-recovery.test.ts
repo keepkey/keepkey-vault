@@ -148,7 +148,8 @@ async function readyEngine(device: ScriptedKeepKey) {
   const wallet = create(transport)
   const engine: any = new EngineController()
   engines.push(engine)
-  Object.assign(engine, { wallet, activeTransport: 'webusb', cachedFeatures: { initialized: true, pinProtection: true, pinCached: true }, lastState: 'ready' })
+  Object.assign(engine, { wallet, activeTransport: 'webusb', activeWebUsbHandle: usbDevice,
+    cachedFeatures: { initialized: true, pinProtection: true, pinCached: true }, lastState: 'ready' })
   engine.timeoutReconnectDelayMs = 30
   engine.attachTransportListeners()
   return { engine, wallet: wallet as any, transport: transport as any }
@@ -180,6 +181,24 @@ test('Retry during Initialize keeps the pairing handle open until Features arriv
 })
 
 describe('a KeepKey request that times out', () => {
+  test('an established HID connection also stops after three silent resyncs', async () => {
+    const device = new ScriptedKeepKey()
+    const { engine, transport } = await readyEngine(device)
+    engine.activeTransport = 'hid'
+    engine.activeWebUsbHandle = undefined
+    engine.webUsbAdapter = { getDevice: async () => undefined }
+    engine.hidAdapter = webUsbAdapter
+    engine.resyncTimeoutMs = 40
+    engine.timeoutReconnectDelayMs = 1
+    device.silent = true
+    await expect(transport.call(T.MESSAGETYPE_GETFEATURES, new Messages.GetFeatures(), { msgTimeout: 40 }))
+      .rejects.toThrow(/timed out/)
+    await until(() => engine.lastState === 'error', 'bounded HID retry')
+    expect(device.received).toEqual([T.MESSAGETYPE_GETFEATURES, ...Array(3).fill(T.MESSAGETYPE_PING)])
+    expect(engine.retryTimer).toBeNull()
+    expect(engine.wallet).toBeNull()
+  })
+
   test('retires the dead connection at once: no longer ready, so background readers stop asking it', async () => {
     const device = new ScriptedKeepKey()
     const { engine, transport } = await readyEngine(device)

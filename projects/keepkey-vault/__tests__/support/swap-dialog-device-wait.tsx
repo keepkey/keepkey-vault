@@ -184,6 +184,17 @@ try {
   await until(() => state?.phase === 'review' && /Not enough gas/.test(String(state?.error)), 'the gas error')
   result.otherErrorsSurface = count('executeSwap') - executesBeforeStale === 1
     && calls.filter(call => call.method === 'executeSwap').at(-1)?.params.quoteId === reducedId
+
+  // 6. A held confirmation is a device timeout. Never repeat its execution.
+  await until(() => !!state?.previewBuild?.unsignedTx, 'payload after the gas error')
+  const beforeHold = count('executeSwap')
+  await confirmLocally()
+  await until(() => state?.quote?.quoteId !== reducedId && updatedQuoteReady(), 'new review before device wait')
+  execute = [async () => { throw new Error('KeepKey device timed out during device response after 300000ms. Unplug and reconnect your KeepKey before trying again.') }]
+  await confirmLocally()
+  await until(() => state?.phase === 'review' && !!state?.error, 'held confirmation timed out')
+  result.heldReviewRequiresHistoryCheck = /KeepKey review timed out.*check History/i.test(state.error)
+    && !/network error|no transaction was sent/i.test(state.error) && count('executeSwap') === beforeHold + 1
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

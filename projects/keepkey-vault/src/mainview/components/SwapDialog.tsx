@@ -2612,6 +2612,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           "Clear-signing isn't armed on this device this session, so it couldn't verify the swap details. Load the ClearSign signer in Settings, then try again.")
       } else if (/User rejected|user denied|device.*reject/i.test(raw)) {
         friendly = t("deviceRejected", "Cancelled on device — no transaction was sent")
+      } else if (/KeepKey device timed out during (?:device response|writing)/i.test(raw)) {
+        friendly = t("deviceReviewTimedOut", "KeepKey review timed out. Wait for your device to reconnect, then check History before starting a new swap.")
       } else if (/Review timed out|review timeout/i.test(raw)) {
         friendly = t("reviewTimeout", "Review timed out — no transaction was sent")
       } else if (/User rejected the transaction/i.test(raw)) {

@@ -24,5 +24,6 @@ test('a busy KeepKey is waited out and an aged quote never interrupts the approv
     agedConfirmRefreshesWithoutExecuting: true,
     dropRequiresNewConfirm: true,
     otherErrorsSurface: true,
+    heldReviewRequiresHistoryCheck: true,
   })
 }, 95000)

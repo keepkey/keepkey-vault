@@ -110,24 +110,138 @@ function frames(type: number, body: Uint8Array<ArrayBufferLike>): Uint8Array[] {
   return out
 }
 
-async function send(delegate: RawDelegate, type: number, body: Uint8Array<ArrayBufferLike> = new Uint8Array()) {
-  for (const report of frames(type, body)) await delegate.writeChunk(report, false)
+export type ResyncStage = 'connect' | 'disconnect' | 'drain-in' | 'ping-out' | 'cancel-out' | 'first-in' | 'continuation-in'
+
+interface ResyncDetails {
+  stage: ResyncStage
+  elapsedMs: number
+  reportsIn?: number
+  reportsOut?: number
+  timedOut?: boolean
+  prompt?: boolean
+  code?: string
 }
 
-async function receive(delegate: RawDelegate): Promise<{ type: number; body: Uint8Array }> {
-  const first = await delegate.readChunk(false)
-  if (first.length < 9 || first[0] !== 0x3f || first[1] !== 0x23 || first[2] !== 0x23) throw new Error('KeepKey sent an invalid report')
-  const view = new DataView(first.buffer, first.byteOffset, first.byteLength)
-  const type = view.getUint16(3), length = view.getUint32(5)
-  if (length > 64 * 1024) throw new Error('KeepKey sent an oversized reply')
-  const body = new Uint8Array(length)
-  body.set(first.subarray(9, 9 + Math.min(length, first.length - 9)))
-  for (let offset = first.length - 9; offset < length;) {
-    const next = (await delegate.readChunk(false)).subarray(1)
-    body.set(next.subarray(0, Math.min(next.length, length - offset)), offset)
-    offset += next.length
+/** Safe to report. Never attach a raw exception, reply payload or nonce. */
+export class ResyncError extends Error {
+  readonly stage: ResyncStage
+  readonly reportsIn: number
+  readonly reportsOut: number
+  readonly elapsedMs: number
+  readonly timedOut: boolean
+  readonly prompt: boolean
+  readonly code?: string
+
+  constructor(message: string, details: ResyncDetails) {
+    super(message)
+    this.name = 'ResyncError'
+    this.stage = details.stage
+    this.reportsIn = details.reportsIn ?? 0
+    this.reportsOut = details.reportsOut ?? 0
+    this.elapsedMs = details.elapsedMs
+    this.timedOut = details.timedOut ?? false
+    this.prompt = details.prompt ?? false
+    this.code = details.code
   }
-  return { type, body }
+}
+
+// The native binding may put its status in the message instead of .code.
+// Only retain recognized status tokens, never arbitrary exception text.
+function usbCode(error: unknown): string | undefined {
+  const e = error as { code?: unknown; errno?: unknown; message?: unknown } | null
+  for (const value of [e?.code, e?.message, error]) {
+    if (typeof value !== 'string') continue
+    const code = value.match(/\b(?:LIBUSB_ERROR_(?:IO|INVALID_PARAM|ACCESS|NO_DEVICE|NOT_FOUND|BUSY|TIMEOUT|OVERFLOW|PIPE|INTERRUPTED|NO_MEM|NOT_SUPPORTED|OTHER)|LIBUSB_TRANSFER_(?:ERROR|TIMED_OUT|CANCELLED|STALL|NO_DEVICE|OVERFLOW)|EACCES|EBUSY|ENODEV|ENXIO|ETIMEDOUT|EPIPE|EIO)\b/)
+    if (code) return code[0]
+    if (/permission denied/i.test(value)) return 'EACCES'
+  }
+  if (typeof e?.errno === 'number' && Number.isInteger(e.errno) && e.errno >= -99 && e.errno <= 6) return String(e.errno)
+}
+
+/** Count completed reports and use one deadline across a recovery exchange. */
+class ResyncIO {
+  private readonly started = performance.now()
+  reportsIn = 0
+  reportsOut = 0
+
+  details(stage: ResyncStage): ResyncDetails {
+    return { stage, reportsIn: this.reportsIn, reportsOut: this.reportsOut, elapsedMs: Math.round(performance.now() - this.started) }
+  }
+
+  async run<V>(stage: ResyncStage, action: () => Promise<V>, timeoutMs: number, deadline = performance.now() + timeoutMs): Promise<V> {
+    const remaining = Math.ceil(deadline - performance.now())
+    const timeout = () => new ResyncError(`KeepKey did not answer within ${timeoutMs}ms while reconnecting`, {
+      ...this.details(stage), timedOut: true,
+    })
+    if (remaining <= 0) throw timeout()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        action(),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(timeout()), remaining) }),
+      ])
+    } catch (error) {
+      if (error instanceof ResyncError) throw error
+      const code = usbCode(error)
+      throw new ResyncError(`KeepKey USB ${stage} failed while reconnecting${code ? ' (' + code + ')' : ''}`, {
+        ...this.details(stage), code,
+      })
+    } finally { clearTimeout(timer) }
+  }
+}
+
+export function connectForResync(delegate: { connect(): Promise<void> }, timeoutMs = 5_000) {
+  return new ResyncIO().run('connect', () => delegate.connect(), timeoutMs)
+}
+
+// Leave time for tracked WebUSB cancellation and close (3s). The engine
+// still owns the raw handle and checks whether it was released safely.
+export function disconnectAfterResync(delegate: Pick<RawDelegate, 'disconnect'>, timeoutMs = 3_500) {
+  return new ResyncIO().run('disconnect', () => delegate.disconnect(), timeoutMs)
+}
+
+function header(report: Uint8Array) {
+  if (report.length < 9 || report[0] !== 0x3f || report[1] !== 0x23 || report[2] !== 0x23) return
+  const view = new DataView(report.buffer, report.byteOffset, report.byteLength)
+  return { type: view.getUint16(3), length: view.getUint32(5) }
+}
+
+// An idle status check can leave Features or Failure behind, and an earlier
+// ping can add Success. Treat anything else as a possible live workflow.
+function isStatusReply(type: number): boolean {
+  return type === T.MESSAGETYPE_FEATURES || type === T.MESSAGETYPE_SUCCESS || type === T.MESSAGETYPE_FAILURE
+}
+
+/**
+ * Only for a known idle GetFeatures timeout, on a separate, connected,
+ * cancellable WebUSB session. A pending IN report can prevent a new OUT
+ * transfer. Read individual reports (the first may be a continuation) up
+ * to one short deadline. Never write or cancel a prompt. Always retire the
+ * read owner before returning, even when the pipe was empty.
+ */
+export async function drainKeepKeyReplies(
+  delegate: Pick<RawDelegate, 'readChunk' | 'disconnect'>,
+  { timeoutMs = 200, maxReports = 32 } = {},
+): Promise<{ reportsIn: number; prompt: boolean; limitReached: boolean }> {
+  const io = new ResyncIO()
+  const deadline = performance.now() + timeoutMs
+  let prompt = false
+  try {
+    while (io.reportsIn < maxReports) {
+      const report = await io.run('drain-in', () => delegate.readChunk(false), timeoutMs, deadline)
+      io.reportsIn++
+      const first = header(report)
+      if (first && !isStatusReply(first.type)) {
+        prompt = true
+        break
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof ResyncError && error.timedOut)) throw error
+  } finally {
+    await disconnectAfterResync(delegate)
+  }
+  return { reportsIn: io.reportsIn, prompt, limitReached: io.reportsIn >= maxReports }
 }
 
 function nonce(): string {
@@ -135,41 +249,84 @@ function nonce(): string {
 }
 
 /**
- * Bring a freshly opened connection back in step with the device: Ping with a nonce,
- * discard every reply until its echo. A device found in a prompt (a late ButtonRequest)
- * is cancelled first and pinged again. Resolves with the number of replies discarded.
- * A device that stays silent past `timeoutMs` is disconnected (ending the pending read)
- * and the promise rejects: the caller must not pair over it.
+ * Require a fresh nonce echo before pairing. For an abandoned workflow the
+ * caller can allow cancelling a late prompt and issuing a new challenge.
+ * Idle recovery must stop at a prompt. A failed handshake retires the handle.
  */
-export async function resyncKeepKey(delegate: RawDelegate, { timeoutMs = 5_000, maxReplies = 8 } = {}): Promise<number> {
+export async function resyncKeepKey(
+  delegate: RawDelegate,
+  { timeoutMs = 5_000, maxReplies = 8, cancelPrompts = true, cancelExpiredButton = false } = {},
+): Promise<number> {
+  const io = new ResyncIO()
+  // A slow stream of stale replies must never extend this handshake.
+  const deadline = performance.now() + timeoutMs
   let expected = nonce()
-  const ping = (message: string) => {
-    const m = new Messages.Ping(); m.setMessage(message)
-    return send(delegate, T.MESSAGETYPE_PING, m.serializeBinary())
-  }
-  const bounded = async <V>(action: Promise<V>): Promise<V> => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      return await Promise.race([action, new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`KeepKey did not answer within ${timeoutMs}ms while reconnecting`)), timeoutMs)
-      })])
-    } catch (error) {
-      action.catch(() => undefined)
-      try { await delegate.disconnect() } catch { /* the read is abandoned either way */ }
-      throw error
-    } finally { clearTimeout(timer) }
-  }
-  await bounded(ping(expected))
-  for (let discarded = 0; discarded < maxReplies; discarded++) {
-    const reply = await bounded(receive(delegate))
-    if (reply.type === T.MESSAGETYPE_SUCCESS && Messages.Success.deserializeBinary(reply.body).getMessage() === expected) return discarded
-    if (PROMPTS.has(reply.type)) {
-      // A prompt for a request nobody waits on any more: close it, then ask again.
-      expected = nonce()
-      await bounded(send(delegate, T.MESSAGETYPE_CANCEL))
-      await bounded(ping(expected))
+  const send = async (stage: 'ping-out' | 'cancel-out', reports: Uint8Array[]) => {
+    for (const report of reports) {
+      await io.run(stage, () => delegate.writeChunk(report, false), timeoutMs, deadline)
+      io.reportsOut++
     }
   }
-  try { await delegate.disconnect() } catch { /* nothing more goes through this handle */ }
-  throw new Error(`KeepKey sent more than ${maxReplies} unexpected replies while reconnecting`)
+  const ping = () => {
+    const challenge = new Messages.Ping()
+    challenge.setMessage(expected)
+    return send('ping-out', frames(T.MESSAGETYPE_PING, challenge.serializeBinary()))
+  }
+
+  const receive = async () => {
+    const read = async (stage: 'first-in' | 'continuation-in') => {
+      const report = await io.run(stage, () => delegate.readChunk(false), timeoutMs, deadline)
+      io.reportsIn++
+      const meta = header(report)
+      if (!cancelPrompts && meta && !isStatusReply(meta.type)) {
+        throw new ResyncError('KeepKey may be waiting for input', { ...io.details(stage), prompt: true })
+      }
+      return report
+    }
+    const first = await read('first-in')
+    const meta = header(first)
+    if (!meta) throw new ResyncError('KeepKey sent an invalid report', io.details('first-in'))
+    const { type, length } = meta
+    if (length > 64 * 1024) throw new ResyncError('KeepKey sent an oversized reply', io.details('first-in'))
+    const body = new Uint8Array(length)
+    body.set(first.subarray(9, 9 + length))
+    for (let offset = first.length - 9; offset < length;) {
+      const next = await read('continuation-in')
+      if (next.length < 2 || next[0] !== 0x3f) {
+        throw new ResyncError('KeepKey sent an invalid continuation', io.details('continuation-in'))
+      }
+      body.set(next.subarray(1, 1 + length - offset), offset)
+      offset += next.length - 1
+    }
+    return { type, body }
+  }
+
+  try {
+    // During a held confirmation the firmware accepts Cancel but cannot
+    // echo a Ping. Never repeat the expired command or accept Cancel's
+    // response as proof that the connection is in sync.
+    let cancelled = cancelPrompts && cancelExpiredButton
+    if (cancelled) await send('cancel-out', frames(T.MESSAGETYPE_CANCEL, new Uint8Array()))
+    await ping()
+    for (let discarded = 0; discarded < maxReplies; discarded++) {
+      const reply = await receive()
+      if (reply.type === T.MESSAGETYPE_SUCCESS) {
+        try {
+          if (Messages.Success.deserializeBinary(reply.body).getMessage() === expected) return discarded
+        } catch {
+          throw new ResyncError('KeepKey sent an invalid ping reply', io.details('first-in'))
+        }
+      }
+      if (PROMPTS.has(reply.type) && !cancelled) {
+        cancelled = true
+        expected = nonce()
+        await send('cancel-out', frames(T.MESSAGETYPE_CANCEL, new Uint8Array()))
+        await ping()
+      }
+    }
+    throw new ResyncError(`KeepKey sent more than ${maxReplies} unexpected replies while reconnecting`, io.details('first-in'))
+  } catch (error) {
+    try { await disconnectAfterResync(delegate) } catch { /* preserve the original failed exchange */ }
+    throw error
+  }
 }
