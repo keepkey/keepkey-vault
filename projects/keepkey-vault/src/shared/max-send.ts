@@ -96,3 +96,22 @@ export function nativeMaxSpendableAmount(balance: string, decimals: unknown, res
   if (spendableUnits <= 0n) return '0'
   return baseUnitsToDecimalString(spendableUnits, decimals)
 }
+
+const decimalParts = (value: string) => {
+  const match = String(value).trim().match(/^(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/i)
+  if (!match || value.length > 512) return null
+  const exponent = Number(match[3] ?? 0)
+  if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 512) return null
+  const fraction = match[2] ?? ''
+  return { units: BigInt(match[1] + fraction), scale: fraction.length - exponent }
+}
+
+/** amount > limit, compared exactly: a float rounds away the last units of an
+ * 18-decimal amount (1.000000000000000001 > 1 must hold). Falls back to Number
+ * only for values that are not plain decimals. */
+export function amountExceeds(amount: string, limit: string): boolean {
+  const a = decimalParts(amount), b = decimalParts(limit)
+  if (!a || !b) return Number(amount) > Number(limit)
+  const scale = Math.max(a.scale, b.scale)
+  return a.units * 10n ** BigInt(scale - a.scale) > b.units * 10n ** BigInt(scale - b.scale)
+}

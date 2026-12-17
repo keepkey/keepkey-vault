@@ -1,4 +1,4 @@
-import { useRef, useState, type InputHTMLAttributes, type RefObject } from 'react'
+import { useEffect, useRef, useState, type InputHTMLAttributes, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { decimalAmount, normalizeAmountInput, usdToCryptoAmount } from '../../shared/locale'
 import { fractionOfMax, normalizeDecimals } from '../../shared/max-send'
@@ -93,11 +93,24 @@ export function AmountField({ priceUsd, amount, onAmountChange, onMax, label, in
     setDraft(null)
     onAmountChange(native)
   }
+  const toNative = (usdText: string) => {
+    const normalized = normalizeAmountInput(usdText, locale, i18n.language)
+    const converted = normalized ? usdToCryptoAmount(normalized, priceUsd, decimals) : ''
+    return converted === '0' ? '' : converted
+  }
+  // A new price re-converts the USD draft while the field is editable; a
+  // disabled field (building or signing) keeps the amount it was built with.
+  useEffect(() => {
+    if (!usd || disabled || !draft || draft.native !== amount) return
+    const native = toNative(draft.usd)
+    if (native === amount) return
+    setDraft({ native, usd: draft.usd })
+    onAmountChange(native)
+  }, [usd, disabled, draft, amount, priceUsd])
   const change = (text: string) => {
     const normalized = normalizeAmountInput(text, locale, i18n.language)
     if (!usd) return setNative(normalized ?? text)
-    const converted = normalized ? usdToCryptoAmount(normalized, priceUsd, decimals) : ''
-    const native = converted === '0' ? '' : converted
+    const native = toNative(text)
     setDraft({ native, usd: normalized ?? text })
     onAmountChange(native)
   }

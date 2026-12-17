@@ -314,7 +314,7 @@ function DelegateDialog({ isOpen, onClose, chain, priceUsd = 0, availableBalance
 
 						<Box>
 							<AmountField label={t('amount')} symbol={chain.symbol} decimals={chain.decimals} priceUsd={priceUsd}
-								amount={amount} onAmountChange={v => { setIsMax(false); setAmount(v) }}
+								amount={amount} onAmountChange={v => { setIsMax(false); setAmount(v) }} disabled={loading}
 								maxAmount={availableBalance} maxLabel={t('max')} maxActive={isMax}
 								onMax={() => { setIsMax(prev => !prev); setAmount('') }} />
 						</Box>
@@ -625,7 +625,7 @@ function UndelegateDialog({ isOpen, onClose, chain, priceUsd = 0, delegations, o
 						{selectedPosition && (
 							<Box>
 								<AmountField key={selected} label={t('amount')} symbol={selectedPosition.ticker || chain.symbol}
-									decimals={chain.decimals} priceUsd={priceUsd} amount={amount} onAmountChange={setAmount}
+									decimals={chain.decimals} priceUsd={priceUsd} amount={amount} onAmountChange={setAmount} disabled={loading}
 									maxAmount={String(selectedPosition.balance || '0')} maxLabel={t('max')} />
 								<Text fontSize="10px" color="kk.textMuted" mt="1">
 									{t('available')}: {selectedPosition.balance} {selectedPosition.ticker || chain.symbol}

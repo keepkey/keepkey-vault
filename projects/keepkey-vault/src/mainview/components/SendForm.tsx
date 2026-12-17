@@ -26,7 +26,7 @@ import type { ChainBalance, TokenBalance, BuildTxResult, BroadcastResult, Addres
 import { validateAddress, isBurnAddress, knownTokenContract, sameAddress as isSameAddress } from "../../shared/address-validation"
 import { balanceUnverifiedReason, isBalanceUnverified } from "../../shared/balance-display-state"
 import { normalizeAmountInput, usdToCryptoAmount } from '../../shared/locale'
-import { baseUnitsToDecimalString, normalizeDecimals } from '../../shared/max-send'
+import { amountExceeds, baseUnitsToDecimalString, normalizeDecimals } from '../../shared/max-send'
 import { AmountControls, selectAmountInput, usdInputValue } from './AmountControls'
 import { nativePriceFromBalance, useMarketPrice } from '../hooks/useMarketPrice'
 import { describeGasPriceError, networkGasPriceGwei } from '../../shared/gas-price-errors'
@@ -130,6 +130,9 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	}, [])
 	const [amount, setAmount] = useState(initialAmount)
 	const [usdAmount, setUsdAmount] = useState("")
+	// True only while the amount comes from typed USD: then the native amount
+	// follows the price until review. Crypto, fractions, MAX and QR stay fixed.
+	const [amountFromUsd, setAmountFromUsd] = useState(false)
 	const amountInput = useRef<HTMLInputElement>(null)
 	const [requestedMode, setInputMode] = useState<'crypto' | 'usd'>('crypto')
 	const isTokenSend = !!token && isTokenCaip(token.caip)
@@ -218,6 +221,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		setRecipient(initialRecipient)
 		setAmount(initialAmount)
 		setUsdAmount("")
+		setAmountFromUsd(false)
 		setMemo("")
 		setIsMax(false)
 		setMatchedContact(null)
@@ -280,12 +284,15 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	// Basic client-side validation
 	const canonicalAmount = normalizeAmountInput(amount, locale, i18n.language)
 	const amountNum = canonicalAmount === null ? NaN : Number(canonicalAmount)
-	const enteredAmount = inputMode === 'usd' ? usdAmount : amount
+	// A USD field shows the typed draft, else the exact amount converted at today's price.
+	const usdDisplay = amountFromUsd ? usdAmount : usdInputValue(canonicalAmount ?? '', pricePerUnit)
+	const enteredAmount = inputMode === 'usd' ? usdDisplay : amount
 	const invalidAmountInput = !isMax && enteredAmount !== '' && normalizeAmountInput(enteredAmount, locale, i18n.language) === null
 	const balanceNum = parseFloat(displayBalance)
 	// EVM: the builder re-reads the balance at send and refuses only if the amount
 	// is more than that fresh figure; the cached figure on screen never blocks.
-	const exceedsBalance = chain.chainFamily !== 'evm' && !isMax && !isNaN(amountNum) && amountNum > 0 && balanceNum > 0 && amountNum > balanceNum
+	const exceedsBalance = chain.chainFamily !== 'evm' && !isMax && !isNaN(amountNum) && amountNum > 0 && balanceNum > 0
+		&& amountExceeds(canonicalAmount!, displayBalance)
 	// A Cosmos fee is fixed per chain and fee level, so the form can already say that
 	// amount + fee is over the balance while it is typed (KEEPKEY-177). A warning only:
 	// the builder decides on the live spendable balance. Elsewhere the fee comes from the build.
@@ -296,6 +303,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	// Bidirectional conversion: crypto → USD
 	const handleCryptoChange = useCallback((v: string) => {
 		setIsMax(false)
+		setAmountFromUsd(false)
 		const canonical = normalizeAmountInput(v, locale, i18n.language)
 		setAmount(canonical ?? v)
 		setUsdAmount(canonical && hasPrice ? usdInputValue(canonical, pricePerUnit) : '')
@@ -304,14 +312,26 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	// Bidirectional conversion: USD → crypto
 	const handleUsdChange = useCallback((v: string) => {
 		setIsMax(false)
+		setAmountFromUsd(true)
 		const canonical = normalizeAmountInput(v, locale, i18n.language)
 		setUsdAmount(canonical ?? v)
 		setAmount(canonical && hasPrice ? usdToCryptoAmount(canonical, pricePerUnit, entryDecimals) : '')
 	}, [hasPrice, pricePerUnit, locale, i18n.language, entryDecimals])
 
+	// A new price re-converts the USD draft, only while editing: a build in flight
+	// or under review keeps the amount it was built with.
+	useEffect(() => {
+		if (!amountFromUsd || isMax || !hasPrice || phase !== 'input' || loading) return
+		const canonical = normalizeAmountInput(usdAmount, locale, i18n.language)
+		const next = canonical ? usdToCryptoAmount(canonical, pricePerUnit, entryDecimals) : ''
+		if (next !== amount) setAmount(next)
+	}, [amountFromUsd, isMax, hasPrice, phase, loading, usdAmount, pricePerUnit, entryDecimals, amount, locale, i18n.language])
+
 	const selectUnit = (usd: boolean) => {
 		if (isMax) handleCryptoChange('')
 		else if (usd && inputMode === 'crypto') setUsdAmount(usdInputValue(canonicalAmount ?? '', pricePerUnit))
+		// Switching units keeps the exact amount; only new USD typing re-converts.
+		setAmountFromUsd(false)
 		setInputMode(usd ? 'usd' : 'crypto')
 		selectAmountInput(amountInput)
 	}
@@ -608,6 +628,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		setRecipient('')
 		setAmount('')
 		setUsdAmount("")
+		setAmountFromUsd(false)
 		setMemo("")
 		setIsMax(false)
 		setMatchedContact(null)
@@ -640,6 +661,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		if (parsed.amount !== undefined) {
 			setInputMode('crypto')
 			setAmount(parsed.amount)
+			setAmountFromUsd(false)
 			setIsMax(false)
 			setUsdAmount(hasPrice ? usdInputValue(parsed.amount, pricePerUnit) : '')
 		}
@@ -928,12 +950,12 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 								maxAmount={activeAssetUnverified ? null : displayBalance}
 								maxActive={isMax} maxLabel={t('max')} onFraction={handleCryptoChange}
 								maxDisabled={!senderReady || (balanceLoading && activeAssetUnverified)}
-								onMax={() => { setInputMode('crypto'); setIsMax(prev => !prev); setAmount(""); setUsdAmount("") }} />
+								onMax={() => { setInputMode('crypto'); setIsMax(prev => !prev); setAmount(""); setUsdAmount(""); setAmountFromUsd(false) }} />
 						</div>
 						<Input ref={amountInput} aria-label={t("amount") + " (" + (inputMode === "usd" ? "USD" : displaySymbol) + ")"}
 							inputMode="decimal"
 							aria-invalid={invalidAmountInput || undefined}
-							value={isMax ? 'MAX' : (inputMode === 'crypto' ? amount : usdAmount)}
+							value={isMax ? 'MAX' : (inputMode === 'crypto' ? amount : usdDisplay)}
 							onChange={(e) => inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleUsdChange(e.target.value)}
 							placeholder={inputMode === 'usd' ? '0.00' : t("amountPlaceholder")}
 							bg="transparent"
