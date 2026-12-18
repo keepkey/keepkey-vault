@@ -640,6 +640,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/balance-tx-mark.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/balance-cache-policy.test.ts __tests__/balance-observation.test.ts __tests__/dashboard-balance-policy.test.ts __tests__/evm-autodiscovery-policy.test.ts __tests__/wallet-watch-cache-integration.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/dashboard-balance-ui.test.ts __tests__/audit-utxo-ui.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/firmware-drop-linux.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-synced.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-native-proof.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/app-view-only-locked.test.ts
