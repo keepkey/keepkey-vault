@@ -1,4 +1,6 @@
 {
+  "m314ba405": "Konnte nicht bestätigen, dass diese Adresse im Portfolio gezählt wird. Führe das Audit erneut aus oder sende den Bericht an den Support.",
+  "mdaa63bfa": "Diese Adresse liegt außerhalb des Bereichs, den das Portfolio prüft. Ihre Coins werden daher nicht gezählt und können nicht über Senden ausgegeben werden. Sende den Bericht an den Support.",
   "m5fa95018": "Einige Bitcoin-Konten wurden nicht geladen. Aktualisiere Bitcoin, um dein gesamtes Guthaben zu sehen.",
   "m5b4eff2c": "Bestätigung {{n}} auf deiner KeepKey.",
   "m8dbd7cf8": "Bisherige Bestätigungen",

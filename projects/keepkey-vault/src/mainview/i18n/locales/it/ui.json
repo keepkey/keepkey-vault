@@ -1,4 +1,6 @@
 {
+  "m314ba405": "Impossibile confermare che questo indirizzo sia conteggiato nel portafoglio. Esegui di nuovo l’audit o invia il rapporto al supporto.",
+  "mdaa63bfa": "Questo indirizzo è fuori dall’intervallo che il portafoglio analizza, quindi le sue monete non vengono conteggiate né si possono spendere da Invia. Invia il rapporto al supporto.",
   "m5fa95018": "Alcuni conti Bitcoin non sono stati caricati. Aggiorna Bitcoin per vedere il saldo totale.",
   "m5b4eff2c": "Conferma {{n}} sulla tua KeepKey.",
   "m8dbd7cf8": "Conferme finora",

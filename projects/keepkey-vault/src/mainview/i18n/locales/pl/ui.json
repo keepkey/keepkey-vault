@@ -1,4 +1,6 @@
 {
+  "m314ba405": "Nie udało się potwierdzić, że ten adres jest liczony w portfelu. Uruchom audyt ponownie lub wyślij raport do wsparcia.",
+  "mdaa63bfa": "Ten adres jest poza zakresem skanowanym przez portfel, więc jego środki nie są liczone ani nie można ich wydać z ekranu Wyślij. Wyślij raport do wsparcia.",
   "m5fa95018": "Niektóre konta Bitcoin nie zostały wczytane. Odśwież Bitcoin, aby zobaczyć pełne saldo.",
   "m5b4eff2c": "Potwierdzenie {{n}} na KeepKey.",
   "m8dbd7cf8": "Dotychczasowe potwierdzenia",

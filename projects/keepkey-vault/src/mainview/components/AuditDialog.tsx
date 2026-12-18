@@ -389,9 +389,19 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
         await rpcRequest('addEvmAddressIndex', { index: level }, 60000)
       } else if (chain.family === 'utxo') {
         if (isHidden || !auditIdRef.current) throw new Error(uiText("This account cannot be saved."))
-        const { refreshed } = await rpcRequest<{ refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null }>(
-          'addUtxoAccount', { chainId: chain.chainId, level, auditId: auditIdRef.current }, 150000)
+        const find = finding.addressNList?.length && finding.scriptType
+          ? { addressNList: finding.addressNList, scriptType: finding.scriptType }
+          : undefined
+        const { refreshed, covered } = await rpcRequest<{ refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null; covered?: boolean | null }>(
+          'addUtxoAccount', { chainId: chain.chainId, level, auditId: auditIdRef.current, find }, 150000)
         if (!refreshed?.length) throw new Error(uiText("Couldn’t verify this account in the portfolio. Refresh and try again."))
+        // A branch total can include other coins, so it can't prove this address
+        // is counted. The account key's own address list must include it.
+        if (find && covered === false) {
+          patchLadder(chain.chainId, { showHandoff: true })
+          throw new Error(uiText("This address is outside the range the portfolio scans, so its coins aren’t counted or spendable from Send. Send the report to support."))
+        }
+        if (find && covered !== true) throw new Error(uiText("Couldn’t confirm this address is counted in the portfolio. Run Audit again or send the report to support."))
         const mismatch = finding.xpubs?.some(x => x.balance != null && !refreshed.some(
           part => part.pathStr === x.pathStr && part.scriptType === x.scriptType && part.balance === x.balance))
         const branch = refreshed.find(part => part.scriptType === finding.scriptType && finding.pathStr.startsWith(part.pathStr + '/'))

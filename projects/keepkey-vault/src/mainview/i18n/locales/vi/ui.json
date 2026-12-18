@@ -1,4 +1,6 @@
 {
+  "m314ba405": "Không thể xác nhận địa chỉ này được tính trong danh mục. Chạy lại kiểm tra hoặc gửi báo cáo cho bộ phận hỗ trợ.",
+  "mdaa63bfa": "Địa chỉ này nằm ngoài phạm vi danh mục quét, nên số coin của nó không được tính và không thể chi từ Gửi. Hãy gửi báo cáo cho bộ phận hỗ trợ.",
   "m5fa95018": "Một số tài khoản Bitcoin chưa tải xong. Hãy làm mới Bitcoin để xem toàn bộ số dư.",
   "m5b4eff2c": "Xác nhận thứ {{n}} trên KeepKey.",
   "m8dbd7cf8": "Các xác nhận đến giờ",

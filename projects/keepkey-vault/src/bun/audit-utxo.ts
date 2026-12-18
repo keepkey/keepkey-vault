@@ -72,3 +72,67 @@ export function refreshedAccount(keys: PortfolioKey[], row: ChainBalance) {
   if (parts.some(part => !part)) return null
   return parts.map(part => ({ pathStr: part!.path, scriptType: part!.scriptType, balance: part!.balance }))
 }
+
+/** True only when the account key's own address list, as the provider returns
+ * it for that xpub, contains this exact path with at least one transfer. A
+ * branch total can't prove this: it may hold other coins while the found
+ * address sits past the provider's gap limit and is never counted or spent. */
+export function accountKeyCoversAddress(tokens: unknown, pathStr: string): boolean {
+  if (!Array.isArray(tokens) || !pathStr) return false
+  const norm = (p: string) => p.trim().replace(/h/g, "'")
+  const want = norm(pathStr)
+  return tokens.some(token => {
+    if (!token || typeof token !== 'object') return false
+    // The exact path and a transfer decide, never the spelling: Litecoin P2SH has two (3... and M...),
+    // and a token's name can differ from its address field.
+    const { path, transfers } = token as { path?: unknown; transfers?: unknown }
+    return typeof path === 'string' && norm(path) === want && Number(transfers) > 0
+  })
+}
+
+/** The account key (same script type and account path) a found address
+ * belongs to, or null when the address is not on one of the tracked keys. */
+export function accountKeyForAddress<K extends { path: string; scriptType: string }>(keys: K[], addressNList: number[], scriptType: string | undefined): K | null {
+  if (addressNList.length !== 5 || !scriptType) return null
+  const account = pathToBip32(addressNList.slice(0, 3))
+  return keys.find(key => key.path === account && key.scriptType === scriptType) ?? null
+}
+
+export type AuditFind = { addressNList: number[]; scriptType: 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' }
+const AUDIT_FIND_SCRIPTS = new Set(['p2pkh', 'p2sh-p2wpkh', 'p2wpkh'])
+
+/** The find sent by the UI, checked before use: a full 5-level path of uint32 integers and a
+ *  script type Audit checks. Anything else is rejected. */
+export function assertAuditFind(find: unknown): AuditFind {
+  const value = find as { addressNList?: unknown; scriptType?: unknown } | null
+  const path = value?.addressNList
+  const level = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 0xffffffff
+  if (!value || typeof value !== 'object' || !Array.isArray(path) || path.length !== 5 || !path.every(level)
+    || typeof value.scriptType !== 'string' || !AUDIT_FIND_SCRIPTS.has(value.scriptType)) {
+    throw new Error('Invalid address to check')
+  }
+  return { addressNList: [...path] as number[], scriptType: value.scriptType as AuditFind['scriptType'] }
+}
+
+/** The address-list lookup gets its own deadline, well inside the UI's RPC timeout, so a slow
+ *  provider ends as "couldn't confirm" (null), not as a generic timeout. */
+export const AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS = 20_000
+
+/** Whether a found address is counted by its tracked account key: true or
+ * false from the provider's address list, null when the lookup failed. */
+export async function auditAddressCovered(
+  keys: Array<PortfolioKey & { sourcePubkey: string }>,
+  find: AuditFind,
+  lookupTokens: (discoveryKey: string) => Promise<unknown>,
+): Promise<boolean | null> {
+  const key = accountKeyForAddress(keys, find.addressNList, find.scriptType)
+  if (!key) return false
+  let tokens: unknown
+  try { tokens = await lookupTokens(key.pubkey) } catch {
+    // Chain id only: never the key or the address (a provider error can carry the request URL).
+    console.warn(`[audit] ${key.chainId}: address list lookup failed`)
+    return null
+  }
+  if (!Array.isArray(tokens)) return null
+  return accountKeyCoversAddress(tokens, pathToBip32(find.addressNList))
+}

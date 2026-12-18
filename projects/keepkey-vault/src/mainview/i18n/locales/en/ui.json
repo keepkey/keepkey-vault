@@ -1,4 +1,6 @@
 {
+  "m314ba405": "Couldn’t confirm this address is counted in the portfolio. Run Audit again or send the report to support.",
+  "mdaa63bfa": "This address is outside the range the portfolio scans, so its coins aren’t counted or spendable from Send. Send the report to support.",
   "m5fa95018": "Some Bitcoin accounts haven’t loaded. Refresh Bitcoin to see your full balance.",
   "m5b4eff2c": "Confirmation {{n}} on your KeepKey.",
   "m8dbd7cf8": "Confirmations so far",

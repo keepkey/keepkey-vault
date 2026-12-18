@@ -19,7 +19,8 @@ const accounts = await Promise.all([0, 1].map(level => auditUtxoAccount(chain, l
   async paths => paths.map((_, i) => ({ xpub: `synthetic-owner-${level}-${i}` })),
   async owners => ({ entries: owners.map((owner, i) => ({ ...owner, balance: ['1.00000001', '2', '3', '0'][i] })) }))))
 const tracked: number[] = []
-let copied = '', incomplete = false
+let copied = '', incomplete = false, covered: boolean | null = true
+const finds: string[] = []
 Object.assign(navigator, { clipboard: { writeText: async (s: string) => { copied = s } } })
 globalThis.requestAnimationFrame = () => 0
 mock.module('../../src/mainview/lib/rpc', () => ({
@@ -37,7 +38,8 @@ mock.module('../../src/mainview/lib/rpc', () => ({
       case 'addUtxoAccount':
         assert.equal(params.auditId, 'test')
         tracked.push(params.level)
-        return { refreshed: incomplete ? null : accounts[params.level].xpubs }
+        if (params.find) finds.push(`${pathToBip32(params.find.addressNList)} ${params.find.scriptType}`)
+        return { refreshed: incomplete ? null : accounts[params.level].xpubs, covered: params.find ? covered : undefined }
       default: throw new Error(method)
     }
   },
@@ -89,11 +91,21 @@ try {
       assert.ok(inline.parentElement?.parentElement?.textContent?.includes("m/44'/2'/0'/0/4"))
       await click('Track account')
       assert.ok(text().includes('Portfolio refreshed for account #0'))
+      // The Legacy branch total (1.00000001) covers the 1 LTC find, but the
+      // provider's address list for that key does not include the address.
+      covered = false
+      await click('Track account')
+      assert.ok(text().includes('outside the range the portfolio scans') && !text().includes('Portfolio refreshed'))
+      assert.ok(text().includes('Copy report'), 'support handoff opens')
+      covered = null
+      await click('Track account')
+      assert.ok(text().includes('Couldn’t confirm this address is counted') && !text().includes('Portfolio refreshed'))
+      covered = true
       incomplete = true
       await click('Refresh account #0')
       assert.ok(text().includes('Couldn’t verify this account') && !text().includes('Portfolio refreshed'))
     }
-    await click('Still missing? →')
+    if (button('Still missing? →')) await click('Still missing? →')
     await click('Copy report')
     assert.ok(copied.includes('Account #0 combined total: 6.00000001 LTC'))
     assert.ok(copied.includes("Legacy · m/44'/2'/0': 1.00000001 LTC"))
@@ -101,7 +113,8 @@ try {
     assert.equal(payload.results[0].branches.length, 4)
     if (hidden) assert.ok(!/synthetic-(owner|address)/.test(copied + JSON.stringify(payload)))
   }
-  assert.deepEqual(tracked, [0, 1, 0, 0])
+  assert.deepEqual(tracked, [0, 1, 0, 0, 0, 0])
+  assert.deepEqual(finds, Array(3).fill("m/44'/2'/0'/0/4 p2pkh"))
 } finally {
   await act(async () => root.unmount())
   dom.window.close()
