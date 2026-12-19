@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "Relayの注文は表示された受取人に支払いません。続行せず、新しい見積もりを取得してください。",
 	"highSlippageConfirmButton": "高いスリッページを確認",
 	"highSlippageConfirmRequired": "署名する前に、高いスリッページ許容度を確認してください。",
-	"highSlippageConfirm": "{{pct}}%のスリッページ許容度を受け入れます：見積もりより最大{{pct}}%少なく受け取る可能性があります。"
+	"highSlippageConfirm": "{{pct}}%のスリッページ許容度を受け入れます：見積もりより最大{{pct}}%少なく受け取る可能性があります。",
+	"nearZcashReviewTitle": "NEAR 注文と Zcash の支払い",
+	"nearMatchedDeviceInstruction": "最初に「NEAR 1CLICK」と「Verified deposit」を確認してください。金額とアドレス、次に受取先と返金先を照合します。署名時に入金内容と手数料を再確認してください。認証表示がない場合や内容が異なる場合はキャンセルしてください。",
+	"nearZcashDeviceInstruction": "受取先、返金先、Zcash の概要を確認します。「NEAR 1CLICK」で「Verified deposit」の表示、金額、アドレスを照合します。「Zcash Output」には同じ支払いが再表示されます。手数料と入力も確認します。認証表示がない場合や内容が異なる場合はキャンセルしてください。",
+	"nearZcashReviewExpired": "確認中に NEAR の見積もりの有効期限が切れました。KeepKey Desktop は支払いを送信していません。",
+	"nearZcashQuoteExpired": "NEAR の見積もりの有効期限が切れました。新しい見積もりを確認してから再試行してください。",
+	"getNewQuote": "新しい見積もりを取得"
 }

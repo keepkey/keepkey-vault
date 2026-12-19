@@ -2577,6 +2577,7 @@ export function mergeTxRows(a: RecentActivity, b: RecentActivity): RecentActivit
   }
   return {
     ...primary,
+    tokenTransfers: primary.tokenTransfers ?? secondary.tokenTransfers,
     confirmations: primary.confirmations ?? secondary.confirmations,
     blockHeight: primary.blockHeight || secondary.blockHeight || undefined,
     from: primary.from ?? secondary.from,
@@ -2698,8 +2699,10 @@ export function getRecentActivityFromLog(limit?: number, chainFilter?: string, d
         from: meta?.from ?? undefined,
         asset: meta?.asset ?? undefined,
         // KEEPKEY-305: a token row's amount is in the token's decimals, never the chain's.
-        assetCaip: typeof meta?.assetCaip === 'string' ? meta.assetCaip : undefined,
+        assetCaip: typeof meta?.assetCaip === 'string' ? meta.assetCaip :
+          r.method === 'RPC' && r.route === 'broadcastTx' && typeof meta?.caip === 'string' ? meta.caip : undefined,
         assetDecimals: Number.isInteger(meta?.assetDecimals) ? meta.assetDecimals : undefined,
+        tokenTransfers: Array.isArray(meta?.tokenTransfers) ? meta.tokenTransfers : undefined,
         txKind: typeof meta?.txKind === 'string' ? meta.txKind : undefined,
         nativeReceiveVerified: isScan && r.activity_type === 'receive' && meta?.nativeReceiveVerified === true,
       }

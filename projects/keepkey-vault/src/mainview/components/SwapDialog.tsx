@@ -47,6 +47,7 @@ import { useDeviceState } from "../hooks/useDeviceState"
 import { ClearSignReportCard } from "./ClearSignReportCard"
 import { SwapNearDeposit, swapDepositReview } from './NearDeposit'
 import { OneClickSummary } from './OneClickReview'
+import { NEAR_SWAP_MATCHED_CAPABILITY, NEAR_SWAP_ORDER_CAPABILITY, NEAR_ZCASH_REVIEW_EXPIRED, nearSwapAsset, supportsNearEthZecOrder, supportsNearSwapOrder } from '../../shared/near-swap-order'
 import { ONE_CLICK_TOKENS, oneClickDirection, supportsOneClick } from '../../shared/near-oneclick'
 import { isNearIntentsRoute } from '../../shared/swap-deposit-routing'
 import { namedProviderLine, swapReportNeedsAttention } from "../../shared/clearsign-report"
@@ -772,8 +773,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const [healthRefreshing, setHealthRefreshing] = useState(false)
   const [quoteDetailsOpen, setQuoteDetailsOpen] = useState(false)
   const [quote, setQuote] = useState<SwapQuote | null>(null)
+  const [nearReviewExpired, setNearReviewExpired] = useState(false)
   // This only invalidates stale quotes. The engine selects the route and
   // verifies the signed order against the connected device's capabilities.
+  const nearOrderCapable = !!capabilities?.includes(NEAR_SWAP_ORDER_CAPABILITY)
+  const ethZecOrderAvailable = supportsNearEthZecOrder(fromAsset?.caip ?? '', toAsset?.caip ?? '', capabilities)
   const oneClickAvailable = supportsOneClick(fromAsset?.caip ?? '', toAsset?.caip ?? '', capabilities)
   // ts when the current quote was received — used to detect staleness on Confirm
   const [quoteFetchedAt, setQuoteFetchedAt] = useState<number>(0)
@@ -2200,6 +2204,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       swapper: quote.swapper,
       relayTx: quote.relayTx,
       oneClickReview: quote.oneClickReview,
+      nearOrderReview: quote.nearOrderReview,
       // Token sources Pioneer's available-assets doesn't pre-list (e.g. SPL
       // USDT) have no decimals lookup backend-side — carry the picker's value.
       tokenDecimals: isTokenCaip(fromAsset.caip!) ? normalizeDecimals(fromAsset.decimals) ?? undefined : undefined,
@@ -2266,12 +2271,22 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     ? swapDepositReview(quote, fromNetwork.networkId, auditPayloadReady ? previewBuild?.nearDepositIdentity : undefined,
         refreshingQuote || (fromAsset?.chainFamily === 'evm' && (previewLoading || (!previewError && !auditPayloadReady))))
     : null, [quote, fromNetwork?.networkId, fromAsset?.chainFamily, auditPayloadReady, previewBuild, refreshingQuote, previewLoading, previewError])
-  const nearPairSupported = !!oneClickDirection(fromAsset?.caip ?? '', toAsset?.caip ?? '')
-  const nearDeviceReview = !!quote?.oneClickReview && oneClickAvailable
-  const nearDepositBlocked = !!nearDeposit && (nearDeposit.verdict === 'mismatch' || nearDeposit.verdict === 'not-found' ||
+  const zcashOrderPair = nearSwapAsset(fromAsset?.caip ?? '')?.chain.id === 'zcash' &&
+    supportsNearSwapOrder(fromAsset?.caip ?? '', toAsset?.caip ?? '')
+  const orderAvailable = (zcashOrderPair && nearOrderCapable) || ethZecOrderAvailable
+  const nearPairSupported = zcashOrderPair || !!oneClickDirection(fromAsset?.caip ?? '', toAsset?.caip ?? '')
+  const nearRoute = !!quote && isNearIntentsRoute(quote)
+  const nearModeChanged = nearRoute && (!!quote.oneClickReview !== oneClickAvailable || !!quote.nearOrderReview !== orderAvailable)
+  const nearOrderReview = nearRoute && !!quote.nearOrderReview && orderAvailable
+  const nearDeviceReview = nearOrderReview || (nearRoute && !!quote.oneClickReview && oneClickAvailable)
+  // Capability 39 replaces the ordinary output prompt with a second, matched
+  // deposit review. Older ZEC signers still show payout and refund first.
+  const matchedDeposit = nearOrderReview && capabilities?.includes(NEAR_SWAP_MATCHED_CAPABILITY)
+  const orderInstruction = matchedDeposit ? t("nearMatchedDeviceInstruction") : t("nearZcashDeviceInstruction")
+  const nearDepositBlocked = nearModeChanged || !!nearDeposit && (nearDeposit.verdict === 'mismatch' || nearDeposit.verdict === 'not-found' ||
     !!previewBuild?.clearSignReports?.transaction?.findings.some(line =>
       line.code.startsWith('NEAR_INTENTS_') && line.severity === 'danger') ||
-    ((fromAsset?.caip === ONE_CLICK_TOKENS.eth || !!quote?.oneClickReview) && nearDeposit.verdict !== 'verified'))
+    ((fromAsset?.caip === ONE_CLICK_TOKENS.eth || !!quote?.oneClickReview || !!quote?.nearOrderReview) && nearDeposit.verdict !== 'verified'))
   const previewBalanceBlocked = !!previewBuild?.balance && !previewBuild.balance.sufficient
   const outputAssetIdentified = !!(toAsset?.caip?.trim() && toAsset.symbol?.trim() && toNetwork?.name?.trim())
   const reviewConfirmLocked =
@@ -2388,6 +2403,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           setQuoteRetryable(true)
         } else {
           setError(msg || t("errorQuote"))
+          setQuoteRetryable(/trading (?:pause|is halted)|paused trading|refresh the quote/i.test(msg))
         }
         setPhase('input')
       }
@@ -2396,7 +2412,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     return () => {
       if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current)
     }
-  }, [fromAsset?.caip, toAsset?.caip, networkMismatch, sendAmount, sendIsMax, fromAddress, toAddress, exceedsBalance, fromBalance, slippageBps, requoteTick, destAddressError, toAddressIsXpub, effectiveEvmIndex, oneClickAvailable])
+  }, [fromAsset?.caip, toAsset?.caip, networkMismatch, sendAmount, sendIsMax, fromAddress, toAddress, exceedsBalance, fromBalance, slippageBps, requoteTick, destAddressError, toAddressIsXpub, effectiveEvmIndex, oneClickAvailable, orderAvailable])
 
   // ── Flip ──────────────────────────────────────────────────────────
   const handleFlip = useCallback(() => {
@@ -2414,6 +2430,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   }, [fromAsset, toAsset])
 
   const handleBackToInput = useCallback(() => {
+    setNearReviewExpired(false)
     executionUiGeneration.current++
     setRefreshingQuote(false)
     setManualQuoting(false)
@@ -2427,10 +2444,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // Device support can change while the review is open. Discard the old
   // proof and preview, then require review of the newly selected quote.
   useEffect(() => {
-    if (phase === 'review' && quote && isNearIntentsRoute(quote) && !!quote.oneClickReview !== oneClickAvailable) {
-      handleBackToInput()
-    }
-  }, [phase, quote, oneClickAvailable, handleBackToInput])
+    if (phase === 'review' && nearModeChanged) handleBackToInput()
+  }, [phase, nearModeChanged, handleBackToInput])
 
   // ── Execute swap ──────────────────────────────────────────────────
   const handleExecuteSwap = useCallback(async () => {
@@ -2550,6 +2565,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         integration: liveQuote.integration,
         swapper: liveQuote.swapper,
         relayTx: liveQuote.relayTx,
+        nearOrderReview: liveQuote.nearOrderReview,
         // Same as the preview build: synthesized token sources need the
         // picker's decimals — Pioneer's available-assets won't have them.
         tokenDecimals: isTokenCaip(fromAsset.caip!) ? normalizeDecimals(fromAsset.decimals) ?? undefined : undefined,
@@ -2585,6 +2601,20 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Cancelled while waiting for a busy KeepKey: handleCancelSigning owns the dialog.
       if (attempt !== executeAttempt.current && isDeviceBusyError(e)) return
       const raw = e?.message || ''
+      // A device signature may already exist. Drop the old address and payload,
+      // and stay in review until the user explicitly requests a different order.
+      if (liveQuote.nearOrderReview && (raw.includes(NEAR_ZCASH_REVIEW_EXPIRED) || /quote (?:has )?expired/i.test(raw))) {
+        setNearReviewExpired(true)
+        setQuote(null)
+        setPreviewBuild(null)
+        setUpdatedQuote(null)
+        setSigningDeposit(null)
+        setSentAmount(null)
+        setQuoteFetchedAt(0)
+        setError(raw.includes(NEAR_ZCASH_REVIEW_EXPIRED) ? t("nearZcashReviewExpired") : t("nearZcashQuoteExpired"))
+        setPhase('review')
+        return
+      }
       // The quote aged out before the swap signature (an approval before it carries
       // no rate and still signs): fetch a fresh quote for one more review.
       if (/quote (?:has )?expired/i.test(raw)) {
@@ -2667,10 +2697,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Require a fresh quote and review before another execute request.
       setQuoteFetchedAt(0)
     }
-  }, [quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, slippageBps, balances, phase, refreshingQuote, previewLoading, previewError, previewBuild, nearDeposit, nearDepositBlocked, solanaNonceMode, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
+  }, [t, quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, slippageBps, balances, phase, refreshingQuote, previewLoading, previewError, previewBuild, nearDeposit, nearDepositBlocked, solanaNonceMode, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
 
   // ── Reset ─────────────────────────────────────────────────────────
   const reset = useCallback(() => {
+    setNearReviewExpired(false)
     executionUiGeneration.current++
     setRefreshingQuote(false)
     setManualQuoting(false)
@@ -3027,7 +3058,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // its decision row stays on screen.
   const consoleView = !loadingAssets && (
     ((phase === 'input' || phase === 'quoting') && !assetLoadError) ||
-    (phase === 'review' && !!quote && !!fromAsset && !!toAsset && !busy) ||
+    (phase === 'review' && (!!quote || nearReviewExpired) && !!fromAsset && !!toAsset && !busy) ||
     (busy && !!fromAsset && !!toAsset))
   return (
     <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" p="16px" onKeyDown={dialogKeys}>
@@ -4053,7 +4084,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 <div className="kk-pf-left kk-pf-scroll" ref={leftScroll}>
                   {/* The firmware's own screens for this transaction when Desktop can
                       compute them, following each ButtonRequest; a sketch otherwise. */}
-                  {signingMirror && phase !== 'broadcasting' && !subStage?.endsWith('-broadcasting') && subStage !== 'approve-waiting-receipt'
+                  {signingMirror && !nearOrderReview && phase !== 'broadcasting' && !subStage?.endsWith('-broadcasting') && subStage !== 'approve-waiting-receipt'
                     ? <DeviceMirrorPanel key={`${signingTxKind}:${signingTx?.data ?? ''}`} mirror={signingMirror} devicePrompts={devicePrompts} following scale={shortWindow ? 0.8 : 1} />
                     : <>
                       <SpinningDevice motion="still" scale={shortWindow ? 0.8 : 1}
@@ -4092,7 +4123,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     {(() => {
                       const steps = [
                         ...(fromAsset.contractAddress && !quote?.oneClickReview ? [{ key: 'approve', title: t("approveOnDevice", "Approve on device"), text: t("approvalRequired"), on: approvingStep && !subStage?.endsWith('-broadcasting') && subStage !== 'approve-waiting-receipt' }] : []),
-                        { key: 'sign', title: t("confirmOnDevice"), text: nearDeviceReview ? t("nearDeviceInstruction") : t("confirmOnDeviceDesc"), on: !approvingStep && phase === 'signing' && subStage !== 'swap-broadcasting' },
+                        { key: 'sign', title: t("confirmOnDevice"), text: nearOrderReview ? orderInstruction : nearDeviceReview ? t("nearDeviceInstruction") : t("confirmOnDeviceDesc"), on: !approvingStep && phase === 'signing' && subStage !== 'swap-broadcasting' },
                         { key: 'send', title: t("broadcasting"), text: t("broadcastingDesc"), on: phase === 'broadcasting' || !!subStage?.endsWith('-broadcasting') || subStage === 'approve-waiting-receipt' },
                       ]
                       return <div className="kk-pf-tl" data-swap-steps>
@@ -4294,6 +4325,18 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           )}
 
           {/* ── REVIEW (confirm quote) ──────────────────────────── */}
+          {phase === 'review' && nearReviewExpired && !quote && fromAsset && toAsset && (
+            <div className="kk-pf kk-pf-inset" data-near-expired>
+              <div className="kk-pf-foot kk-pf-span">
+                <h3 className="kk-pf-h">{fromAsset.symbol} → {toAsset.symbol} · {t("oneClickName")}</h3>
+                <p className="kk-pf-note" role="alert" style={{ color: 'var(--rose)' }}>{error}</p>
+                <div className="kk-pf-actions">
+                  <button type="button" className="kk-pf-cancel" onClick={handleClose}>{t("close")}</button>
+                  <button type="button" className="kk-pf-go" onClick={handleBackToInput}>{t("getNewQuote")}</button>
+                </div>
+              </div>
+            </div>
+          )}
           {phase === 'review' && quote && fromAsset && toAsset && !busy && (() => {
             const allowance = previewBuild?.allowance
             const tokenDecimals = normalizeDecimals(fromAsset.decimals)
@@ -4341,6 +4384,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 ? { key: 'limit', status: 'ok', title: uiText("Spending limit is exact"), detail: uiText("The approval covers {{amount}} {{symbol}}, not unlimited.", { amount: tokenAmount(allowance.required), symbol: fromAsset.symbol }) }
                 : { key: 'limit', status: 'warn', title: uiText("Spending limit above this swap"), // The full spender, wrapped: never shortened in a confirm step.
                   detail: <span data-approval-spender style={{ overflowWrap: 'anywhere' }}>{uiText("The approval allows {{amount}} {{symbol}} to {{spender}}.", { amount: approvedAmount !== undefined ? tokenAmount(approvedAmount.toString(), true) : tokenAmount(allowance.required), symbol: fromAsset.symbol, spender: allowance.spender })}</span> })
+            } else if (nearOrderReview) {
+              rows.push({ key: 'confirms', status: 'ok', title: matchedDeposit ? t("oneClickName") : t("nearZcashReviewTitle"), detail: orderInstruction })
             } else {
               rows.push({ key: 'confirms', status: 'ok', title: uiText("One confirmation on the device"),
                 detail: allowance ? uiText("Already approved: {{amount}} {{symbol}} for the router.", { amount: tokenAmount(allowance.current, true), symbol: fromAsset.symbol }) : uiText("Your KeepKey signs the swap once.") })
@@ -4739,7 +4784,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     </div>
                   )}
                   {sameAsset && <p className="kk-pf-detail" style={{ margin: 0, color: 'var(--rose)', fontWeight: 600 }}>{t("sameAsset")}</p>}
-                  {quote?.oneClickReview && oneClickAvailable && (
+                  {nearDeviceReview && (
                     <p className="kk-pf-detail" style={{ margin: 0 }} data-near-oneclick>
                       <strong>{t("oneClickName")}</strong> · {uiText("Review swap on KeepKey")}
                     </p>

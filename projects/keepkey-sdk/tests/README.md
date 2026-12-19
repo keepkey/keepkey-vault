@@ -1,5 +1,8 @@
 # keepkey-sdk device tests
 
+For an offline **ZEC → ETH** screen check, see [NEAR 1Click ClearSign](near-clearsign/README.md).
+The interactive USB test cancels after the deposit screen and never supplies an input.
+
 These suites drive a KeepKey through KeepKey Desktop's REST API (port 1646),
 the same way a third-party app does. Run them with the Makefile at the repo
 root:

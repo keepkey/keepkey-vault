@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "L'ordre Relay ne paie pas le destinataire affiché. Ne continuez pas — demandez un nouveau devis.",
 	"highSlippageConfirmButton": "Confirmez le glissement élevé",
 	"highSlippageConfirmRequired": "Confirmez la tolérance de glissement élevée avant de signer.",
-	"highSlippageConfirm": "J'accepte une tolérance de glissement de {{pct}}% : je peux recevoir jusqu'à {{pct}}% de moins que le devis."
+	"highSlippageConfirm": "J'accepte une tolérance de glissement de {{pct}}% : je peux recevoir jusqu'à {{pct}}% de moins que le devis.",
+	"nearZcashReviewTitle": "Ordre NEAR et paiement Zcash",
+	"nearMatchedDeviceInstruction": "Vérifiez d’abord « NEAR 1CLICK » et « Verified deposit ». Contrôlez le montant et l’adresse, puis le versement et le remboursement. À la signature, revérifiez le dépôt et les frais. Annulez si la mention manque ou en cas d’écart.",
+	"nearZcashDeviceInstruction": "Vérifiez le versement, le remboursement et le récapitulatif Zcash. Sur « NEAR 1CLICK », vérifiez la mention « Verified deposit », le montant et l’adresse. « Zcash Output » affiche le même paiement. Vérifiez les frais et les entrées. Annulez si la mention manque ou en cas d’écart.",
+	"nearZcashReviewExpired": "Le devis NEAR a expiré pendant la vérification. KeepKey Desktop n’a pas envoyé le paiement.",
+	"nearZcashQuoteExpired": "Le devis NEAR a expiré. Vérifiez un nouveau devis avant de réessayer.",
+	"getNewQuote": "Obtenir un nouveau devis"
 }

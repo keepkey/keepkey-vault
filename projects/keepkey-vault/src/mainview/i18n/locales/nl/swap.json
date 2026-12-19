@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "De Relay-order betaalt niet aan de getoonde ontvanger. Ga niet verder — vraag een nieuwe offerte op.",
 	"highSlippageConfirmButton": "Bevestig de hoge slippage",
 	"highSlippageConfirmRequired": "Bevestig de hoge slippagetolerantie voordat je ondertekent.",
-	"highSlippageConfirm": "Ik accepteer een slippagetolerantie van {{pct}}%: ik ontvang mogelijk tot {{pct}}% minder dan geoffreerd."
+	"highSlippageConfirm": "Ik accepteer een slippagetolerantie van {{pct}}%: ik ontvang mogelijk tot {{pct}}% minder dan geoffreerd.",
+	"nearZcashReviewTitle": "NEAR-order en Zcash-betaling",
+	"nearMatchedDeviceInstruction": "Controleer eerst ‘NEAR 1CLICK’ en ‘Verified deposit’. Controleer het bedrag en het adres, daarna de uitbetaling en de terugbetaling. Controleer bij het ondertekenen de storting en de kosten opnieuw. Annuleer als de verificatie ontbreekt of gegevens afwijken.",
+	"nearZcashDeviceInstruction": "Controleer de uitbetaling, de terugbetaling en het Zcash-overzicht. Controleer op ‘NEAR 1CLICK’ de melding ‘Verified deposit’, het bedrag en het adres. ‘Zcash Output’ toont dezelfde betaling opnieuw. Controleer de kosten en de inputs. Annuleer als de verificatie ontbreekt of gegevens afwijken.",
+	"nearZcashReviewExpired": "De NEAR-offerte is verlopen tijdens de controle. KeepKey Desktop heeft de betaling niet verzonden.",
+	"nearZcashQuoteExpired": "De NEAR-offerte is verlopen. Controleer een nieuwe offerte voordat je het opnieuw probeert.",
+	"getNewQuote": "Nieuwe offerte ophalen"
 }

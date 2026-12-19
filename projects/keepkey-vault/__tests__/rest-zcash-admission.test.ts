@@ -15,18 +15,18 @@ beforeAll(async () => {
 
 test.each(['locked', 'unlocked', 'no-device', 'no-approval-callback', 'case-variation', 'incomplete-zcash'])('%s legacy REST Zcash signing rejects before approval or device admission', name => {
   expect(results[name].status).toBe(501)
-  expect(results[name].data.error).toContain('Nu7 transparent plan')
+  expect(results[name].data.error).toContain('v6 transparent plan')
   expect(results[name].counts).toEqual({ acquisitions: 0, unlocks: 0, approvals: 0, reads: 0, signs: 0, releases: 0 })
 })
 
 test('a malformed Nu7 plan with forged trust flags is refused before approval or device admission', () => {
   expect(results['forged-modern-plan'].status).toBe(400)
-  expect(results['forged-modern-plan'].data.error).toContain('Zcash Nu7')
+  expect(results['forged-modern-plan'].data.error).toContain('Zcash v6')
   expect(results['forged-modern-plan'].counts).toEqual({ acquisitions: 0, unlocks: 0, approvals: 0, reads: 0, signs: 0, releases: 0 })
 })
 
-test('a valid Nu7 plan reaches approval and the validated signer, which keeps its own firmware authorization', () => {
-  const result = results['nu7-plan']
+test.each(['nu7-plan', 'nu8-plan'])('%s reaches approval and the validated signer, which keeps its own firmware authorization', name => {
+  const result = results[name]
   expect(result.counts.approvals).toBe(1)
   expect(result.counts.signs).toBe(0) // generic btcSignTx is never used for Zcash
   expect(result.status).not.toBe(200)

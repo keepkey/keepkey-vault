@@ -130,7 +130,7 @@ describe('toTxBuildResponse: UTXO', () => {
     expect(out.summary.symbol).toBe('BCH')
   })
 
-  test('ZEC: the Nu7 transparent plan reaches the sign route with its marker and constants', async () => {
+  test('ZEC: the v6 transparent plan reaches the sign route with its marker and constants', async () => {
     const c = chain('zcash')
     const script = `76a914${'33'.repeat(20)}88ac`
     const u = { ...utxo("m/44'/133'/0'/0/0", '500000'), tx: { vout: [{ scriptPubKey: { hex: script } }] } }
@@ -139,7 +139,7 @@ describe('toTxBuildResponse: UTXO', () => {
     expect((out.signBody as any).inputs[0].scriptPubkey).toBe(script)
     expect(out.signRoute).toBe('/utxo/sign-transaction')
     expectSignRouteKeepsEverything(out.signRoute, out.signBody)
-    expect(out.signBody).toMatchObject({ coin: 'Zcash', zcashTransparent: true, version: 6, versionGroupId: 0xd884b698, branchId: 0x77190ad9, locktime: 0, expiry: 0 })
+    expect(out.signBody).toMatchObject({ coin: 'Zcash', zcashTransparent: true, version: 6, versionGroupId: 0xd884b698, branchId: 0x42e13092, locktime: 0, expiry: 0 })
     expect(out.summary).toMatchObject({ to: 't1Lz5sUzNoMBWmq8qk1zS4q5A54RgF5e4Ua', amount: '0.001', symbol: 'ZEC' })
   })
 

@@ -281,5 +281,11 @@
 	"nonceWindowLabel": "Signing window",
 	"nonceWindowActive": "No expiry (durable nonce)",
 	"nonceWindowSetup": "No expiry after a one-time setup",
-	"nonceWindowNormal": "~30 s (normal mode)"
+	"nonceWindowNormal": "~30 s (normal mode)",
+	"nearZcashReviewTitle": "NEAR order and Zcash payment",
+	"nearMatchedDeviceInstruction": "Check “NEAR 1CLICK” and “Verified deposit” first. Verify the amount and address, then the payout and refund. Recheck the deposit and fee when signing. Cancel if verification is missing or details differ.",
+	"nearZcashDeviceInstruction": "Check the payout, refund and Zcash summary. On “NEAR 1CLICK”, check “Verified deposit”, the amount and address. “Zcash Output” repeats the same payment. Review the fee and inputs. Cancel if verification is missing or details differ.",
+	"nearZcashReviewExpired": "This NEAR quote expired during review. KeepKey Desktop did not broadcast the payment.",
+	"nearZcashQuoteExpired": "This NEAR quote expired. Review a new quote before trying again.",
+	"getNewQuote": "Get new quote"
 }

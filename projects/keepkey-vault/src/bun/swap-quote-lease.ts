@@ -3,6 +3,11 @@ import type { SwapRisk } from '../shared/swap-risk'
 import { canonicalizeCaip } from '../shared/swap-discovery'
 import { CONFIRM_SLIPPAGE_BPS } from '../shared/slippage'
 import { computeEffectiveSlippageBps } from '../shared/swap-warnings'
+import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
+import { isNearEthZecPair, NEAR_ZCASH_REVIEW_EXPIRED } from '../shared/near-swap-order'
+
+/** Internal transport state only. Never take this from the execution request. */
+export type NearZcashReviewPhase = 'start' | 'continue'
 
 const assetKey = (value: string) => {
   const key = canonicalizeCaip(value)
@@ -39,7 +44,7 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
     }
     const created = now()
     const expires = Math.min(created + risk.quoteMaxAgeMs, quote.expiry == null ? Infinity : quote.expiry * 1000,
-      quote.oneClickReview?.expiresAt ?? Infinity)
+      quote.oneClickReview?.expiresAt ?? Infinity, quote.nearOrderReview?.expiresAt ?? Infinity)
     if (!Number.isFinite(expires) || expires <= created) throw new Error('Swap quote has expired. Get a new quote.')
     const result = { ...quote, quoteId: id(), quoteCreatedAt: created, quoteExpiresAt: expires, risk }
     entries.set(result.quoteId, structuredClone({ params, quote: result, from, to, session, consumed: false }))
@@ -48,7 +53,8 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
   function claim(input: ExecuteSwapParams, session: number) {
     const row = input.quoteId ? entries.get(input.quoteId) : undefined
     if (!row) throw new Error('A fresh KeepKey Desktop quoteId is required. Get a new quote before executing.')
-    let attempted = false, approved = false
+    let attempted = false, approved = false, finished = false
+    let review: { expiresAt: number; monotonicEnd: number } | undefined
     const fresh = (currentSession: number, quoteBound = true) => {
       if (currentSession !== row.session) throw new Error('Wallet or API session changed. Get a new quote.')
       // Reaching the swap after an approval step means that approval was broadcast.
@@ -81,20 +87,53 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
     if (computeEffectiveSlippageBps(quote.slippageBps, params.slippageBps ?? 0) > CONFIRM_SLIPPAGE_BPS && input.slippageAcknowledged !== true) {
       throw new Error(`Slippage tolerance above ${CONFIRM_SLIPPAGE_BPS / 100}% must be acknowledged (slippageAcknowledged) before signing.`)
     }
-    active = input.quoteId
+    const quoteId = input.quoteId
+    active = quoteId
     return {
       quote: structuredClone(quote),
       params: structuredClone({ ...input, ...Object.fromEntries(routeFields.map(key => [key, quote[key]])), fromCaip: params.fromCaip, toCaip: params.toCaip, amount: quote.netFromAmount ?? params.amount,
         isMax: quote.netFromAmount ? false : params.isMax, feeLevel: params.feeLevel ?? 5,
         fromAddressOverride: params.fromAddress, toAddressOverride: params.toAddress,
-        tokenDecimals: from.decimals, oneClickReview: quote.oneClickReview }) as ExecuteSwapParams,
+        tokenDecimals: from.decimals, oneClickReview: quote.oneClickReview, nearOrderReview: quote.nearOrderReview }) as ExecuteSwapParams,
       /** `step` is the wrapSign operation or protectSign kind about to prompt the device. */
-      beforeSign(currentSession: number, step = 'swap') {
-        fresh(currentSession, !RATE_FREE_STEPS.has(step))
+      beforeSign(currentSession: number, step = 'swap', phase?: NearZcashReviewPhase) {
+        if (finished || row.consumed || active !== quoteId) throw new Error('This swap review is no longer active.')
+        // Only the very same order already handed to the KeepKey may outlive
+        // the short price-preview window. A new device request must start fresh.
+        fresh(currentSession, phase !== 'continue' && !RATE_FREE_STEPS.has(step))
+        if (phase !== undefined) {
+          const pinned = quote.nearOrderReview
+          const zecDeposit = from.chainId === 'zcash' && !quote.relayTx
+          const ethDeposit = from.chainId === 'ethereum' && to.chainId === 'zcash' &&
+            isNearEthZecPair(params.fromCaip, params.toCaip) && quote.relayTx?.isDepositChannel &&
+            quote.relayTx.chainId === 1 && quote.relayTx.data === '0x' && !quote.memo && !quote.router &&
+            quote.relayTx.to.toLowerCase() === quote.inboundAddress.toLowerCase()
+          if (step !== 'swap' || !(zecDeposit || ethDeposit) || !isNearIntentsRoute(quote) ||
+              !pinned || !/^[a-f0-9]{64}$/.test(pinned.proofHash) || quote.oneClickReview) {
+            throw new Error('Expected a verified NEAR Zcash order.')
+          }
+          if (phase === 'start') {
+            if (review) throw new Error('The KeepKey already started reviewing this order.')
+            const expiresAt = Math.min(pinned.expiresAt, quote.expiry == null ? Infinity : quote.expiry * 1000)
+            const remaining = expiresAt - now()
+            if (!Number.isFinite(remaining) || remaining <= 0) throw new Error('Swap quote has expired. Get a new quote.')
+            review = { expiresAt, monotonicEnd: performance.now() + remaining }
+          } else {
+            if (!review) throw new Error('The KeepKey has not started reviewing this order.')
+            if (now() >= review.expiresAt || performance.now() >= review.monotonicEnd) {
+              throw new Error(NEAR_ZCASH_REVIEW_EXPIRED + ' The order expired during review. KeepKey Desktop did not broadcast it.')
+            }
+          }
+        }
         attempted = true
         approved ||= APPROVAL_STEPS.has(step)
       },
-      finish(succeeded: boolean) { row.consumed ||= attempted || succeeded; if (active === input.quoteId) active = undefined },
+      finish(succeeded: boolean) {
+        if (finished) return
+        finished = true
+        row.consumed ||= attempted || succeeded
+        if (active === quoteId) active = undefined
+      },
     }
   }
   return { issue, claim }

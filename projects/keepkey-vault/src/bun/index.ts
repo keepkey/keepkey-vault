@@ -36,7 +36,7 @@ import * as fs from "fs"
 import * as os from "os"
 import * as path from "path"
 import { createHash, randomUUID } from "crypto"
-import { createSwapQuoteLeases } from './swap-quote-lease'
+import { createSwapQuoteLeases, type NearZcashReviewPhase } from './swap-quote-lease'
 import { assessSwapRisk } from '../shared/swap-risk'
 import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
 import { validateContactOnNetwork } from '../shared/address-validation'
@@ -355,7 +355,7 @@ import { initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShi
 import { ownZcashUnifiedAddress } from "./zcash-own-address"
 import { inFlightShielded } from "../shared/zcash-pending"
 import { setMoneroEmulatorEnabled, listEmulatorBuilds } from "./emulator-library"
-import { createMoneroVault, moneroHiddenWalletStatus } from "./monero-vault"
+import { createMoneroVault, moneroDisabledStatus, moneroHiddenWalletStatus } from "./monero-vault"
 import { createMoneroFailoverVault } from "./monero-remote-failover"
 import { assertMoneroStandardWallet, moneroHiddenWallet } from "../shared/monero-wallet-policy"
 import { createMoneroWatchStore } from "./monero-watch-store"
@@ -1555,6 +1555,9 @@ async function requestSigningApprovalDecision(id: string, signal?: AbortSignal) 
 let restApiEnabled = false
 // WalletConnect is always on (old DBs may still hold walletconnect_enabled='0'; ignored)
 const walletConnectEnabled = true
+// Earlier previews used monero_enabled. Never resume a scanner or node from
+// that dormant preference on upgrade. Retain wallet data and node settings.
+const MONERO_OPT_IN_SETTING = 'monero_opt_in'
 let moneroEnabled = false
 /** Own node is preferred. Existing explicit remote URLs are preserved. */
 const MONERO_DEFAULT_NODE = MONERO_LOCAL_URL
@@ -1671,9 +1674,13 @@ function requireOnline(operation: string): void {
 	assertOnline(offlineMode, operation)
 }
 
-function loadSettings() {
-	moneroEnabled = MONERO_FEATURE && getSetting('monero_enabled') === '1'
+function loadMoneroSettings() {
+	moneroEnabled = MONERO_FEATURE && getSetting(MONERO_OPT_IN_SETTING) === '1'
 	setMoneroEmulatorEnabled(moneroEnabled)
+}
+
+function loadSettings() {
+	loadMoneroSettings()
 	restApiEnabled = getSetting('rest_api_enabled') === '1'
 	const storedZcashPrivacyEnabled = getSetting('zcash_privacy_enabled') === '1'
 	const zcashSidecarAvailable = !!findZcashCliBinary()
@@ -2679,9 +2686,13 @@ function moneroSigningEmulatorActive(): boolean {
     if (moneroSigningBuild?.key !== path) moneroSigningBuild = { key: path, signing: listEmulatorBuilds().some(build => build.signingEnabled && build.path === path && REVIEWED_MONERO_SIGNING_SHA256.has(build.id)) }
     return moneroSigningBuild.signing
 }
+function requireMoneroEnabled() {
+    if (!moneroEnabled) throw new Error('Monero is turned off in KeepKey Desktop Settings')
+}
 function getMoneroWallet() {
     if (moneroHiddenWallet(engine)) invalidateMoneroWallet()
     assertMoneroStandardWallet(engine)
+    requireMoneroEnabled()
     if (!moneroWallet) moneroWallet = createMoneroFailoverVault({
       assertAllowed: () => assertMoneroStandardWallet(engine),
       create: getConfig => createMoneroVault({
@@ -2711,6 +2722,7 @@ const localMoneroNode = createMoneroNodeManager({ stateFile: path.join(Utils.pat
 // Adopt only a daemon matching our saved binary/config/directory. Resume a sync
 // on launch only after the user has explicitly pressed Start in Vault.
 async function resumeLocalMoneroNode() {
+    if (!moneroEnabled) return
     if (offlineMode) { await localMoneroNode.stop(); return }
     await localMoneroNode.status()
     if (moneroEnabled && getSetting('monero_node_autostart') === '1'
@@ -4037,6 +4049,7 @@ function onActivityLogged(entry: ApiLogEntry): void {
 			to: meta.to,
 			from: meta.from,
 			asset: meta.asset,
+			assetCaip: meta.assetCaip,
 		}])
 	}
 	notifyActivityChanged()
@@ -4556,13 +4569,28 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 	if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet or API session changed. Get a new quote.')
 	checkRestSession?.()
 	if (params.isMax && params.fromChainId === 'bitcoin') btcAccounts.assertReadyForMax()
+	// An exact local match is only a hint for the 1714 payout path. Firmware
+	// derives it again. Never claim an external or unified address as account 0.
+	let nearPayoutZecAccount: string | null = null
+	if (params.fromChainId === 'ethereum' && params.toChainId === 'zcash' &&
+		isNearIntentsRoute(params) && !engine.isPassphraseWallet) {
+		const deviceId = engine.getDeviceState().deviceId
+		const path = zcashTransparentReceivePath(0).slice(0, 3)
+		const pub = deviceId && getCachedPubkeys(deviceId).find(pk => {
+			if (pk.chainId !== 'zcash' || !pk.xpub) return false
+			const parts = parseBip32Path(pk.path)
+			return parts?.length === 3 && parts.every((n, i) => n === path[i])
+		})
+		if (pub) nearPayoutZecAccount = await zcashTAddrFromXpub(pub.xpub)
+		if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet changed. Review a new quote.')
+	}
 	const lease = swapQuoteLeases.claim(params, sessionEpoch)
 	const cachedQuote = lease.quote
 	const execParams = lease.params
 	// The step names the prompt: an approval carries no rate, the swap needs a fresh quote.
-	const beforeSign = (step: string) => {
+	const beforeSign = (step: string, phase?: NearZcashReviewPhase) => {
 		checkRestSession?.()
-		lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step)
+		lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step, phase)
 	}
 	const device = engine.getDeviceState()
 	const endpoint = nativeSolanaEndpoint()
@@ -4589,24 +4617,26 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 		lease.finish(false)
 		throw new Error('Solana swap review unavailable. Review a new quote.')
 	}
-	const oneClickDevice = execParams.oneClickReview ? engine.getDeviceState() : undefined
+	const oneClickDevice = execParams.oneClickReview || execParams.nearOrderReview ? engine.getDeviceState() : undefined
 	const oneClickSeed = engine.currentSeedEthAddress
 	const oneClickHidden = engine.isPassphraseWallet
 	let executionSucceeded = false
 
 	const result = await executeSwap(execParams, {
-		checkOneClickSession: () => {
-			beforeSign('swap')
+		checkOneClickSession: phase => {
+			beforeSign('swap', phase)
 			deviceOperationContext.getStore()?.assertCurrent()
 			requireOnline('sign 1Click swap')
 			const state = engine.getDeviceState()
 			if (!oneClickDevice || state.state !== 'ready' || state.deviceId !== oneClickDevice.deviceId ||
 				state.activeTransport !== oneClickDevice.activeTransport || oneClickSeed !== engine.currentSeedEthAddress ||
 				oneClickHidden !== engine.isPassphraseWallet ||
-				(oneClickSeed && oneClickSeed.toLowerCase() !== execParams.fromAddressOverride?.toLowerCase())) {
-				throw new Error('The KeepKey or Ethereum account changed. Review a new 1Click quote.')
+				(execParams.oneClickReview && oneClickSeed && oneClickSeed.toLowerCase() !== execParams.fromAddressOverride?.toLowerCase())) {
+				throw new Error('The KeepKey or signing account changed. Review a new 1Click quote.')
 			}
 		},
+		nearPayoutEthAccount: oneClickSeed,
+		nearPayoutZecAccount,
 		solanaSwapReview,
 		wallet,
 		getAllChains,
@@ -8405,6 +8435,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					fee: params.fee,
 					to: params.to,
 					asset: params.symbol,
+					assetCaip: params.caip,
 					caip: params.caip,
 					chainId: chain.id,
 					chainSymbol: chain.symbol,
@@ -10746,7 +10777,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// Address recognition is independent of simulation. Start both together
 				// and reuse the one provider response for the existing safety report.
 				const nearIntents = isNearIntentsRoute(params)
-				const nearCheck = fromChain?.chainFamily === 'evm' && nearIntents && !params.oneClickReview
+				const deviceReview = preview.nearDepositIdentity?.verdict === 'verified'
+					? params.oneClickReview ?? params.nearOrderReview : undefined
+				const nearCheck = fromChain?.chainFamily === 'evm' && nearIntents && !deviceReview
 					? import('./near-deposit-identity').then(({ readNearEvmDeposit }) =>
 						readNearEvmDeposit(preview.unsignedTx, params.fromCaip, fromChain.networkId)).catch(() => undefined)
 					: undefined
@@ -10764,10 +10797,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// attaches, so the card and the device agree.
 						const reportFor = async (tx: any) => {
 							if (!tx) return undefined
-							// Only previewSwapBuild can produce this verified identity. It checked
-							// the signed order and encoded the entire payment for capability 37.
-							if (tx === preview.unsignedTx && params.oneClickReview && preview.nearDepositIdentity?.verdict === 'verified') {
-								return buildOneClickReport({ ...tx, from, chainId }, params.oneClickReview, endpoint)
+							// Only the preview builder may mark a signed device order as verified.
+							if (tx === preview.unsignedTx && deviceReview) {
+								return buildOneClickReport({ ...tx, from, chainId }, deviceReview, endpoint)
 							}
 							const { report, simulation, artifactResolution } = await buildEvmReportForTx({
 								tx: {
@@ -10808,7 +10840,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// NEAR Intents itself what that address does.
 						const { swapDepositAddressFromTx, swapDepositFindings, nearIntentsDepositFindings } = await import('./swap-parsing')
 						const depositAddress = swapDepositAddressFromTx(preview.unsignedTx, params.fromCaip)
-						if (transaction && depositAddress && !params.oneClickReview) {
+						if (transaction && depositAddress && !deviceReview) {
 							const lines = swapDepositFindings(params.swapper || params.integration)
 							if (nearIntents) {
 								const record = await nearCheck
@@ -11052,9 +11084,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			// What a finished EVM tx did, in plain words: Desktop's decode of the
 			// call, what moved in and out of this wallet (Pioneer LookupTx, mined
 			// results cached per txid), and how it was signed when Desktop kept the card.
-			getTxDetails: async ({ networkId, txid }: { networkId: string; txid: string }) => {
+			getTxDetails: async ({ networkId, txid, walletId }: { networkId: string; txid: string; walletId?: string }) => {
 				if (!/^eip155:[1-9]\d*$/.test(networkId) || !/^0x[0-9a-f]{64}$/i.test(txid)) return null
 				const scope = engine.isPassphraseWallet ? null : getWalletDbScope()
+				if (walletId && scope?.walletId !== walletId) return null
 				const record = scope ? getSignedTxReview(networkId, txid, scope.deviceId, scope.walletId) : null
 				const key = `${networkId}:${txid.toLowerCase()}`
 				let found = minedEvmTxCache.get(key)
@@ -11913,16 +11946,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { pathStr: pathToBip32(path), address, pubkey, xpub, native, symbol: chain.symbol, hasBalance, balanceError, explorerUrl: explorerAddressUrl(chain, address) }
 			},
 
-			// ── Emulator (macOS only, feature-flagged off by default) ────
-			// Writes throw when the flag is off so stray UI calls surface clearly.
-			// Reads return a safe stopped/empty state so any UI path that still
-			// polls (e.g. during a toggle transition) renders nothing rather than
-			// a toast-worthy error.
+            // Monero wallet and node use the same explicit opt-in.
             moneroGetStatus: async () => {
+                if (!moneroEnabled) return moneroDisabledStatus()
                 if (moneroHiddenWallet(engine)) { invalidateMoneroWallet(); return moneroHiddenWalletStatus(moneroEnabled) }
                 return getMoneroWallet().getStatus()
             },
             moneroConnect: async (params) => {
+                requireMoneroEnabled()
                 assertMoneroStandardWallet(engine)
                 // The scan start chosen on the connect card is saved first, so the wallet scans from it.
                 if (params?.restoreHeight !== undefined) {
@@ -11931,7 +11962,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 }
                 return getMoneroWallet().connect({})
             },
-            moneroSuggestRestoreHeight: async (params) => suggestRestoreHeight(params?.daemonUrl || getSetting('monero_daemon_url') || MONERO_DEFAULT_NODE),
+            moneroSuggestRestoreHeight: async (params) => {
+                requireMoneroEnabled()
+                requireOnline('connecting to a Monero node')
+                return suggestRestoreHeight(params?.daemonUrl || getSetting('monero_daemon_url') || MONERO_DEFAULT_NODE)
+            },
             moneroGetAddress: async (params) => getMoneroWallet().getAddress(params),
             moneroSyncKeyImages: async () => getMoneroWallet().syncKeyImages(),
             moneroPrepareSend: async (params) => getMoneroWallet().prepareSend(params),
@@ -11942,6 +11977,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 if (typeof enabled !== 'boolean') throw new Error(MONERO_ERRORS.enabledBoolean)
                 if (enabled && !MONERO_FEATURE) throw new Error('Monero is not available in this version')
                 if (enabled && offlineMode) throw new Error(MONERO_ERRORS.offlineEnable)
+                if (enabled && !engine.isEmulator && !supportsMoneroSigning(engine.getDeviceState().capabilities))
+                    throw new Error(MONERO_ERRORS.signing)
                 if (enabled) { if (!moneroHiddenWallet(engine)) await startMoneroSidecar() }
                 else {
                     // A research emulator selection stays selected: the next start names it and
@@ -11950,10 +11987,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 }
                 moneroEnabled = enabled
                 setMoneroEmulatorEnabled(enabled)
-                setSetting('monero_enabled', enabled ? '1' : '0')
+                setSetting(MONERO_OPT_IN_SETTING, enabled ? '1' : '0')
                 return getAppSettings()
             },
             setMoneroNode: async (params) => {
+                requireMoneroEnabled()
                 if (params.mode !== undefined && !['local', 'remote'].includes(params.mode)) throw new Error(MONERO_ERRORS.nodeMode)
                 if (params.mode === 'local') params = { ...params, daemonUrl: MONERO_LOCAL_URL }
                 const node = validateMoneroNode(params)
@@ -11972,12 +12010,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 if (moneroEnabled && !offlineMode && !moneroHiddenWallet(engine)) await startMoneroSidecar()
                 return getAppSettings()
             },
-            moneroNodeStatus: async () => localMoneroNode.status(),
+            moneroNodeStatus: async () => {
+                requireMoneroEnabled()
+                return localMoneroNode.status()
+            },
             moneroNodeConfigure: async (params) => {
+                requireMoneroEnabled()
                 if (typeof params?.dataDir !== 'string') throw new Error('Choose a folder for the Monero blockchain')
                 return localMoneroNode.configure(params.dataDir)
             },
             moneroNodeStart: async () => {
+                requireMoneroEnabled()
                 requireOnline('starting a Monero node')
                 const status = await localMoneroNode.start()
                 setSetting('monero_node_autostart', '1')
@@ -11987,9 +12030,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 return status
             },
             moneroNodeStop: async () => {
+                requireMoneroEnabled()
                 setSetting('monero_node_autostart', '0')
                 return localMoneroNode.stop()
             },
+			// ── Emulator (macOS only, feature-flagged off by default) ────
 			emulatorPair: async () => {
 				if (!emulatorEnabled) throw new Error('Emulator is disabled')
 				const { pairEmulator, getEmulatorStatus } = await import('./emulator')

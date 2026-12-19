@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "Lệnh Relay không thanh toán cho người nhận được hiển thị. Đừng tiếp tục — hãy lấy báo giá mới.",
 	"highSlippageConfirmButton": "Xác nhận trượt giá cao",
 	"highSlippageConfirmRequired": "Xác nhận dung sai trượt giá cao trước khi ký.",
-	"highSlippageConfirm": "Tôi chấp nhận dung sai trượt giá {{pct}}%: tôi có thể nhận ít hơn tối đa {{pct}}% so với báo giá."
+	"highSlippageConfirm": "Tôi chấp nhận dung sai trượt giá {{pct}}%: tôi có thể nhận ít hơn tối đa {{pct}}% so với báo giá.",
+	"nearZcashReviewTitle": "Lệnh NEAR và khoản thanh toán Zcash",
+	"nearMatchedDeviceInstruction": "Trước tiên, kiểm tra “NEAR 1CLICK” và “Verified deposit”. Đối chiếu số tiền và địa chỉ, sau đó kiểm tra thông tin nhận tiền và hoàn tiền. Khi ký, kiểm tra lại khoản nạp và phí. Hủy nếu thiếu xác minh hoặc có thông tin không khớp.",
+	"nearZcashDeviceInstruction": "Kiểm tra thông tin nhận tiền, hoàn tiền và bản tóm tắt Zcash. Trên màn hình “NEAR 1CLICK”, kiểm tra dòng “Verified deposit”, số tiền và địa chỉ. “Zcash Output” hiển thị lại cùng khoản thanh toán. Kiểm tra phí và các đầu vào. Hủy nếu thiếu xác minh hoặc thông tin không khớp.",
+	"nearZcashReviewExpired": "Báo giá NEAR đã hết hạn trong lúc kiểm tra. KeepKey Desktop chưa gửi khoản thanh toán.",
+	"nearZcashQuoteExpired": "Báo giá NEAR đã hết hạn. Kiểm tra báo giá mới trước khi thử lại.",
+	"getNewQuote": "Lấy báo giá mới"
 }

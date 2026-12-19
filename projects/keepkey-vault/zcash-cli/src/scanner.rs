@@ -49,25 +49,59 @@ pub struct LightwalletClient {
     client: CompactTxStreamerClient<Channel>,
 }
 
-fn transparent_consensus_context(info: &proto::LightdInfo) -> Result<(u32, u64)> {
+fn signing_consensus_context(info: &proto::LightdInfo) -> Result<(u32, u64)> {
     if info.chain_name != "main" {
         return Err(anyhow::anyhow!(
-            "Transparent signing requires a mainnet lightwalletd"
+            "Zcash signing requires a mainnet lightwalletd"
         ));
     }
-    let branch_id = u32::from_str_radix(info.consensus_branch_id.trim_start_matches("0x"), 16)
-        .context("Invalid consensus branch ID")?;
+    let raw = info.consensus_branch_id.as_str();
+    let hex = raw
+        .strip_prefix("0x")
+        .or_else(|| raw.strip_prefix("0X"))
+        .unwrap_or(raw);
+    if hex.len() != 8 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(anyhow::anyhow!("Invalid consensus branch ID"));
+    }
+    let branch_id = u32::from_str_radix(hex, 16).context("Invalid consensus branch ID")?;
     let target_height = info
         .block_height
         .checked_add(1)
         .ok_or_else(|| anyhow::anyhow!("Invalid lightwalletd block height"))?;
-    crate::pczt_builder::validate_transparent_branch(branch_id, target_height)?;
+    crate::pczt_builder::validate_v6_branch(branch_id, target_height)?;
     Ok((branch_id, target_height))
 }
 
 #[cfg(test)]
-mod transparent_consensus_tests {
+mod signing_consensus_tests {
     use super::*;
+
+    #[test]
+    fn nu8_mainnet_signing_at_reported_target() {
+        let mut info = proto::LightdInfo {
+            chain_name: "main".into(),
+            block_height: 3_687_351,
+            ..Default::default()
+        };
+        for id in ["42e13092", "0x42e13092", "0X42E13092"] {
+            info.consensus_branch_id = id.into();
+            assert_eq!(
+                signing_consensus_context(&info).unwrap(),
+                (0x42e13092, 3_687_352)
+            );
+        }
+        for id in [
+            "77190ad9",
+            "ffffffff",
+            "0x0x42e13092",
+            "042e13092",
+            "42e1309",
+            "+42e13092",
+        ] {
+            info.consensus_branch_id = id.into();
+            assert!(signing_consensus_context(&info).is_err());
+        }
+    }
 
     #[test]
     fn mainnet_branch_and_next_inclusion_height_must_agree() {
@@ -78,29 +112,29 @@ mod transparent_consensus_tests {
             ..Default::default()
         };
         assert_eq!(
-            transparent_consensus_context(&info).unwrap(),
+            signing_consensus_context(&info).unwrap(),
             (0x77190ad9, 3_543_406)
         );
         info.consensus_branch_id = "37a5165b".into();
-        assert!(transparent_consensus_context(&info).is_err());
+        assert!(signing_consensus_context(&info).is_err());
         info.block_height = 3_543_403;
         assert_eq!(
-            transparent_consensus_context(&info).unwrap(),
+            signing_consensus_context(&info).unwrap(),
             (0x37a5165b, 3_543_404)
         );
         info.block_height = 3_543_404; // do not sign just across activation with the old branch
-        assert!(transparent_consensus_context(&info).is_err());
+        assert!(signing_consensus_context(&info).is_err());
         info.consensus_branch_id = "77190ad9".into();
         info.chain_name = "test".into();
-        assert!(transparent_consensus_context(&info).is_err());
+        assert!(signing_consensus_context(&info).is_err());
         info.chain_name = "main".into();
         info.block_height = u64::MAX;
-        assert!(transparent_consensus_context(&info).is_err());
+        assert!(signing_consensus_context(&info).is_err());
         info.block_height = 3_543_405;
         info.consensus_branch_id = "not hex".into();
-        assert!(transparent_consensus_context(&info).is_err());
+        assert!(signing_consensus_context(&info).is_err());
         info.consensus_branch_id = "ffffffff".into();
-        assert!(transparent_consensus_context(&info).is_err());
+        assert!(signing_consensus_context(&info).is_err());
     }
 }
 
@@ -158,35 +192,16 @@ impl LightwalletClient {
         ))
     }
 
-    /// Get the current consensus branch ID from lightwalletd.
-    pub async fn get_consensus_branch_id(&mut self) -> Result<u32> {
-        let response = self
-            .client
-            .get_lightd_info(proto::Empty {})
-            .await
-            .context("GetLightdInfo failed")?;
-
-        let info = response.into_inner();
-        let branch_str = info.consensus_branch_id.trim_start_matches("0x");
-        let branch_id = u32::from_str_radix(branch_str, 16).context(format!(
-            "Invalid consensus branch ID string: '{}'",
-            info.consensus_branch_id
-        ))?;
-
-        info!("Current consensus branch ID: 0x{:08x}", branch_id);
-        Ok(branch_id)
-    }
-
-    /// One snapshot for transparent signing: never combine one node's branch
+    /// One snapshot for signing: never combine one node's branch
     /// with a different node/tip, or sign against an unverified network.
-    pub async fn get_transparent_consensus_context(&mut self) -> Result<(u32, u64)> {
+    pub async fn get_signing_consensus_context(&mut self) -> Result<(u32, u64)> {
         let info = self
             .client
             .get_lightd_info(proto::Empty {})
             .await
             .context("GetLightdInfo failed")?
             .into_inner();
-        transparent_consensus_context(&info)
+        signing_consensus_context(&info)
     }
 
     /// Get the current chain tip height.

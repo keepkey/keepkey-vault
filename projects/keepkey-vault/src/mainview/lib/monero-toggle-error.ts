@@ -10,6 +10,7 @@ function knownMoneroError(message: string, uiText: Translate): string | null {
 		case MONERO_SIDECAR_UNAVAILABLE: return uiText("Monero is not available in this build: monero-cli is missing.")
 		case MONERO_SIDECAR_START_FAILED: return uiText("Monero sidecar could not start.")
 		case MONERO_ERRORS.offlineEnable: return uiText("Turn off offline mode before enabling Monero")
+		case MONERO_ERRORS.signing: return uiText("Monero signing requires the monero-signing capability on KeepKey.")
 		case MONERO_ERRORS.enabledBoolean: return uiText("Monero requires an enabled boolean")
 		case MONERO_ERRORS.nodeMode: return uiText("Choose a local or remote Monero node")
 		case MONERO_ERRORS.daemonUrl: return uiText("Enter a valid Monero daemon URL")

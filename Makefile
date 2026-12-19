@@ -459,7 +459,7 @@ test-monero-stream:
 	cd $(PROJECT_DIR) && bun test src/bun/monero-stream-signer.test.ts
 
 test-monero:
-	cd $(PROJECT_DIR) && bun test src/bun/monero-*.test.ts monero-cli/src src/shared/monero-asset.test.ts __tests__/monero-preview-gates.test.ts __tests__/monero-node-ui.test.ts __tests__/monero-asset-ui.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/monero-*.test.ts monero-cli/src src/shared/monero-asset.test.ts __tests__/monero-opt-in.test.ts __tests__/monero-preview-gates.test.ts __tests__/monero-node-ui.test.ts __tests__/monero-asset-ui.test.ts
 
 test-i18n:
 	cd $(PROJECT_DIR) && bun scripts/check-i18n.ts && bun test __tests__/i18n-safety.test.ts __tests__/report-fonts.test.ts
@@ -500,12 +500,19 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/market-price.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/near-deposit-identity.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/near-oneclick.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-swap-order.test.ts src/bun/near-swap-order-wire.test.ts
+	# Routing suites install different device and provider mocks.
+	cd $(PROJECT_DIR) && bun test __tests__/near-eth-zcash-routing.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-zcash-routing.test.ts
+	cd projects/keepkey-sdk && bun run test:near-clearsign:offline
+	cd $(PROJECT_DIR) && bun test __tests__/swap-provider-reasons.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/opolis-clearsign.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/opolis-issuer.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/password-backup.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-scan.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/hive-posting-authority.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/monero-remote-failover.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/monero-opt-in.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/swap-approve-gate.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/vault-membership.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/signing-review-ui.test.ts

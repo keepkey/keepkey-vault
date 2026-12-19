@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "Zlecenie Relay nie płaci wskazanemu odbiorcy. Nie kontynuuj — pobierz nową wycenę.",
 	"highSlippageConfirmButton": "Potwierdź wysoki poślizg",
 	"highSlippageConfirmRequired": "Potwierdź wysoką tolerancję poślizgu przed podpisaniem.",
-	"highSlippageConfirm": "Akceptuję tolerancję poślizgu {{pct}}%: mogę otrzymać do {{pct}}% mniej niż w wycenie."
+	"highSlippageConfirm": "Akceptuję tolerancję poślizgu {{pct}}%: mogę otrzymać do {{pct}}% mniej niż w wycenie.",
+	"nearZcashReviewTitle": "Zlecenie NEAR i płatność Zcash",
+	"nearMatchedDeviceInstruction": "Najpierw sprawdź „NEAR 1CLICK” i „Verified deposit”. Porównaj kwotę i adres, a następnie wypłatę i zwrot. Przy podpisywaniu sprawdź ponownie wpłatę i opłatę. Anuluj, jeśli brakuje weryfikacji lub dane się różnią.",
+	"nearZcashDeviceInstruction": "Sprawdź wypłatę, zwrot i podsumowanie Zcash. Na ekranie „NEAR 1CLICK” sprawdź komunikat „Verified deposit”, kwotę i adres. „Zcash Output” ponownie pokazuje tę samą płatność. Sprawdź opłatę i wejścia. Anuluj, jeśli brakuje weryfikacji lub dane się różnią.",
+	"nearZcashReviewExpired": "Wycena NEAR wygasła podczas sprawdzania. KeepKey Desktop nie wysłał płatności.",
+	"nearZcashQuoteExpired": "Wycena NEAR wygasła. Przed ponowną próbą sprawdź nową wycenę.",
+	"getNewQuote": "Pobierz nową wycenę"
 }

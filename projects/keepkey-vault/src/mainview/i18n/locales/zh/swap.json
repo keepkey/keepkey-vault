@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "Relay 订单不会付款给显示的收款人。请勿继续——请获取新报价。",
 	"highSlippageConfirmButton": "确认高滑点",
 	"highSlippageConfirmRequired": "签名前请确认较高的滑点容忍度。",
-	"highSlippageConfirm": "我接受 {{pct}}% 的滑点容忍度：我收到的金额可能比报价最多少 {{pct}}%。"
+	"highSlippageConfirm": "我接受 {{pct}}% 的滑点容忍度：我收到的金额可能比报价最多少 {{pct}}%。",
+	"nearZcashReviewTitle": "NEAR 订单与 Zcash 付款",
+	"nearMatchedDeviceInstruction": "先确认屏幕上显示“NEAR 1CLICK”和“Verified deposit”。核对金额和地址，再检查收款和退款信息。签名时再次核对入金信息和手续费。如果没有验证标记或信息不符，请取消。",
+	"nearZcashDeviceInstruction": "核对收款、退款和 Zcash 摘要。在“NEAR 1CLICK”屏幕上核对“Verified deposit”标记、金额和地址。“Zcash Output”会再次显示同一笔付款。请核对手续费和交易输入。若没有验证标记或信息不符，请取消。",
+	"nearZcashReviewExpired": "NEAR 报价在核对期间已过期。KeepKey Desktop 未广播这笔付款。",
+	"nearZcashQuoteExpired": "NEAR 报价已过期。请核对新报价后再试。",
+	"getNewQuote": "获取新报价"
 }

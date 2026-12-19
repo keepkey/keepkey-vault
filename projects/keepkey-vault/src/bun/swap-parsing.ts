@@ -1,3 +1,4 @@
+import { gatewayProviderMessage } from './swap-provider-reasons'
 /**
  * Pure parsing functions for Pioneer swap API responses.
  *
@@ -30,7 +31,7 @@ export function parseSwapQuoteError(error: any): string | null {
       try { body = JSON.parse(body) } catch { return body }
     }
     const message = body?.error?.message || body?.message
-    if (typeof message === 'string' && message.trim()) return message
+    if (typeof message === 'string' && message.trim()) return gatewayProviderMessage(message, body?.error?.details ?? body?.details)
     if (typeof body === 'string' && body.trim()) return body
   }
   return null

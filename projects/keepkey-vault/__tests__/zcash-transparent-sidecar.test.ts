@@ -14,7 +14,7 @@ beforeAll(async () => {
 }, 15000)
 
 test('old unqualified builders fail before any process launch', () => {
-  expect(result.oldBinary).toContain('updated Zcash Nu7 transaction builder')
+  expect(result.oldBinary).toContain('updated Zcash NU8 transaction builder')
   expect(result.oldBinaryLaunches).toBe(0)
 })
 test('qualified native startup explicitly selects the profile-free transparent mode', () => {
@@ -28,7 +28,7 @@ test('old running or concurrent profile-mode startup cannot be accepted, killed 
   expect(result.concurrentPreserved).toBe(true)
 })
 test('a new native process without its promised ready capability is retired', () => {
-  expect(result.badReady).toContain('does not support Nu7')
+  expect(result.badReady).toContain('does not support NU8')
   expect(result.badReadyRetired).toBe(true)
 })
 test('an already qualified modern profile process is reused without another process or profile startup', () => {

@@ -18,7 +18,7 @@ make test-unit
 make test-solana
 make test-zcash-cli
 (cd projects/keepkey-vault && bun run typecheck && bun run i18n:check)
-(cd projects/keepkey-sdk && npm ci --ignore-scripts && npm test && npm run test:solana-clearsign:offline)
+(cd projects/keepkey-sdk && npm ci --ignore-scripts && npm test && npm run test:solana-clearsign:offline && npm run test:near-clearsign:offline)
 (cd projects/keepkey-vault && bun test __tests__/uniswap-runtime-envelope.test.ts)
 ```
 
@@ -51,7 +51,8 @@ Pair the test extension, choose the account and unlock before requesting a quote
 
 | Area | Acceptance checks |
 |---|---|
-| NEAR 1Click | ETH and USDT in both directions on Ethereum mainnet. Match the signed quote, network, asset, amount, deposit address, recipient and deadline to all four screens. Reject wrong network, identity, amount, recipient, expired or altered evidence. A NEAR-format string provides no deposit proof. |
+| NEAR 1Click | Keep the capability 37 ETH ↔ USDT Ethereum fixture. Compare the signed quote, network, asset, amount, deposit, recipient and deadline to all four screens. Reject wrong network, identity, amount, recipient, expired or altered evidence. |
+| NEAR matched orders | Use a separate full alpha advertising capabilities 38 and 39 for ETH ↔ ZEC. Check that NEAR 1CLICK and the verified deposit appear first on the device. Check payout network, recipient, refund and fee. For ETH → ZEC the order review (1714) must precede the payment (58). Match one payment to one order. Reject a plain Send first, silent downgrade or repeated order. The older ZEC preview assumes two output prompts. Verify screen content independently. |
 | Opolis | Inspect each payroll, stake and approval fixture for USDC, DAI and USDT. Expect certified payroll only where supported. Preserve unverified stake warnings. A spender address and amount alone do not establish the spender's name. Keep test-root evidence separate. |
 | History | Select a disposable profile. Every request must be counted by method and outcome. Only public fixtures get a complete screen replay. Decline historical prompts immediately. Record missing requests and incompatible signers as gaps. Stop on session change. Exclude account data and raw requests from reports. |
 | BTC and swaps | Pair each output with its exact amount. Check equal amounts, verified and uncertain change, multiple memos, unreadable memo and no memo. Distinguish router and recipient. Check explicit approval, cancel and retry on both ERC-20 paths. Enter must never approve. |
@@ -68,7 +69,8 @@ The new file vault, password bank rotation, guarded Solana issuer, Magi swaps an
 - `PASSWORD_BANK_ROTATION` needs an encrypted durable backup and explicit user review. Test rollback, wallet change and lock.
 - `GUARDED_SOLANA_ISSUER` requires independent worker and issuer review. Exercise fixture-only refusals. Do not deploy.
 - `MAGI_SWAPS` and `HIVE_POSTING_AUTHORITY` need disposable-account testing. Reject stale plans, keep posting grants unchanged by default and require explicit review of removed apps, keys and threshold.
-- Monero stays disabled by default. Bundling its verified helpers does not enable the feature.
+- Monero is opt-in. On a new profile and on upgrade from a preview with `monero_enabled=1`, check **Settings → Feature Flags → Monero (XMR)** is visible and off. Confirm no background node, scanner, or XMR balance lookup starts. Physical signing requires capability 31. Check the disabled explanation on unsupported devices and translated error if the helper is missing.
+- With a disposable standard wallet, enable Monero, check the dashboard row and **Settings → Networks**, then restart. Verify node switching, interrupted sync, subaddresses and locked versus spendable amounts. Check hidden, view-only and Bitcoin-only wallet isolation. Disable, restart and verify that Monero remains off. Keep the node configuration and pending transaction records intact.
 
 ## Outstanding release evidence
 

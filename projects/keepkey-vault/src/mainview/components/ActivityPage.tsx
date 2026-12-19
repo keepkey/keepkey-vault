@@ -263,7 +263,7 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
       filteredSwaps = activeSwaps.filter(s => {
         if (chainFilter) {
           const chainDef = CHAINS.find(c => c.id === chainFilter)
-          if (chainDef && !(s.fromChainId === chainDef.id || s.toChainId === chainDef.id || s.fromSymbol === chainDef.symbol || s.toSymbol === chainDef.symbol)) return false
+          if (chainDef && !((s.fromChainId ? s.fromChainId === chainDef.id : s.fromSymbol === chainDef.symbol) || (s.toChainId ? s.toChainId === chainDef.id : s.toSymbol === chainDef.symbol))) return false
         }
         if (search) {
           const q = search.toLowerCase()
@@ -284,13 +284,13 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
       if (typeFilters.size > 0 && !typeFilters.has(a.type)) return false
       if (chainFilter) {
         const chainDef = CHAINS.find(c => c.id === chainFilter)
-        if (chainDef && !(a.chainId === chainDef.id || a.chain === chainDef.symbol || a.chain === chainDef.id)) return false
+        if (chainDef && !(a.chainId ? a.chainId === chainDef.id : a.chain === chainDef.symbol || a.chain === chainDef.id)) return false
       }
       // Don't show activities that are also rendered as a live swap row (avoid double rendering)
       if (a.txid && swapTxids.has(a.txid)) return false
       if (search) {
         const q = search.toLowerCase()
-        const hay = [a.txid, a.to, a.appName, a.asset, a.chain, a.chainId].filter(Boolean).join(' ').toLowerCase()
+        const hay = [a.txid, a.to, a.appName, a.asset, ...(a.tokenTransfers ?? []).map(t => t.asset), a.chain, a.chainId].filter(Boolean).join(' ').toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true

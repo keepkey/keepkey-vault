@@ -145,6 +145,7 @@ function empty(enabled: boolean, deviceReady: boolean, error?: string): MoneroVa
 }
 /** Safe polling result: never retain another wallet's address/balance while hidden. */
 export const moneroHiddenWalletStatus = (enabled: boolean): MoneroVaultStatus => empty(enabled, false, MONERO_STANDARD_WALLET_REQUIRED)
+export const moneroDisabledStatus = (): MoneroVaultStatus => empty(false, false)
 function checkedAddress(value: unknown, minor = 0): string {
   const valid = typeof value === 'string' && (minor === 0 ? PRIMARY_ADDRESS.test(value) : moneroAddressKind(value) === 'subaddress')
   if (!valid) throw new MoneroError('The device returned an invalid Monero mainnet address')

@@ -252,6 +252,28 @@ export function tokenTransferMeta(tx: any, chain?: ChainDef): { txKind?: string;
   }
 }
 
+const historyTxId = (tx: any) => String(tx.txid || tx.hash || tx.txHash || '').trim()
+
+/** Keep the wallet's token movements alongside the transaction even when the
+ * provider returns the native transfer and each ERC-20 log as separate rows. */
+export function historyTokenTransfers(txs: any[], chain: ChainDef, own: string) {
+  const groups = new Map<string, NonNullable<RecentActivity['tokenTransfers']>>()
+  if (chain.chainFamily !== 'evm') return groups
+  for (const tx of txs) {
+    const id = historyTxId(tx)
+    const token = tokenTransferMeta(tx, chain)
+    if (!id || !token.assetCaip || !/^\d+$/.test(String(tx.value ?? ''))) continue
+    const fromOwn = addressList(tx.from).some(a => sameAccountAddress(a, own))
+    const toOwn = addressList(tx.to).some(a => sameAccountAddress(a, own))
+    if (!fromOwn && !toOwn) continue
+    const transfers = groups.get(id) ?? []
+    transfers.push({ assetCaip: token.assetCaip, asset: token.asset, assetDecimals: token.assetDecimals,
+      amount: String(tx.value), direction: fromOwn ? 'send' : 'receive' })
+    groups.set(id, transfers)
+  }
+  return groups
+}
+
 /** The error a caller gets for partial history: distinct from HISTORY_INCOMPLETE in the logs. */
 export const partialHistoryMessage = (chainId: string) =>
   `History is partial for ${chainId}: kept what arrived, retrying for a fresh scan`
@@ -442,7 +464,9 @@ export async function rebuildActivityHistory(params: {
     // Bitcoin: every xpub's rows first, then one amount per txid from the wallet's own side (KEEPKEY-276).
     const btcRows: Array<{ tx: any; txid: string; partial: boolean; queryPubkey: string }> | null = chain.id === 'bitcoin' ? [] : null
 
-    const writeRow = (tx: any, txid: string, partial: boolean, queryPubkey: string, flow?: BtcFlowResolution, continuation = false): RecentActivity => {
+    const writeRow = (tx: any, txid: string, partial: boolean, queryPubkey: string, {
+      flow, continuation = false, tokenTransfers,
+    }: { flow?: BtcFlowResolution; continuation?: boolean; tokenTransfers?: RecentActivity['tokenTransfers'] }): RecentActivity => {
       const ownAddress = historyOwnAddress(chain, queryPubkey)
       let { type: activityType, walletPaidFee } = classifyHistoryTx(tx, ownAddress, chain.caip)
       let source = tx
@@ -455,6 +479,7 @@ export async function rebuildActivityHistory(params: {
       const route = `history/${chain.id}`
       const meta: Record<string, any> = {
         ...normalizeMeta(source, activityType, chain, walletPaidFee),
+        tokenTransfers,
         nativeReceiveVerified: verifiedNativeReceive(tx, chain.caip),
         chainId: chain.id,
         chainSymbol: chain.symbol,
@@ -487,6 +512,7 @@ export async function rebuildActivityHistory(params: {
           assetCaip: meta.assetCaip,
           assetDecimals: meta.assetDecimals,
           txKind: meta.txKind,
+          tokenTransfers,
       }
       if (collected && !continuation) collected.push(row)
       if (!dryRun) {
@@ -597,8 +623,20 @@ export async function rebuildActivityHistory(params: {
         })
         chainResult.txs += txs.length
 
+        const transfers = historyTokenTransfers(txs, chain, query.pubkey)
+        // A token log can arrive before the native transaction. Its sender
+        // isn't necessarily the fee payer. Keep the native row in either order.
+        const nativeRows = new Map<string, any>()
+        if (transfers.size) {
+          for (const tx of txs) {
+            const id = historyTxId(tx)
+            if (transfers.has(id) && !nativeRows.has(id) && tx.type !== 'token_transfer' && !tokenTransferMeta(tx, chain).assetCaip) {
+              nativeRows.set(id, tx)
+            }
+          }
+        }
         for (const tx of txs) {
-          const txid = String(tx.txid || tx.hash || tx.txHash || '').trim()
+          const txid = historyTxId(tx)
           if (!txid) {
             chainResult.skippedNoTxid++
             continue
@@ -609,7 +647,7 @@ export async function rebuildActivityHistory(params: {
           }
           seenTxids.add(txid)
           if (btcRows) btcRows.push({ tx, txid, partial, queryPubkey: query.pubkey })
-          else writeRow(tx, txid, partial, query.pubkey)
+          else writeRow(nativeRows.get(txid) ?? tx, txid, partial, query.pubkey, { tokenTransfers: transfers.get(txid) })
         }
       }
 
@@ -636,7 +674,7 @@ export async function rebuildActivityHistory(params: {
         const missingLine = btcFlowMissingSummary(missing)
         if (missingLine) console.warn(`[history] bitcoin: ${missingLine}`)
         if (deferred) console.log(`[history] bitcoin: ${deferred} transaction amount(s) left for the next scan (lookup limit)`)
-        for (const { tx, txid, partial, queryPubkey } of btcRows) writeRow(tx, txid, partial, queryPubkey, resolutions.get(txid) || { kind: 'unknown' })
+        for (const { tx, txid, partial, queryPubkey } of btcRows) writeRow(tx, txid, partial, queryPubkey, { flow: resolutions.get(txid) || { kind: 'unknown' } })
         if (deferredCandidates.length && own && pioneerSources && params.btcContinue && walletXpubs?.length) {
           const byTxid = new Map(btcRows.map(row => [row.txid, row]))
           params.btcContinue({
@@ -646,7 +684,7 @@ export async function rebuildActivityHistory(params: {
             lookup: pioneerSources.lookup,
             write: (txid, resolution) => {
               const row = byTxid.get(txid)
-              return row ? writeRow(row.tx, txid, row.partial, row.queryPubkey, resolution, true) : undefined
+              return row ? writeRow(row.tx, txid, row.partial, row.queryPubkey, { flow: resolution, continuation: true }) : undefined
             },
           })
         }

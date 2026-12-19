@@ -2386,6 +2386,7 @@ export interface SwapQuoteFeeItem {
 /** Quote response from Pioneer (aggregated across DEXes) */
 export interface SwapQuote {
   oneClickReview?: import('./near-oneclick').OneClickReview
+  nearOrderReview?: import('./near-swap-order').NearSwapOrderReview
   /** Plain transfers only. EVM deposits are identified from the built transaction. */
   nearDepositIdentity?: import('./near-deposit').NearDepositIdentity
   /** Vault-issued, single-execution identity; never a provider's quote ID. */
@@ -2482,6 +2483,7 @@ export interface SwapQuoteParams {
 export interface ExecuteSwapParams {
   /** Set by the claimed quote in Bun. Ignore any caller-supplied value. */
   oneClickReview?: import('./near-oneclick').OneClickReview
+  nearOrderReview?: import('./near-swap-order').NearSwapOrderReview
   quoteId?: string
   riskAcknowledged?: boolean
   /** Required when the effective slippage exceeds CONFIRM_SLIPPAGE_BPS. */
@@ -2883,6 +2885,8 @@ export interface RecentActivity {
   assetCaip?: string
   assetDecimals?: number
   /** The provider's tx kind (e.g. "token_transfer"): a token row with no token info is never shown as the chain coin. */
+  /** ERC-20 movements accompanying this transaction. Amounts are token base units. */
+  tokenTransfers?: Array<{ amount: string; assetCaip: string; asset?: string; assetDecimals?: number; direction: 'send' | 'receive' }>
   txKind?: string
   appName?: string           // for API-originating activities
   /** not_sent: a signed tx Desktop never saw broadcast within a day (it can be discarded). */

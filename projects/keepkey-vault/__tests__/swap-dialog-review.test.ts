@@ -22,6 +22,8 @@ test('swap review names the recipient, refuses burn addresses and gates high sli
     relayCopyTruthful: true,
     automaticOneClick: true,
     nearEthZec: true,
+    nearEthZecMatched: true,
+    nearZecExpiry: true,
     customRecipientRowShown: true,
     relayMismatchLocked: true,
     ownCustomNotExternal: true,
