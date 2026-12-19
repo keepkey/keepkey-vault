@@ -1,4 +1,6 @@
 {
+  "m314ba405": "Impossible de confirmer que cette adresse est comptée dans le portefeuille. Relancez l’audit ou envoyez le rapport au support.",
+  "mdaa63bfa": "Cette adresse est hors de la plage analysée par le portefeuille : ses fonds ne sont ni comptés ni dépensables depuis Envoyer. Envoyez le rapport au support.",
   "m5fa95018": "Certains comptes Bitcoin ne sont pas chargés. Actualisez Bitcoin pour voir votre solde total.",
   "m5b4eff2c": "Confirmation {{n}} sur votre KeepKey.",
   "m8dbd7cf8": "Confirmations jusqu’ici",

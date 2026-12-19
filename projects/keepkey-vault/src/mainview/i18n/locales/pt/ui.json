@@ -1,4 +1,6 @@
 {
+  "m314ba405": "Não foi possível confirmar que este endereço é contado no portfólio. Rode a auditoria de novo ou envie o relatório ao suporte.",
+  "mdaa63bfa": "Este endereço está fora do intervalo que o portfólio verifica, então as moedas dele não são contadas nem podem ser gastas em Enviar. Envie o relatório ao suporte.",
   "m5fa95018": "Algumas contas de Bitcoin não foram carregadas. Atualize o Bitcoin para ver seu saldo total.",
   "m5b4eff2c": "Confirmação {{n}} na sua KeepKey.",
   "m8dbd7cf8": "Confirmações até agora",

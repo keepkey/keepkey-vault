@@ -180,6 +180,13 @@ function finishStatus(c: AuditChainFinding): { label: string; color: string } {
   }
 }
 
+type CoverageNote = 'outside' | 'unconfirmed'
+/** English text of each coverage note, for the support report (always English). */
+const COVERAGE_REPORT_TEXT: Record<CoverageNote, string> = {
+  outside: "This address is outside the range the portfolio scans, so its coins aren’t counted or spendable from Send. Send the report to support.",
+  unconfirmed: "Couldn’t confirm this address is counted in the portfolio. Run Audit again or send the report to support.",
+}
+
 interface Ladder {
   autoScanned: boolean
   autoScanning: boolean
@@ -194,6 +201,10 @@ interface Ladder {
   recovering: boolean
   recovered: string | null
   recoverErr: string | null
+  /** Tracking worked and the balance matched, but the address may not be counted
+   *  in the portfolio. Not a balance failure, so incomplete() ignores it. A code,
+   *  not text: the screen translates it, the support report stays in English. */
+  coverageNotes: Record<string, CoverageNote>
   showHandoff: boolean
   handoffNote: string
   scanErr: string | null
@@ -204,7 +215,7 @@ const EMPTY_LADDER: Ladder = {
   // we checked them, rather than hidden behind a "$0, all set" claim.
   autoScanned: false, autoScanning: false, scanning: false, scanned: [], nextLevel: 1,
   showCommon: false, showCustom: false, showEmpties: true, customResults: [], extraFound: [], recovering: false,
-  recovered: null, recoverErr: null, showHandoff: false, handoffNote: '', scanErr: null,
+  recovered: null, recoverErr: null, coverageNotes: {}, showHandoff: false, handoffNote: '', scanErr: null,
 }
 
 interface AuditDialogProps {
@@ -389,14 +400,32 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
         await rpcRequest('addEvmAddressIndex', { index: level }, 60000)
       } else if (chain.family === 'utxo') {
         if (isHidden || !auditIdRef.current) throw new Error(uiText("This account cannot be saved."))
-        const { refreshed } = await rpcRequest<{ refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null }>(
-          'addUtxoAccount', { chainId: chain.chainId, level, auditId: auditIdRef.current }, 150000)
+        const find = finding.addressNList?.length && finding.scriptType
+          ? { addressNList: finding.addressNList, scriptType: finding.scriptType }
+          : undefined
+        const { refreshed, covered } = await rpcRequest<{ refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null; covered?: boolean | null }>(
+          'addUtxoAccount', { chainId: chain.chainId, level, auditId: auditIdRef.current, find }, 150000)
         if (!refreshed?.length) throw new Error(uiText("Couldn’t verify this account in the portfolio. Refresh and try again."))
         const mismatch = finding.xpubs?.some(x => x.balance != null && !refreshed.some(
           part => part.pathStr === x.pathStr && part.scriptType === x.scriptType && part.balance === x.balance))
         const branch = refreshed.find(part => part.scriptType === finding.scriptType && finding.pathStr.startsWith(part.pathStr + '/'))
         if (mismatch || (finding.addressNList && (!branch || Number(branch.balance) < Number(finding.native)))) {
           throw new Error(uiText("The refreshed portfolio differs from this scan. Run Audit again or send the report to support."))
+        }
+        if (find) {
+          const key = finding.pathStr + ' ' + find.scriptType
+          setLadders(prev => {
+            const current = prev[chain.chainId] || EMPTY_LADDER
+            const coverageNotes = { ...current.coverageNotes }
+            if (covered === true) delete coverageNotes[key]
+            else coverageNotes[key] = covered === false ? 'outside' : 'unconfirmed'
+            return { ...prev, [chain.chainId]: { ...current, coverageNotes } }
+          })
+          if (covered !== true) {
+            patchLadder(chain.chainId, { recovering: false, ...(covered === false && { showHandoff: true }) })
+            if (covered === false) scrollDown()
+            return
+          }
         }
         // The backend already published the verified chain row to the Dashboard.
         patchLadder(chain.chainId, { recovering: false, recovered: uiText("Portfolio refreshed for account #{{level}}. Branches checked: {{count}}.", { level, count: refreshed.length }) })
@@ -410,7 +439,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
       patchLadder(chain.chainId, { recovering: false, recovered })
       onRecovered?.()
     } catch (e: any) { patchLadder(chain.chainId, { recovering: false, recoverErr: e.message }) }
-  }, [isHidden, onRecovered, patchLadder, uiText])
+  }, [isHidden, onRecovered, patchLadder, scrollDown, uiText])
 
   const buildHandoff = useCallback((chain: AuditChainFinding, l: Ladder, balanceUsd: number) => {
     const all = [...l.scanned, ...l.customResults, ...l.extraFound]
@@ -420,6 +449,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     lines.push(`Chain: ${chain.symbol} (${chain.chainId})`)
     lines.push(`Dashboard balance: $${balanceUsd.toFixed(2)}`)
     if (l.handoffNote.trim()) lines.push(`User expected: ${l.handoffNote.trim()}`)
+    for (const [key, note] of Object.entries(l.coverageNotes)) lines.push(`Coverage: ${COVERAGE_REPORT_TEXT[note]} (${key})`)
     lines.push('')
     lines.push('Addresses checked:')
     if (isHidden) lines.push('  [hidden wallet — addresses redacted]')
@@ -794,6 +824,9 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
 
                 {ladder.recovered && <Box bg="rgba(139,227,196,0.09)" border="1px solid" borderColor="rgba(139,227,196,0.26)" borderRadius="13px" p="3.5" mb="4" css={{ animation: "auditPop 0.5s cubic-bezier(0.16,1,0.3,1)" }}><Flex align="center" gap="2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg><Text fontSize="sm" color="var(--teal)">{ladder.recovered}</Text></Flex></Box>}
                 {ladder.recoverErr && <Text fontSize="sm" color="var(--rose)" mb="3">{ladder.recoverErr}</Text>}
+                {Object.entries(ladder.coverageNotes).map(([key, note]) => <Text key={key} fontSize="sm" color="var(--rose)" mb="3">{key} · {note === 'outside'
+                  ? uiText("This address is outside the range the portfolio scans, so its coins aren’t counted or spendable from Send. Send the report to support.")
+                  : uiText("Couldn’t confirm this address is counted in the portfolio. Run Audit again or send the report to support.")}</Text>)}
                 {ladder.scanErr && <Text fontSize="sm" color="var(--rose)" mb="3">{ladder.scanErr}</Text>}
 
                 {/* unverified-but-confirmed-funded callouts come through fundedFinds above */}
@@ -903,7 +936,9 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             <VStack gap="2" align="stretch" maxW="580px" mx="auto">
               {walk.map(c => {
                 const def = catalog.current.get(c.chainId)
-                const st = finishStatus(incomplete(ladders[c.chainId]) ? { ...c, coverage: 'unverified' } : c)
+                // A coverage warning is not a failed balance (the totals stay verified),
+                // but this row must not say "verified" for coins the portfolio can't count.
+                const st = finishStatus(incomplete(ladders[c.chainId]) || Object.keys(ladders[c.chainId]?.coverageNotes || {}).length ? { ...c, coverage: 'unverified' } : c)
                 return (
                   <Flex key={c.chainId} align="center" gap="3.5" bg="var(--ink-3)" border="1px solid" borderColor="var(--line)" borderRadius="12px" px="4" py="2.5">
                     <ChainLogo caip={def?.caip} symbol={c.symbol} size={26} />

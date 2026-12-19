@@ -243,8 +243,11 @@ export type VaultRPCSchema = {
       // so funds beyond account 0 show + spend across reconnect. Non-BTC only
       // (Bitcoin uses the in-memory BtcAccountManager).
       addUtxoAccount: {
-        params: { chainId: string; level: number; auditId?: string }
-        response: { saved: number; account: number; refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null }
+        // `find`: a single funded address from Audit. `covered` says whether the
+        // provider's address list for that account key includes it (null: the
+        // lookup failed). A branch total alone cannot prove it is counted.
+        params: { chainId: string; level: number; auditId?: string; find?: { addressNList: number[]; scriptType: string } }
+        response: { saved: number; account: number; refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null; covered?: boolean | null }
       }
       // Tracked account indices for a non-BTC UTXO chain: 0 plus anything
       // persisted via addUtxoAccount (asset-page "+" or audit "track").

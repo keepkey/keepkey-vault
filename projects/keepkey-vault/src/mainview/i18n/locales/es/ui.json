@@ -1,4 +1,6 @@
 {
+  "m314ba405": "No se pudo confirmar que esta dirección se cuente en el portafolio. Ejecuta la auditoría de nuevo o envía el informe a soporte.",
+  "mdaa63bfa": "Esta dirección está fuera del rango que revisa el portafolio, así que sus monedas no se cuentan ni se pueden gastar desde Enviar. Envía el informe a soporte.",
   "m5fa95018": "Algunas cuentas de Bitcoin no se han cargado. Actualiza Bitcoin para ver tu saldo total.",
   "m5b4eff2c": "Confirmación {{n}} en tu KeepKey.",
   "m8dbd7cf8": "Confirmaciones hasta ahora",

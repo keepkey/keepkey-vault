@@ -329,7 +329,8 @@ import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-
 import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage, type BtcFlowContinuationJob } from "./activity-history"
 import { btcFlowMissingSummary, continueBtcFlows, createBtcFlowContinuations, walletOwnershipXpubs } from "./btc-history-flow"
 import { isHistoryScanChain } from "./history-scan-eligibility"
-import { auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys } from './audit-utxo'
+import { AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, assertAuditFind, auditAddressCovered, auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys } from './audit-utxo'
+import { assertPioneerSuccess } from './btc-backend/normalize'
 import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, utxoNetworkFault, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
 import { createTxWatch, MAX_WATCH_MS, UNSEEN_GIVE_UP_MS } from "./tx-watch"
@@ -8714,6 +8715,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const chain = getAllChains().find(c => c.id === params.chainId)
 				if (!chain) throw new Error(`Unknown chain: ${params.chainId}`)
 				if (chain.chainFamily !== 'utxo' || chain.id === 'bitcoin') throw new Error(`${params.chainId} is not a non-BTC UTXO chain`)
+				// The webview's find is checked before anything uses it (KEEPKEY-277).
+				const find = params.find === undefined ? undefined : assertAuditFind(params.find)
 				const devId = engine.getDeviceState().deviceId
 				if (!devId) throw new Error('No device id')
 				// PRIVACY: the device-scoped cache must never hold hidden-wallet xpubs.
@@ -8739,7 +8742,21 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!audit) return { saved: keys.length, account }
 				const row = await getChainBalance({ chainId: chain.id, forceRefresh: true }, isCurrent)
 				if (!isCurrent()) throw new Error('Wallet changed while refreshing account')
-				return { saved: keys.length, account, refreshed: refreshedAccount(keys, row) }
+				const refreshed = refreshedAccount(keys, row)
+				if (!find) return { saved: keys.length, account, refreshed }
+				// A single found address: ask the provider whether this account key's
+				// own address list includes it. A branch total can't prove it (KEEPKEY-277).
+				const covered = await auditAddressCovered(keys, find, async discoveryKey => {
+					const pioneer = await getPioneer()
+					// Own, shorter deadline: inside the UI's 150 s, after the refresh above (KEEPKEY-277).
+					const resp: any = await withTimeout(pioneer.GetPubkeyInfo({ network: chain.networkId, xpub: discoveryKey }),
+						AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, `${chain.id} address discovery`)
+					assertPioneerSuccess(resp, 'GetPubkeyInfo')
+					const outer = resp?.data ?? resp
+					return outer?.data ?? outer
+				})
+				if (!isCurrent()) throw new Error('Wallet changed while refreshing account')
+				return { saved: keys.length, account, refreshed, covered }
 			},
 			// Tracked account indices for a non-BTC UTXO chain: account 0 always,
 			// plus any accounts persisted by addUtxoAccount. Hidden wallets never
