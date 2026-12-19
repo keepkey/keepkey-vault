@@ -22,7 +22,13 @@ const tracked: number[] = []
 let copied = '', incomplete = false, covered: boolean | null = true
 const finds: string[] = []
 Object.assign(navigator, { clipboard: { writeText: async (s: string) => { copied = s } } })
-globalThis.requestAnimationFrame = () => 0
+// Frames are queued, not run, so the slow reveal scroll never loops; runFrames()
+// runs the queued ones once to see where the dialog scrolls.
+let frames: FrameRequestCallback[] = []
+globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => { frames.push(cb); return 0 }
+const smoothScrolls: unknown[] = []
+;(window.HTMLElement.prototype as any).scrollTo = function (opts: any) { if (opts?.behavior === 'smooth') smoothScrolls.push(opts) }
+function runFrames() { const queued = frames; frames = []; for (const cb of queued) cb(0) }
 mock.module('../../src/mainview/lib/rpc', () => ({
   onRpcMessage: () => () => {},
   rpcRequest: async (method: string, params: any) => {
@@ -93,17 +99,36 @@ try {
       assert.ok(text().includes('Portfolio refreshed for account #0'))
       // The Legacy branch total (1.00000001) covers the 1 LTC find, but the
       // provider's address list for that key does not include the address.
+      // Coverage is not a failed balance: the summary must not say balances
+      // could not be verified, and the support handoff opens and is scrolled to.
+      const unverified = 'Some balances could not be verified.'
+      assert.ok(!text().includes(unverified))
       covered = false
+      frames = []; smoothScrolls.length = 0
       await click('Track account')
       assert.ok(text().includes('outside the range the portfolio scans') && !text().includes('Portfolio refreshed'))
       assert.ok(text().includes('Copy report'), 'support handoff opens')
+      assert.ok(!button('Still missing? →'), 'the handoff replaces the link')
+      runFrames()
+      assert.ok(smoothScrolls.length > 0, 'dialog scrolls down to the handoff')
+      assert.ok(!text().includes(unverified), 'coverage warning is not an unverified balance')
+      // A failed address-list lookup leaves coverage unconfirmed: still a warning, not a failed balance.
       covered = null
       await click('Track account')
       assert.ok(text().includes('Couldn’t confirm this address is counted') && !text().includes('Portfolio refreshed'))
+      assert.ok(!text().includes('outside the range the portfolio scans'), 'the previous note is replaced')
+      assert.ok(!text().includes(unverified))
+      // A real failure still marks the audit as unverified.
       covered = true
       incomplete = true
       await click('Refresh account #0')
       assert.ok(text().includes('Couldn’t verify this account') && !text().includes('Portfolio refreshed'))
+      assert.ok(text().includes(unverified), 'a real failure is still reported')
+      // End on a coverage warning, so the report and the finish screen below must carry it.
+      covered = false
+      incomplete = false
+      await click('Track account')
+      assert.ok(text().includes('outside the range the portfolio scans') && !text().includes('Couldn’t verify this account'))
     }
     if (button('Still missing? →')) await click('Still missing? →')
     await click('Copy report')
@@ -112,9 +137,15 @@ try {
     const payload = JSON.parse(Buffer.from(copied.split('?audit=')[1], 'base64url').toString())
     assert.equal(payload.results[0].branches.length, 4)
     if (hidden) assert.ok(!/synthetic-(owner|address)/.test(copied + JSON.stringify(payload)))
+    assert.equal(copied.includes('Coverage: This address is outside the range the portfolio scans'), !hidden)
+    // The finish row must not call Litecoin "verified" after a coverage warning.
+    await click('Finish')
+    const row = Array.from(container.querySelectorAll('div')).map(d => d.textContent || '')
+      .filter(t => t.includes('Litecoin') && /verified|confirm in wallet/.test(t)).sort((x, y) => x.length - y.length)[0] || ''
+    assert.ok(row.includes(hidden ? 'verified' : 'confirm in wallet') && (hidden || !row.includes('verified')), row)
   }
-  assert.deepEqual(tracked, [0, 1, 0, 0, 0, 0])
-  assert.deepEqual(finds, Array(3).fill("m/44'/2'/0'/0/4 p2pkh"))
+  assert.deepEqual(tracked, [0, 1, 0, 0, 0, 0, 0])
+  assert.deepEqual(finds, Array(4).fill("m/44'/2'/0'/0/4 p2pkh"))
 } finally {
   await act(async () => root.unmount())
   dom.window.close()
