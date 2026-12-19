@@ -78,6 +78,7 @@ describe('Litecoin Audit finds and the portfolio key that must count them', () =
     const other = token(path(84, 0, 0, 1))
     const lookup = (tokens: unknown[], usedTokens: number, totalPages = 1) =>
       auditAddressCovered(keys, find, async () => ({ tokens, usedTokens, totalPages }))
+    expect(await auditAddressCovered(keys, find, async () => ({ tokens: [], txs: 0, usedTokens: 2 }))).toBeNull()
     expect(await lookup([other], 2)).toBeNull()
     expect(await lookup([other, other], 2)).toBeNull()
     expect(await lookup([other], 1, 2)).toBeNull()

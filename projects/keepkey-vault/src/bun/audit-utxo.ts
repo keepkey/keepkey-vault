@@ -145,8 +145,12 @@ export async function auditAddressCovered(
       !/^[0-9]+$/.test(String(transfers))) return null
     if (Number(transfers) > 0) usedPaths.add(token.path.trim().replace(/h/g, "'"))
   }
-  if (info.txs === 0 && usedPaths.size === 0) return false
-  if (info.usedTokens == null || !Number.isSafeInteger(info.usedTokens) ||
-    info.usedTokens !== usedPaths.size || (info.txs && usedPaths.size === 0)) return null
+  // Some providers include unused look-ahead addresses in usedTokens for
+  // a never-used account. A contradictory or truncated count is still unknown.
+  if (info.usedTokens != null && (!Number.isSafeInteger(info.usedTokens) || info.usedTokens < 0)) return null
+  if (info.txs === 0 && usedPaths.size === 0) {
+    return info.usedTokens == null || info.usedTokens <= info.tokens.length ? false : null
+  }
+  if (info.usedTokens !== usedPaths.size || (info.txs != null && info.txs > 0 && usedPaths.size === 0)) return null
   return false
 }
