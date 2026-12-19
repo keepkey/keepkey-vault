@@ -535,6 +535,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/release-artifact-isolation.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/provider-refresh.test.ts __tests__/evm-confirmation-watch.test.ts __tests__/connectivity.test.ts __tests__/cosmos-max-send.test.ts src/bun/txbuilder/account-send-safety.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/build-electrobun.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/firmware-drop-linux.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/offline-asset-icons.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/add-address-dialog-zcash.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/ton-address-checksum.test.ts __tests__/address-unsupported-formats.test.ts __tests__/empty-balance-i18n.test.ts
@@ -640,7 +641,6 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/balance-tx-mark.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/balance-cache-policy.test.ts __tests__/balance-observation.test.ts __tests__/dashboard-balance-policy.test.ts __tests__/evm-autodiscovery-policy.test.ts __tests__/wallet-watch-cache-integration.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/dashboard-balance-ui.test.ts __tests__/audit-utxo-ui.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/firmware-drop-linux.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-synced.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-native-proof.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/app-view-only-locked.test.ts
