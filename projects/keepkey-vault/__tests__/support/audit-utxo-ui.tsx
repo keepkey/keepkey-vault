@@ -112,6 +112,11 @@ try {
       runFrames()
       assert.ok(smoothScrolls.length > 0, 'dialog scrolls down to the handoff')
       assert.ok(!text().includes(unverified), 'coverage warning is not an unverified balance')
+      await click('Refresh account #0')
+      assert.ok(text().includes('outside the range the portfolio scans'))
+      covered = true
+      await click('Track account')
+      assert.ok(!text().includes('outside the range the portfolio scans'))
       // A failed address-list lookup leaves coverage unconfirmed: still a warning, not a failed balance.
       covered = null
       await click('Track account')
@@ -152,8 +157,8 @@ try {
       .filter(t => t.includes('Litecoin') && /verified|confirm in wallet/.test(t)).sort((x, y) => x.length - y.length)[0] || ''
     assert.ok(row.includes(hidden ? 'verified' : 'confirm in wallet') && (hidden || !row.includes('verified')), row)
   }
-  assert.deepEqual(tracked, [0, 1, 0, 0, 0, 0, 0])
-  assert.deepEqual(finds, Array(4).fill("m/44'/2'/0'/0/4 p2pkh"))
+  assert.deepEqual(tracked, [0, 1, 0, 0, 0, 0, 0, 0, 0])
+  assert.deepEqual(finds, Array(5).fill("m/44'/2'/0'/0/4 p2pkh"))
 } finally {
   await act(async () => root.unmount())
   dom.window.close()

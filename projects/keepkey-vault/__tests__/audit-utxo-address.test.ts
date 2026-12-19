@@ -28,7 +28,7 @@ describe('Litecoin Audit finds and the portfolio key that must count them', () =
       const keys = await keysFor(account)
       const find = { addressNList: path(purpose, account, change, index), scriptType }
       const asked: string[] = []
-      const lookup = (tokens: unknown) => async (key: string) => { asked.push(key); return tokens }
+      const lookup = (tokens: unknown[]) => async (key: string) => { asked.push(key); return { tokens, usedTokens: tokens.length } }
       expect(await auditAddressCovered(keys, find, lookup([token(find.addressNList)]))).toBe(true)
       const owner = keys.find(k => k.path === pathToBip32(find.addressNList.slice(0, 3)) && k.scriptType === scriptType)!
       expect(asked).toEqual([owner.pubkey])
@@ -41,21 +41,21 @@ describe('Litecoin Audit finds and the portfolio key that must count them', () =
     const keys = await keysFor(0)
     const find = { addressNList: path(84, 0, 0, 45), scriptType: 'p2wpkh' }
     const tokens = Array.from({ length: 21 }, (_, i) => token(path(84, 0, 0, i), i === 0 ? 3 : 0))
-    expect(await auditAddressCovered(keys, find, async () => tokens)).toBe(false)
+    expect(await auditAddressCovered(keys, find, async () => ({ tokens, usedTokens: 1 }))).toBe(false)
   })
 
   test('the 44 path is checked against the matching script, never the other one', async () => {
     const keys = await keysFor(0)
     const legacy = { addressNList: path(44, 0, 0, 1), scriptType: 'p2pkh' }
     const segwit = { addressNList: path(44, 0, 0, 1), scriptType: 'p2wpkh' }
-    const listed = new Map<string, unknown>(keys.map(k => [k.pubkey, k.scriptType === 'p2wpkh' && k.path === "m/44'/2'/0'" ? [token(segwit.addressNList)] : []]))
-    expect(await auditAddressCovered(keys, segwit, async key => listed.get(key))).toBe(true)
-    expect(await auditAddressCovered(keys, legacy, async key => listed.get(key))).toBe(false)
+    const listed = new Map<string, ReturnType<typeof token>[]>(keys.map(k => [k.pubkey, k.scriptType === 'p2wpkh' && k.path === "m/44'/2'/0'" ? [token(segwit.addressNList)] : []]))
+    expect(await auditAddressCovered(keys, segwit, async key => ({ tokens: listed.get(key), usedTokens: listed.get(key)?.length }))).toBe(true)
+    expect(await auditAddressCovered(keys, legacy, async key => ({ tokens: listed.get(key), usedTokens: listed.get(key)?.length }))).toBe(false)
   })
 
   test('a find from another account or an unknown script has no key to count it', async () => {
     const keys = await keysFor(0)
-    const always = async () => [token(path(84, 1, 0, 0))]
+    const always = async () => ({ tokens: [token(path(84, 1, 0, 0))] })
     expect(await auditAddressCovered(keys, { addressNList: path(84, 1, 0, 0), scriptType: 'p2wpkh' }, always)).toBe(false)
     expect(await auditAddressCovered(keys, { addressNList: path(86, 0, 0, 0), scriptType: 'p2tr' }, always)).toBe(false)
     expect(await auditAddressCovered(keys, { addressNList: path(84, 0, 0, 0).slice(0, 4), scriptType: 'p2wpkh' }, always)).toBe(false)
@@ -67,7 +67,7 @@ describe('Litecoin Audit finds and the portfolio key that must count them', () =
     const find = assertAuditFind({ addressNList: path(49, 0, 0, 2), scriptType: 'p2sh-p2wpkh', address: 'synthetic-M-spelling' })
     expect(find).not.toHaveProperty('address')
     const tokens = [{ path: pathToBip32(find.addressNList), transfers: 1, name: 'synthetic-3-spelling', address: 'synthetic-3-spelling' }]
-    expect(await auditAddressCovered(keys, find, async () => tokens)).toBe(true)
+    expect(await auditAddressCovered(keys, find, async () => ({ tokens, usedTokens: 1 }))).toBe(true)
   })
 
   test('a failed or malformed lookup is unknown, never a yes', async () => {
@@ -75,6 +75,13 @@ describe('Litecoin Audit finds and the portfolio key that must count them', () =
     const find = { addressNList: path(84, 0, 0, 0), scriptType: 'p2wpkh' }
     expect(await auditAddressCovered(keys, find, async () => { throw new Error('provider down') })).toBeNull()
     expect(await auditAddressCovered(keys, find, async () => undefined)).toBeNull()
+    const other = token(path(84, 0, 0, 1))
+    const lookup = (tokens: unknown[], usedTokens: number, totalPages = 1) =>
+      auditAddressCovered(keys, find, async () => ({ tokens, usedTokens, totalPages }))
+    expect(await lookup([other], 2)).toBeNull()
+    expect(await lookup([other, other], 2)).toBeNull()
+    expect(await lookup([other], 1, 2)).toBeNull()
+    expect(await lookup([token(find.addressNList)], 2, 2)).toBe(true)
     expect(await auditAddressCovered(keys, find, async () => ({ tokens: [] }))).toBeNull()
   })
 })

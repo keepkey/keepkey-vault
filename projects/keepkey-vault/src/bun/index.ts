@@ -8709,7 +8709,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, `${chain.id} address discovery`)
 					assertPioneerSuccess(resp, 'GetPubkeyInfo')
 					const outer = resp?.data ?? resp
-					return (outer?.data ?? outer)?.tokens
+					return outer?.data ?? outer
 				})
 				if (!isCurrent()) throw new Error('Wallet changed while refreshing account')
 				return { saved: keys.length, account, refreshed, covered }

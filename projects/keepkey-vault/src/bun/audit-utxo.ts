@@ -123,16 +123,30 @@ export const AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS = 20_000
 export async function auditAddressCovered(
   keys: Array<PortfolioKey & { sourcePubkey: string }>,
   find: AuditFind,
-  lookupTokens: (discoveryKey: string) => Promise<unknown>,
+  lookup: (discoveryKey: string) => Promise<{ tokens?: unknown; usedTokens?: number; txs?: number; totalPages?: number } | undefined>,
 ): Promise<boolean | null> {
   const key = accountKeyForAddress(keys, find.addressNList, find.scriptType)
   if (!key) return false
-  let tokens: unknown
-  try { tokens = await lookupTokens(key.pubkey) } catch {
+  let info: Awaited<ReturnType<typeof lookup>>
+  try { info = await lookup(key.pubkey) } catch {
     // Chain id only: never the key or the address (a provider error can carry the request URL).
     console.warn(`[audit] ${key.chainId}: address list lookup failed`)
     return null
   }
-  if (!Array.isArray(tokens)) return null
-  return accountKeyCoversAddress(tokens, pathToBip32(find.addressNList))
+  if (!info || !Array.isArray(info.tokens)) return null
+  if (accountKeyCoversAddress(info.tokens, pathToBip32(find.addressNList))) return true
+  // A hit is evidence even in a partial response. Absence requires a complete
+  // list: count distinct used paths so duplicates cannot hide a missing path.
+  if (info.totalPages != null && info.totalPages !== 1) return null
+  const usedPaths = new Set<string>()
+  for (const token of info.tokens) {
+    const transfers = token?.transfers
+    if (typeof token?.path !== 'string' || !token.path.trim() ||
+      !/^[0-9]+$/.test(String(transfers))) return null
+    if (Number(transfers) > 0) usedPaths.add(token.path.trim().replace(/h/g, "'"))
+  }
+  if (info.txs === 0 && usedPaths.size === 0) return false
+  if (info.usedTokens == null || !Number.isSafeInteger(info.usedTokens) ||
+    info.usedTokens !== usedPaths.size || (info.txs && usedPaths.size === 0)) return null
+  return false
 }
