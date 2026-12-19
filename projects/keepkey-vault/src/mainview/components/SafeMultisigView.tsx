@@ -40,7 +40,7 @@ function transfer(p: SafeProposal): SafeTransfer {
   );
   return { asset: "USDC", recipient, amount: utils.formatUnits(amount, 6) };
 }
-function Shield({ large = false }: { large?: boolean }) {
+export function Shield({ large = false }: { large?: boolean }) {
   return (
     <svg
       width={large ? 42 : 20}

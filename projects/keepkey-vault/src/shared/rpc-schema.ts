@@ -307,6 +307,8 @@ export type VaultRPCSchema = {
       getDashboardSources: { params: void; response: { devices: Array<{ deviceId: string; label: string; totalUsd: number | null; updatedAt: number }>; vaults: Array<{ id: string; name: string; address: string; chainId: string }> } }
       saveDashboardTile: { params: DashboardTile; response: void }
       deleteDashboardTile: { params: { id: string }; response: void }
+      /** New order of one dashboard's tiles, all ids in one call. */
+      reorderDashboardTiles: { params: { dashboardId: string; ids: string[] }; response: void }
       createDashboard: { params: { name: string }; response: { id: string } }
       renameDashboard: { params: { id: string; name: string }; response: void }
       deleteDashboard: { params: { id: string }; response: void }

@@ -1397,6 +1397,15 @@ export function deleteDashboardTile(id: string): void {
   db.run('DELETE FROM dashboard_tiles WHERE id = ?', [id])
 }
 
+/** Sets every tile's position on one dashboard in one write. `ids` must list exactly that dashboard's tiles. */
+export function reorderDashboardTiles(dashboardId: string, ids: string[]): void {
+  if (!db) throw new Error('Database not ready')
+  const current = (db.query('SELECT id FROM dashboard_tiles WHERE dashboard_id = ?').all(dashboardId) as Array<{ id: string }>).map(r => r.id)
+  if (ids.length !== current.length || new Set(ids).size !== ids.length || !ids.every(id => current.includes(id))) throw new Error('The dashboard changed; reload and try again')
+  const now = Date.now()
+  db.transaction(() => { ids.forEach((id, position) => db!.run('UPDATE dashboard_tiles SET position = ?, updated_at = ? WHERE id = ? AND dashboard_id = ?', [position, now, id, dashboardId])) })()
+}
+
 /** The saved label of a KeepKey, for naming its dashboard tile. */
 export function savedDeviceLabel(deviceId: string): string | undefined {
   try { return getAllDeviceSnapshots().find(d => d.deviceId === deviceId)?.label || undefined } catch { return undefined }
