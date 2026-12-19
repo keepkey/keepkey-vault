@@ -355,7 +355,7 @@ import { initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShi
 import { ownZcashUnifiedAddress } from "./zcash-own-address"
 import { inFlightShielded } from "../shared/zcash-pending"
 import { setMoneroEmulatorEnabled, listEmulatorBuilds } from "./emulator-library"
-import { createMoneroVault, moneroHiddenWalletStatus } from "./monero-vault"
+import { createMoneroVault, moneroDisabledStatus, moneroHiddenWalletStatus } from "./monero-vault"
 import { createMoneroFailoverVault } from "./monero-remote-failover"
 import { assertMoneroStandardWallet, moneroHiddenWallet } from "../shared/monero-wallet-policy"
 import { createMoneroWatchStore } from "./monero-watch-store"
@@ -1555,6 +1555,9 @@ async function requestSigningApprovalDecision(id: string, signal?: AbortSignal) 
 let restApiEnabled = false
 // WalletConnect is always on (old DBs may still hold walletconnect_enabled='0'; ignored)
 const walletConnectEnabled = true
+// Earlier previews used monero_enabled. Never resume a scanner or node from
+// that dormant preference on upgrade. Retain wallet data and node settings.
+const MONERO_OPT_IN_SETTING = 'monero_opt_in'
 let moneroEnabled = false
 /** Own node is preferred. Existing explicit remote URLs are preserved. */
 const MONERO_DEFAULT_NODE = MONERO_LOCAL_URL
@@ -1671,9 +1674,13 @@ function requireOnline(operation: string): void {
 	assertOnline(offlineMode, operation)
 }
 
-function loadSettings() {
-	moneroEnabled = MONERO_FEATURE && getSetting('monero_enabled') === '1'
+function loadMoneroSettings() {
+	moneroEnabled = MONERO_FEATURE && getSetting(MONERO_OPT_IN_SETTING) === '1'
 	setMoneroEmulatorEnabled(moneroEnabled)
+}
+
+function loadSettings() {
+	loadMoneroSettings()
 	restApiEnabled = getSetting('rest_api_enabled') === '1'
 	const storedZcashPrivacyEnabled = getSetting('zcash_privacy_enabled') === '1'
 	const zcashSidecarAvailable = !!findZcashCliBinary()
@@ -2679,9 +2686,13 @@ function moneroSigningEmulatorActive(): boolean {
     if (moneroSigningBuild?.key !== path) moneroSigningBuild = { key: path, signing: listEmulatorBuilds().some(build => build.signingEnabled && build.path === path && REVIEWED_MONERO_SIGNING_SHA256.has(build.id)) }
     return moneroSigningBuild.signing
 }
+function requireMoneroEnabled() {
+    if (!moneroEnabled) throw new Error('Monero is turned off in KeepKey Desktop Settings')
+}
 function getMoneroWallet() {
     if (moneroHiddenWallet(engine)) invalidateMoneroWallet()
     assertMoneroStandardWallet(engine)
+    requireMoneroEnabled()
     if (!moneroWallet) moneroWallet = createMoneroFailoverVault({
       assertAllowed: () => assertMoneroStandardWallet(engine),
       create: getConfig => createMoneroVault({
@@ -2711,6 +2722,7 @@ const localMoneroNode = createMoneroNodeManager({ stateFile: path.join(Utils.pat
 // Adopt only a daemon matching our saved binary/config/directory. Resume a sync
 // on launch only after the user has explicitly pressed Start in Vault.
 async function resumeLocalMoneroNode() {
+    if (!moneroEnabled) return
     if (offlineMode) { await localMoneroNode.stop(); return }
     await localMoneroNode.status()
     if (moneroEnabled && getSetting('monero_node_autostart') === '1'
@@ -11916,16 +11928,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { pathStr: pathToBip32(path), address, pubkey, xpub, native, symbol: chain.symbol, hasBalance, balanceError, explorerUrl: explorerAddressUrl(chain, address) }
 			},
 
-			// ── Emulator (macOS only, feature-flagged off by default) ────
-			// Writes throw when the flag is off so stray UI calls surface clearly.
-			// Reads return a safe stopped/empty state so any UI path that still
-			// polls (e.g. during a toggle transition) renders nothing rather than
-			// a toast-worthy error.
+            // Monero wallet and node use the same explicit opt-in.
             moneroGetStatus: async () => {
+                if (!moneroEnabled) return moneroDisabledStatus()
                 if (moneroHiddenWallet(engine)) { invalidateMoneroWallet(); return moneroHiddenWalletStatus(moneroEnabled) }
                 return getMoneroWallet().getStatus()
             },
             moneroConnect: async (params) => {
+                requireMoneroEnabled()
                 assertMoneroStandardWallet(engine)
                 // The scan start chosen on the connect card is saved first, so the wallet scans from it.
                 if (params?.restoreHeight !== undefined) {
@@ -11934,7 +11944,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 }
                 return getMoneroWallet().connect({})
             },
-            moneroSuggestRestoreHeight: async (params) => suggestRestoreHeight(params?.daemonUrl || getSetting('monero_daemon_url') || MONERO_DEFAULT_NODE),
+            moneroSuggestRestoreHeight: async (params) => {
+                requireMoneroEnabled()
+                requireOnline('connecting to a Monero node')
+                return suggestRestoreHeight(params?.daemonUrl || getSetting('monero_daemon_url') || MONERO_DEFAULT_NODE)
+            },
             moneroGetAddress: async (params) => getMoneroWallet().getAddress(params),
             moneroSyncKeyImages: async () => getMoneroWallet().syncKeyImages(),
             moneroPrepareSend: async (params) => getMoneroWallet().prepareSend(params),
@@ -11945,6 +11959,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 if (typeof enabled !== 'boolean') throw new Error(MONERO_ERRORS.enabledBoolean)
                 if (enabled && !MONERO_FEATURE) throw new Error('Monero is not available in this version')
                 if (enabled && offlineMode) throw new Error(MONERO_ERRORS.offlineEnable)
+                if (enabled && !engine.isEmulator && !supportsMoneroSigning(engine.getDeviceState().capabilities))
+                    throw new Error(MONERO_ERRORS.signing)
                 if (enabled) { if (!moneroHiddenWallet(engine)) await startMoneroSidecar() }
                 else {
                     // A research emulator selection stays selected: the next start names it and
@@ -11953,10 +11969,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 }
                 moneroEnabled = enabled
                 setMoneroEmulatorEnabled(enabled)
-                setSetting('monero_enabled', enabled ? '1' : '0')
+                setSetting(MONERO_OPT_IN_SETTING, enabled ? '1' : '0')
                 return getAppSettings()
             },
             setMoneroNode: async (params) => {
+                requireMoneroEnabled()
                 if (params.mode !== undefined && !['local', 'remote'].includes(params.mode)) throw new Error(MONERO_ERRORS.nodeMode)
                 if (params.mode === 'local') params = { ...params, daemonUrl: MONERO_LOCAL_URL }
                 const node = validateMoneroNode(params)
@@ -11975,12 +11992,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 if (moneroEnabled && !offlineMode && !moneroHiddenWallet(engine)) await startMoneroSidecar()
                 return getAppSettings()
             },
-            moneroNodeStatus: async () => localMoneroNode.status(),
+            moneroNodeStatus: async () => {
+                requireMoneroEnabled()
+                return localMoneroNode.status()
+            },
             moneroNodeConfigure: async (params) => {
+                requireMoneroEnabled()
                 if (typeof params?.dataDir !== 'string') throw new Error('Choose a folder for the Monero blockchain')
                 return localMoneroNode.configure(params.dataDir)
             },
             moneroNodeStart: async () => {
+                requireMoneroEnabled()
                 requireOnline('starting a Monero node')
                 const status = await localMoneroNode.start()
                 setSetting('monero_node_autostart', '1')
@@ -11990,9 +12012,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 return status
             },
             moneroNodeStop: async () => {
+                requireMoneroEnabled()
                 setSetting('monero_node_autostart', '0')
                 return localMoneroNode.stop()
             },
+			// ── Emulator (macOS only, feature-flagged off by default) ────
 			emulatorPair: async () => {
 				if (!emulatorEnabled) throw new Error('Emulator is disabled')
 				const { pairEmulator, getEmulatorStatus } = await import('./emulator')

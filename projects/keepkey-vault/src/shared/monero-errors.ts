@@ -2,6 +2,7 @@
  *  throws these as they are (logs, tests); the settings UI shows them translated (lib/monero-toggle-error.ts).
  *  The missing / could-not-start sidecar errors live in monero-sidecar-error.ts (KEEPKEY-245). */
 export const MONERO_ERRORS = {
+  signing: 'Monero signing requires the monero-signing capability on KeepKey.',
   offlineEnable: 'Turn off offline mode before enabling Monero',
   enabledBoolean: 'Monero requires an enabled boolean',
   nodeMode: 'Choose a local or remote Monero node',
