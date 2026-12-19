@@ -10,7 +10,10 @@ const dir = mkdtempSync(join(tmpdir(), 'vault-token-activity-'))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: dir } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 mock.module('../src/bun/engine-controller', () => ({ withTimeout: async (promise: Promise<any>) => promise }))
-mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => { throw new Error('No network in this suite') } }))
+let historyRows: unknown[] = []
+mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => ({
+  GetTransactionHistory: async () => ({ data: { histories: [{ transactions: historyRows }] } }),
+}) }))
 mock.module('../src/mainview/lib/rpc', () => ({ rpcRequest: async () => { throw new Error('no RPC in this test') }, onRpcMessage: () => () => {} }))
 const { classifyHistoryTx, normalizeMeta, verifiedNativeReceive } = await import('../src/bun/activity-history')
 // Other suites mock '../src/bun/db' process-wide; a distinct specifier loads the real module.
@@ -109,4 +112,60 @@ test('the integer zero and canonical decimal strings remain valid precisions', (
   for (const decimals of [0, '0', '18']) {
     expect((meta({ ...usdtReceive, decimals }).meta as any).assetDecimals).toBe(Number(decimals))
   }
+})
+
+test('one Base hash keeps both USDC movements alongside its native gas row', async () => {
+  const { historyTokenTransfers } = await import('../src/bun/activity-history')
+  const chain = CHAINS.find(c => c.id === 'base')!
+  const caip = 'eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+  const token = { ...usdtReceive, assetCaip: caip, symbol: 'USDC', decimals: 6 }
+  const txs = [{ txid: token.txid, value: '0', type: 'transfer' }, token,
+    { ...token, from: [wallet], to: token.from, value: '1000000' },
+    { ...token, to: token.from }]
+  expect(historyTokenTransfers(txs, chain, wallet).get(token.txid)).toEqual([
+    { assetCaip: caip, asset: 'USDC', assetDecimals: 6, amount: token.value, direction: 'receive' },
+    { assetCaip: caip, asset: 'USDC', assetDecimals: 6, amount: '1000000', direction: 'send' },
+  ])
+})
+
+test('history keeps native gas and token movements in either provider order, with each amount priced once', async () => {
+  const { rebuildActivityHistory } = await import('../src/bun/activity-history')
+  const native = { txid: usdtReceive.txid, from: [wallet], to: usdtReceive.from, direction: 'sent',
+    type: 'transfer', value: '1000000000000000000', fee: '2000000000', timestamp: usdtReceive.timestamp }
+  const scan = async (rows: unknown[]) => {
+    historyRows = rows
+    const result = await rebuildActivityHistory({
+      scope: { deviceId: 'fixture', walletId: 'test' }, wallet: {}, chains: [bsc],
+      cachedQueries: { bsc: [{ caip: bsc.caip, pubkey: wallet, label: 'BSC' }] },
+      options: { chainId: 'bsc', dryRun: true, collectRows: true },
+    })
+    expect(result.totals.failedChains).toBe(0)
+    expect(result.rows).toHaveLength(1)
+    return result.rows![0]
+  }
+  for (const rows of [[native, usdtReceive], [usdtReceive, native]]) {
+    const row = await scan(rows)
+    expect(row).toMatchObject({ type: 'send', amount: native.value, fee: native.fee })
+    expect(row.tokenTransfers).toEqual([{ amount: usdtReceive.value, asset: 'USDT', assetCaip: USDT, assetDecimals: 18, direction: 'receive' }])
+    expect(activityAmount(row, bsc, prices, 'bsc')).toMatchObject({ amount: '1', symbol: 'BNB' })
+    expect(activityAmount({ ...row.tokenTransfers![0], source: 'scan' }, undefined, prices)).toEqual({ amount: '0.41723209', symbol: 'USDT', usd: '$0.42' })
+  }
+  const tokenOnly = await scan([usdtReceive])
+  expect(tokenOnly.tokenTransfers).toHaveLength(1)
+  expect(activityAmount(tokenOnly, bsc, prices, 'bsc')).toBeNull()
+})
+
+test('an existing Desktop Base send uses the token as its asset and ETH only for gas', async () => {
+  const { activityAssetLabel } = await import('../src/mainview/components/ActivityPanel')
+  const chain = CHAINS.find(c => c.id === 'base')!
+  const caip = 'eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+  db.insertApiLog({ deviceId: 'base-dev', walletId: 'base-wallet', method: 'RPC', route: 'broadcastTx', timestamp: Date.now(),
+    durationMs: 0, status: 200, appName: 'vault', txid: 'test-base-send', chain: 'ETH', activityType: 'broadcast',
+    responseBody: { chainId: 'base', chainSymbol: 'ETH', caip, asset: 'USDC', value: '12.34', fee: '0.00001' } } as any)
+  const [row] = db.getRecentActivityFromLog(1, 'base', 'base-dev', 'base-wallet')
+  expect(row.assetCaip).toBe(caip)
+  expect(activityAssetLabel(row, chain, 'Token transfer')).toBe('USDC · Base')
+  expect(activityAmount(row, chain, { base: 3000 }, 'base')).toEqual({ amount: '12.34', symbol: 'USDC', usd: null })
+  expect(activityAmount(row, chain, { base: 3000, [caip]: 1 }, 'base')).toEqual({ amount: '12.34', symbol: 'USDC', usd: '$12.34' })
+  expect(row.fee).toBe('0.00001')
 })

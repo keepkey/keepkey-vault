@@ -4037,6 +4037,7 @@ function onActivityLogged(entry: ApiLogEntry): void {
 			to: meta.to,
 			from: meta.from,
 			asset: meta.asset,
+			assetCaip: meta.assetCaip,
 		}])
 	}
 	notifyActivityChanged()
@@ -8405,6 +8406,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					fee: params.fee,
 					to: params.to,
 					asset: params.symbol,
+					assetCaip: params.caip,
 					caip: params.caip,
 					chainId: chain.id,
 					chainSymbol: chain.symbol,
@@ -11052,9 +11054,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			// What a finished EVM tx did, in plain words: Desktop's decode of the
 			// call, what moved in and out of this wallet (Pioneer LookupTx, mined
 			// results cached per txid), and how it was signed when Desktop kept the card.
-			getTxDetails: async ({ networkId, txid }: { networkId: string; txid: string }) => {
+			getTxDetails: async ({ networkId, txid, walletId }: { networkId: string; txid: string; walletId?: string }) => {
 				if (!/^eip155:[1-9]\d*$/.test(networkId) || !/^0x[0-9a-f]{64}$/i.test(txid)) return null
 				const scope = engine.isPassphraseWallet ? null : getWalletDbScope()
+				if (walletId && scope?.walletId !== walletId) return null
 				const record = scope ? getSignedTxReview(networkId, txid, scope.deviceId, scope.walletId) : null
 				const key = `${networkId}:${txid.toLowerCase()}`
 				let found = minedEvmTxCache.get(key)

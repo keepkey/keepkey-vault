@@ -2883,6 +2883,8 @@ export interface RecentActivity {
   assetCaip?: string
   assetDecimals?: number
   /** The provider's tx kind (e.g. "token_transfer"): a token row with no token info is never shown as the chain coin. */
+  /** ERC-20 movements accompanying this transaction. Amounts are token base units. */
+  tokenTransfers?: Array<{ amount: string; assetCaip: string; asset?: string; assetDecimals?: number; direction: 'send' | 'receive' }>
   txKind?: string
   appName?: string           // for API-originating activities
   /** not_sent: a signed tx Desktop never saw broadcast within a day (it can be discarded). */

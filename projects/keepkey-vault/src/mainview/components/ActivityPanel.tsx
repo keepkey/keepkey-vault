@@ -232,6 +232,19 @@ export function formatNativeValue(raw: string | undefined, chainDef: { decimals:
   return { amount, usd }
 }
 
+export function activityAssetLabel(activity: RecentActivity, chain: { coin: string; symbol: string; caip: string } | undefined, unknownToken: string) {
+  const network = chain?.coin || activity.chain
+  const symbol = chain?.symbol || activity.chain
+  const legs = activity.tokenTransfers ?? []
+  const tokens = [...new Set(legs.map(t => t.asset || unknownToken))]
+  if (tokens.length) return `${tokens.join(' / ')} · ${network}`
+  const token = activity.txKind === 'token_transfer' || (activity.assetCaip && normalizeAssetCaip(activity.assetCaip) !== normalizeAssetCaip(chain?.caip))
+  if (token || (activity.asset && activity.asset !== symbol && (activity.type === 'send' || activity.type === 'receive'))) {
+    return `${activity.asset || unknownToken} · ${network}`
+  }
+  return `${network} (${symbol})`
+}
+
 /**
  * The amount of an activity row, in the asset it moved (KEEPKEY-305).
  * - A token row (assetCaip other than the chain's) uses the row's own decimals and
@@ -240,11 +253,20 @@ export function formatNativeValue(raw: string | undefined, chainDef: { decimals:
  *   set so the row reads "Token transfer" instead of a native figure.
  * - Anything else is the native amount, as before.
  */
-export function activityAmount(activity: Pick<RecentActivity, 'amount' | 'source' | 'asset' | 'assetCaip' | 'assetDecimals' | 'txKind'>,
+export function activityAmount(activity: Pick<RecentActivity, 'amount' | 'source' | 'asset' | 'assetCaip' | 'assetDecimals' | 'txKind' | 'tokenTransfers'>,
   chainDef: { caip?: string; decimals: number; symbol: string } | undefined, prices: Record<string, number>, chainId?: string):
   { amount: string; usd: string | null; symbol: string } | { token: true } | null {
   const assetCaip = normalizeAssetCaip(activity.assetCaip)
+  // A scan can store both the top-level token amount and the individual logs.
+  // Show that token once and keep any separate native payment visible.
+  if (assetCaip && activity.tokenTransfers?.some(t => normalizeAssetCaip(t.assetCaip) === assetCaip)) return null
   const tokenRow = !!assetCaip && assetCaip !== normalizeAssetCaip(chainDef?.caip)
+  const legacyToken = !assetCaip && activity.asset && chainDef && activity.asset !== chainDef.symbol
+  if (activity.source !== 'scan' && (tokenRow || legacyToken)) {
+    // Desktop logs its send amount in display units. A missing token price is unknown.
+    const value = formatNativeValue(activity.amount, undefined, activity.source, assetCaip ? prices[assetCaip] : undefined)
+    return value && activity.asset ? { ...value, symbol: activity.asset } : { token: true }
+  }
   if (tokenRow) {
     if (typeof activity.assetDecimals !== 'number' || !Number.isInteger(activity.assetDecimals)
       || activity.assetDecimals < 0 || activity.assetDecimals > 36 || !activity.amount) return { token: true }
@@ -419,7 +441,8 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
             </Flex>
 
             {/* Amount */}
-            {amountValue && <TxDetailRow label={uiText("Amount")} value={'token' in amountValue ? uiText("Token transfer") : `${amountValue.amount} ${amountValue.symbol}${amountValue.usd ? ` (${amountValue.usd})` : ''}`} />}
+            {a.tokenTransfers?.length ? <TransferLines activity={a} prices={nativePrices} /> : null}
+            {amountValue && <TxDetailRow label={uiText("Amount")} value={'token' in amountValue ? (a.asset || uiText("Token transfer")) : `${amountValue.amount} ${amountValue.symbol}${amountValue.usd ? ` (${amountValue.usd})` : ''}`} />}
 
             {/* Received (swap output, when this activity is a swap) */}
             {a.type === 'swap' && a.outAmount && <TxDetailRow label={uiText("Received")} value={`${a.outAmount} ${a.outAsset || ''}`.trim()} color="var(--teal)" />}
@@ -596,6 +619,40 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
   )
 }
 
+function TransferLines({ activity, prices }: { activity: RecentActivity; prices: Record<string, number> }) {
+  const uiText = useUiTranslation()
+  const anchor = useRef<HTMLDivElement>(null)
+  const [receipt, setReceipt] = useState<{ key: string; lines: TxDetailLine[] }>()
+  const { walletId, txid } = activity
+  const networkId = activity.chainId === 'base' ? 'eip155:8453' : activity.chainId === 'ethereum' ? 'eip155:1' : undefined
+  // Older scans only stored the native call or an unnamed token transfer.
+  // Read its mined receipt when the row becomes visible, using Desktop's cache.
+  const legacy = !activity.tokenTransfers?.length && !activity.assetCaip && activity.source === 'scan' &&
+    (activity.txKind === 'token_transfer' || activity.amount === '0')
+  const key = JSON.stringify([walletId, networkId, txid])
+  useEffect(() => {
+    if (!legacy || !walletId || !networkId || !txid || !anchor.current || typeof IntersectionObserver === 'undefined') return
+    let active = true
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      observer.disconnect()
+      rpcRequest<TxDetailLine[] | null>('getTxDetails', { networkId, txid, walletId }).then(lines => {
+        if (active) setReceipt({ key, lines: (lines ?? []).filter(l => l.label === 'Sent' || l.label === 'Received') })
+      }).catch(() => {})
+    })
+    observer.observe(anchor.current)
+    return () => { active = false; observer.disconnect() }
+  }, [legacy, walletId, networkId, txid, key])
+  if (legacy && networkId && walletId) return <Box ref={anchor} minH="1px">
+    {receipt?.key === key && receipt.lines.map((line, index) => <Text key={index} fontSize="xs" color="var(--text-1)">{uiText(line.label)} {line.value}</Text>)}
+  </Box>
+  return <>{activity.tokenTransfers?.map((transfer, index) => {
+    const value = activityAmount({ ...transfer, source: 'scan' }, undefined, prices)
+    const amount = value && 'amount' in value ? `${value.amount} ${value.symbol}${value.usd ? ` (${value.usd})` : ''}` : transfer.asset || uiText("Token transfer")
+    return <Text key={index} fontSize="xs" color="var(--text-1)">{transfer.direction === 'send' ? uiText("Sent") : uiText("Received")} {amount}</Text>
+  })}</>
+}
+
 export function ActivityRow({ activity, onSelect, nativePrices }: { activity: RecentActivity; onSelect: (a: RecentActivity) => void; nativePrices: Record<string, number> }) {
   const uiText = useUiTranslation()
 
@@ -614,13 +671,13 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
   const explorerUrl = activityExplorerUrl(activity.chainId || activity.chain, activity.txid)
 
   const isUnconfirmed = activity.confirmations !== undefined && activity.confirmations === 0
-  const chainLabel = `${chainDef?.coin || activity.chain} (${chainSymbol})`
+  const chainLabel = activityAssetLabel(activity, chainDef, uiText("Token transfer"))
   const nativeAmount = activityAmount(activity, chainDef, nativePrices, chainDef?.id)
   const nativeFee = formatNativeValue(activity.fee, chainDef, activity.source, nativePrice)
   const amountLine = activity.type === 'swap' && (activity.amount || activity.outAmount)
     ? `${activity.amount ? `${activity.amount} ${activity.asset || activity.chain}` : ''}${activity.amount || activity.outAmount ? ' \u2192 ' : ''}${activity.outAmount ? `${activity.swapStatus === 'completed' ? '' : '~'}${activity.outAmount} ${activity.outAsset || ''}` : activity.outAsset || '?'}`
     : nativeAmount || nativeFee
-      ? `${nativeAmount ? ('token' in nativeAmount ? uiText("Token transfer") : `${nativeAmount.amount} ${nativeAmount.symbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}`) : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
+      ? `${nativeAmount ? ('token' in nativeAmount ? (activity.asset || uiText("Token transfer")) : `${nativeAmount.amount} ${nativeAmount.symbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}`) : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
       : null
 
   return (
@@ -651,6 +708,7 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
                 <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg="rgba(130,71,229,0.15)" color="#8247E5" flexShrink={0}>API</Box>
               )}
             </HStack>
+            <TransferLines activity={activity} prices={nativePrices} />
             {amountLine && <Text fontSize="2xs" color="whiteAlpha.500" mt="0.5" truncate>{amountLine}</Text>}
           </Box>
         </HStack>
@@ -693,7 +751,7 @@ export function ActivityTableRow({ activity, onSelect, nativePrices }: { activit
   const amountLine = activity.type === 'swap' && (activity.amount || activity.outAmount)
     ? `${activity.amount ? `${activity.amount} ${activity.asset || activity.chain}` : ''}${activity.amount || activity.outAmount ? ' → ' : ''}${activity.outAmount ? `${activity.swapStatus === 'completed' ? '' : '~'}${activity.outAmount} ${activity.outAsset || ''}` : activity.outAsset || '?'}`
     : nativeAmount || nativeFee
-      ? `${nativeAmount ? ('token' in nativeAmount ? uiText("Token transfer") : `${nativeAmount.amount} ${nativeAmount.symbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}`) : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
+      ? `${nativeAmount ? ('token' in nativeAmount ? (activity.asset || uiText("Token transfer")) : `${nativeAmount.amount} ${nativeAmount.symbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}`) : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
       : (activity.txid ? activity.txid : null)
 
   return (
@@ -712,12 +770,13 @@ export function ActivityTableRow({ activity, onSelect, nativePrices }: { activit
         <Box w="18px" h="18px" borderRadius="full" bg="whiteAlpha.200" flexShrink={0} />
       )}
       <HStack gap="1.5" w="170px" flexShrink={0} minW="0">
-        <Text fontSize="xs" fontWeight="600" color="white" truncate>{chainDef?.coin || activity.chain} ({chainSymbol})</Text>
+        <Text fontSize="xs" fontWeight="600" color="white" truncate>{activityAssetLabel(activity, chainDef, uiText("Token transfer"))}</Text>
         <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg={`${typeConf.color}22`} color={typeConf.color} flexShrink={0}>{typeLabel(activity.type, uiText)}</Box>
       </HStack>
-      <Text flex="1" fontSize="xs" color="whiteAlpha.500" truncate minW="0" fontFamily={amountLine && activity.txid && !nativeAmount ? 'mono' : undefined}>
+      <Box flex="1" minW="0"><TransferLines activity={activity} prices={nativePrices} />
+      <Text fontSize="xs" color="whiteAlpha.500" truncate minW="0" fontFamily={amountLine && activity.txid && !nativeAmount ? 'mono' : undefined}>
         {amountLine || '—'}
-      </Text>
+      </Text></Box>
       <Box flexShrink={0} w="90px" display="flex" justifyContent="flex-end">
         {activity.type === 'swap' && activity.swapStatus ? (
           <SwapStatusBadge status={activity.swapStatus} />
