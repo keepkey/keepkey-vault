@@ -9,6 +9,7 @@ const RECIPIENT = '0x1111111111111111111111111111111111111111'
 const REQUEST_ID = '0x' + 'ab'.repeat(32)
 const depositNative = (requestId = REQUEST_ID) => '0x49290c1c' + SENDER.slice(2).toLowerCase().padStart(64, '0') + requestId.slice(2)
 
+let thorLimit: string | undefined
 let quotes = 0
 let relay: { requestId?: string; recipient?: string; data?: string; integration?: string; totalBps?: number } = {}
 const pioneer = {
@@ -16,6 +17,13 @@ const pioneer = {
   // The shape api.keepkey.info returns for a Relay route (raw = Relay's own /quote body).
   Quote: async (params: any) => {
     quotes++
+    if (thorLimit !== undefined) return [{ integration: 'thorchain', quote: {
+      swapper: 'thorchain', buyAmount: '10', raw: {
+        inbound_address: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax',
+        memo: `=:TRON.USDT:${params.recipientAddress}:${thorLimit}/1/0:keep:30`,
+        fees: { total_bps: 1850, slippage_bps: 3, outbound: '220000000' },
+      },
+    } }]
     return [{ integration: relay.integration ?? 'relay', quote: {
       source: 'relay', swapper: 'relay', amountOut: 0.0099, amountOutMin: 0.0098, buyAmount: 0.0099,
       txs: [{ type: 'EVM', chain: 'eip155:8453', txParams: {
@@ -159,4 +167,23 @@ test('a Solana payout memo cannot use a different key that also has a valid bech
     wallet: {}, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('fixture: past the memo check') },
     getBtcXpub: () => undefined, getAllBtcXpubs: () => [], wrapSign: (sign: any) => sign(), pushSubStage: () => {},
   } as any)).rejects.toThrow(/memo pays out/)
+})
+
+test('TRX to USDT checks the net memo payout at default tolerance despite high fees', async () => {
+  const address = 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax'
+  const get = () => getSwapQuote({
+    fromCaip: 'tron:0x2b6653dc/slip44:195',
+    toCaip: 'tron:0x2b6653dc/token:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+    amount: '44', fromAddress: address, toAddress: address,
+  })
+  try {
+    thorLimit = '990000000'
+    expect((await get()).minimumOutput).toBe('9.9')
+    thorLimit = '1010000000'
+    await expect(get()).rejects.toThrow(/below the transaction minimum/)
+    thorLimit = '800000000'
+    await expect(get()).rejects.toThrow(/more slippage/)
+    thorLimit = '0'
+    await expect(get()).rejects.toThrow(/cannot verify/)
+  } finally { thorLimit = undefined }
 })

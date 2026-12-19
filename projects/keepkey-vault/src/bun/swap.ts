@@ -38,7 +38,9 @@ import { validateSolanaV1SigningRequest } from './solana-signing'
 import { requiresSolanaBlindSigningConsent, solanaFirmwareCannotSign } from './solana-consent'
 import { certifiedSolanaProofApplies, findCertifiedSolanaProof } from './solana-certified-registry'
 import { hasCompleteCertifiedSolanaEnvelope, supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
-import { getPioneer } from './pioneer'
+import { getPioneer, getPioneerApiBase } from './pioneer'
+import { DEFAULT_PIONEER_API_BASE } from '../shared/pioneer-server'
+import { explainTronHalt } from './swap-provider-reasons'
 import { planNonceRewrite, getNonceStatus, buildNonceSetupTx, holdNonceUntilUsed, type NonceRpc, type NonceHoldDeps } from './solana-nonce'
 import { DEFAULT_SOLANA_RPC_ENDPOINT, type AltAccountFetcher } from './solana-alt'
 import { pioneerSupportsRelaySolverDeposit } from '../shared/swap-server-capabilities'
@@ -413,7 +415,8 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
     // frontend can render something useful instead of "Internal Server Error".
     const inner = parseSwapQuoteError(e)
     if (inner) {
-      const err = new Error(inner)
+      const message = getPioneerApiBase() === DEFAULT_PIONEER_API_BASE ? await explainTronHalt(inner, params, slippageBps) : inner
+      const err = new Error(message)
       ;(err as any).cause = e
       throw err
     }
@@ -464,25 +467,26 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
     : (result.integration || 'unknown')
   swapLog(`${TAG} Quote: ${result.expectedOutput} (${route}), memo=${result.memo || 'NONE'}, router=${result.router || 'NONE'}, expiry=${result.expiry}`)
 
-  // ── Refund-risk boundaries (every route) ──────────────────────────────
-  // A protocol refunds when the emitted amount lands below the memo's price
-  // limit — and the refund itself burns another outbound fee (observed:
-  // $17.76 BTC→ETH came back as $14.52). Two unit-safe gates at quote time:
-  //
-  // 1. Fees eating the slippage allowance. totalBps is basis points across
-  //    every integration. If quoted fees >= the slippage tolerance, the swap
-  //    only completes when the price moves in our favor during confirmation —
-  //    on small amounts the fixed outbound fee guarantees a refund instead.
+  // A simple THORChain memo encodes the payout floor in the same
+  // units as expectedOutput. Outbound and affiliate fees are already
+  // deducted from that output, so comparing them to tolerance counts twice.
   const feeBps = Number(result.fees?.totalBps) || 0
-  if (feeBps >= slippageBps) {
+  if (result.minimumOutputSource === 'memo' && Number(result.minimumOutput) > 0) {
+    const expected = Number(result.expectedOutput)
+    const minimum = Number(result.minimumOutput)
+    if (!Number.isFinite(expected) || expected < minimum) {
+      throw new Error('Expected payout after fees is below the transaction minimum. Refresh the quote or increase the amount.')
+    }
+    if (minimum + 1e-8 < expected * (1 - slippageBps / 10000)) {
+      throw new Error(`The transaction minimum allows more slippage than requested (${((1 - minimum / expected) * 100).toFixed(2)}% quoted, ${(slippageBps / 100).toFixed(2)}% requested). Refresh the quote.`)
+    }
+  } else if (feeBps >= slippageBps) {
     throw new Error(
       // Names the pair and route: after switching the output, the new pair's
       // refusal must not read as the old one still on screen (V14).
       `Swap amount too low: quoted fees for ${assetSymbol(params.fromCaip) ?? params.fromCaip} → ${assetSymbol(params.toCaip) ?? params.toCaip} ` +
       `via ${result.swapper || result.integration} (${(feeBps / 100).toFixed(2)}%) meet or exceed the ` +
-      `slippage allowance (${(slippageBps / 100).toFixed(2)}%), so the protocol would refund ` +
-      `this swap on-chain — minus another network fee. Increase the amount or choose Custom ` +
-      `slippage above ${(feeBps / 100).toFixed(2)}%.`
+      `slippage allowance (${(slippageBps / 100).toFixed(2)}%). KeepKey Desktop cannot verify the minimum payout. Try a larger amount.`
     )
   }
   // 2. Route-declared minimum sell amount — enforced for ALL integrations
