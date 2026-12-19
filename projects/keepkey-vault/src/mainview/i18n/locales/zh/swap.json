@@ -97,6 +97,8 @@
 	"poweredBy": "由 THORChain 提供支持",
 	"noAssets": "未找到可兑换的资产",
 	"loadingAssets": "正在加载资产...",
+	"assetsSlow": "Pioneer 加载兑换资产所需的时间比平时更长。您可以继续等待或立即重试。",
+	"assetsUnavailable": "兑换资产暂不可用，请稍后重试。",
 	"connectDevice": "连接设备以进行兑换",
 	"errorQuote": "获取报价失败",
 	"errorSwap": "兑换失败",

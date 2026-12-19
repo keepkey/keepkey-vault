@@ -97,6 +97,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "Keine tauschbaren Assets gefunden",
 	"loadingAssets": "Assets werden geladen…",
+	"assetsSlow": "Pioneer braucht länger als üblich, um die Tausch-Assets zu laden. Du kannst warten oder es jetzt erneut versuchen.",
+	"assetsUnavailable": "Die Tausch-Assets sind nicht verfügbar. Bitte versuche es gleich noch einmal.",
 	"connectDevice": "Gerät zum Tauschen verbinden",
 	"errorQuote": "Angebot konnte nicht abgerufen werden",
 	"errorSwap": "Swap fehlgeschlagen",

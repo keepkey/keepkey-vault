@@ -97,6 +97,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "Nenhum ativo trocável encontrado",
 	"loadingAssets": "Carregando ativos...",
+	"assetsSlow": "O Pioneer está demorando mais que o normal para carregar os ativos para troca. Você pode aguardar ou tentar novamente agora.",
+	"assetsUnavailable": "Os ativos para troca estão indisponíveis. Tente novamente em instantes.",
 	"connectDevice": "Conecte o dispositivo para trocar",
 	"errorQuote": "Falha ao obter cotação",
 	"errorSwap": "Falha na troca",

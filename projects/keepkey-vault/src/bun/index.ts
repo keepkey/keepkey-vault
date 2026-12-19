@@ -2417,9 +2417,9 @@ function flushPendingScopedApiLogs() {
 // list minus any chain whose minFirmware the device doesn't meet (e.g. ZEC on
 // firmware < 7.17.0). Nu7 signing qualification is checked separately. Single source shared by the RPC handler and the REST
 // callback so both surfaces gate identically.
-async function deviceSwapAssets() {
+async function deviceSwapAssets(retry = false) {
 	const { getSwapAssets } = await import('./swap')
-	const assets = await getSwapAssets()
+	const assets = await getSwapAssets(retry)
 	const fw = engine.getDeviceState().firmwareVersion
 	const chainMap = new Map(getAllChains().map(c => [c.id, c]))
 	return assets.filter(a => {
@@ -10594,9 +10594,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				)
 				return [...chainIds]
 			},
-			getSwapAssets: async () => {
+			getSwapAssets: async (params) => {
 				requireOnline('swap asset discovery')
-				return deviceSwapAssets()
+				return deviceSwapAssets(params?.retry === true)
 			},
 			searchSwapAssets: async (params) => {
 				requireOnline('swap asset search')

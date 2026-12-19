@@ -189,12 +189,14 @@ const DEPOSIT_GAS_LIMITS: Record<string, bigint> = {
 
 let assetCache: SwapAsset[] = []
 let assetCacheTime = 0
+let pendingAssets: Promise<SwapAsset[]> | undefined
 const ASSET_CACHE_TTL = 5 * 60_000 // 5 minutes
 
 /** Invalidate the asset cache (e.g., after Pioneer reconnects) */
 export function clearSwapCache(): void {
   assetCache = []
   assetCacheTime = 0
+  pendingAssets = undefined
 }
 
 /** Search Pioneer's full asset discovery database (not just swap-pool tokens).
@@ -239,12 +241,30 @@ export async function searchDiscoveryAssets(query: string): Promise<SwapAsset[]>
   return assets
 }
 
-/** Fetch available swap assets from Pioneer GetAvailableAssets */
-export async function getSwapAssets(): Promise<SwapAsset[]> {
+/** The asset page and swap picker often open together. Share their read, but
+ * let an explicit Retry start a new one if Pioneer is still failing over. */
+export async function getSwapAssets(retry = false): Promise<SwapAsset[]> {
   if (assetCache.length > 0 && Date.now() - assetCacheTime < ASSET_CACHE_TTL) {
     return assetCache
   }
+  if (pendingAssets && !retry) return pendingAssets
 
+  const request = fetchSwapAssets()
+  pendingAssets = request
+  try {
+    const assets = await request
+    // A late response must not replace a retry or repopulate a cleared cache.
+    if (pendingAssets === request) {
+      assetCache = assets
+      assetCacheTime = Date.now()
+    }
+    return assets
+  } finally {
+    if (pendingAssets === request) pendingAssets = undefined
+  }
+}
+
+async function fetchSwapAssets(): Promise<SwapAsset[]> {
   const pioneer = await getPioneer()
   swapLog(`${TAG} Fetching available swap assets from Pioneer...`)
 
@@ -330,8 +350,6 @@ export async function getSwapAssets(): Promise<SwapAsset[]> {
   }
 
   swapLog(`${TAG} Loaded ${assets.length} swap assets from Pioneer`)
-  assetCache = assets
-  assetCacheTime = Date.now()
   return assets
 }
 

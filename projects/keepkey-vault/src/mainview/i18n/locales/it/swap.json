@@ -97,6 +97,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "Nessun asset scambiabile trovato",
 	"loadingAssets": "Caricamento asset...",
+	"assetsSlow": "Pioneer impiega più tempo del solito a caricare gli asset per lo scambio. Puoi attendere o riprovare ora.",
+	"assetsUnavailable": "Gli asset per lo scambio non sono disponibili. Riprova tra poco.",
 	"connectDevice": "Collega il dispositivo per scambiare",
 	"errorQuote": "Impossibile ottenere la quotazione",
 	"errorSwap": "Scambio fallito",

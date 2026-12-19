@@ -35,6 +35,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "Nie znaleziono aktywów do wymiany",
 	"loadingAssets": "Ładowanie aktywów...",
+	"assetsSlow": "Pioneer ładuje aktywa do wymiany dłużej niż zwykle. Możesz poczekać lub spróbować ponownie teraz.",
+	"assetsUnavailable": "Aktywa do wymiany są niedostępne. Spróbuj ponownie za chwilę.",
 	"connectDevice": "Podłącz urządzenie, aby wymienić",
 	"errorQuote": "Nie udało się pobrać wyceny",
 	"errorSwap": "Wymiana nieudana",

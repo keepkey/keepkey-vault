@@ -464,7 +464,7 @@ export type VaultRPCSchema = {
 
       // ── Swap ──────────────────────────────────────────────────────────
       getSwappableChainIds: { params: void; response: string[] }
-      getSwapAssets: { params: void; response: SwapAsset[] }
+      getSwapAssets: { params: { retry?: boolean } | void; response: SwapAsset[] }
       /** Search Pioneer's full asset discovery DB — includes tokens not in swap pools.
        *  Frontend uses this as a fallback when the in-chain list returns no results. */
       searchSwapAssets: { params: { query: string }; response: SwapAsset[] }

@@ -35,6 +35,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "Geen assets gevonden om te ruilen",
 	"loadingAssets": "Assets laden...",
+	"assetsSlow": "Pioneer doet er langer dan normaal over om de activa voor de swap te laden. Je kunt wachten of het nu opnieuw proberen.",
+	"assetsUnavailable": "De activa voor de swap zijn niet beschikbaar. Probeer het zo opnieuw.",
 	"connectDevice": "Sluit apparaat aan om te ruilen",
 	"errorQuote": "Offerte ophalen mislukt",
 	"errorSwap": "Ruil mislukt",

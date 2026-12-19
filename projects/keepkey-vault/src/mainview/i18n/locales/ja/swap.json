@@ -97,6 +97,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "スワップ可能な資産が見つかりません",
 	"loadingAssets": "資産を読み込み中...",
+	"assetsSlow": "Pioneer でのスワップ対象資産の読み込みに通常より時間がかかっています。このまま待つか、今すぐ再試行してください。",
+	"assetsUnavailable": "スワップ対象資産を利用できません。しばらくしてから再試行してください。",
 	"connectDevice": "スワップするにはデバイスを接続してください",
 	"errorQuote": "見積もりの取得に失敗しました",
 	"errorSwap": "スワップに失敗しました",

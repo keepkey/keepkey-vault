@@ -19,7 +19,7 @@ import type { ChainDef } from "../../shared/chains"
 import { CHAINS, btcScriptTypeConfig, btcAccountPath, evmAddressPath, isChainSupported } from "../../shared/chains"
 import { hardenedAccount, isAccountIndex } from "../../shared/bip32-account"
 import type { ChainBalance, TokenBalance, TokenVisibilityStatus, AppSettings, SwapAsset, BtcWatchOnlyReceive } from "../../shared/types"
-import { VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
+import { SWAP_ASSET_RPC_TIMEOUT_MS, VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
 import { getAssetIcon } from "../../shared/assetLookup"
 import { AnimatedUsd } from "./AnimatedUsd"
 import { AssetIcon } from "./AssetIcon"
@@ -256,7 +256,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	}, 30000)
 	const refreshFeatureFlags = useCallback(() => {
 		loadSettings()
-		rpcRequest<string[]>("getSwappableChainIds", undefined, 20000)
+		rpcRequest<string[]>("getSwappableChainIds", undefined, SWAP_ASSET_RPC_TIMEOUT_MS)
 			.then(ids => setSwappableChainIds(new Set(ids)))
 			.catch(() => {})
 	}, [loadSettings])

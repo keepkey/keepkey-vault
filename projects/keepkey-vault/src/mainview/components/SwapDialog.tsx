@@ -58,7 +58,7 @@ import { sameSwapAsset, swapNetworkIdentity } from "../../shared/swap-network-id
 import { AssetPickerDialog } from "./AssetPickerDialog"
 import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, swapProviderDocs, watch } from "../../shared/docs-links"
-import { networkDisplayName } from "../../shared/swap-discovery"
+import { networkDisplayName, SWAP_ASSET_RPC_TIMEOUT_MS, SWAP_ASSET_SLOW_MS } from "../../shared/swap-discovery"
 import { isSymbolSquatter } from "../../shared/symbolSquatter"
 import { retainSwapProgress, shouldRetryCompletedSwapMetadata } from "../../shared/swap-tracker-guards"
 import { advanceSwapStatus } from "../../shared/relay-status"
@@ -732,8 +732,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   useEffect(() => () => { executionUiGeneration.current++ }, [])
   const [phase, setPhase] = useState<SwapPhase>('input')
   const [assets, setAssets] = useState<SwapAsset[]>([])
-  const [loadingAssets, setLoadingAssets] = useState(true)
-  const [assetLoadError, setAssetLoadError] = useState<string | null>(null)
+  const [assetAttempt, setAssetAttempt] = useState(0)
+  const [assetLoad, setAssetLoad] = useState<'loading' | 'slow' | 'ready' | 'unavailable' | 'offline'>('loading')
+  const loadingAssets = assetLoad === 'loading' || assetLoad === 'slow'
+  const assetLoadError = assetLoad === 'offline' ? t('offlineBannerAirplane', { ns: 'nav' })
+    : assetLoad === 'unavailable' ? t('assetsUnavailable') : null
   const [balances, setBalances] = useState<ChainBalance[]>([])
   const [loadingBalances, setLoadingBalances] = useState(false)
   const [balanceInitialLoaded, setBalanceInitialLoaded] = useState(false)
@@ -1372,29 +1375,31 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
   // ── Load swap assets ──────────────────────────────────────────────
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setAssetAttempt(0)
+      return
+    }
     let cancelled = false
-    setLoadingAssets(true)
-    setAssetLoadError(null)
-    rpcRequest<SwapAsset[]>('getSwapAssets', undefined, 20000)
+    setAssetLoad('loading')
+    // A slow gateway can still answer. Leave this read live unless the user
+    // retries or closes the dialog, then ignore its eventual result.
+    const slow = setTimeout(() => setAssetLoad('slow'), SWAP_ASSET_SLOW_MS)
+    rpcRequest<SwapAsset[]>('getSwapAssets', assetAttempt ? { retry: true } : undefined, SWAP_ASSET_RPC_TIMEOUT_MS)
       .then((result) => {
-        if (!cancelled) {
-          setAssets(result)
-          setLoadingAssets(false)
-          if (!result || result.length === 0) {
-            setAssetLoadError('No swap assets available — Pioneer server may be unreachable')
-          }
-        }
+        if (cancelled) return
+        const next = Array.isArray(result) ? result : []
+        setAssets(next)
+        setAssetLoad(next.length ? 'ready' : 'unavailable')
       })
       .catch((e) => {
-        if (!cancelled) {
-          console.error('[SwapDialog] Failed to load assets:', e)
-          setLoadingAssets(false)
-          setAssetLoadError(e?.message || 'Failed to load swap assets')
-        }
+        if (cancelled) return
+        console.error('[SwapDialog] Failed to load assets:', e)
+        setAssets([])
+        setAssetLoad(String(e?.message || e).startsWith('OFFLINE:') ? 'offline' : 'unavailable')
       })
-    return () => { cancelled = true }
-  }, [open])
+      .finally(() => clearTimeout(slow))
+    return () => { cancelled = true; clearTimeout(slow) }
+  }, [open, assetAttempt])
 
   // ── Swap provider health — fetch on open, refresh every 60s ─────
   const refreshSwapHealth = useCallback(() => {
@@ -3152,26 +3157,28 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           py={consoleView || (isSwapComplete && phase === 'submitted') ? "0" : "3"}
         >
           {/* Loading state */}
-          {loadingAssets && (
+          {loadingAssets && (assetLoad !== 'slow' || phase !== 'input') && (
             <Box py="8" textAlign="center">
               <Spinner size="md" color="kk.gold" mb="3" />
               <Text fontSize="sm" color="kk.textMuted">{t("loadingAssets")}</Text>
             </Box>
           )}
 
-          {/* Error state — Pioneer unreachable or no assets */}
-          {!loadingAssets && assetLoadError && phase === 'input' && (
+          {/* Slow reads can recover in place. Retry also covers failed reads. */}
+          {(assetLoad === 'slow' || assetLoadError) && phase === 'input' && (
             <VStack gap="3" py="6" textAlign="center">
-              <Box w="48px" h="48px" borderRadius="full" bg="rgba(233,196,106,0.1)" display="flex" alignItems="center" justifyContent="center" mx="auto">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
-                </svg>
-              </Box>
-              <Text fontSize="sm" color="kk.textSecondary">{assetLoadError}</Text>
+              {assetLoad === 'slow' ? <Spinner size="md" color="kk.gold" /> : (
+                <Box w="48px" h="48px" borderRadius="full" bg="rgba(233,196,106,0.1)" display="flex" alignItems="center" justifyContent="center" mx="auto">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                </Box>
+              )}
+              <Text role="status" fontSize="sm" color="kk.textSecondary">{assetLoad === 'slow' ? t('assetsSlow') : assetLoadError}</Text>
               <Flex gap="2">
                 <Button size="sm" variant="outline" color="kk.textSecondary" borderColor="kk.border"
                   px="4" py="2" _hover={{ bg: "rgba(255,255,255,0.06)" }}
-                  onClick={() => { setLoadingAssets(true); setAssetLoadError(null); rpcRequest<SwapAsset[]>('getSwapAssets', undefined, 20000).then(r => { setAssets(r); setLoadingAssets(false); if (!r?.length) setAssetLoadError('No swap assets available') }).catch(e => { setLoadingAssets(false); setAssetLoadError(e?.message || 'Failed to load') }) }}>{uiText("Retry")}</Button>
+                  onClick={() => setAssetAttempt(attempt => attempt + 1)}>{t("retry")}</Button>
                 <Button size="sm" variant="ghost" color="kk.textMuted" px="4" py="2" onClick={handleClose}>
                   {t("close")}
                 </Button>

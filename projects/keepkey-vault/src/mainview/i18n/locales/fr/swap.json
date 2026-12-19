@@ -97,6 +97,8 @@
 	"poweredBy": "Propulsé par THORChain",
 	"noAssets": "Aucun actif échangeable trouvé",
 	"loadingAssets": "Chargement des actifs...",
+	"assetsSlow": "Pioneer met plus de temps que d’habitude à charger les actifs à échanger. Vous pouvez patienter ou réessayer maintenant.",
+	"assetsUnavailable": "Les actifs à échanger sont indisponibles. Veuillez réessayer dans un instant.",
 	"connectDevice": "Connectez l'appareil pour échanger",
 	"errorQuote": "Échec de l'obtention du devis",
 	"errorSwap": "Échec de l'échange",

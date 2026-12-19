@@ -35,6 +35,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "Không tìm thấy tài sản để đổi",
 	"loadingAssets": "Đang tải tài sản...",
+	"assetsSlow": "Pioneer đang tải tài sản để hoán đổi lâu hơn bình thường. Bạn có thể chờ hoặc thử lại ngay.",
+	"assetsUnavailable": "Hiện không thể tải tài sản để hoán đổi. Vui lòng thử lại sau giây lát.",
 	"connectDevice": "Kết nối thiết bị để đổi",
 	"errorQuote": "Không thể lấy báo giá",
 	"errorSwap": "Đổi thất bại",

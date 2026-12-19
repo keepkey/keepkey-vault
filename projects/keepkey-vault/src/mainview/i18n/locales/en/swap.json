@@ -103,6 +103,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "No swappable assets found",
 	"loadingAssets": "Loading assets...",
+	"assetsSlow": "Pioneer is taking longer than usual to load swap assets. You can wait or retry now.",
+	"assetsUnavailable": "Swap assets are unavailable. Please try again in a moment.",
 	"connectDevice": "Connect device to swap",
 	"errorQuote": "Failed to get quote",
 	"errorSwap": "Swap failed",

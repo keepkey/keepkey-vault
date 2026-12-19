@@ -35,6 +35,8 @@
 	"poweredBy": "Powered by THORChain",
 	"noAssets": "Takas için varlık bulunamadı",
 	"loadingAssets": "Varlıklar yükleniyor...",
+	"assetsSlow": "Pioneer’ın takas varlıklarını yüklemesi normalden uzun sürüyor. Bekleyebilir veya şimdi yeniden deneyebilirsiniz.",
+	"assetsUnavailable": "Takas varlıkları şu anda kullanılamıyor. Lütfen biraz sonra tekrar deneyin.",
 	"connectDevice": "Takas için cihazı bağlayın",
 	"errorQuote": "Fiyat teklifi alınamadı",
 	"errorSwap": "Takas başarısız",

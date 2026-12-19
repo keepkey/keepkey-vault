@@ -607,6 +607,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/swap-tracking-context.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-progress-polling.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-tracking.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/swap-asset-loading.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-device-wait.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-review.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-amount-precision.test.ts
