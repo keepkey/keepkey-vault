@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "L'ordine Relay non paga il destinatario mostrato. Non procedere: richiedi una nuova quotazione.",
 	"highSlippageConfirmButton": "Conferma lo slippage elevato",
 	"highSlippageConfirmRequired": "Conferma la tolleranza di slippage elevata prima di firmare.",
-	"highSlippageConfirm": "Accetto una tolleranza di slippage del {{pct}}%: potrei ricevere fino al {{pct}}% in meno rispetto alla quotazione."
+	"highSlippageConfirm": "Accetto una tolleranza di slippage del {{pct}}%: potrei ricevere fino al {{pct}}% in meno rispetto alla quotazione.",
+	"nearZcashReviewTitle": "Ordine NEAR e pagamento Zcash",
+	"nearMatchedDeviceInstruction": "Verifica prima «NEAR 1CLICK» e «Verified deposit». Controlla l’importo e l’indirizzo, poi il pagamento e il rimborso. Alla firma ricontrolla il deposito e la commissione. Annulla se manca la verifica o se i dati non coincidono.",
+	"nearZcashDeviceInstruction": "Controlla il pagamento in uscita, il rimborso e il riepilogo Zcash. In «NEAR 1CLICK», verifica la dicitura «Verified deposit», l’importo e l’indirizzo. «Zcash Output» mostra di nuovo lo stesso pagamento. Controlla la commissione e gli input. Annulla se manca la verifica o i dati non coincidono.",
+	"nearZcashReviewExpired": "Il preventivo NEAR è scaduto durante la verifica. KeepKey Desktop non ha inviato il pagamento.",
+	"nearZcashQuoteExpired": "Il preventivo NEAR è scaduto. Controlla un nuovo preventivo prima di riprovare.",
+	"getNewQuote": "Ottieni un nuovo preventivo"
 }

@@ -36,7 +36,7 @@ import * as fs from "fs"
 import * as os from "os"
 import * as path from "path"
 import { createHash, randomUUID } from "crypto"
-import { createSwapQuoteLeases } from './swap-quote-lease'
+import { createSwapQuoteLeases, type NearZcashReviewPhase } from './swap-quote-lease'
 import { assessSwapRisk } from '../shared/swap-risk'
 import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
 import { validateContactOnNetwork } from '../shared/address-validation'
@@ -4569,13 +4569,28 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 	if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet or API session changed. Get a new quote.')
 	checkRestSession?.()
 	if (params.isMax && params.fromChainId === 'bitcoin') btcAccounts.assertReadyForMax()
+	// An exact local match is only a hint for the 1714 payout path. Firmware
+	// derives it again. Never claim an external or unified address as account 0.
+	let nearPayoutZecAccount: string | null = null
+	if (params.fromChainId === 'ethereum' && params.toChainId === 'zcash' &&
+		isNearIntentsRoute(params) && !engine.isPassphraseWallet) {
+		const deviceId = engine.getDeviceState().deviceId
+		const path = zcashTransparentReceivePath(0).slice(0, 3)
+		const pub = deviceId && getCachedPubkeys(deviceId).find(pk => {
+			if (pk.chainId !== 'zcash' || !pk.xpub) return false
+			const parts = parseBip32Path(pk.path)
+			return parts?.length === 3 && parts.every((n, i) => n === path[i])
+		})
+		if (pub) nearPayoutZecAccount = await zcashTAddrFromXpub(pub.xpub)
+		if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet changed. Review a new quote.')
+	}
 	const lease = swapQuoteLeases.claim(params, sessionEpoch)
 	const cachedQuote = lease.quote
 	const execParams = lease.params
 	// The step names the prompt: an approval carries no rate, the swap needs a fresh quote.
-	const beforeSign = (step: string) => {
+	const beforeSign = (step: string, phase?: NearZcashReviewPhase) => {
 		checkRestSession?.()
-		lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step)
+		lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step, phase)
 	}
 	const device = engine.getDeviceState()
 	const endpoint = nativeSolanaEndpoint()
@@ -4602,24 +4617,26 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 		lease.finish(false)
 		throw new Error('Solana swap review unavailable. Review a new quote.')
 	}
-	const oneClickDevice = execParams.oneClickReview ? engine.getDeviceState() : undefined
+	const oneClickDevice = execParams.oneClickReview || execParams.nearOrderReview ? engine.getDeviceState() : undefined
 	const oneClickSeed = engine.currentSeedEthAddress
 	const oneClickHidden = engine.isPassphraseWallet
 	let executionSucceeded = false
 
 	const result = await executeSwap(execParams, {
-		checkOneClickSession: () => {
-			beforeSign('swap')
+		checkOneClickSession: phase => {
+			beforeSign('swap', phase)
 			deviceOperationContext.getStore()?.assertCurrent()
 			requireOnline('sign 1Click swap')
 			const state = engine.getDeviceState()
 			if (!oneClickDevice || state.state !== 'ready' || state.deviceId !== oneClickDevice.deviceId ||
 				state.activeTransport !== oneClickDevice.activeTransport || oneClickSeed !== engine.currentSeedEthAddress ||
 				oneClickHidden !== engine.isPassphraseWallet ||
-				(oneClickSeed && oneClickSeed.toLowerCase() !== execParams.fromAddressOverride?.toLowerCase())) {
-				throw new Error('The KeepKey or Ethereum account changed. Review a new 1Click quote.')
+				(execParams.oneClickReview && oneClickSeed && oneClickSeed.toLowerCase() !== execParams.fromAddressOverride?.toLowerCase())) {
+				throw new Error('The KeepKey or signing account changed. Review a new 1Click quote.')
 			}
 		},
+		nearPayoutEthAccount: oneClickSeed,
+		nearPayoutZecAccount,
 		solanaSwapReview,
 		wallet,
 		getAllChains,
@@ -10760,7 +10777,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// Address recognition is independent of simulation. Start both together
 				// and reuse the one provider response for the existing safety report.
 				const nearIntents = isNearIntentsRoute(params)
-				const nearCheck = fromChain?.chainFamily === 'evm' && nearIntents && !params.oneClickReview
+				const deviceReview = preview.nearDepositIdentity?.verdict === 'verified'
+					? params.oneClickReview ?? params.nearOrderReview : undefined
+				const nearCheck = fromChain?.chainFamily === 'evm' && nearIntents && !deviceReview
 					? import('./near-deposit-identity').then(({ readNearEvmDeposit }) =>
 						readNearEvmDeposit(preview.unsignedTx, params.fromCaip, fromChain.networkId)).catch(() => undefined)
 					: undefined
@@ -10778,10 +10797,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// attaches, so the card and the device agree.
 						const reportFor = async (tx: any) => {
 							if (!tx) return undefined
-							// Only previewSwapBuild can produce this verified identity. It checked
-							// the signed order and encoded the entire payment for capability 37.
-							if (tx === preview.unsignedTx && params.oneClickReview && preview.nearDepositIdentity?.verdict === 'verified') {
-								return buildOneClickReport({ ...tx, from, chainId }, params.oneClickReview, endpoint)
+							// Only the preview builder may mark a signed device order as verified.
+							if (tx === preview.unsignedTx && deviceReview) {
+								return buildOneClickReport({ ...tx, from, chainId }, deviceReview, endpoint)
 							}
 							const { report, simulation, artifactResolution } = await buildEvmReportForTx({
 								tx: {
@@ -10822,7 +10840,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// NEAR Intents itself what that address does.
 						const { swapDepositAddressFromTx, swapDepositFindings, nearIntentsDepositFindings } = await import('./swap-parsing')
 						const depositAddress = swapDepositAddressFromTx(preview.unsignedTx, params.fromCaip)
-						if (transaction && depositAddress && !params.oneClickReview) {
+						if (transaction && depositAddress && !deviceReview) {
 							const lines = swapDepositFindings(params.swapper || params.integration)
 							if (nearIntents) {
 								const record = await nearCheck

@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "La orden de Relay no paga al destinatario mostrado. No continúes: obtén una nueva cotización.",
 	"highSlippageConfirmButton": "Confirma el deslizamiento alto",
 	"highSlippageConfirmRequired": "Confirma la tolerancia de deslizamiento alta antes de firmar.",
-	"highSlippageConfirm": "Acepto una tolerancia de deslizamiento del {{pct}}%: puedo recibir hasta un {{pct}}% menos de lo cotizado."
+	"highSlippageConfirm": "Acepto una tolerancia de deslizamiento del {{pct}}%: puedo recibir hasta un {{pct}}% menos de lo cotizado.",
+	"nearZcashReviewTitle": "Orden de NEAR y pago de Zcash",
+	"nearMatchedDeviceInstruction": "Comprueba primero «NEAR 1CLICK» y «Verified deposit». Verifica el importe y la dirección, luego el pago de destino y el reembolso. Al firmar, vuelve a revisar el depósito y la comisión. Cancela si falta la verificación o algo no coincide.",
+	"nearZcashDeviceInstruction": "Comprueba el pago de destino, el reembolso y el resumen de Zcash. En «NEAR 1CLICK», verifica «Verified deposit», el importe y la dirección. «Zcash Output» muestra el mismo pago de nuevo. Revisa la comisión y las entradas. Cancela si falta la verificación o algo no coincide.",
+	"nearZcashReviewExpired": "Esta cotización de NEAR caducó durante la revisión. KeepKey Desktop no envió el pago.",
+	"nearZcashQuoteExpired": "Esta cotización de NEAR ha caducado. Revisa una nueva antes de volver a intentarlo.",
+	"getNewQuote": "Obtener nueva cotización"
 }

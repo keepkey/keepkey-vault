@@ -281,5 +281,11 @@
 	"nonceWindowLabel": "Janela de assinatura",
 	"nonceWindowActive": "Sem expiração (nonce durável)",
 	"nonceWindowSetup": "Sem expiração após uma configuração única",
-	"nonceWindowNormal": "~30 s (modo normal)"
+	"nonceWindowNormal": "~30 s (modo normal)",
+	"nearZcashReviewTitle": "Ordem NEAR e pagamento Zcash",
+	"nearMatchedDeviceInstruction": "Confira primeiro “NEAR 1CLICK” e “Verified deposit”. Verifique o valor e o endereço, depois o recebimento e o reembolso. Ao assinar, confira novamente o depósito e a taxa. Cancele se faltar a verificação ou se houver divergências.",
+	"nearZcashDeviceInstruction": "Confira o recebimento, o reembolso e o resumo da Zcash. Em “NEAR 1CLICK”, confira “Verified deposit”, o valor e o endereço. “Zcash Output” mostra o mesmo pagamento novamente. Confira a taxa e as entradas. Cancele se faltar a verificação ou se houver divergências.",
+	"nearZcashReviewExpired": "A cotação da NEAR expirou durante a revisão. O KeepKey Desktop não enviou o pagamento.",
+	"nearZcashQuoteExpired": "A cotação da NEAR expirou. Confira uma nova cotação antes de tentar novamente.",
+	"getNewQuote": "Obter nova cotação"
 }

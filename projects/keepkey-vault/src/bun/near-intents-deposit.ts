@@ -30,7 +30,7 @@ export async function assertNearEthDeposit(
  * an execution submitted over RPC/REST. A prior quote check is not a lease. */
 export async function assertNearIntentsPlainDeposit(expected: {
   depositAddress: string; from: string; recipient: string; fromCaip: string
-}) {
+}, verifyOrder?: (status: unknown) => void) {
   const bare = (address: string) => address.startsWith('bitcoincash:')
     ? address.slice('bitcoincash:'.length) : address
   const from = bare(expected.from.trim())
@@ -72,10 +72,11 @@ export async function assertNearIntentsPlainDeposit(expected: {
     if (identity.verdict === 'mismatch') {
       throw new Error('NEAR Intents: signed deposit address or network mismatch. Do not sign.')
     }
+    verifyOrder?.(status)
     return identity
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (message.startsWith('NEAR Intents')) throw error
+    if (message.startsWith('NEAR Intents') || message.startsWith('NEAR 1Click')) throw error
     throw new Error(`NEAR Intents: failed to verify refund address with 1Click API: ${message}`)
   }
 }

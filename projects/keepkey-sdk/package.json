@@ -27,6 +27,8 @@
     "test": "npm run build && node __tests__/test.js && node __tests__/client-auth.js && node __tests__/client-timeouts.js && node __tests__/rc24-contracts.js && node __tests__/fw716-contracts.js && node __tests__/transaction-regressions.js && node __tests__/multisig-contracts.js",
     "test:rc24:hardware": "npm run build && RC24_HARDWARE_TEST=1 node tests/rc24/hardware.js",
     "test:solana-clearsign:offline": "node tests/solana-clearsign/offline-descriptor.js",
+    "test:near-clearsign:offline": "bun --no-env-file --install=disable test ./tests/near-clearsign/preview.test.ts",
+    "test:near-clearsign:hardware": "bun --no-env-file --install=disable tests/near-clearsign/hardware.ts --hardware",
     "test:chain": "npm run build && node tests/run-all.js chain",
     "test:sweep": "npm run build && node tests/run-all.js sweep",
     "test:all": "npm run build && node tests/run-all.js",

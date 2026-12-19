@@ -32,3 +32,14 @@ test('every picker heading and Bun fee label is a translated UI string', () => {
 test('a label a provider sent that Desktop does not know is shown as sent', () => {
   expect(swapFeeLabel('Solver tip', () => { throw new Error('not a Desktop string') })).toBe('Solver tip')
 })
+
+test('NEAR order review uses the device labels and Desktop name in every language', () => {
+  for (const language of SUPPORTED_LANGUAGES) {
+    const swap = JSON.parse(readFileSync(new URL(`../src/mainview/i18n/locales/${language}/swap.json`, import.meta.url), 'utf8'))
+    expect(swap.nearZcashReviewExpired).toContain('KeepKey Desktop')
+    for (const instructions of [swap.nearMatchedDeviceInstruction, swap.nearZcashDeviceInstruction]) {
+      expect(instructions).toContain('NEAR 1CLICK')
+      expect(instructions).toContain('Verified deposit')
+    }
+  }
+})

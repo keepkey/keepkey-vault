@@ -153,3 +153,59 @@ test('a tolerance above 5% needs an explicit slippage acknowledgment, from the d
   const edge = setup({}, {}, { slippageBps: 500 })
   edge.leases.claim(edge.execution, 7).finish(false)
 })
+
+function pinnedZcash() {
+  let time = 1_000_000
+  const leases = createSwapQuoteLeases(() => time)
+  const params = { ...request, fromCaip: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133', toCaip: 'eip155:1/slip44:60' }
+  const risk = setup().risk
+  const issued = leases.issue(params, { ...quote, expiry: 1100,
+    nearOrderReview: { proofHash: 'ab'.repeat(32), expiresAt: time + 150_000, minimum: '5.9', amountOut: '6', slippageBps: 100 },
+  }, { chainId: 'zcash', decimals: 8 } as SwapAsset, from, 7, risk)
+  const input = { ...issued, ...params, fromChainId: 'zcash', toChainId: 'ethereum' } as ExecuteSwapParams
+  return { leases, input, tick: (ms: number) => { time += ms } }
+}
+
+test('only one active NEAR Zcash review can continue on the same session', () => {
+  const { leases, input, tick } = pinnedZcash()
+  const lease = leases.claim(input, 7)
+  lease.beforeSign(7)
+  expect(() => lease.beforeSign(7, 'swap', 'continue')).toThrow(/not started/)
+  lease.beforeSign(7, 'swap', 'start')
+  expect(() => lease.beforeSign(7, 'swap', 'start')).toThrow(/already started/)
+  expect(() => lease.beforeSign(7, 'approval', 'continue')).toThrow(/verified NEAR/)
+  expect(() => lease.beforeSign(8, 'swap', 'continue')).toThrow(/session changed/)
+  tick(60_000)
+  expect(() => lease.beforeSign(7)).toThrow(/expired/)
+  lease.beforeSign(7, 'swap', 'continue')
+  lease.finish(false)
+  expect(() => lease.beforeSign(7, 'swap', 'continue')).toThrow(/no longer active/)
+})
+
+test('an attempted NEAR order consumes its quote even on cancellation', () => {
+  const { leases, input } = pinnedZcash()
+  const lease = leases.claim(input, 7)
+  lease.beforeSign(7, 'swap', 'start')
+  lease.finish(false)
+  expect(() => leases.claim(input, 7)).toThrow(/already used/)
+})
+
+test('the caller cannot grant a regular quote the NEAR continuation window', () => {
+  const { leases, execution } = setup()
+  const claim = leases.claim({ ...execution, nearOrderReview: pinnedZcash().input.nearOrderReview }, 7)
+  expect(claim.params.nearOrderReview).toBeUndefined()
+  expect(() => claim.beforeSign(7, 'swap', 'start')).toThrow(/verified NEAR/)
+  expect(() => claim.beforeSign(7, 'swap', 'continue')).toThrow(/verified NEAR/)
+})
+
+test('a finished claim cannot release or use a later claim of the same unattempted quote', () => {
+  const { leases, input } = pinnedZcash()
+  const old = leases.claim(input, 7)
+  old.finish(false)
+  const current = leases.claim(input, 7)
+  old.finish(true)
+  expect(() => old.beforeSign(7, 'swap', 'start')).toThrow(/no longer active/)
+  expect(() => leases.claim(input, 7)).toThrow(/in progress/)
+  current.beforeSign(7, 'swap', 'start')
+  current.beforeSign(7, 'swap', 'continue')
+})

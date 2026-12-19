@@ -25,6 +25,7 @@ const zecPayout = 't1Rv7QGamKCVGQgUvJNLYYaxPMq5t4cBgua'
 const FEE_GATE = 'Swap amount too low: quoted fees (20.79%) meet or exceed the slippage allowance (1.00%), so the protocol would refund this swap on-chain — minus another network fee. Increase the amount or choose Custom slippage above 20.79%.'
 
 let signingGate: Promise<void> | undefined
+let expiration: string | undefined
 let serial = 0
 let viaShapeShift = false
 let nearPreview: { address: string; network: string; verdict: string } | undefined
@@ -49,6 +50,14 @@ const quote = (params: any) => {
       nearIntentsDepositAddress: second, relayOrder: undefined, relayOrderRecipient: undefined,
       relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: params.fromCaip === eth.caip ? 1 : 8453 },
     } : {}),
+    ...(nearPreview && deviceState.capabilities.includes(38) && (params.fromCaip === zec.caip ||
+        (params.fromCaip === eth.caip && params.toCaip === zec.caip && deviceState.capabilities.includes(39))) ? {
+      inboundAddress: nearPreview.address, nearIntentsDepositAddress: nearPreview.address,
+      nearDepositIdentity: nearPreview, relayTx: params.fromCaip === zec.caip ? undefined :
+        { to: second, data: '0x', value: '10000000000000000', chainId: 1, isDepositChannel: true },
+      nearOrderReview: { proofHash: 'b'.repeat(64), amountOut: '0.0099', minimum: '0.0098',
+        expiresAt: Date.now() + 599_000, slippageBps: 100 },
+    } : {}),
     // The backend binds the signed order only after selecting NEAR.
     ...(nearPreview && params.fromCaip === eth.caip && params.toCaip === usdt.caip && deviceState.capabilities.includes(37) ? {
       expectedOutput: '15', minimumOutput: '14.85', integration: 'nearIntents', swapper: 'NEAR Intents',
@@ -69,12 +78,16 @@ mock.module('../../src/mainview/lib/rpc', () => ({
     switch (method) {
       case 'getSwapAssets': return [baseEth, arbEth, arbUsdc, eth, usdt, zec]
       case 'btcGetAddress': return { address: zecPayout }
-      case 'getBalances': case 'getCustomTokens': return []
+      case 'getBalances': return [{ chainId: 'zcash', address: zecPayout, symbol: 'ZEC', balance: '2', balanceUsd: 500, syncState: 'verified' }]
+      case 'getCustomTokens': return []
       case 'getCachedBalances': return null
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
       case 'getSwapQuote': return quote(params)
       case 'previewSwapBuild': return { nearDepositIdentity: nearPreview, unsignedTx: { chainId: params.relayTx?.chainId, to: params.relayTx?.to, data: params.relayTx?.data, value: '0x2386f26fc10000', gasLimit: '0x7fb9', nonce: '0x1' } }
-      case 'executeSwap': if (signingGate) await signingGate; return { txid: '0x' + 'e'.repeat(64) }
+      case 'executeSwap':
+        if (signingGate) await signingGate
+        if (expiration) throw Error(expiration)
+        return { txid: '0x' + 'e'.repeat(64) }
       // The on-chain native read (Pioneer EvmReadRpc in the real handler).
       case 'verifyTokenBalance': return { balance: params.owner.toLowerCase() === owner.toLowerCase() ? '0.5' : '0.25' }
       default: return {}
@@ -320,8 +333,8 @@ try {
     && signed?.toChainId === arbEth.chainId && signed?.toAddressOverride === external
 
 
-  // ETH → ZEC uses the same source-address proof even though firmware cannot
-  // review the destination. Keep both addresses visible and separate.
+  // Older firmware has Vault-only verification for ETH → ZEC. Keep the
+  // signed ETH deposit and the ZEC payout visible and separate.
   await command({ kind: 'close' })
   await rerender()
   deviceState.capabilities = [37]
@@ -343,6 +356,76 @@ try {
   await click(go())
   result.nearEthZec = state.phase === 'signing' && visibleProof()
   await act(async () => { release() })
+
+  // On matched-deposit firmware the same pair must be reviewed on KeepKey.
+  // A capability change discards the previous quote, even when 38 stays set.
+  await command({ kind: 'close' })
+  deviceState.capabilities = [38]
+  await rerender()
+  await toReview(zecFields)
+  if (!visibleProof() || state.quote.nearOrderReview) throw Error('Capability 38 alone enabled matched ETH signing')
+  const fallbackId = state.quote.quoteId
+  const beforeMatched = count('executeSwap')
+  deviceState.capabilities = [38, 39]
+  await rerender()
+  await newQuote(fallbackId)
+  if (!oneClick() || !state.quote.nearOrderReview || state.quote.oneClickReview) throw Error('Missing automatic ETH to ZEC order')
+  const proofHash = state.quote.nearOrderReview.proofHash
+  const matchedInstructions = () => !!container.querySelector('[data-near-device="clearsign"]') &&
+    text().includes('“NEAR 1CLICK” and “Verified deposit” first') && !text().includes('Zcash Output') &&
+    !text().includes('One confirmation on the device') && !text().includes('all four screens')
+  await command({ kind: 'advance' })
+  await until(matchedInstructions, 'deposit-first ETH → ZEC instructions')
+  if (go()?.disabled || !recipientRow()?.textContent?.includes(zecPayout) ||
+      container.querySelector('[data-near-deposit] bdi')?.textContent !== second ||
+      calls.filter(c => c.method === 'previewSwapBuild').at(-1)?.params.nearOrderReview?.proofHash !== proofHash ||
+      count('executeSwap') !== beforeMatched) throw Error('ETH to ZEC review lost its order, deposit or payout')
+  signingGate = new Promise<void>(resolve => { release = resolve })
+  await click(go())
+  await act(async () => { listeners['swap-substage']?.({ stage: 'swap-signing',
+    tx: { chainId: 1, to: second, value: '0x2386f26fc10000', data: '0x', gasLimit: '0x5208', gasPrice: '0x1', clearSign: false } }) })
+  const execution = calls.filter(c => c.method === 'executeSwap').at(-1)?.params
+  result.nearEthZecMatched = state.phase === 'signing' && matchedInstructions() && !container.querySelector('[data-device-mirror]') &&
+    count('executeSwap') === beforeMatched + 1 && execution.nearOrderReview?.proofHash === proofHash && execution.quoteId === state.quote.quoteId
+  await act(async () => { release() })
+
+  await command({ kind: 'close' })
+  await rerender()
+  await toReview(zecFields)
+  const matchedId = state.quote.quoteId
+  deviceState.capabilities = [38]
+  await rerender()
+  await newQuote(matchedId)
+  if (oneClick() || state.quote.nearOrderReview || count('executeSwap') !== beforeMatched + 1) throw Error('Stale ETH order survived capability change')
+
+  // A ZEC order can expire after approval. Neither a fresh quote nor a new
+  // preview may launch until the user explicitly requests a replacement.
+  await command({ kind: 'close' })
+  deviceState.capabilities = [38]
+  await rerender()
+  nearPreview = { address: 't1UQj3VcPE37vxXNmBJzKxDkW8LNX9bGTEc', network: zec.caip.split('/')[0], verdict: 'verified' }
+  for (const reason of ['NEAR_ZCASH_REVIEW_EXPIRED', 'Swap quote has expired. Review a new quote before signing.']) {
+    const matched = reason.startsWith('NEAR_')
+    deviceState.capabilities = matched ? [38, 39] : [38]
+    expiration = reason
+    await toReview({ fromAsset: zec.asset, fromAssetDefinition: zec, toAsset: eth.asset, toAssetDefinition: eth })
+    if ((matched ? !matchedInstructions() : !text().includes('Zcash Output')) || !text().includes('Verified deposit') || text().includes('One confirmation on the device') ||
+        !container.querySelector('[data-near-device="clearsign"]') || !go() || go()?.disabled) throw Error('Missing Zcash review instructions')
+    const oldId = state.quote.quoteId
+    const quotes = count('getSwapQuote'), previews = count('previewSwapBuild'), executions = count('executeSwap')
+    await click(go())
+    await until(() => !!container.querySelector('[data-near-expired] [role="alert"]'), 'NEAR expiration')
+    await settle(450)
+    if (state.quote || state.previewBuild || go() || !text().includes('expired') ||
+        text().includes('did not broadcast') !== reason.startsWith('NEAR_') ||
+        count('getSwapQuote') !== quotes || count('previewSwapBuild') !== previews ||
+        count('executeSwap') !== executions + 1) throw Error('NEAR expiration silently retried or retained stale information')
+    await click(container.querySelector('[data-near-expired] .kk-pf-go'))
+    await newQuote(oldId)
+    if (count('getSwapQuote') !== quotes + 1 || count('executeSwap') !== executions + 1)
+      throw Error('Explicit requote must not sign')
+  }
+  result.nearZecExpiry = true
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

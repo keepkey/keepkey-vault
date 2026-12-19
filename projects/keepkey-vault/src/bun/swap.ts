@@ -27,6 +27,11 @@ import { supportsOneClick, oneClickDirection, ONE_CLICK_TOKENS, ONE_CLICK_USDT }
 import { bindOneClickQuote, quoteOneClick, requireOneClick, oneClickExpectation } from './near-oneclick'
 import { oneClickRoute, previewOneClickPayment, signOneClickSwap } from './near-oneclick-sign'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
+import { nearNetwork } from '../shared/near-deposit'
+import { bindNearEthZecOrder, nearEthZecPlan } from './near-eth-zcash'
+import { NEAR_SWAP_ORDER_CAPABILITY, supportsNearEthZecOrder } from '../shared/near-swap-order'
+import { bindNearZcashOrder, nearZcashPlan } from './near-zcash-swap'
+import type { NearZcashReviewPhase } from './swap-quote-lease'
 import { assertNearEthDeposit, assertNearIntentsPlainDeposit } from './near-intents-deposit'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
 import bs58 from 'bs58'
@@ -513,6 +518,8 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
     // downgrade a failed verification to a plain deposit.
     if (supportsOneClick(params.fromCaip, params.toCaip, device.capabilities)) {
       await bindOneClickQuote(params, result, slippageBps)
+    } else if (supportsNearEthZecOrder(params.fromCaip, params.toCaip, device.capabilities)) {
+      await bindNearEthZecOrder(params, result, slippageBps)
     }
     if (isNearIntentsPlainDepositSource(params.fromCaip)) {
       // ── Refund-address safety validation (two independent layers) ──────────────
@@ -566,27 +573,28 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
       // 1Click (different fund-loss path) — also blocked. A non-empty depositMemo
       // means the deposit needs a memo/destination tag, which a plain transfer
       // never sends (an XRP deposit without its tag is not credited) — blocked.
+      const zecOrder = nearNetwork(params.fromCaip.split('/')[0]) === 'zec' &&
+        device.capabilities?.includes(NEAR_SWAP_ORDER_CAPABILITY)
       result.nearDepositIdentity = await assertNearIntentsPlainDeposit({
         fromCaip: params.fromCaip,
         depositAddress: depositAddr, from: senderAddrNorm, recipient: recipientAddr,
-      })
+      }, zecOrder ? status => bindNearZcashOrder(params, result, status, slippageBps) : undefined)
+      if (zecOrder) requireOneClick(result.nearOrderReview && result.nearDepositIdentity.verdict === 'verified',
+        'Could not verify the signed Zcash order')
       swapLog(`${TAG} NEAR Intents Layer 2 OK: 1Click deposit, recipient and on-chain refund verified, no depositMemo`)
       // ─────────────────────────────────────────────────────────────────────────
     }
 
     if (params.fromCaip.startsWith('bip122:') || params.fromCaip.startsWith('solana:')) {
-      // BTC source: explicit minimum check
+      const source = nearNetwork(params.fromCaip)
       if (result.minAmountIn && parseFloat(params.amount) < parseFloat(result.minAmountIn)) {
-        throw new Error(
-          `Amount too small for NEAR Intents — minimum ${result.minAmountIn} BTC required. ` +
-          `Solvers must front ETH and wait for BTC confirmations; smaller amounts are unprofitable and will be refunded.`
-        )
+        throw new Error(`Amount too small for NEAR Intents — minimum ${result.minAmountIn} ${source?.toUpperCase() ?? 'source units'} required.`)
       }
       const nowSec = Math.floor(Date.now() / 1000)
       const minutesUntilExpiry = result.expiry ? (result.expiry - nowSec) / 60 : 0
-      if (result.expiry && minutesUntilExpiry < 60) {
+      if (source === 'btc' && result.expiry && minutesUntilExpiry < 60) {
         console.warn(
-          `${TAG} NEAR Intents BTC→EVM quote expires in ${minutesUntilExpiry.toFixed(0)} min — ` +
+          `${TAG} NEAR Intents BTC quote expires in ${minutesUntilExpiry.toFixed(0)} min — ` +
           `BTC requires 2 confirmations (20-40 min). If BTC doesn't confirm in time, swap will be refunded.`
         )
       }
@@ -680,7 +688,9 @@ export interface SwapContext {
   /** Features.capabilities of the connected device (the ERC-7730 gate). */
   getDeviceCapabilities?: () => number[] | undefined
   /** Recheck the live wallet, quote lease and active operation after asynchronous 1Click checks. */
-  checkOneClickSession?: () => void
+  checkOneClickSession?: (phase?: NearZcashReviewPhase) => void
+  nearPayoutEthAccount?: string | null
+  nearPayoutZecAccount?: string | null
   /** User's configured Solana RPC, for the host-side outflow check. */
   getSolanaRpcEndpoint?: () => string | undefined
   solanaSwapReview?: SolanaSwapReview
@@ -841,6 +851,9 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
 
   assertRecipientFormat(toAddress, toChain.networkId)
   const oneClick = oneClickRoute(params, ctx.getDeviceCapabilities?.())
+  const nearEth = nearEthZecPlan(params, fromAddress, toAddress, ctx)
+  const nearZcash = nearEth ? undefined : nearZcashPlan(params, fromAddress, toAddress, ctx)
+  const nearOrder = nearEth ?? nearZcash
   const checkOneClickSession = () => {
     requireOneClick(ctx.checkOneClickSession && oneClickRoute(params, ctx.getDeviceCapabilities?.()),
       '1Click review is no longer available')
@@ -937,7 +950,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       // Only from the provider the swap preview card named, when there was one.
       const runtimeGate = { firmwareVersion: ctx.getFirmwareVersion?.(), advancedMode: ctx.isAdvancedModeEnabled?.() === true, capabilities: ctx.getDeviceCapabilities?.(), named: params.runtimeProvider }
       const result = await buildRelaySwapTx(params, fromChain, fromAddress, getEvmRpcSource, isErc20Source, /* previewMode */ false, certifiedSupported, runtimeGate)
-      if (oneClick) requireOneClick(!result.runtimeSigner && !result.approveTx && !('resetApproveTx' in result && result.resetApproveTx),
+      if (oneClick || nearEth) requireOneClick(!result.runtimeSigner && !result.approveTx && !('resetApproveTx' in result && result.resetApproveTx),
         'A 1Click deposit cannot request an approval or signer')
       unsignedTx = result.unsignedTx
       fromAmountBaseUnits = result.fromAmountBaseUnits
@@ -1309,19 +1322,21 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
         maxPriorityFeePerGas: unsignedTx.maxPriorityFeePerGas,
       })
     }
-    if (!oneClick && isNearIntentsRoute(params) && params.fromCaip === ONE_CLICK_TOKENS.eth) {
-      // The destination can be ZEC or another asset outside the device's
-      // 1Click profile. Recheck the final ETH payment independently of the UI.
+    if (!oneClick && !nearEth && isNearIntentsRoute(params) && params.fromCaip === ONE_CLICK_TOKENS.eth) {
+      // Vault-only routes still verify the final ETH deposit independently of the UI.
       await assertNearEthDeposit(unsignedTx, fromAddress, toAddress)
     }
     assertEvmSignable(unsignedTx)
   }
 
   // 4. Sign on device (user confirms tx details on hardware wallet)
-  console.info(`${TAG} policy passed; signing ${fromChain.chainFamily} via ${oneClick ? 'EthereumSignNearDeposit' : fromChain.signMethod} (advancedMode=${ctx.isAdvancedModeEnabled?.() ?? 'unknown'}, metadataKey=${unsignedTx?.txMetadata?.keyId ?? 'none'})`)
-  stage(solanaNonce?.active ? 'swap-signing-nonce' : 'swap-signing', fromChain.chainFamily === 'evm' ? swapSigningTx(unsignedTx, oneClick) : undefined)
+  console.info(`${TAG} policy passed; signing ${fromChain.chainFamily} via ${nearEth ? 'NearSwapOrder + EthereumSignTx' : nearZcash ? 'NearSwapOrder + ZcashSignPCZT' : oneClick ? 'EthereumSignNearDeposit' : fromChain.signMethod} (advancedMode=${ctx.isAdvancedModeEnabled?.() ?? 'unknown'}, metadataKey=${unsignedTx?.txMetadata?.keyId ?? 'none'})`)
+  stage(solanaNonce?.active ? 'swap-signing-nonce' : 'swap-signing', fromChain.chainFamily === 'evm' ? swapSigningTx(unsignedTx, oneClick || !!nearEth) : undefined)
   let signedTx: any
-  const clearSignMaterial = oneClick
+  const clearSignMaterial = nearOrder
+    ? { payload: nearOrder.proofHash, format: 'NEAR_1CLICK_PROOF_SHA256', keyId: undefined,
+        label: nearEth ? 'NEAR 1Click · Ethereum deposit' : 'NEAR 1Click · Zcash deposit' }
+    : oneClick
     ? { payload: params.oneClickReview!.proofHash, format: 'NEAR_1CLICK_PROOF_SHA256', keyId: undefined,
         label: 'NEAR 1Click · Ethereum deposit' }
     : unsignedTx?.schema?.payload
@@ -1355,11 +1370,17 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     : undefined
   const signOnDevice = (tx: any) => wrapSign(
     () => {
-      clearSignSentToDevice = !oneClick
+      clearSignSentToDevice = !oneClick && !nearOrder
       signedUnsignedTx = tx
       return protectSign(tx, 'swap', () => {
         if (oneClick) return signOneClickSwap((wallet as any).transport, tx, params, fromAddress!,
           checkOneClickSession, () => { clearSignSentToDevice = true })
+        if (nearEth) return nearEth.sign(wallet, tx, () => { clearSignSentToDevice = true })
+        if (nearZcash) {
+          const payment = nearZcash.payment(parseUnits(params.amount, 8), () => { clearSignSentToDevice = true })
+          return import('./txbuilder/zcash-transparent').then(({ signZcashTransparentTx }) =>
+            signZcashTransparentTx(wallet, tx, { nearOrder: payment }))
+        }
         if (!review) return txb.signTx(wallet, fromChain, tx)
         return signSolanaTwoStep({
           wallet, unsignedTx: tx, owner: fromAddress!, endpoint: review.endpoint,
@@ -1375,9 +1396,9 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   )
   try {
     try {
-      signedTx = review || oneClick ? await signOnDevice(unsignedTx) : await signWithErc7730Fallback(unsignedTx, signOnDevice, stopSwapAfterErc7730Refusal(assertEvmSignable), TAG, undefined, ctx.getDeviceCapabilities?.())
+      signedTx = review || oneClick || nearOrder ? await signOnDevice(unsignedTx) : await signWithErc7730Fallback(unsignedTx, signOnDevice, stopSwapAfterErc7730Refusal(assertEvmSignable), TAG, undefined, ctx.getDeviceCapabilities?.())
     } catch (e: any) {
-      if (review || oneClick) throw e // A dedicated signing refusal is terminal.
+      if (review || oneClick || nearOrder) throw e // A dedicated signing refusal is terminal.
       // The device refused the SCHEMA, not the transaction. Firmware validates
       // schema material BEFORE it draws any confirm screen (fsm_msg_solana.h),
       // so this failure cost the user nothing and they saw nothing. The schema
@@ -1397,7 +1418,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
         throw e
       }
     }
-    if (clearSignMaterial && (oneClick || signedUnsignedTx?.schema || signedUnsignedTx?.txMetadata)) onClearSignEvent?.({
+    if (clearSignMaterial && (oneClick || nearOrder || signedUnsignedTx?.schema || signedUnsignedTx?.txMetadata)) onClearSignEvent?.({
       outcome: 'signed', chain: fromChain.coin, ...clearSignMaterial,
       keyId: Number.isInteger(clearSignMaterial.keyId) ? clearSignMaterial.keyId : undefined,
       sentToDevice: clearSignSentToDevice, request: clearSignRequest,
@@ -1423,6 +1444,8 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   // 5. Broadcast — built-in EVM chains use Pioneer; custom chains use the
   // explicitly configured node. Both verify the recovered signer first.
   if (oneClick) checkOneClickSession()
+  // An order can be funded or expire while the user reviews the device.
+  if (nearOrder) await nearOrder.refresh()
   stage('swap-broadcasting')
   let txid: string
   const swapRpcUrl = fromChain.chainFamily === 'evm' ? (getEvmRpcSource(fromChain) || fromChain.networkId) : undefined
@@ -1772,6 +1795,7 @@ export async function previewSwapBuild(
   if (!fromAddress) throw new Error('Could not derive sender address')
 
   const oneClick = oneClickRoute(params, ctx.getDeviceCapabilities?.())
+  const nearEth = nearEthZecPlan(params, fromAddress, params.toAddressOverride, ctx)
   if (oneClick) requireOneClick(fromChain.networkId === 'eip155:1' && toChain.networkId === 'eip155:1',
     '1Click requires Ethereum mainnet')
   const hasPrebuiltTx = !!params.relayTx
@@ -1820,6 +1844,7 @@ export async function previewSwapBuild(
     return {
       unsignedTx: result.unsignedTx, resetApproveTx: result.resetApproveTx, approveTx: result.approveTx, allowance: result.allowance, balance: result.balance,
       runtimeProvider: result.runtimeProvider,
+      ...(nearEth ? { nearDepositIdentity: await nearEth.preview(result.unsignedTx) } : {}),
       ...(oneClick ? { nearDepositIdentity: await previewOneClickPayment(result.unsignedTx, params, fromAddress) } : {}),
     }
   }
@@ -1923,6 +1948,7 @@ async function buildRelaySwapTx(
   runtimeGate: { firmwareVersion?: string; advancedMode: boolean; named?: RuntimeProviderNamed | null; capabilities?: readonly number[] } = { advancedMode: false },
 ): Promise<{ unsignedTx: any; runtimeSigner?: RuntimeEvmSigner; runtimeProvider?: RuntimeProviderNamed; resetApproveTx?: any; approveTx?: any; fromAmountBaseUnits?: string; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
   const relay = params.relayTx!
+  const signedDeposit = !!(params.oneClickReview || params.nearOrderReview)
   const evmSigningPath = params.fromEvmAddressIndex != null
     ? evmAddressPath(params.fromEvmAddressIndex)
     : fromChain.defaultPath
@@ -2173,7 +2199,7 @@ async function buildRelaySwapTx(
   // allowance needs approve(0) and approve(amount). Reserve gas for each, like
   // the THORChain router path (Audit v10 V10-4).
   const approveCount = [pendingResetApproveTx, pendingApproveTx].filter(Boolean).length
-  const approveGasReserve = isErc20Source && !params.oneClickReview ? 80000n * BigInt(Math.max(1, approveCount)) * signedFeePerGas : 0n
+  const approveGasReserve = isErc20Source && !signedDeposit ? 80000n * BigInt(Math.max(1, approveCount)) * signedFeePerGas : 0n
   console.log(`${TAG} relay fee: quoted=${relay.maxFeePerGas} liveBumped=${relayFeePerGas} signedCap=${signedFeePerGas}`)
   let nativeBalance: bigint | undefined
   if (rpcUrl) {
@@ -2204,7 +2230,7 @@ async function buildRelaySwapTx(
   // encodes the route and the value must match what was quoted. A large mismatch means
   // the quote was fetched from a different address; fail loudly so the user re-quotes.
   let effectiveRelayValue = relayValue
-  if (!params.oneClickReview && relay.isDepositChannel && !isErc20Source && nativeBalance > relayGasReserve) {
+  if (!signedDeposit && relay.isDepositChannel && !isErc20Source && nativeBalance > relayGasReserve) {
     const wouldExceed = relayValue + relayGasReserve > nativeBalance
     if (params.isMax || wouldExceed) {
       effectiveRelayValue = nativeBalance - relayGasReserve
@@ -2266,7 +2292,7 @@ async function buildRelaySwapTx(
   const selector = String(relay.data || '').slice(0, 10).toLowerCase()
   const calldataLength = String(relay.data || '').replace(/^0x/i, '').length / 2
   console.info(`${TAG} ClearSign lookup (${previewMode ? 'preview' : 'execute'}): chain=${chainId} selector=${selector} bytes=${calldataLength} certifiedSupported=${certifiedMetadataSupported}`)
-  const evmSchema = params.oneClickReview ? undefined : await resolveSwapEvmSchema(chainId, relay.to, relay.data, certifiedMetadataSupported, runtimeGate.firmwareVersion, unsignedTx.value)
+  const evmSchema = signedDeposit ? undefined : await resolveSwapEvmSchema(chainId, relay.to, relay.data, certifiedMetadataSupported, runtimeGate.firmwareVersion, unsignedTx.value)
   if (evmSchema) {
     unsignedTx.txMetadata = { signedPayload: evmSchema.signedPayload, keyId: evmSchema.keyId }
     console.info(`${TAG} clear-sign schema attached: ${evmSchema.method} (keyId=${evmSchema.keyId}, source=${evmSchema.source || 'local-test'})`)
@@ -2276,7 +2302,7 @@ async function buildRelaySwapTx(
   // No kind-1 description: a ClearSign service ERC-7730 definition, resolved
   // the same way for the preview card and the signature. Never on the approve
   // below (7.16 refuses approvals with a definition).
-  if (!params.oneClickReview && !unsignedTx.txMetadata) {
+  if (!signedDeposit && !unsignedTx.txMetadata) {
     const erc7730 = await resolveErc7730ForCall({
       chainId, to: relay.to, data: relay.data, value: unsignedTx.value,
       firmwareVersion: runtimeGate.firmwareVersion, capabilities: runtimeGate.capabilities,
@@ -2323,8 +2349,8 @@ async function buildRelaySwapTx(
   // has been placed on the transaction. The preview only names the provider
   // (its /signer); the transaction is sent to it after the user confirms.
   let runtimeSigner: RuntimeEvmSigner | undefined
-  const runtimeProvider = previewMode && !params.oneClickReview ? await nameRuntimeProvider(unsignedTx, runtimeGate) : undefined
-  const runtime = previewMode || params.oneClickReview ? undefined : await resolveProviderTxMetadata(unsignedTx, runtimeGate, undefined, { named: runtimeGate.named })
+  const runtimeProvider = previewMode && !signedDeposit ? await nameRuntimeProvider(unsignedTx, runtimeGate) : undefined
+  const runtime = previewMode || signedDeposit ? undefined : await resolveProviderTxMetadata(unsignedTx, runtimeGate, undefined, { named: runtimeGate.named })
   if (runtime) {
     unsignedTx.txMetadata = runtime.txMetadata
     runtimeSigner = runtime.signer

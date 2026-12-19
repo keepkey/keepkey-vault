@@ -224,5 +224,11 @@
 	"relayRecipientMismatch": "Relay emri gösterilen alıcıya ödeme yapmıyor. Devam etmeyin — yeni bir teklif alın.",
 	"highSlippageConfirmButton": "Yüksek kaymayı onaylayın",
 	"highSlippageConfirmRequired": "İmzalamadan önce yüksek kayma toleransını onaylayın.",
-	"highSlippageConfirm": "%{{pct}} kayma toleransını kabul ediyorum: teklif edilenden %{{pct}} daha az alabilirim."
+	"highSlippageConfirm": "%{{pct}} kayma toleransını kabul ediyorum: teklif edilenden %{{pct}} daha az alabilirim.",
+	"nearZcashReviewTitle": "NEAR emri ve Zcash ödemesi",
+	"nearMatchedDeviceInstruction": "Önce “NEAR 1CLICK” ve “Verified deposit” ifadelerini kontrol edin. Tutar ve adresi, ardından alacağınız ödemeyi ve iadeyi doğrulayın. İmzalarken yatırılan tutarı ve ücreti tekrar kontrol edin. Doğrulama yoksa veya bilgiler farklıysa iptal edin.",
+	"nearZcashDeviceInstruction": "Alacağınız ödemeyi, iadeyi ve Zcash özetini kontrol edin. “NEAR 1CLICK” ekranında “Verified deposit” ibaresini, tutarı ve adresi doğrulayın. “Zcash Output” aynı ödemeyi tekrar gösterir. Ücreti ve girdileri kontrol edin. Doğrulama yoksa veya bilgiler farklıysa iptal edin.",
+	"nearZcashReviewExpired": "İnceleme sırasında NEAR teklifinin süresi doldu. KeepKey Desktop ödemeyi göndermedi.",
+	"nearZcashQuoteExpired": "NEAR teklifinin süresi doldu. Tekrar denemeden önce yeni teklifi inceleyin.",
+	"getNewQuote": "Yeni teklif al"
 }
