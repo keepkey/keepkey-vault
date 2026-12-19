@@ -545,10 +545,11 @@ export async function rebuildActivityHistory(params: {
       }
       result.totals.queries += queries.length
 
+      const btcBackend = btcRows ? getBtcBackend() : null
+      let blockbookAddresses: Map<string, string> | null = new Map()
       for (const query of queries) {
         let txs: any[]
         let partial = false
-        const btcBackend = chain.id === 'bitcoin' ? getBtcBackend() : null
         if (btcBackend && btcBackend.kind !== 'pioneer') {
           if (!btcBackend.transactionHistory) {
             throw new Error('Bitcoin Core provides balances and spendable outputs, but not full wallet history. Switch to Blockbook to import historical transactions.')
@@ -558,6 +559,13 @@ export async function rebuildActivityHistory(params: {
             PIONEER_TIMEOUT_MS,
             `BlockbookHistory(${query.label})`,
           )
+          // Blockbook shares the queried account's address map across its rows.
+          // Keep it even when every transaction is also listed by an earlier account.
+          if (blockbookAddresses && txs.length) {
+            const addresses = txs[0].ownAddresses
+            if (!(addresses instanceof Map)) blockbookAddresses = null
+            else for (const [address, path] of addresses) blockbookAddresses.set(address, path)
+          }
         } else {
           const readHistory = (reason: ProviderRefreshReason) => withTimeout(
             pioneer.GetTransactionHistory(
@@ -606,8 +614,7 @@ export async function rebuildActivityHistory(params: {
       }
 
       if (btcRows?.length) {
-        const blockbook = btcRows.some(row => row.tx?.detail !== undefined || row.tx?.ownAddresses !== undefined)
-        const pioneerSources = blockbook ? null : pioneerBtcFlowSources(pioneer, chain.networkId)
+        const pioneerSources = btcBackend?.kind === 'pioneer' ? pioneerBtcFlowSources(pioneer, chain.networkId) : null
         const walletXpubs = params.btcWalletXpubs?.() ?? null
         const scanned = new Set(queries.map(query => utxoDiscoveryKey(query.pubkey, query.scriptType)))
         const { resolutions, deferred, deferredCandidates, own, missing } = await resolveBtcFlows({
@@ -621,16 +628,7 @@ export async function rebuildActivityHistory(params: {
           // Unknown xpubs (none passed, or a saved account failed to load): stored proofs are kept as they are.
           owners: walletXpubs?.length ? btcOwnershipKey(walletXpubs.map(xpub => xpub.pubkey)) : null,
           accountsComplete: !!walletXpubs?.length && walletXpubs.every(xpub => scanned.has(xpub.pubkey)),
-          ownership: async () => {
-            if (pioneerSources) return pioneerSources.ownership(walletXpubs!)
-            // Blockbook: every row carries its xpub's address list; one missing list proves nothing.
-            const own = new Map<string, string>()
-            for (const { tx } of btcRows) {
-              if (!(tx.ownAddresses instanceof Map)) return null
-              for (const [address, path] of tx.ownAddresses) own.set(address, path)
-            }
-            return own
-          },
+          ownership: async () => pioneerSources ? pioneerSources.ownership(walletXpubs!) : blockbookAddresses,
           lookup: pioneerSources?.lookup,
           stored: dryRun ? undefined : txid => getApiLogScanMeta(txid, params.scope.deviceId, params.scope.walletId),
           isCurrent: params.isCurrent,

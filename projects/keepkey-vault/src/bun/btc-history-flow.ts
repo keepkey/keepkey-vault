@@ -257,7 +257,7 @@ export async function resolveBtcFlows(input: {
 
   let next = 0
   const worker = async () => {
-    while (next < toLookup.length) {
+    while (next < toLookup.length && (!input.isCurrent || input.isCurrent())) {
       const candidate = toLookup[next++]
       lookups++
       let detail: any = null
@@ -302,7 +302,7 @@ export async function continueBtcFlows<Row>(job: {
     const found: Array<{ txid: string; resolution: BtcFlowResolution }> = []
     let next = 0
     const worker = async () => {
-      while (next < batch.length) {
+      while (next < batch.length && job.isCurrent()) {
         const candidate = batch[next++]
         let detail: any = null
         try { detail = await job.lookup(candidate.txid) } catch { detail = null }

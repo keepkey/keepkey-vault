@@ -63,7 +63,7 @@ import { handleLedgerRoute } from './rest-ledger'
 import { listDashboards, savedDeviceLabel, listDashboardTiles, getSetting, findApiLogs, getApiLogById, getRecentActivityFromLog, getSwapHistory, getSwapHistoryByTxid, getSwapHistoryStats, getCachedBalances, getCachedPubkeys, getAllTokenVisibility, getTokensByVisibility, setTokenVisibility, removeTokenVisibility, insertClearSignEvent, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getLegacyClearSignRows, getClearSignAuditJobs, getClearSignAuditJob, getClearSignAuditEvidence, enqueueClearSignAuditDemand, saveClearSignPromotionBundle, addClearSignPromotionReview, getClearSignPromotion, revokeClearSignPromotion, saveVerifiedClearSignArtifact, getVerifiedClearSignArtifacts, revokeVerifiedClearSignArtifact } from './db'
 import { dashboardsSnapshot } from './dashboard-snapshot'
 import { detectSpamToken } from '../shared/spamFilter'
-import { rebuildActivityHistory, type ActivityHistoryRebuildOptions } from './activity-history'
+import { rebuildActivityHistory, type ActivityHistoryRebuildOptions, type BtcFlowContinuationJob } from './activity-history'
 import type { SwapTrackingStatus } from '../shared/types'
 import { checkJupiterZRequest, readJupiterZOrder, type JupiterZOrder } from '../shared/solana-jupiterz'
 import { awaitSolanaApproval, jupiterZBuildMatched, requireLiveOrder, simulateOrder } from './solana-rfq'
@@ -146,8 +146,12 @@ export interface RestApiCallbacks {
   onApiLog: (entry: ApiLogEntry) => void
   /** Activity rows changed outside onApiLog (e.g. a REST history rebuild). */
   onActivityChanged?: () => void
-  /** A history rebuild is starting for this wallet: background work that writes the same rows stops. */
-  beforeActivityRebuild?: (walletId: string) => void
+  /** Load the same Bitcoin account inventory used for a desktop history scan. */
+  prepareBitcoinHistory?: (walletId: string, isCurrent: () => boolean, dryRun: boolean) => Promise<{
+    accountIndices?: number[]
+    btcWalletXpubs: () => Array<{ pubkey: string; path?: string }> | null
+    btcContinue?: (job: BtcFlowContinuationJob) => void
+  }>
   /** Current wallet-session stamp. Captured at request start and carried on the
   *  log entry, so a request that outlives its session (unplug, passphrase
   *  switch) is never attributed to the next wallet. */
@@ -5297,16 +5301,20 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (unknown.length > 0) {
             return json({ error: `Unknown chain id(s): ${unknown.join(', ')}` }, 400)
           }
-          callbacks?.beforeActivityRebuild?.(scope.walletId)
+          const isCurrent = () => sessionEpoch === callbacks?.getSessionEpoch?.() && wallet === engine.wallet
+            && !engine.isPassphraseWallet && engine.getDeviceState().state === 'ready' && getWalletDbScope()?.walletId === scope.walletId
+          const includesBitcoin = !chainIds.length || chainIds.includes('bitcoin') || chainIds.includes('BTC')
+          const bitcoin = includesBitcoin ? await callbacks?.prepareBitcoinHistory?.(scope.walletId, isCurrent, !!body.dryRun) : undefined
+          if (!isCurrent()) throw new WalletSessionChangedError()
           const result = await rebuildActivityHistory({
             wallet,
             scope,
             chains: bitcoinOnlyChainList(CHAINS, deviceIsBitcoinOnly()),
             firmwareVersion: engine.getDeviceState().firmwareVersion,
-            options: body,
-            // A PIN/passphrase prompt mid-rebuild must not let another wallet's
-            // addresses be cached or its history written under this walletId.
-            isCurrent: () => !engine.isPassphraseWallet && engine.getDeviceState().state === 'ready' && getWalletDbScope()?.walletId === scope.walletId,
+            options: { ...body, accountIndices: body.accountIndices ?? (body.accountIndex == null ? bitcoin?.accountIndices : undefined) },
+            btcWalletXpubs: bitcoin?.btcWalletXpubs,
+            btcContinue: bitcoin?.btcContinue,
+            isCurrent,
           })
           callbacks?.onActivityChanged?.()
           return json(result)

@@ -2456,7 +2456,20 @@ const restCallbacks: RestApiCallbacks = {
 		if (entry.activityType && (scope || engine.isPassphraseWallet)) onActivityLogged(scopedEntry)
 		},
 		onActivityChanged: () => notifyActivityChanged(),
-		beforeActivityRebuild: (walletId: string) => btcFlowContinuations.cancel(walletId),
+		prepareBitcoinHistory: async (walletId, isCurrent, dryRun) => {
+			const wallet = engine.wallet
+			if (!wallet || !isCurrent()) throw new Error('Wallet changed before Bitcoin history scan')
+			const { truth } = await ensureManagersForSeed('REST activity rebuild')
+			if (!isCurrent()) throw new Error('Wallet changed before Bitcoin history scan')
+			await btcAccounts.refreshForBalance(wallet)
+			if (!isCurrent()) throw new Error('Wallet changed while loading Bitcoin accounts')
+			stampManagers(truth)
+			if (!dryRun) btcFlowContinuations.cancel(walletId)
+			return {
+				accountIndices: btcAccountIndices(), btcWalletXpubs,
+				btcContinue: dryRun ? undefined : btcAmountContinuation(walletId, isCurrent, false),
+			}
+		},
 		getSessionEpoch: () => activitySessionEpoch,
 		resolveChain: (networkId: string) => findChainByNetwork(networkId, undefined, getAllChains()),
 	onSigningRequest: async (info: SigningRequestInfo, signal?: AbortSignal) => {

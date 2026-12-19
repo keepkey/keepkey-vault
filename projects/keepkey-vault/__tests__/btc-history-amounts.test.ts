@@ -7,6 +7,7 @@
  * a history row carries the total of every output of the tx, and a tx shows once
  * per xpub it touches. No device, network, signing or broadcast.
  */
+import { EventEmitter } from 'node:events'
 import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -273,7 +274,7 @@ describe('History: one amount per transaction, from the wallet\'s own side', () 
     expect(pioneer.calls.pubkeyInfo).toBe(0)
   })
 
-  test('no proof now is not proof of a wrong amount: a stored proof survives a scan with a saved account not loaded, and a REST rebuild', async () => {
+  test('no proof now is not proof of a wrong amount: a stored proof survives a scan with a saved account not loaded, and a partial rebuild', async () => {
     const mgr = await twoAccountWallet()
     await scan(mgr)
     expect(history()).toEqual(EXPECTED)
@@ -281,7 +282,7 @@ describe('History: one amount per transaction, from the wallet\'s own side', () 
     pioneer = indexer({ failPubkeyInfo: 1 })
     await scan(mgr, { btcWalletXpubs: () => null })
     expect(history()).toEqual(EXPECTED)
-    // REST rebuild: account 0 only (default), no xpub list, writes to the DB.
+    // A caller with only account 0 and no complete inventory keeps existing proofs.
     clearHistoryQueryCache()
     await rebuildActivityHistory({ wallet, scope, chains: [BITCOIN], options: { chainId: 'bitcoin', forceRefresh: true } } as any)
     expect(history()).toEqual(EXPECTED)
@@ -508,6 +509,19 @@ describe('More transactions than one scan may look up (a restored wallet)', () =
     expect(history()).toEqual({})
   })
 
+  test('a cancelled batch starts no further lookups', async () => {
+    let current = true
+    let calls = 0
+    const result = await flowModule.continueBtcFlows({
+      candidates: BASE_TXS.map(t => ({ txid: t.txid, confirmed: true })), own: new Map(), owners: 'test',
+      concurrency: 1, isCurrent: () => current,
+      lookup: async () => { calls++; current = false; return null },
+      write: () => { throw new Error('Stale write') }, onBatch: () => {},
+    })
+    expect(result.stopped).toBe('session')
+    expect(calls).toBe(1)
+  })
+
   test('one continuation per wallet: a new one or a new scan retires the old one', async () => {
     const continuations = flowModule.createBtcFlowContinuations()
     const lives: Array<() => boolean> = []
@@ -581,4 +595,54 @@ describe('Both shapes the server answers LookupUtxoTx in (without and with the a
     pioneer.LookupUtxoTx = async () => ({ data: { success: true, data: { ...keyedLookup(T3), fees: '999' } } })
     await expect(PioneerBackend.txDetail!({ network: OTHER_NETWORK, txid: T3.txid })).rejects.toThrow()
   })
+})
+
+test('Blockbook retains both accounts when the destination lists only a shared transaction', async () => {
+  const { setBtcNodeConfig, setBtcNodeDeviceEligible } = await import('../src/bun/btc-backend')
+  const originalFetch = globalThis.fetch
+  try {
+    setBtcNodeConfig({ type: 'blockbook', url: 'https://fixture.invalid' })
+    setBtcNodeDeviceEligible(true)
+    globalThis.fetch = (async (url: string) => {
+      const name = url.includes('/source?') ? 'fx-a0-c0' : 'fx-a1-r1'
+      const tokens = [{ standard: 'XPUBAddress', name, path: ADDR[name].path, transfers: 1 }]
+      return Response.json({ tokens, usedTokens: 1, transactions: [T4] })
+    }) as typeof fetch
+    const keys = ['source', 'destination']
+    const result = await rebuildActivityHistory({
+      wallet: null, scope, chains: [BITCOIN],
+      cachedQueries: { bitcoin: keys.map(pubkey => ({ pubkey, caip: BITCOIN.caip, label: pubkey })) },
+      btcWalletXpubs: () => keys.map(pubkey => ({ pubkey })),
+      options: { collectRows: true, dryRun: true },
+    })
+    expect(result.rows).toHaveLength(1)
+    expect(result.rows![0]).toMatchObject({ type: 'send', amount: '0', fee: '500' })
+  } finally {
+    globalThis.fetch = originalFetch
+    setBtcNodeDeviceEligible(false)
+    setBtcNodeConfig(null)
+  }
+})
+
+test('REST rebuild resolves fresh Bitcoin rows with the loaded accounts', async () => {
+  const mgr = await twoAccountWallet()
+  const { startRestApi } = await import('../src/bun/rest-api')
+  const engine = Object.assign(new EventEmitter(), {
+    wallet, currentSeedEthAddress: scope.walletId.split(':')[1], isPassphraseWallet: false,
+    getDeviceState: () => ({ state: 'ready', deviceId: scope.deviceId, firmwareVersion: '7.17.0' }),
+    getCachedFeaturesSnapshot: () => undefined,
+  })
+  const auth = { requireAuth: () => ({ name: 'test' }), extractBearerToken: () => 'test', validate: () => true }
+  const server = startRestApi(engine as any, auth as any, 0, {
+    onApiLog: () => {}, getVersion: () => 'test',
+    prepareBitcoinHistory: async () => ({ accountIndices: indices(mgr), btcWalletXpubs: walletXpubs(mgr) }),
+  } as any, '127.0.0.1')
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.port}/api/v1/activity/rebuild`, {
+      method: 'POST', headers: { Authorization: 'Bearer test', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chainId: 'bitcoin' }),
+    })
+    expect(await response.json()).toMatchObject({ totals: { failedChains: 0 } })
+    expect(history()).toEqual(EXPECTED)
+  } finally { server.stop(true) }
 })
