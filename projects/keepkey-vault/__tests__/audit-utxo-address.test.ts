@@ -122,4 +122,3 @@ describe('assertAuditFind: the find from the UI is checked before use', () => {
     for (const find of bad) expect(() => assertAuditFind(find)).toThrow('Invalid address to check')
   })
 })
-

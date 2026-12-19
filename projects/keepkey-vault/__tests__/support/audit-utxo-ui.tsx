@@ -54,7 +54,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({
 const { act } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const { ChakraProvider, defaultSystem } = await import('@chakra-ui/react')
-await import('../../src/mainview/i18n')
+const { default: i18n } = await import('../../src/mainview/i18n')
 const { AuditDialog } = await import('../../src/mainview/components/AuditDialog')
 const container = document.createElement('div')
 document.body.appendChild(container)
@@ -127,8 +127,15 @@ try {
       // End on a coverage warning, so the report and the finish screen below must carry it.
       covered = false
       incomplete = false
-      await click('Track account')
+      // Raised while Portuguese is on: the screen follows the language, but the
+      // support report (all English) must still get the English text.
+      const track = button('Track account')!
+      await act(async () => { await i18n.changeLanguage('pt') })
+      await act(async () => { track.click() })
+      assert.ok(text().includes('fora do intervalo que o portfólio verifica'), 'screen is translated')
+      await act(async () => { await i18n.changeLanguage('en') })
       assert.ok(text().includes('outside the range the portfolio scans') && !text().includes('Couldn’t verify this account'))
+      assert.ok(!text().includes('fora do intervalo'), 'screen follows the language change')
     }
     if (button('Still missing? →')) await click('Still missing? →')
     await click('Copy report')
@@ -138,6 +145,7 @@ try {
     assert.equal(payload.results[0].branches.length, 4)
     if (hidden) assert.ok(!/synthetic-(owner|address)/.test(copied + JSON.stringify(payload)))
     assert.equal(copied.includes('Coverage: This address is outside the range the portfolio scans'), !hidden)
+    assert.ok(!copied.includes('fora do intervalo'), 'report stays in English')
     // The finish row must not call Litecoin "verified" after a coverage warning.
     await click('Finish')
     const row = Array.from(container.querySelectorAll('div')).map(d => d.textContent || '')

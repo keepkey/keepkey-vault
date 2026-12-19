@@ -180,6 +180,13 @@ function finishStatus(c: AuditChainFinding): { label: string; color: string } {
   }
 }
 
+type CoverageNote = 'outside' | 'unconfirmed'
+/** English text of each coverage note, for the support report (always English). */
+const COVERAGE_REPORT_TEXT: Record<CoverageNote, string> = {
+  outside: "This address is outside the range the portfolio scans, so its coins aren’t counted or spendable from Send. Send the report to support.",
+  unconfirmed: "Couldn’t confirm this address is counted in the portfolio. Run Audit again or send the report to support.",
+}
+
 interface Ladder {
   autoScanned: boolean
   autoScanning: boolean
@@ -195,8 +202,9 @@ interface Ladder {
   recovered: string | null
   recoverErr: string | null
   /** Tracking worked and the balance matched, but the address may not be counted
-   *  in the portfolio. Not a balance failure, so incomplete() ignores it. */
-  coverageNote: string | null
+   *  in the portfolio. Not a balance failure, so incomplete() ignores it. A code,
+   *  not text: the screen translates it, the support report stays in English. */
+  coverageNote: CoverageNote | null
   showHandoff: boolean
   handoffNote: string
   scanErr: string | null
@@ -411,13 +419,13 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
         // list lookup failed, so coverage is unconfirmed (still a warning).
         if (find && covered === false) {
           patchLadder(chain.chainId, { recovering: false, showHandoff: true,
-            coverageNote: uiText("This address is outside the range the portfolio scans, so its coins aren’t counted or spendable from Send. Send the report to support.") })
+            coverageNote: 'outside' })
           scrollDown()
           return
         }
         if (find && covered !== true) {
           patchLadder(chain.chainId, { recovering: false,
-            coverageNote: uiText("Couldn’t confirm this address is counted in the portfolio. Run Audit again or send the report to support.") })
+            coverageNote: 'unconfirmed' })
           return
         }
         // The backend already published the verified chain row to the Dashboard.
@@ -442,7 +450,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     lines.push(`Chain: ${chain.symbol} (${chain.chainId})`)
     lines.push(`Dashboard balance: $${balanceUsd.toFixed(2)}`)
     if (l.handoffNote.trim()) lines.push(`User expected: ${l.handoffNote.trim()}`)
-    if (l.coverageNote) lines.push(`Coverage: ${l.coverageNote}`)
+    if (l.coverageNote) lines.push(`Coverage: ${COVERAGE_REPORT_TEXT[l.coverageNote]}`)
     lines.push('')
     lines.push('Addresses checked:')
     if (isHidden) lines.push('  [hidden wallet — addresses redacted]')
@@ -817,7 +825,9 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
 
                 {ladder.recovered && <Box bg="rgba(139,227,196,0.09)" border="1px solid" borderColor="rgba(139,227,196,0.26)" borderRadius="13px" p="3.5" mb="4" css={{ animation: "auditPop 0.5s cubic-bezier(0.16,1,0.3,1)" }}><Flex align="center" gap="2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg><Text fontSize="sm" color="var(--teal)">{ladder.recovered}</Text></Flex></Box>}
                 {ladder.recoverErr && <Text fontSize="sm" color="var(--rose)" mb="3">{ladder.recoverErr}</Text>}
-                {ladder.coverageNote && <Text fontSize="sm" color="var(--rose)" mb="3">{ladder.coverageNote}</Text>}
+                {ladder.coverageNote && <Text fontSize="sm" color="var(--rose)" mb="3">{ladder.coverageNote === 'outside'
+                  ? uiText("This address is outside the range the portfolio scans, so its coins aren’t counted or spendable from Send. Send the report to support.")
+                  : uiText("Couldn’t confirm this address is counted in the portfolio. Run Audit again or send the report to support.")}</Text>}
                 {ladder.scanErr && <Text fontSize="sm" color="var(--rose)" mb="3">{ladder.scanErr}</Text>}
 
                 {/* unverified-but-confirmed-funded callouts come through fundedFinds above */}
