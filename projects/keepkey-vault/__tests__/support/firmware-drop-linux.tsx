@@ -93,6 +93,16 @@ if (!linux) {
   for (let i = 0; i < 40 && !routed; i++) await act(async () => { await Bun.sleep(10) })
   assert.equal(routed, psbt, 'dropped PSBT reaches PsbtSignDialog')
 
+  // Native WebKit rejects a multi-file drag unless the input allows multiple files.
+  assert.equal(input.multiple, true)
+  const { BITCOIN_QR_SCAN_EVENT } = await import('../../src/mainview/components/BitcoinQrImport')
+  const frames = ['01.png', '02.png'].map(name => new File([], name))
+  let images: File[] = []
+  window.addEventListener(BITCOIN_QR_SCAN_EVENT, e => { images = (e as CustomEvent).detail }, { once: true })
+  Object.defineProperty(input, 'files', { configurable: true, value: frames })
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })) })
+  assert.deepEqual(images, frames)
+
   // Drops elsewhere are still cancelled, so the webview never navigates to the file.
   await act(async () => { drag('dragenter', document.body) })
   await act(async () => { over = drag('dragover', document.body) })

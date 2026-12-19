@@ -396,6 +396,7 @@ export function FirmwareDropZone() {
 	const dropCatcher = IS_LINUX ? (
 		<input
 			type="file"
+			multiple
 			{...{ [DROP_CATCHER_ATTR]: "" }}
 			aria-hidden="true"
 			tabIndex={-1}
