@@ -16,7 +16,7 @@
  *   Expenses:Fees:{chainId}          — gas / network fees
  *   Expenses:SwapOut:{chainId}       — swap source side
  */
-import { getDb, getCachedBalances } from './db'
+import { getDb, getCachedBalances, scanRowAmount } from './db'
 import { CHAINS } from '../shared/chains'
 import type { ChainBalance } from '../shared/types'
 import { csvCell, csvNumber } from './csv'
@@ -796,9 +796,9 @@ export function replayLedger(deviceId: string): {
   // Re-record scanned on-chain transactions from api_log.
   // Pioneer returns amounts in base units (wei for EVM, satoshis for BTC, lamports for SOL).
   // Normalize to display units via CHAIN_DECIMALS before recording.
-  type ScanRow = { txid: string; activity_type: string; chain: string | null; response_body: string | null; timestamp: number }
+  type ScanRow = { txid: string; activity_type: string; chain: string | null; route: string | null; response_body: string | null; timestamp: number }
   const scans = db.query(
-    `SELECT txid, activity_type, chain, response_body, timestamp FROM api_log
+    `SELECT txid, activity_type, chain, route, response_body, timestamp FROM api_log
      WHERE device_id = ? AND txid IS NOT NULL AND activity_type IN ('send','receive')
      ORDER BY timestamp ASC`
   ).all(deviceId) as ScanRow[]
@@ -814,7 +814,8 @@ export function replayLedger(deviceId: string): {
 
     const chainId = meta.chainId ?? t.chain ?? 'unknown'
     const asset = meta.chainSymbol ?? t.chain ?? 'UNKNOWN'
-    const rawAmount = Math.abs(parseFloat(meta.value ?? '0') || 0)
+    // A Bitcoin amount not yet computed from the wallet's side (KEEPKEY-276) is not replayed.
+    const rawAmount = Math.abs(parseFloat(scanRowAmount(meta, t.route) ?? '0') || 0)
     if (rawAmount <= 0) { skipped++; continue }
 
     // Convert base units → display units. If no decimals mapping exists, skip

@@ -326,7 +326,8 @@ import { isActivePioneerServer, normalizePioneerServer } from "../shared/pioneer
 import { createPioneerServerSwitch } from "./pioneer-server-switch"
 import { startEventStream, stopEventStream, type AddressEntry, type StreamEvent } from "./event-stream"
 import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-capabilities"
-import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage } from "./activity-history"
+import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage, type BtcFlowContinuationJob } from "./activity-history"
+import { btcFlowMissingSummary, continueBtcFlows, createBtcFlowContinuations, walletOwnershipXpubs } from "./btc-history-flow"
 import { isHistoryScanChain } from "./history-scan-eligibility"
 import { auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys } from './audit-utxo'
 import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, utxoNetworkFault, trackedUtxoScriptPaths } from './watch-only-portfolio'
@@ -1196,6 +1197,13 @@ function recordClearSignEvent(
 const btcAccounts = new BtcAccountManager()
 /** Bitcoin accounts loaded for balances and Send; History scans the same ones. */
 const btcAccountIndices = () => btcAccounts.isInitialized ? btcAccounts.toAccountSet().accounts.map(account => account.accountIndex) : undefined
+/** The ownership proof for History amounts: the balance's own keys and completeness (walletOwnershipXpubs). */
+const btcWalletXpubs = () => {
+	const btcChain = getAllChains().find(chain => chain.id === 'bitcoin')
+	if (!btcChain) return null
+	const paths = new Map(btcAccounts.getAllXpubMeta().map(x => [x.xpub, pathToBip32(x.path)]))
+	return walletOwnershipXpubs(btcAccounts.balanceInventory(btcChain.caip), xpub => paths.get(xpub))
+}
 // Accounts added in an earlier session come back on initialize, but only after the
 // device derives the same xpubs (proof of this seed). A hidden wallet reads nothing.
 btcAccounts.setSavedAccountSource(cachedBtcAccountSource({
@@ -2448,6 +2456,20 @@ const restCallbacks: RestApiCallbacks = {
 		if (entry.activityType && (scope || engine.isPassphraseWallet)) onActivityLogged(scopedEntry)
 		},
 		onActivityChanged: () => notifyActivityChanged(),
+		prepareBitcoinHistory: async (walletId, isCurrent, dryRun) => {
+			const wallet = engine.wallet
+			if (!wallet || !isCurrent()) throw new Error('Wallet changed before Bitcoin history scan')
+			const { truth } = await ensureManagersForSeed('REST activity rebuild')
+			if (!isCurrent()) throw new Error('Wallet changed before Bitcoin history scan')
+			await btcAccounts.refreshForBalance(wallet)
+			if (!isCurrent()) throw new Error('Wallet changed while loading Bitcoin accounts')
+			stampManagers(truth)
+			if (!dryRun) btcFlowContinuations.cancel(walletId)
+			return {
+				accountIndices: btcAccountIndices(), btcWalletXpubs,
+				btcContinue: dryRun ? undefined : btcAmountContinuation(walletId, isCurrent, false),
+			}
+		},
 		getSessionEpoch: () => activitySessionEpoch,
 		resolveChain: (networkId: string) => findChainByNetwork(networkId, undefined, getAllChains()),
 	onSigningRequest: async (info: SigningRequestInfo, signal?: AbortSignal) => {
@@ -3844,6 +3866,23 @@ function bootstrapActiveWalletWatches(): void {
 	})().catch(error => { if (isCurrent()) console.warn('[wallet-watch] Subscription inventory failed:', error instanceof Error ? error.message : error) }).finally(finishInventory)
 }
 
+// KEEPKEY-276: Bitcoin amounts a scan left over its lookup cap continue in the background,
+// one continuation per wallet. A new scan of that wallet retires it (its own cap covers the
+// newest rows and stored proofs are reused), so a manual rescan neither waits nor repeats work.
+const btcFlowContinuations = createBtcFlowContinuations()
+function btcAmountContinuation(walletKey: string, isCurrent: () => boolean, hidden: boolean) {
+	return (job: BtcFlowContinuationJob) => btcFlowContinuations.start(walletKey, live => continueBtcFlows({
+		...job,
+		isCurrent: () => live() && isCurrent() && !offlineMode && networkOn('bitcoin'),
+		// A hidden wallet's rows stay in RAM.
+		onBatch: rows => { if (hidden) addSessionActivity(rows); notifyActivityChanged() },
+	}).then(result => {
+		if (result.stopped) console.log(`[history] bitcoin: background amount lookups stopped (${result.stopped}) after ${result.resolved}`)
+		const missingLine = btcFlowMissingSummary(result.missing)
+		if (missingLine) console.warn(`[history] bitcoin (background): ${missingLine}`)
+	}))
+}
+
 /** Stamped in a wallet session that has since ended (unplug, passphrase switch,
 *  seed change): attributing it to the current scope would put one wallet's tx
 *  in another's history — on disk or in the hidden RAM store. */
@@ -3872,6 +3911,7 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 		&& engine.isPassphraseWallet === hidden
 		&& getWalletDbScope()?.walletId === dbScope?.walletId
 	const watches = activeWalletWatches.entries(chainId)
+	if (chainId === 'bitcoin') btcFlowContinuations.cancel(scope.walletId)
 	const result = await rebuildActivityHistory({
 		cachedQueries: watches.length ? { [chainId]: watches.map(watch => ({ caip: watch.caip, pubkey: watch.address, label: watch.path || 'active-wallet', path: watch.path, scriptType: watch.scriptType })) } : undefined,
 		wallet: engine.wallet,
@@ -3880,6 +3920,8 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 		firmwareVersion: engine.getDeviceState().firmwareVersion,
 		options: { chainId, dryRun: hidden, collectRows: true, forceRefresh, refreshReason, accountIndices: btcAccountIndices() },
 		isCurrent,
+		btcWalletXpubs,
+		btcContinue: btcAmountContinuation(scope.walletId, isCurrent, hidden),
 	})
 	if (!isCurrent()) return { rows: [], added: 0, txs: 0, updated: 0 }
 	const chainResult = result.chains.find(c => c.chainId === chainId)
@@ -8651,6 +8693,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!engine.wallet) throw new Error('No device connected')
 				const scope = currentBalanceRefreshScope()
 				const result = await btcAccounts.addAccount(engine.wallet as any)
+				// Proofs made without the new account are stale: the next scan recomputes them.
+				if (scope) btcFlowContinuations.cancel(scope.walletId)
 				// Saved now, not only after a confirmed balance refresh: restore after a restart needs it.
 				const devId = engine.getDeviceState().deviceId
 				if (devId && !engine.isPassphraseWallet && sameBalanceRefreshScope(scope, currentBalanceRefreshScope())) {
@@ -11022,14 +11066,19 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (!isHistoryScanChain(chain, snapshot.firmwareVer, true)) return { count: 0, skipped: true }
 					const queries = cachedHistoryQueries(chain, getCachedBalances(scope.deviceId)?.balances || [], getCachedPubkeys(scope.deviceId))
 					if (!queries.length) throw new Error(`No saved public address for ${chain.symbol}`)
+					if (chain.id === 'bitcoin') btcFlowContinuations.cancel(scope.walletId)
+					const watchOnlyCurrent = () => !engine.isPassphraseWallet
+						&& (bitcoinOnlyWatchOnlyScope(false, snapshot.featuresJson)
+							? watchOnlyBitcoinScope(scope.deviceId, getCachedPubkeys(scope.deviceId))
+							: watchOnlyWalletScope(scope.deviceId, getSetting(`seed_eth_${scope.deviceId}`)))?.walletId === scope.walletId
 					const result = await rebuildActivityHistory({
 						wallet: null, scope, chains: [chain], firmwareVersion: snapshot.firmwareVer,
 						cachedQueries: { [chain.id]: queries },
 						options: { chainId: chain.id, includeHidden: true, forceRefresh: true },
-						isCurrent: () => !engine.isPassphraseWallet
-							&& (bitcoinOnlyWatchOnlyScope(false, snapshot.featuresJson)
-								? watchOnlyBitcoinScope(scope.deviceId, getCachedPubkeys(scope.deviceId))
-								: watchOnlyWalletScope(scope.deviceId, getSetting(`seed_eth_${scope.deviceId}`)))?.walletId === scope.walletId,
+						// Watch-only: the saved xpubs are the wallet's accounts, as for its balance.
+						btcWalletXpubs: () => queries.map(query => ({ pubkey: query.pubkey })),
+						btcContinue: btcAmountContinuation(scope.walletId, watchOnlyCurrent, false),
+						isCurrent: watchOnlyCurrent,
 					})
 					if (result.totals.failedChains) throw new Error(result.chains.find(c => c.error)?.error || 'History scan failed')
 					notifyActivityChanged()
@@ -12788,12 +12837,14 @@ engine.on('state-change', (state) => {
 				if (!btcAccounts.isInitialized) await btcAccounts.initialize(wallet as any)
 				stampManagers(truth)
 			}).catch(e => console.warn('[activity] Bitcoin accounts unavailable for the auto-scan:', e?.message || e))
+				.then(() => { btcFlowContinuations.cancel(scope.walletId) })
 				.then(() => rebuildActivityHistory({
 				wallet,
 				scope,
 				chains: localHistoryChains,
 				firmwareVersion: engine.getDeviceState().firmwareVersion,
 				options: { accountIndices: btcAccountIndices() },
+				btcWalletXpubs,
 				// A PIN/passphrase prompt mid-scan must not let another wallet's
 				// history land on disk under this walletId.
 				isCurrent: () => !engine.isPassphraseWallet && engine.getDeviceState().state === 'ready' && getWalletDbScope()?.walletId === scope.walletId,

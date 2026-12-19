@@ -2410,6 +2410,28 @@ export function apiLogScanTxidExists(txid: string, deviceId?: string, walletId?:
   } catch { return false }
 }
 
+/** The stored metadata of a scan row, or null. */
+export function getApiLogScanMeta(txid: string, deviceId?: string, walletId?: string): Record<string, any> | null {
+  try {
+    if (!db) return null
+    const row = (walletId
+      ? db.query("SELECT response_body FROM api_log WHERE txid = ? AND wallet_id = ? AND method = 'SCAN' LIMIT 1").get(txid, walletId)
+      : deviceId
+      ? db.query("SELECT response_body FROM api_log WHERE txid = ? AND device_id = ? AND method = 'SCAN' LIMIT 1").get(txid, deviceId)
+      : db.query("SELECT response_body FROM api_log WHERE txid = ? AND method = 'SCAN' LIMIT 1").get(txid)) as { response_body?: string } | null
+    const meta = row?.response_body ? JSON.parse(row.response_body) : null
+    return meta && typeof meta === 'object' ? meta : null
+  } catch { return null }
+}
+
+/** A Bitcoin scan row's amount is shown only once it was computed from the wallet's own side
+ *  (KEEPKEY-276); a row stored before that carries a provider total until the next rescan. */
+export function scanRowAmount(meta: any, route: string | null): string | undefined {
+  const bitcoin = meta?.chainId === 'bitcoin' || (!meta?.chainId && route === 'history/bitcoin')
+  if (bitcoin && !meta?.btcFlow) return undefined
+  return meta?.value ?? undefined
+}
+
 /** A partial (stale or degraded) history row merged into the stored one (KEEPKEY-207). The stored row wins: a
  *  degraded provider may hold an older version of the same txid, so the partial answer only fills fields the stored
  *  row lacks and can only raise confirmations / block height. Value, addresses, fee, direction and receive proofs are
@@ -2433,7 +2455,12 @@ export function updateApiLogTxMeta(
   deviceId?: string,
   walletId?: string,
   activity?: { activityType?: string; chain?: string; route?: string; timestamp?: number },
-  options?: { noRegress?: boolean },
+  options?: {
+    noRegress?: boolean
+    /** Under noRegress, these keys still come from `meta` (removed when absent there), and the activity
+     *  type is still set: values proven apart from the partial history answer (KEEPKEY-276). */
+    replace?: { keys: string[]; activityType?: string }
+  },
 ) {
   try {
     if (!db) return
@@ -2443,9 +2470,14 @@ export function updateApiLogTxMeta(
         .get(...(walletId ? [txid, walletId] : deviceId ? [txid, deviceId] : [txid])) as { response_body?: string } | null
       let stored: Record<string, any> | null = null
       try { stored = row?.response_body ? JSON.parse(row.response_body) : null } catch { stored = null }
+      const fresh = meta
       meta = mergePartialTxMeta(stored && typeof stored === 'object' ? stored : null, meta)
+      for (const key of options.replace?.keys || []) {
+        if (fresh[key] === undefined) delete meta[key]
+        else meta[key] = fresh[key]
+      }
       // A partial answer must not move the row in time or change what it is (activity_type stays with meta.direction).
-      activity = activity ? { chain: activity.chain, route: activity.route } : activity
+      activity = activity ? { chain: activity.chain, route: activity.route, activityType: options.replace?.activityType } : activity
     }
     // A failure read from the chain is final: a history rescan keeps it.
     const setSql: string[] = [`response_body = CASE WHEN json_valid(response_body) AND json_extract(response_body, '$.status') = 'failed'
@@ -2651,7 +2683,7 @@ export function getRecentActivityFromLog(limit?: number, chainFilter?: string, d
         createdAt: r.timestamp,
         confirmations: meta?.confirmations ?? undefined,
         blockHeight: meta?.blockHeight ?? undefined,
-        amount: meta?.value ?? undefined,
+        amount: isScan ? scanRowAmount(meta, r.route) : meta?.value ?? undefined,
         fee: isScan ? scanRowFee(meta, r.activity_type, r.route) : appRowFee(meta, r.activity_type),
         to: meta?.to ?? undefined,
         from: meta?.from ?? undefined,
