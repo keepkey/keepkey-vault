@@ -26,7 +26,7 @@ use zcash_protocol::consensus::NetworkType;
 /// reorgs and lightwalletd tree-state lag (see `wallet_db::get_spendable_notes`).
 const MIN_CONFIRMATIONS: u64 = 10;
 /// Paired runtime manifests attest this exact no-private-wallet startup mode.
-const TRANSPARENT_CAPABILITY: &str = "keepkey-zcash-cli:nu7-transparent:v1";
+const TRANSPARENT_CAPABILITY: &str = "keepkey-zcash-cli:nu8-transparent:v1";
 
 /// Global state persisted across IPC commands within a single sidecar session.
 struct State {
@@ -700,7 +700,7 @@ async fn handle_build_pczt(state: &mut State, params: &Value) -> Result<Value> {
 
     // Connect first so we can ask the chain for its tip + branch id together.
     let mut lwd_client = scanner::LightwalletClient::connect(None).await?;
-    let branch_id = lwd_client.get_consensus_branch_id().await?;
+    let (branch_id, target_height) = lwd_client.get_signing_consensus_context().await?;
     info!("Using consensus branch ID: 0x{:08x}", branch_id);
 
     // Min-confirmations: skip notes mined within the last MIN_CONFIRMATIONS
@@ -708,7 +708,7 @@ async fn handle_build_pczt(state: &mut State, params: &Value) -> Result<Value> {
     // Halo2 proof verification on broadcast — its position in the local tree
     // may differ from the chain's after a small reorg, or lightwalletd's
     // tree state may lag the cmx scan. 10 matches zcashd / ywallet defaults.
-    let tip = lwd_client.get_latest_block_height().await?;
+    let tip = target_height - 1;
     let max_block_height = tip.saturating_sub(MIN_CONFIRMATIONS);
 
     let db = state.ensure_db()?;
@@ -839,7 +839,7 @@ async fn handle_build_shield_pczt(state: &mut State, params: &Value) -> Result<V
     let address_path = parse_transparent_path(params.get("address_path"))?;
 
     let mut lwd_client = scanner::LightwalletClient::connect(None).await?;
-    let branch_id = lwd_client.get_consensus_branch_id().await?;
+    let (branch_id, _) = lwd_client.get_signing_consensus_context().await?;
     info!("Using consensus branch ID: 0x{:08x}", branch_id);
 
     let db = state.ensure_db()?;
@@ -1114,7 +1114,7 @@ async fn handle_build_transparent_pczt(state: &mut State, params: &Value) -> Res
         })
         .transpose()?;
     let mut lwd_client = scanner::LightwalletClient::connect(server_url).await?;
-    let (branch_id, target_height) = lwd_client.get_transparent_consensus_context().await?;
+    let (branch_id, target_height) = lwd_client.get_signing_consensus_context().await?;
     let tx = pczt_builder::build_transparent_only_with_paths(&inputs, &outputs, &paths, branch_id)?;
     let request_id = hex::encode(rand::random::<[u8; 16]>());
 
@@ -1212,11 +1212,11 @@ async fn handle_build_deshield_pczt(state: &mut State, params: &Value) -> Result
     };
 
     let mut lwd_client = scanner::LightwalletClient::connect(None).await?;
-    let branch_id = lwd_client.get_consensus_branch_id().await?;
+    let (branch_id, target_height) = lwd_client.get_signing_consensus_context().await?;
     info!("Using consensus branch ID: 0x{:08x}", branch_id);
 
     // Min-confirmations gate (see handle_build_pczt for rationale).
-    let tip = lwd_client.get_latest_block_height().await?;
+    let tip = target_height - 1;
     let max_block_height = tip.saturating_sub(MIN_CONFIRMATIONS);
 
     let db = state.ensure_db()?;
@@ -1841,7 +1841,7 @@ async fn dispatch_command(
     transparent_only: bool,
 ) -> Result<Value> {
     if transparent_only && !native_command_allowed(cmd) {
-        return Err(anyhow::anyhow!("Command '{}' is unavailable in transparent-only mode. Only transparent Zcash payments are supported in this Nu7 alpha.", cmd));
+        return Err(anyhow::anyhow!("Command '{}' is unavailable in transparent-only mode.", cmd));
     }
     match cmd {
         "derive_fvk" => handle_derive_fvk(state, params).await,

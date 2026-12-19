@@ -7,7 +7,7 @@ export function writeZcashNu7Manifest(argument: string): void {
   const path = resolve(argument)
   const bytes = readFileSync(path)
   if (!bytes.includes(Buffer.from(ZCASH_NU7_BUILDER_CAPABILITY))) {
-    throw new Error('The built sidecar does not contain the Nu7 transparent protocol capability')
+    throw new Error('The built sidecar does not contain the NU8 transparent protocol capability')
   }
   writeFileSync(`${path}.nu7.json`, JSON.stringify({
     schemaVersion: 1,
@@ -22,5 +22,5 @@ if (import.meta.main) {
   if (!argument) throw new Error('Usage: bun scripts/write-zcash-nu7-manifest.ts <built-zcash-cli>')
   if (verify) requireZcashNu7Builder(resolve(argument))
   else writeZcashNu7Manifest(argument)
-  console.log(`Zcash Nu7 builder manifest ${verify ? 'verified' : 'written'}`)
+  console.log(`Zcash NU8 builder manifest ${verify ? 'verified' : 'written'}`)
 }

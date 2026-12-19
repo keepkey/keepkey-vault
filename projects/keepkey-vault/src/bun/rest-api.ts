@@ -2031,7 +2031,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
         }
 
-        // Zcash over REST signs only a Nu7 transparent plan, through the same
+        // Zcash over REST signs only a v6 transparent plan, through the same
         // validated signer Desktop's own send uses (it rechecks paths, scripts,
         // fees and wallet/firmware authorization itself; request flags confer no
         // trust). Legacy or malformed plans are refused before requireWallet can
@@ -2040,10 +2040,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           auth.requireAuth(req)
           if (typeof reqBody?.coin === 'string' && reqBody.coin.trim().toLowerCase() === 'zcash') {
             if (reqBody.coin !== 'Zcash' || reqBody.zcashTransparent !== true) {
-              return json({ error: 'Zcash signing over REST needs a Nu7 transparent plan (coin "Zcash", zcashTransparent: true, version 6). Legacy Zcash transactions are refused.' }, 501)
+              return json({ error: 'Zcash signing over REST needs a v6 transparent plan (coin "Zcash", zcashTransparent: true, version 6). Legacy Zcash transactions are refused.' }, 501)
             }
             try { validateZcashTransparentPlan(reqBody) }
-            catch (error: any) { return json({ error: error?.message || 'Invalid Zcash Nu7 plan' }, 400) }
+            catch (error: any) { return json({ error: error?.message || 'Invalid Zcash v6 plan' }, 400) }
           }
         }
 

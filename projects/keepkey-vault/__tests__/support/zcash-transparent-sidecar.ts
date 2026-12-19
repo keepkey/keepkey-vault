@@ -52,7 +52,7 @@ try {
   sidecar.stopSidecar()
   await Bun.sleep(0)
 
-  readyCapability = undefined
+  readyCapability = 'keepkey-zcash-cli:nu7-transparent:v1'
   await sidecar.startSidecar()
   const before = { count: launches.length, quits }
   try { await sidecar.startSidecar({ transparentOnly: true }) } catch (error: any) { result.profileMode = error.message }

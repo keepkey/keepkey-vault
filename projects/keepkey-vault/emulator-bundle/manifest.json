@@ -3,30 +3,30 @@
   "clearSignRoot": "production",
   "source": {
     "repository": "BitHighlander/keepkey-vault",
-    "runId": 46835258632,
-    "headSha": "6b2eb3f9d8eb8af408ddf9c4cce6eb97f1408a7d",
-    "artifactId": 15581764587,
-    "artifactName": "certified-emulator-alpha-bc78bbdc1951c2ccd7b9db16ce67ec4051ced72b",
-    "artifactDigest": "sha256:9d363025aaddbf10ce11c10b0f01cd5bd7423e8600f9ce40ddd0baba72bb174d",
+    "runId": 47267638862,
+    "headSha": "28daaa84097807513a40e96623d67c244fd7bd08",
+    "artifactId": 15809977069,
+    "artifactName": "certified-emulator-alpha-4d0895860978ea456ed1f79085e53692dc2da816",
+    "artifactDigest": "sha256:6de53fa72d2188d3952f3374ee5a4343d91c05c2bde36fef7d5585f73a9f25a2",
     "firmwareRepository": "BitHighlander/keepkey-firmware",
     "firmwareBranch": "alpha",
-    "firmwareSha": "bc78bbdc1951c2ccd7b9db16ce67ec4051ced72b",
-    "firmwareRunId": 46805528476,
-    "firmwareRunUrl": "https://github.com/BitHighlander/keepkey-firmware/actions/runs/46805528476",
+    "firmwareSha": "4d0895860978ea456ed1f79085e53692dc2da816",
+    "firmwareRunId": 47257497154,
+    "firmwareRunUrl": "https://github.com/BitHighlander/keepkey-firmware/actions/runs/47257497154",
     "macArchive": "",
     "macLibraryPath": "libkkemu.dylib",
     "windowsLibrary": "libkkemu.dll"
   },
   "files": {
     "libkkemu.dylib": {
-      "sha256": "7e13439e048e17594d43de47b569975d635df61edcbd511c0cae7912a0469df2",
+      "sha256": "b395c3abaa63e05c7565eabf54b81174ba30bfed1b6ca8a0b21c72b25452178f",
       "architectures": [
         "arm64",
         "x86_64"
       ]
     },
     "libkkemu.dll": {
-      "sha256": "c6c04cc6ecc6ff46c408b43bee335fba495df88013bfcdfda456fa393f0cab80",
+      "sha256": "7019c07cf160cb618ecf0bd074e9190cb7f6b2354c555dbcaa220c2313c152eb",
       "architecture": "x86_64"
     }
   },

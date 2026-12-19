@@ -18,7 +18,7 @@ import { getBtcBackend } from '../btc-backend'
 import type { BtcBackend } from '../btc-backend'
 import { utxoDiscoveryKey } from '../btc-backend/types'
 import { filterSpendableZcashUtxos, summarizeZcashMaturity, ZCASH_MIN_CONFIRMATIONS } from '../../shared/zcash-maturity'
-import { ZCASH_NU7_ACTIVATION_HEIGHT, ZCASH_NU7_BRANCH_ID, ZCASH_V6_VERSION_GROUP_ID } from '../../shared/zcash-nu7'
+import { zcashBranchId, ZCASH_V6_VERSION_GROUP_ID } from '../../shared/zcash-nu7'
 import { isAccountIndex, parseBip32PathStrict } from '../../shared/bip32-account'
 import { balanceErrorMessage } from '../../shared/send-balance-errors'
 
@@ -45,38 +45,7 @@ async function zcashTipHeight(): Promise<number | null> {
   }
 }
 
-/** Zcash consensus branch IDs by mainnet activation height, newest first.
- *
- *  The branch ID is baked into the ZIP-243 transparent sighash, so a stale one
- *  makes every node reject the tx as ScriptInvalid — the signature commits to
- *  the wrong branch. Values and heights are from zcash_protocol's consensus.rs
- *  (`BranchId::branch_id` / `activation_height`), the same crate the sidecar
- *  builds against.
- *
- *  This is a table rather than a constant because a constant already rotted
- *  here: NU6.2 was hardcoded, Ironwood activated at 3,428,143 on 2026-07-28,
- *  and transparent sends broke silently. Adding the next upgrade's row ahead
- *  of its activation lets the switch happen on its own at the right height. */
-const ZCASH_BRANCH_IDS: ReadonlyArray<{ activationHeight: number; branchId: number; name: string }> = [
-  { activationHeight: ZCASH_NU7_ACTIVATION_HEIGHT, branchId: ZCASH_NU7_BRANCH_ID, name: 'Nu7' },
-  { activationHeight: 3_428_143, branchId: 0x37a5165b, name: 'NU6.3 Ironwood' },
-  { activationHeight: 3_364_600, branchId: 0x5437f330, name: 'NU6.2' },
-  { activationHeight: 3_146_400, branchId: 0x4dec4df0, name: 'NU6.1' },
-  { activationHeight: 2_726_400, branchId: 0xc8e71055, name: 'NU6' },
-  { activationHeight: 1_687_104, branchId: 0xc2d6d0b4, name: 'NU5' },
-]
-
-/** Branch ID in force at `tipHeight`.
- *
- *  With no tip (sidecar not running — transparent sends do not require it) we
- *  assume the newest known upgrade is live. Both a too-old and a too-new guess
- *  fail the same way, at broadcast, but guessing old is the failure that
- *  persists silently through every future upgrade. Guessing new self-corrects
- *  the moment the table gains a row. */
-export function zcashBranchId(tipHeight: number | null): number {
-  if (tipHeight == null) return ZCASH_BRANCH_IDS[0].branchId
-  return (ZCASH_BRANCH_IDS.find(u => tipHeight >= u.activationHeight) ?? ZCASH_BRANCH_IDS[0]).branchId
-}
+export { zcashBranchId }
 
 const btcSelfHostActive = (networkId: string) =>
   networkId === BTC_NETWORK_ID && getBtcBackend().kind !== 'pioneer'
@@ -900,7 +869,7 @@ export async function buildUtxoTx(
     } else if (strict) {
       throw new Error(`${chain.coin} backend returned UTXO ${input.txid}:${input.vout} without its derivation path; refusing to guess one`)
     } else {
-      if (chain.id === 'zcash') throw new Error('Zcash Nu7 requires the selected input derivation path; the balance server did not return it.')
+      if (chain.id === 'zcash') throw new Error('Zcash requires the selected input derivation path; the balance server did not return it.')
       // No path from API — derive from this input's scriptType + account path
       const inputPurpose = PURPOSE[inputScriptType] ?? purpose
       const fb = inputAccountPath || [inputPurpose + 0x80000000, coinType + 0x80000000, 0x80000000]
@@ -990,9 +959,9 @@ export async function buildUtxoTx(
       overwintered: true,
       zcashTransparent: true,
       versionGroupId: ZCASH_V6_VERSION_GROUP_ID,
-      // The modern dispatcher builds/signs/finalizes through Rust PCZT, never
-      // btcSignTx's legacy serializer. Rust rechecks the node's live Nu7 branch.
-      branchId: ZCASH_NU7_BRANCH_ID,
+      // Private scan progress can be stale. Use the current mainnet draft
+      // branch and require a live sidecar match immediately before signing.
+      branchId: zcashBranchId(null),
       expiry: 0,
     } : {}),
     fee: String(fee / 10 ** chain.decimals),

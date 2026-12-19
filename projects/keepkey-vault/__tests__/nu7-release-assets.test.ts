@@ -21,7 +21,7 @@ test('read-only release verification checks the exact sidecar pair and certified
   const f = fixture()
   expect(nu7ReleaseAssetProblems(f.dir, 'arm64')).toEqual([])
   writeFileSync(f.builder, readFileSync(f.builder, 'utf8') + 'tampered')
-  expect(nu7ReleaseAssetProblems(f.dir, 'arm64').join()).toContain('updated Zcash Nu7')
+  expect(nu7ReleaseAssetProblems(f.dir, 'arm64').join()).toContain('updated Zcash NU8')
 })
 test('signed-byte receipts require an authenticated outer app seal and remain hash-bound', () => {
   const f = fixture()

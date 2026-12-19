@@ -20,15 +20,24 @@ test('a matching builder manifest verifies bytes without executing an old progra
   const f = fixture(); f.save()
   expect(requireZcashNu7Builder(f.path)).toBe(f.manifest.sha256)
 })
+test('a previous NU7-only binary is rejected even with a matching hash or relabeled receipt', () => {
+  expect(ZCASH_NU7_BUILDER_CAPABILITY).toBe('keepkey-zcash-cli:nu8-transparent:v1')
+  const previous = 'keepkey-zcash-cli:nu7-transparent:v1'
+  const old = fixture(previous)
+  old.save({ ...old.manifest, capability: previous })
+  expect(() => requireZcashNu7Builder(old.path)).toThrow('updated Zcash NU8')
+  old.save()
+  expect(() => requireZcashNu7Builder(old.path)).toThrow('updated Zcash NU8')
+})
 test('missing, corrupt, mismatched or counterfeit capability metadata is rejected before launch', () => {
   const f = fixture()
-  expect(() => requireZcashNu7Builder(f.path)).toThrow('updated Zcash Nu7 transaction builder')
+  expect(() => requireZcashNu7Builder(f.path)).toThrow('updated Zcash NU8 transaction builder')
   for (const wrong of [{}, { ...f.manifest, schemaVersion: 2 }, { ...f.manifest, capability: 'legacy' }, { ...f.manifest, sha256: '0'.repeat(64) }]) {
     f.save(wrong)
-    expect(() => requireZcashNu7Builder(f.path)).toThrow('updated Zcash Nu7 transaction builder')
+    expect(() => requireZcashNu7Builder(f.path)).toThrow('updated Zcash NU8 transaction builder')
   }
   f.save(); writeFileSync(f.path, 'old binary, ignores new arguments')
-  expect(() => requireZcashNu7Builder(f.path)).toThrow('updated Zcash Nu7 transaction builder')
+  expect(() => requireZcashNu7Builder(f.path)).toThrow('updated Zcash NU8 transaction builder')
   const old = fixture('old binary, ignores new arguments'); old.save()
-  expect(() => requireZcashNu7Builder(old.path)).toThrow('updated Zcash Nu7 transaction builder')
+  expect(() => requireZcashNu7Builder(old.path)).toThrow('updated Zcash NU8 transaction builder')
 })
