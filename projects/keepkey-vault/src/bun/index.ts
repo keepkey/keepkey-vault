@@ -329,7 +329,7 @@ import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-
 import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage, type BtcFlowContinuationJob } from "./activity-history"
 import { btcFlowMissingSummary, continueBtcFlows, createBtcFlowContinuations, walletOwnershipXpubs } from "./btc-history-flow"
 import { isHistoryScanChain } from "./history-scan-eligibility"
-import { AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, assertAuditFind, auditAddressCovered, auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys } from './audit-utxo'
+import { AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, assertAuditFind, auditAddressCovered, auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys, verifiedBitcoinAddressBalance } from './audit-utxo'
 import { assertPioneerSuccess } from './btc-backend/normalize'
 import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, utxoNetworkFault, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
@@ -592,7 +592,7 @@ async function auditPatientFetch<T>(label: string, fn: () => Promise<T>): Promis
 }
 
 async function auditNativeBalance(
-  chain: { caip: string; id: string },
+  chain: ChainDef,
   address: string,
 ): Promise<{ native: string; hasBalance: boolean; balanceError: boolean }> {
   try {
@@ -603,6 +603,11 @@ async function auditNativeBalance(
     const { native, hasBalance } = await auditPatientFetch(`audit balance ${chain.id}`, async () => {
       const resp = await pioneer.GetPortfolioBalances({ pubkeys: [{ caip: chain.caip, pubkey: address }] }, { forceRefresh: true })
       const { entries, meta } = unwrapPortfolioResponse(resp)
+      if (chain.id === 'bitcoin') {
+        const verified = verifiedBitcoinAddressBalance(chain, address, { entries, meta })
+        if (!verified) throw new Error('Bitcoin address balance unverified')
+        return verified
+      }
       const parsed = parseNativeScanResult(entries, chain.caip)
       if (!parsed.hasBalance && meta?.degraded) throw new Error('balance API degraded')
       return parsed
@@ -610,7 +615,7 @@ async function auditNativeBalance(
     return { native, hasBalance, balanceError: false }
   } catch (e: any) {
     console.warn(`[audit] balance ${chain.id} failed: ${e?.message}`)
-    return { native: '0', hasBalance: false, balanceError: true }
+    return { native: chain.id === 'bitcoin' ? '' : '0', hasBalance: false, balanceError: true }
   }
 }
 
@@ -621,7 +626,7 @@ async function auditNativeBalance(
 // address scan (levels, known-paths grid, custom-path search) so they can't
 // disagree the way the native-only path silently dropped token-only EVM funds.
 async function auditBalanceForAddress(
-  chain: { caip: string; id: string; chainFamily?: string },
+  chain: ChainDef,
   address: string,
 ): Promise<{ native: string; hasBalance: boolean; balanceError: boolean; tokens?: AuditToken[] }> {
   if (chain.chainFamily !== 'evm') return await auditNativeBalance(chain, address)

@@ -40,6 +40,18 @@ export async function trackUtxoKeys(chain: ChainDef, paths: ScriptPath[], deps: 
 type Snapshot = { entries: any[]; meta?: Parameters<typeof portfolioBalanceSyncState>[0] }
 type Query = (owners: Array<{ caip: string; pubkey: string }>) => Promise<Snapshot>
 
+/** A Bitcoin custom path and the path inspector both query one address.
+ * Require the same owner and freshness evidence as an account scan. Only
+ * a confirmed zero for that address may be displayed as empty. */
+export function verifiedBitcoinAddressBalance(chain: ChainDef, address: string, { entries, meta }: Snapshot) {
+  if (chain.id !== 'bitcoin' || !address.trim() || !Array.isArray(entries) || portfolioBalanceSyncState(meta) !== 'confirmed') return null
+  // This is a single address query. No account breakdown is published.
+  const key: PortfolioKey = { chainId: chain.id, caip: chain.caip, networkId: chain.networkId,
+    symbol: chain.symbol, pubkey: address, path: '', scriptType: '' }
+  const { aggregate } = confirmedPortfolioNativeMatches([key], entries, new Set())
+  return aggregate ? { native: aggregate.balance, hasBalance: aggregate.balance !== '0' } : null
+}
+
 export async function auditUtxoAccount(chain: ChainDef, level: number, paths: ScriptPath[], derive: Derive, query: Query): Promise<AuditDerivedAddress> {
   // No single address or derivation path represents the sum of every script.
   const result: AuditDerivedAddress = {
