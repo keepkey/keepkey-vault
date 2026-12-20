@@ -2049,11 +2049,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const quotedReceiveKey = useRef<string | undefined>(undefined)
   const receiveChanged = !!quote && quotedReceiveKey.current !== receiveKey
   const receivePath = receiveAccount && receive.path ? pathToString(receive.path) : undefined
-  // One of this wallet's own addresses pasted as the custom recipient is not
-  // an external payout (audit v4 V6); anything else is flagged in review (H1).
+  // For BTC this checks only the selected receive path. A custom address
+  // can belong to another path on this device, including an untracked account.
   const customIsOwn = useCustomAddress && !!customToAddress.trim() && (sameAddress(customToAddress, keepKeyToAddress)
     || (toAsset?.chainFamily === 'evm' && evmAddresses.addresses.some(a => sameAddress(customToAddress, a.address))))
-  const externalRecipient = useCustomAddress && !!customToAddress.trim() && !customIsOwn
+  const unverifiedRecipient = useCustomAddress && !!customToAddress.trim() && !customIsOwn
 
   const fromChainDef = useMemo(() => (
     fromAsset ? CHAINS.find(c => c.id === fromAsset.chainId) : undefined
@@ -4352,8 +4352,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             if (error) rows.push({ key: 'error', status: errorIsWarning ? 'warn' : 'danger', title: error,
               detail: <button type="button" className="kk-pf-link" onClick={() => setError(null)}>{t("dismiss")}</button> })
             // Where the output goes (audit v4 H1).
-            rows.push(externalRecipient
-              ? { key: 'recipient', status: 'danger', title: t("customRecipientNotKeepKey", "Custom recipient — not your KeepKey"), detail: <span style={{ fontFamily: 'var(--font-mono)', overflowWrap: 'anywhere' }}>{toAddress}</span> }
+            rows.push(unverifiedRecipient
+              ? { key: 'recipient', status: 'danger', title: t("customRecipientUnverified", "Custom recipient · wallet ownership unverified"), detail: <span style={{ fontFamily: 'var(--font-mono)', overflowWrap: 'anywhere' }}>{toAddress}</span> }
               : { key: 'recipient', status: 'ok', title: uiText("Received on your own account"), detail: uiText("Paid out to this KeepKey.") })
             // How many transactions the KeepKey will sign, and how far an approval reaches.
             if (allowance && !allowance.sufficient) {
@@ -4448,10 +4448,10 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         </dd>
                       </div>
                       {/* Where the output goes, in full, for every route (audit v4 H1). */}
-                      <div data-trade-recipient data-custom-recipient={externalRecipient ? 'true' : 'false'}>
-                        <dt style={externalRecipient ? { color: 'var(--rose)' } : undefined}>{t("reviewRecipient", "Recipient")}</dt>
-                        <dd style={externalRecipient ? { color: 'var(--rose)' } : undefined}>{toAddress}
-                          {externalRecipient && <><br />{t("customRecipientNotKeepKey", "Custom recipient — not your KeepKey")}</>}</dd>
+                      <div data-trade-recipient data-custom-recipient={unverifiedRecipient ? 'true' : 'false'}>
+                        <dt style={unverifiedRecipient ? { color: 'var(--rose)' } : undefined}>{t("reviewRecipient", "Recipient")}</dt>
+                        <dd style={unverifiedRecipient ? { color: 'var(--rose)' } : undefined}>{toAddress}
+                          {unverifiedRecipient && <><br />{t("customRecipientUnverified", "Custom recipient · wallet ownership unverified")}</>}</dd>
                       </div>
                       {receivePath && receive.type && <div data-trade-receive-type>
                         <dt>{uiText("Address Type")}</dt>

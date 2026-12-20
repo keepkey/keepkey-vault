@@ -255,6 +255,15 @@ try {
     && state.quote.quoteId === ltcOrder.quoteId && state.toAddress === ltcRecipient
     && state.quote.quoteExpiresAt === ltcOrder.quoteExpiresAt && state.quote.inboundAddress === ltcOrder.inboundAddress
   nearPreview = undefined
+  const otherBtc = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'
+  const customBtc = { fromAssetDefinition: ltc, fromAsset: ltc.asset, toAssetDefinition: btc, toAsset: btc.asset,
+    amount: '0.25', useCustomAddress: true, customToAddress: otherBtc }
+  await toInput(customBtc)
+  if (!container.querySelector('[data-recipient-warning]')?.textContent?.includes('hasn’t verified')) throw Error('Missing custom BTC caution')
+  await toReview(customBtc)
+  result.customBitcoinOwnershipUnknown = !!recipientRow()?.textContent?.includes(otherBtc)
+    && !!recipientRow()?.textContent?.includes('wallet ownership unverified') && !/not your KeepKey|external address/i.test(text())
+    && !container.querySelector('[data-trade-receive-type]') && count('executeSwap') === 0
 
   const checkRoute = async (name: string, fragment: string, via?: string) => {
     const route = container.querySelector('[data-trade-terms] [data-trade-route]')
@@ -326,7 +335,7 @@ try {
   // H1: an external recipient is red-flagged at the top of the review.
   await toReview({ useCustomAddress: true, customToAddress: external })
   result.customRecipientRowShown = !!recipientRow() && (recipientRow()!.textContent || '').includes(external)
-    && recipientRow()!.getAttribute('data-custom-recipient') === 'true' && /Custom recipient — not your KeepKey/.test(recipientRow()!.textContent || '')
+    && recipientRow()!.getAttribute('data-custom-recipient') === 'true' && /Custom recipient · wallet ownership unverified/.test(recipientRow()!.textContent || '')
 
   // H1: a Relay order that does not pay the entered recipient keeps Confirm locked.
   relayOrderRecipient = () => second
@@ -339,7 +348,7 @@ try {
   // V6: the user's own KeepKey address pasted as the custom recipient is not "external".
   await toInput({ useCustomAddress: true, customToAddress: owner.toLowerCase() })
   await settle(300)
-  result.ownCustomNotExternal = !text().includes('Funds will be sent to this external address') && text().includes('This is your own KeepKey address')
+  result.ownCustomNotExternal = !container.querySelector('[data-recipient-warning]') && text().includes('This is your own KeepKey address')
   await toReview({ useCustomAddress: true, customToAddress: owner.toLowerCase() })
   result.ownCustomReviewNotFlagged = recipientRow()?.getAttribute('data-custom-recipient') === 'false'
 
