@@ -1,4 +1,36 @@
-import type { AuditChainFinding, AuditDerivedAddress } from './types'
+import type { AuditChainFinding, AuditDerivedAddress, BtcAccountSet, ChainBalance } from './types'
+import { isPathElement } from './bip32-account'
+import { decimalToBaseUnits } from './max-send'
+
+/** Link an ordinary Bitcoin receive/change path to an account Audit already
+ * checked. Never create an account range from a user-entered index. This
+ * selects a whole account to track, not proof about an individual UTXO. */
+export function bitcoinAuditParent(found: AuditDerivedAddress, accounts: AuditDerivedAddress[]) {
+  const path = found.addressNList
+  if (found.level != null || !found.hasBalance || found.balanceError || !found.scriptType
+    || !path || path.length !== 5 || !path.every(isPathElement)) return
+  const H = 0x80000000
+  const [purpose, coin, account, change, index] = path
+  // Only replace the unusual-path action inside the initial lookahead.
+  if (purpose < H || coin !== H || account < H || change > 1 || index >= 20) return
+  const branch = `m/${purpose - H}'/0'/${account - H}'`
+  const sats = decimalToBaseUnits(found.native, 8)
+  if (sats == null || sats <= 0n || found.pathStr !== `${branch}/${change}/${index}`) return
+  return accounts.find(row => row.level === account - H && row.hasBalance && !row.balanceError
+    && row.xpubs?.some(x => x.pathStr === branch && x.scriptType === found.scriptType
+      && !!x.xpub && (decimalToBaseUnits(x.balance ?? '', 8) ?? 0n) >= sats))
+}
+
+/** A saved account can still have an old or incomplete balance. Check the
+ * actual Bitcoin manager after the single-chain refresh, branch by branch. */
+export function bitcoinAuditMatchesPortfolio(scan: AuditDerivedAddress, row: ChainBalance, set: BtcAccountSet) {
+  if (row.chainId !== 'bitcoin' || row.syncState !== 'confirmed' || row.txPending || set.restoreIncomplete
+    || scan.level == null || scan.balanceError || !scan.xpubs?.length) return false
+  const account = set.accounts.find(a => a.accountIndex === scan.level)
+  return account?.xpubs.length === scan.xpubs.length && scan.xpubs.every(x =>
+    !!x.xpub && x.balance != null && account.xpubs.some(current =>
+      current.scriptType === x.scriptType && current.xpub === x.xpub && current.balance === x.balance))
+}
 
 /** Address-level scans do not carry `level`: it describes a whole-account
  * scan. Resolve supported Litecoin address paths separately so a receive

@@ -31,9 +31,9 @@ import { AuditBtcDeep } from "./AuditBtcDeep"
 import { AuditInspector } from "./AuditInspector"
 import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, watch } from "../../shared/docs-links"
-import { auditTrackLevel } from "../../shared/audit-recovery"
+import { auditTrackLevel, bitcoinAuditMatchesPortfolio, bitcoinAuditParent } from "../../shared/audit-recovery"
 import type { ChainDef } from "../../shared/chains"
-import type { AuditReport, AuditPortfolioSnapshot, AuditMode, AuditChainFinding, AuditDerivedAddress } from "../../shared/types"
+import type { AuditReport, AuditPortfolioSnapshot, AuditMode, AuditChainFinding, AuditDerivedAddress, BtcAccountSet, ChainBalance } from "../../shared/types"
 
 const SUPPORT_URL = "https://support.keepkey.com"
 
@@ -393,9 +393,23 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     patchLadder(chain.chainId, { recovering: true, recovered: null, recoverErr: null })
     try {
       if (chain.chainId === 'bitcoin') {
-        let set = await rpcRequest<any>('getBtcAccounts')
-        let cur = set.accounts.length ? Math.max(...set.accounts.map((a: any) => a.accountIndex)) : 0
-        while (cur < level) { set = await rpcRequest<any>('addBtcAccount', undefined, 60000); cur = set.accounts.length ? Math.max(...set.accounts.map((a: any) => a.accountIndex)) : cur + 1 }
+        const unverified = uiText("Couldn’t verify this account in the portfolio. Refresh and try again.")
+        let set = await rpcRequest<BtcAccountSet>('getBtcAccounts')
+        if (set.restoreIncomplete || !set.accounts.length) throw new Error(unverified)
+        while (set.accounts.length <= level) {
+          const previous = set.accounts.length
+          set = await rpcRequest<BtcAccountSet>('addBtcAccount', undefined, 60000)
+          if (set.restoreIncomplete || set.accounts.length <= previous) throw new Error(unverified)
+        }
+        // Track is a user action. The automatic Dashboard refresh is cache-only
+        // and can be skipped. getBalance publishes both the chain and its accounts.
+        const row = await rpcRequest<ChainBalance>('getBalance', { chainId: 'bitcoin', forceRefresh: true }, 90000)
+        const current = await rpcRequest<BtcAccountSet>('getBtcAccounts')
+        if (!bitcoinAuditMatchesPortfolio(finding, row, current)) throw new Error(unverified)
+        const recovered = isHidden ? 'Tracking for this session.'
+          : uiText("Portfolio refreshed for account #{{level}}. Branches checked: {{count}}.", { level, count: finding.xpubs!.length })
+        patchLadder(chain.chainId, { recovering: false, recovered })
+        return
       } else if (chain.family === 'evm') {
         await rpcRequest('addEvmAddressIndex', { index: level }, 60000)
       } else if (chain.family === 'utxo') {
@@ -431,8 +445,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
         patchLadder(chain.chainId, { recovering: false, recovered: uiText("Portfolio refreshed for account #{{level}}. Branches checked: {{count}}.", { level, count: refreshed.length }) })
         return
       }
-      // Hidden-wallet tracking only lasts for the current session. A standard wallet's
-      // Bitcoin accounts are saved and come back after a restart (KEEPKEY-276).
+      // Hidden-wallet tracking only lasts for the current session.
       const recovered = isHidden
         ? `Tracking for this session.`
         : `Added — it’ll show in your portfolio from now on.`
@@ -577,7 +590,8 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
 
     // UTXO altcoins persist via the device-scoped pubkey cache, which deliberately
     // never holds hidden-wallet xpubs — so they're only trackable on the standard wallet.
-    const trackAccount = auditTrackLevel(chain, a, isHidden)
+    const target = (chain.chainId === 'bitcoin' && bitcoinAuditParent(a, ladder.scanned)) || a
+    const trackAccount = auditTrackLevel(chain, target, isHidden)
     const canTrack = trackAccount != null
     const displayLevel = a.level ?? trackAccount
     const fundedNoTrack = a.hasBalance && !canTrack
@@ -596,7 +610,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             : <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)" truncate title={`${a.pathStr} · ${a.address}`}>{a.pathStr} · {a.address}</Text>}
           <HStack gap="3" flexShrink={0}>
             {a.explorerUrl && <Box as="button" fontSize="11px" color="var(--teal)" onClick={() => openUrl(a.explorerUrl!)}>{uiText("explorer ↗")}</Box>}
-            {a.hasBalance && canTrack && <Box as="button" fontSize="11px" color="var(--gold)" fontWeight="700" onClick={() => !ladder.recovering && trackLevel(chain, trackAccount!, a)}>{a.level == null ? uiText("track account") : uiText("track")}</Box>}
+            {a.hasBalance && canTrack && <Box as="button" fontSize="11px" color="var(--gold)" fontWeight="700" onClick={() => !ladder.recovering && trackLevel(chain, trackAccount!, target)}>{a.level == null ? uiText("track account") : uiText("track")}</Box>}
           </HStack>
         </Flex>
         {hasXpubs && <XpubRows symbol={a.symbol} xpubs={a.xpubs!} gold={gold} />}
