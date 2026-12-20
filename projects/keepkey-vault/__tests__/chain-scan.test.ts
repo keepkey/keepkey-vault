@@ -51,6 +51,15 @@ describe('Bitcoin Audit account tracking', () => {
       totalBalance: branch.balance, totalBalanceUsd: 0 }
     const row: ChainBalance = { chainId: 'bitcoin', symbol: 'BTC', balance: branch.balance, balanceUsd: 0, address: '', syncState: 'confirmed' }
     expect(bitcoinAuditMatchesPortfolio(account, row, set)).toBe(true)
+    // A successful RPC with a zero Dashboard total is still a failed recovery.
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '0' }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '' }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, row, { ...set, totalBalance: '0' })).toBe(false)
+    const other = { ...set.accounts[0], accountIndex: 0, xpubs: [{ ...xpub, xpub: 'first', balance: '1' }] }
+    const combined = { ...set, accounts: [other, ...set.accounts], totalBalance: '1.00001234' }
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '1.00001234' }, combined)).toBe(true)
+    expect(bitcoinAuditMatchesPortfolio(account, row, combined)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '0' }, { ...set, totalBalance: '0' })).toBe(false)
     expect(bitcoinAuditMatchesPortfolio(account, row, { ...set, restoreIncomplete: true })).toBe(false)
     expect(bitcoinAuditMatchesPortfolio(account, { ...row, syncState: 'stale' }, set)).toBe(false)
     expect(bitcoinAuditMatchesPortfolio(account, { ...row, txPending: true }, set)).toBe(false)

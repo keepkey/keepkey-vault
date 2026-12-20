@@ -21,11 +21,16 @@ export function bitcoinAuditParent(found: AuditDerivedAddress, accounts: AuditDe
       && !!x.xpub && (decimalToBaseUnits(x.balance ?? '', 8) ?? 0n) >= sats))
 }
 
-/** A saved account can still have an old or incomplete balance. Check the
- * actual Bitcoin manager after the single-chain refresh, branch by branch. */
+/** Both the Dashboard row and the Bitcoin manager publish canonical BTC
+ * decimals. Check the wallet total as well as the scanned account's branches.
+ * Another account may hold funds, so the scan alone is only a lower bound. */
 export function bitcoinAuditMatchesPortfolio(scan: AuditDerivedAddress, row: ChainBalance, set: BtcAccountSet) {
   if (row.chainId !== 'bitcoin' || row.syncState !== 'confirmed' || row.txPending || set.restoreIncomplete
-    || scan.level == null || scan.balanceError || !scan.xpubs?.length) return false
+    || scan.level == null || !scan.hasBalance || scan.balanceError || !scan.xpubs?.length
+    || row.balance !== set.totalBalance) return false
+  const total = decimalToBaseUnits(row.balance, 8)
+  const found = decimalToBaseUnits(scan.native, 8)
+  if (total == null || found == null || found <= 0n || total < found) return false
   const account = set.accounts.find(a => a.accountIndex === scan.level)
   return account?.xpubs.length === scan.xpubs.length && scan.xpubs.every(x =>
     !!x.xpub && x.balance != null && account.xpubs.some(current =>
