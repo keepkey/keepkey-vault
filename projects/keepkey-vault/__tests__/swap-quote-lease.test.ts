@@ -23,6 +23,28 @@ function setup(overrides: Partial<SwapQuote> = {}, riskOverrides = {}, requestOv
   return { leases, issued, execution, tick: (ms: number) => { time += ms }, risk }
 }
 
+test('rechecking a NEAR deposit reads only the original unspent order in this wallet session', () => {
+  const fromCaip = 'bip122:12a765e31ffd4059bada1e25190f6e98/slip44:2'
+  const { leases, issued, execution, tick } = setup({}, {}, { fromCaip })
+  const id = issued.quoteId!
+  issued.inboundAddress = 'changed-in-ui'
+  const expected = { fromCaip, depositAddress: 'deposit', from: 'sender', recipient: 'recipient' }
+  expect(leases.nearDepositForRecheck(id, 7)).toEqual(expected)
+  expect(() => leases.nearDepositForRecheck('unknown', 7)).toThrow()
+  expect(() => leases.nearDepositForRecheck(id, 8)).toThrow()
+  const held = leases.claim(execution, 7)
+  expect(() => leases.nearDepositForRecheck(id, 7)).toThrow()
+  held.finish(false)
+  expect(leases.nearDepositForRecheck(id, 7)).toEqual(expected)
+  tick(issued.risk!.quoteMaxAgeMs)
+  expect(() => leases.nearDepositForRecheck(id, 7)).toThrow()
+  const other = setup({ swapper: 'Chainflip', integration: 'chainflip' }, {}, { fromCaip })
+  expect(() => other.leases.nearDepositForRecheck(other.issued.quoteId!, 7)).toThrow()
+  const used = setup({}, {}, { fromCaip })
+  used.leases.claim(used.execution, 7).finish(true)
+  expect(() => used.leases.nearDepositForRecheck(used.issued.quoteId!, 7)).toThrow()
+})
+
 test('unquoted execution and forged IDs cannot reach execution', () => {
   const { leases, execution } = setup()
   for (const quoteId of [undefined, 'provider-id']) expect(() => leases.claim({ ...execution, quoteId }, 7)).toThrow(/quoteId/)

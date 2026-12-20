@@ -163,6 +163,26 @@ test('EVM review takes only the canonical payment recipient, including ERC-20 tr
   expect(swapDepositAddressFromTx({ ...tx, to: address }, caip)).toBeUndefined()
 })
 
+test('a plain deposit can be verified again without trusting a previous response', async () => {
+  const { nearOrderFixture } = await import('./fixtures/near-swap-order-fixture')
+  const { assertNearIntentsPlainDeposit } = await import('../src/bun/near-intents-deposit')
+  const { status, expected, now } = nearOrderFixture('zec-eth')
+  const order = { ...expected, depositAddress: expected.deposit }
+  const originalNow = Date.now
+  try {
+    Date.now = () => now
+    const changed = structuredClone(status)
+    changed.quoteResponse.signature = 'ed25519:' + '2'.repeat(88)
+    reply(200, changed)
+    expect((await assertNearIntentsPlainDeposit(order)).verdict).toBe('unverified')
+    const calls = reply(200, status)
+    expect((await assertNearIntentsPlainDeposit(order)).verdict).toBe('verified')
+    expect(calls).toHaveLength(1)
+    reply(200, { ...status, status: 'SUCCESS' })
+    await expect(assertNearIntentsPlainDeposit(order)).rejects.toThrow(/not waiting/)
+  } finally { Date.now = originalNow }
+})
+
 test('native ETH deposit identity is independent of the payout asset and rechecked before signing', async () => {
   const { oneClickFixture } = await import('./fixtures/near-oneclick')
   const { assertNearEthDeposit } = await import('../src/bun/near-intents-deposit')

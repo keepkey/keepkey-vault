@@ -611,7 +611,7 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
       }, zecOrder ? status => bindNearZcashOrder(params, result, status, slippageBps) : undefined)
       if (zecOrder) requireOneClick(result.nearOrderReview && result.nearDepositIdentity.verdict === 'verified',
         'Could not verify the signed Zcash order')
-      swapLog(`${TAG} NEAR Intents Layer 2 OK: 1Click deposit, recipient and on-chain refund verified, no depositMemo`)
+      swapLog(`${TAG} NEAR Intents: 1Click recipient and refund match, deposit signature ${result.nearDepositIdentity.verdict}`)
       // ─────────────────────────────────────────────────────────────────────────
     }
 
@@ -990,10 +990,15 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     if (params.relayTx || params.memo) {
       throw new Error('NEAR Intents: this source requires a plain deposit without a prebuilt transaction or memo. Get a new quote.')
     }
-    await assertNearIntentsPlainDeposit({
+    const identity = await assertNearIntentsPlainDeposit({
       fromCaip: fromChain.caip,
       depositAddress: params.inboundAddress, from: fromAddress, recipient: toAddress,
     })
+    // A registered order can still lack a verifiable deposit signature.
+    // Never treat an earlier UI check as authority to build or sign.
+    if (identity.verdict !== 'verified') {
+      throw new Error('NEAR Intents: could not verify the 1Click signature for this deposit address and network. Do not send funds. Get a new quote.')
+    }
   }
 
   assertRecipientFormat(toAddress, toChain.networkId)

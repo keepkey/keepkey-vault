@@ -69,6 +69,12 @@ export async function assertNearIntentsPlainDeposit(expected: {
     if (verification.limitations.length > 0) {
       throw new Error('NEAR Intents: cannot confirm deposit details with 1Click. Get a new quote.')
     }
+    // A provider can retire a deposit before the requested deadline.
+    const { deadline, timeWhenInactive } = status.quoteResponse.quote
+    if ([deadline, timeWhenInactive].some(limit => limit != null &&
+      (typeof limit !== 'string' || !(Date.parse(limit) > Date.now())))) {
+      throw new Error('NEAR Intents: this deposit has expired or its deadline is invalid. Get a new quote.')
+    }
     if (identity.verdict === 'mismatch') {
       throw new Error('NEAR Intents: signed deposit address or network mismatch. Do not sign.')
     }

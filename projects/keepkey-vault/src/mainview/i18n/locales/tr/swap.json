@@ -139,6 +139,8 @@
 	"nearDeviceUnsupportedFirmware": "Yalnızca KeepKey Desktop’ta. Bu ürün yazılımı NEAR ClearSign’ı desteklemiyor.",
 	"nearDeviceMismatch": "NEAR yatırma işlemi doğrulanmalı",
 	"nearDeviceInstruction": "İmzalanmış emri KeepKey’inizde kontrol edin. İmzalamak için düğmeyi basılı tutmadan önce dört ekranı da inceleyin.",
+	"nearSignatureRequired": "Vault bu yatırma işlemi için 1Click imzasını doğrulayamadı. Para göndermeyin.",
+	"nearRecheckFailed": "Bu yatırma işlemi hâlâ doğrulanamadı. Para göndermeyin. Yeni bir teklif alın.",
 	"nearDepositAddress": "Yatırma adresi",
 	"buildingPayloadDetail": "İnceleme için tam işlem yükü oluşturuluyor...",
 	"evmSummary": "EVM özeti",

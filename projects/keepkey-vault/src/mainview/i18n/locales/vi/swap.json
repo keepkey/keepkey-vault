@@ -139,6 +139,8 @@
 	"nearDeviceUnsupportedFirmware": "Chỉ xác minh trong KeepKey Desktop. Phiên bản firmware này không hỗ trợ NEAR ClearSign.",
 	"nearDeviceMismatch": "Cần xác minh khoản nạp NEAR",
 	"nearDeviceInstruction": "Kiểm tra lệnh đã ký trên KeepKey của bạn. Xem cả bốn màn hình trước khi nhấn giữ nút để ký.",
+	"nearSignatureRequired": "Vault không thể xác minh chữ ký 1Click cho khoản nạp này. Đừng gửi tiền.",
+	"nearRecheckFailed": "Khoản nạp này vẫn chưa được xác minh. Đừng gửi tiền. Hãy lấy báo giá mới.",
 	"nearDepositAddress": "Địa chỉ nạp tiền",
 	"buildingPayloadDetail": "Đang dựng dữ liệu giao dịch chính xác để xem lại...",
 	"evmSummary": "Tóm tắt EVM",

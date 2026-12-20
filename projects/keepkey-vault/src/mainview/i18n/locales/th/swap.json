@@ -139,6 +139,8 @@
 	"nearDeviceUnsupportedFirmware": "ตรวจสอบใน KeepKey Desktop เท่านั้น เฟิร์มแวร์นี้ไม่รองรับ NEAR ClearSign",
 	"nearDeviceMismatch": "ต้องตรวจสอบการฝาก NEAR",
 	"nearDeviceInstruction": "ตรวจสอบคำสั่งที่ลงนามแล้วบน KeepKey ของคุณ อ่านข้อมูลทั้งสี่หน้าจอก่อนกดปุ่มค้างไว้เพื่อลงนาม",
+	"nearSignatureRequired": "Vault ไม่สามารถตรวจสอบลายเซ็น 1Click ของการฝากนี้ได้ อย่าส่งเงิน",
+	"nearRecheckFailed": "การฝากนี้ยังไม่ได้รับการยืนยัน อย่าส่งเงิน โปรดขอราคาใหม่",
 	"nearDepositAddress": "ที่อยู่ฝาก",
 	"buildingPayloadDetail": "กำลังสร้างเพย์โหลดธุรกรรมสำหรับตรวจสอบ...",
 	"evmSummary": "สรุป EVM",

@@ -139,6 +139,8 @@
 	"nearDeviceUnsupportedFirmware": "Alleen in KeepKey Desktop. Deze firmware ondersteunt NEAR ClearSign niet.",
 	"nearDeviceMismatch": "Verificatie van de NEAR-storting vereist",
 	"nearDeviceInstruction": "Controleer de ondertekende order op je KeepKey. Bekijk alle vier de schermen voordat je de knop ingedrukt houdt om te ondertekenen.",
+	"nearSignatureRequired": "Vault kon de 1Click-handtekening voor deze storting niet verifiëren. Maak geen geld over.",
+	"nearRecheckFailed": "Deze storting is nog niet geverifieerd. Maak geen geld over. Vraag een nieuwe offerte aan.",
 	"nearDepositAddress": "Stortingsadres",
 	"buildingPayloadDetail": "De exacte transactiepayload bouwen voor controle...",
 	"evmSummary": "EVM-overzicht",

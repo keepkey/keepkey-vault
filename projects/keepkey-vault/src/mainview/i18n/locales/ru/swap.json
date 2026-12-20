@@ -71,6 +71,8 @@
 	"nearDeviceUnsupportedFirmware": "Только в KeepKey Desktop. Эта прошивка не поддерживает NEAR ClearSign.",
 	"nearDeviceMismatch": "Требуется проверка депозита NEAR",
 	"nearDeviceInstruction": "Проверьте подписанный ордер на KeepKey. Просмотрите все четыре экрана, затем нажмите и удерживайте кнопку для подписи.",
+	"nearSignatureRequired": "Vault не удалось проверить подпись 1Click для этого депозита. Не отправляйте средства.",
+	"nearRecheckFailed": "Депозит по-прежнему не проверен. Не отправляйте средства. Запросите новую котировку.",
 	"nearDepositAddress": "Адрес депозита",
 	"buildingPayloadDetail": "Построение точных данных транзакции для проверки...",
 	"evmSummary": "Сводка EVM",

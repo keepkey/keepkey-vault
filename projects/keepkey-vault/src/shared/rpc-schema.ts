@@ -265,6 +265,7 @@ export type VaultRPCSchema = {
       vaultAddPreview: { params: VaultAddParams; response: VaultAddReview }
       vaultAddConfirm: { params: { reviewId: string }; response: VaultIdentity }
       checkNearDepositAddress: { params: { chainId: string; address: string }; response: NearDepositIdentity }
+      recheckNearSwapDeposit: { params: { quoteId: string }; response: NearDepositIdentity }
       checkVaultDestination: { params: { networkId: string; address: string; assetCaip: string }; response: { allowed: boolean } }
       safePrepareCreate: { params: SafeCreateParams; response: SafeTxReview }
       safeSaveSetup: { params: { reviewId: string }; response: SafeAccount }

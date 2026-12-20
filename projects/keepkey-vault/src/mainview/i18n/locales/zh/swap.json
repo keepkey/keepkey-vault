@@ -71,6 +71,8 @@
 	"nearDeviceUnsupportedFirmware": "仅在 KeepKey Desktop 中验证。此固件不支持 NEAR ClearSign。",
 	"nearDeviceMismatch": "需要验证 NEAR 存款",
 	"nearDeviceInstruction": "请在 KeepKey 上核对已签名的订单。查看全部四个屏幕的内容后，再长按按钮签名。",
+	"nearSignatureRequired": "Vault 无法验证此笔存款的 1Click 签名。请勿转账。",
+	"nearRecheckFailed": "此笔存款仍未通过验证。请勿转账，请重新获取报价。",
 	"nearDepositAddress": "存款地址",
 	"buildingPayloadDetail": "正在构建用于审核的确切交易载荷...",
 	"evmSummary": "EVM 摘要",

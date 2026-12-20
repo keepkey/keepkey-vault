@@ -71,6 +71,8 @@
 	"nearDeviceUnsupportedFirmware": "Dans KeepKey Desktop uniquement. Ce micrologiciel ne prend pas en charge NEAR ClearSign.",
 	"nearDeviceMismatch": "Vérification du dépôt NEAR requise",
 	"nearDeviceInstruction": "Vérifiez l’ordre signé sur votre KeepKey. Consultez les quatre écrans avant de maintenir le bouton enfoncé pour signer.",
+	"nearSignatureRequired": "Vault n’a pas pu vérifier la signature 1Click de ce dépôt. N’envoyez pas de fonds.",
+	"nearRecheckFailed": "Ce dépôt reste non vérifié. N’envoyez pas de fonds. Demandez une nouvelle cotation.",
 	"nearDepositAddress": "Adresse de dépôt",
 	"buildingPayloadDetail": "Construction de la charge utile exacte de la transaction pour vérification...",
 	"evmSummary": "Résumé EVM",

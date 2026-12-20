@@ -42,6 +42,7 @@ let expiration: string | undefined
 let serial = 0
 let viaShapeShift = false
 let nearPreview: { address: string; network: string; verdict: string } | undefined
+let retryIdentity: typeof nearPreview
 let relayOrderRecipient: ((params: any) => string | undefined) | undefined
 const quote = (params: any) => {
   const n = ++serial
@@ -62,6 +63,10 @@ const quote = (params: any) => {
       integration: 'nearIntents', swapper: 'NEAR Intents', executionMode: undefined,
       nearIntentsDepositAddress: second, relayOrder: undefined, relayOrderRecipient: undefined,
       relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: params.fromCaip === eth.caip ? 1 : 8453 },
+    } : {}),
+    ...(nearPreview && params.fromCaip === ltc.caip ? {
+      inboundAddress: nearPreview.address, nearIntentsDepositAddress: nearPreview.address,
+      nearDepositIdentity: nearPreview, relayTx: undefined,
     } : {}),
     ...(nearPreview && deviceState.capabilities.includes(38) && (params.fromCaip === zec.caip ||
         (params.fromCaip === eth.caip && [zec.caip, ltc.caip].includes(params.toCaip) && deviceState.capabilities.includes(39))) ? {
@@ -108,6 +113,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({
       case 'getCachedBalances': return null
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
       case 'getSwapQuote': return quote(params)
+      case 'recheckNearSwapDeposit': return retryIdentity ?? nearPreview
       case 'previewSwapBuild': return { nearDepositIdentity: nearPreview, unsignedTx: { chainId: params.relayTx?.chainId, to: params.relayTx?.to, data: params.relayTx?.data, value: '0x2386f26fc10000', gasLimit: '0x7fb9', nonce: '0x1' } }
       case 'executeSwap':
         if (signingGate) await signingGate
@@ -223,6 +229,31 @@ try {
   await until(() => !!container.querySelector('[data-near-deposit="mismatch"]'), 'a changed paid address')
   if (!container.querySelector<HTMLButtonElement>('.kk-pf-go')?.disabled) throw Error('Mismatched deposit was executable')
   if (count('checkNearDepositAddress')) throw Error('Duplicate 1Click RPC from swap review')
+  // Rechecking a registered LTC deposit is read-only, and cannot replace the
+  // original address, payout, quote or expiry, or start a device request.
+  nearPreview = { address: ltcAddresses.p2pkh, network: ltc.caip.split('/')[0], verdict: 'unverified' }
+  await toReview({ fromAssetDefinition: ltc, fromAsset: ltc.asset, toAssetDefinition: btc, toAsset: btc.asset, amount: '0.25' })
+  const recheck = () => container.querySelector('[data-recheck-near-deposit]')
+  const ltcConfirm = () => container.querySelector<HTMLButtonElement>('[data-swap-review] button.kk-pf-go')
+  if (!ltcConfirm()?.disabled || !recheck() || !text().includes('1Click signature')) throw Error('Unverified Litecoin deposit was executable')
+  const ltcOrder = state.quote
+  const ltcRecipient = state.toAddress
+  const quoteCount = count('getSwapQuote')
+  await click(recheck())
+  if (!ltcConfirm()?.disabled || !recheck() || !text().includes('still unverified')) throw Error('An unsigned retry enabled a deposit')
+  for (const change of [{ network: btc.caip.split('/')[0] }, { address: ltcAddresses.p2wpkh }]) {
+    retryIdentity = { ...nearPreview, verdict: 'verified', ...change }
+    await click(recheck())
+    if (!ltcConfirm()?.disabled || !recheck()) throw Error('A different deposit enabled signing')
+  }
+  retryIdentity = { ...nearPreview, verdict: 'verified' }
+  await click(recheck())
+  await until(() => !!container.querySelector('[data-near-deposit="verified"]') && !!ltcConfirm() && !ltcConfirm()?.disabled, 'the valid recheck')
+  const retries = calls.filter(c => c.method === 'recheckNearSwapDeposit')
+  result.litecoinRecheck = retries.length === 4 && retries.every(c => c.params.quoteId === ltcOrder.quoteId && Object.keys(c.params).length === 1)
+    && !recheck() && count('getSwapQuote') === quoteCount && !count('executeSwap')
+    && state.quote.quoteId === ltcOrder.quoteId && state.toAddress === ltcRecipient
+    && state.quote.quoteExpiresAt === ltcOrder.quoteExpiresAt && state.quote.inboundAddress === ltcOrder.inboundAddress
   nearPreview = undefined
 
   const checkRoute = async (name: string, fragment: string, via?: string) => {

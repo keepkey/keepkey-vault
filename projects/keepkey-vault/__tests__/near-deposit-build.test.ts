@@ -20,6 +20,14 @@ const pioneer = {
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => pioneer, getPioneerApiBase: () => 'https://fixture.invalid', getQueryKey: () => 'fixture' }))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/private/tmp/vault-near-build-test' } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/private/tmp/vault-near-build-test' } }))
+// These synthetic orders exercise the transfer builders after verification.
+// near-deposit-identity tests the production verifier, and near-refund-safety
+// checks the unsigned/invalid orders are rejected before any builder runs.
+let verifiedFixture: { address: string; originAsset: string } | undefined
+mock.module('../src/bun/one-click-signature', () => ({
+  signedOneClickDeposit: (response: any) => response?.quote?.depositAddress === verifiedFixture?.address ? verifiedFixture : undefined,
+  signedOneClickProof: () => { throw new Error('Unexpected device order proof') },
+}))
 const { previewSwapBuild, executeSwap } = await import('../src/bun/swap')
 
 test('an expired EVM router deadline is refused instead of silently extended', async () => {
@@ -43,6 +51,8 @@ const sources = [
 ]
 
 for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches its own transfer builder in preview and execution`, async () => {
+  const network = source.chain === 'solana' ? 'sol' : source.chain === 'ripple' ? 'xrp' : 'tron'
+  verifiedFixture = { address: source.deposit, originAsset: `nep141:${network}.omft.near` }
   const quote = parseQuoteResponse({ data: [{ integration: 'nearIntents', quote: {
     swapper: 'NEAR Intents', buyAmount: '0.01', amountOutMin: '0.0099', meta: { depositAddress: source.deposit },
     txs: [{ txParams: { to: source.deposit, recipientAddress: source.deposit, senderAddress: 'source-wallet', amount: source.amount } }],

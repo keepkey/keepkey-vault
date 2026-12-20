@@ -51,7 +51,7 @@ import { SwapNearDeposit, swapDepositReview } from './NearDeposit'
 import { OneClickSummary } from './OneClickReview'
 import { NEAR_SWAP_MATCHED_CAPABILITY, NEAR_SWAP_ORDER_CAPABILITY, NEAR_ZCASH_REVIEW_EXPIRED, nearEthOrderDestination, nearSwapAsset, supportsNearEthOrder, supportsNearSwapOrder } from '../../shared/near-swap-order'
 import { ONE_CLICK_TOKENS, oneClickDirection, supportsOneClick } from '../../shared/near-oneclick'
-import { isNearIntentsRoute } from '../../shared/swap-deposit-routing'
+import { isNearIntentsPlainDepositSource, isNearIntentsRoute } from '../../shared/swap-deposit-routing'
 import { namedProviderLine, swapReportNeedsAttention } from "../../shared/clearsign-report"
 import { versionCompare } from "../../shared/firmware-versions"
 import { scopeSwapBalances, swapAccountAmount } from "../../shared/swap-account-balances"
@@ -2214,6 +2214,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const nearPairSupported = zcashOrderPair || !!nearEthOrderDestination(fromAsset?.caip ?? '', toAsset?.caip ?? '') ||
     !!oneClickDirection(fromAsset?.caip ?? '', toAsset?.caip ?? '')
   const nearRoute = !!quote && isNearIntentsRoute(quote)
+  const plainNearDeposit = nearRoute && isNearIntentsPlainDepositSource(fromAsset?.caip ?? '')
   const nearModeChanged = nearRoute && (!!quote.oneClickReview !== oneClickAvailable || !!quote.nearOrderReview !== orderAvailable)
   const nearOrderReview = nearRoute && !!quote.nearOrderReview && orderAvailable
   const nearDeviceReview = nearOrderReview || (nearRoute && !!quote.oneClickReview && oneClickAvailable)
@@ -2221,7 +2222,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // deposit review. Older ZEC signers still show payout and refund first.
   const matchedDeposit = nearOrderReview && capabilities?.includes(NEAR_SWAP_MATCHED_CAPABILITY)
   const orderInstruction = matchedDeposit ? t("nearMatchedDeviceInstruction") : t("nearZcashDeviceInstruction")
-  const nearDepositBlocked = nearModeChanged || !!nearDeposit && (nearDeposit.verdict === 'mismatch' || nearDeposit.verdict === 'not-found' ||
+  const nearDepositBlocked = nearModeChanged || (plainNearDeposit && nearDeposit?.verdict !== 'verified') ||
+    !!nearDeposit && (nearDeposit.verdict === 'mismatch' || nearDeposit.verdict === 'not-found' ||
     !!previewBuild?.clearSignReports?.transaction?.findings.some(line =>
       line.code.startsWith('NEAR_INTENTS_') && line.severity === 'danger') ||
     ((fromAsset?.caip === ONE_CLICK_TOKENS.eth || !!quote?.oneClickReview || !!quote?.nearOrderReview) && nearDeposit.verdict !== 'verified'))
@@ -2376,6 +2378,21 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setQuoteRetryable(false)
     setRequoteTick(tick => tick + 1)
   }, [])
+
+  // Recheck the same order. Do not extend its age, replace its destination,
+  // or advance the dialog. A changed quote always needs a fresh preview.
+  const recheckNearDeposit = async () => {
+    if (!plainNearDeposit || phase !== 'review' || !quote?.quoteId || nearDeposit?.verdict !== 'unverified') return false
+    const generation = executionUiGeneration.current
+    const identity = await rpcRequest<NonNullable<SwapQuote['nearDepositIdentity']>>(
+      'recheckNearSwapDeposit', { quoteId: quote.quoteId }, 10000,
+    )
+    if (generation !== executionUiGeneration.current) return false
+    const checked = { ...quote, nearDepositIdentity: identity }
+    if (swapDepositReview(checked, fromNetwork?.networkId ?? '', undefined, false)?.verdict !== 'verified') return false
+    setQuote(current => current === quote ? checked : current)
+    return true
+  }
 
   // Device support can change while the review is open. Discard the old
   // proof and preview, then require review of the newly selected quote.
@@ -4394,7 +4411,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 {/* ── Right: the checklist right above the decision, ids under Technical details ── */}
                 <div className="kk-pf-right kk-pf-split">
                   <div className="kk-pf-body kk-pf-scroll" ref={rightScroll}>
-                    {nearDeposit && fromNetwork && <SwapNearDeposit review={nearDeposit} networkName={fromNetwork.name}
+                    {nearDeposit && fromNetwork && <SwapNearDeposit key={quote.quoteId} review={nearDeposit} networkName={fromNetwork.name}
+                      retry={plainNearDeposit && !nearOrderReview && nearDeposit.verdict === 'unverified'
+                        ? { check: recheckNearDeposit, newQuote: handleBackToInput } : undefined}
                       device={nearDeviceReview} pairSupported={nearPairSupported} />}
                     {nearDeviceReview && quote.oneClickReview && nearDeposit?.verdict === 'verified' &&
                       <OneClickSummary review={quote.oneClickReview} input={fromAsset.symbol}

@@ -71,6 +71,8 @@
 	"nearDeviceUnsupportedFirmware": "KeepKey Desktop のみで検証します。このファームウェアは NEAR ClearSign に対応していません。",
 	"nearDeviceMismatch": "NEAR の入金の検証が必要です",
 	"nearDeviceInstruction": "KeepKey で署名済みの注文を確認してください。4 つの画面をすべて確認してから、ボタンを長押しして署名してください。",
+	"nearSignatureRequired": "Vault はこの入金の 1Click 署名を検証できませんでした。送金しないでください。",
+	"nearRecheckFailed": "入金先を検証できませんでした。送金せず、新しい見積もりを取得してください。",
 	"nearDepositAddress": "入金アドレス",
 	"buildingPayloadDetail": "確認用に正確なトランザクションのペイロードを構築中...",
 	"evmSummary": "EVMサマリー",

@@ -20,6 +20,7 @@ test('swap review names the recipient, refuses burn addresses and gates high sli
     badChecksumRefused: true,
     ownRecipientRowShown: true,
     relayCopyTruthful: true,
+    litecoinRecheck: true,
     automaticOneClick: true,
     nearEthZec: true,
     nearEthZecMatched: true,

@@ -3,7 +3,7 @@ import type { SwapRisk } from '../shared/swap-risk'
 import { canonicalizeCaip } from '../shared/swap-discovery'
 import { CONFIRM_SLIPPAGE_BPS } from '../shared/slippage'
 import { computeEffectiveSlippageBps } from '../shared/swap-warnings'
-import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
+import { isNearIntentsPlainDepositSource, isNearIntentsRoute } from '../shared/swap-deposit-routing'
 import { nearEthOrderDestination, NEAR_ZCASH_REVIEW_EXPIRED } from '../shared/near-swap-order'
 
 /** Internal transport state only. Never take this from the execution request. */
@@ -137,5 +137,19 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
       },
     }
   }
-  return { issue, claim }
+  // A read-only retry must not issue another order, renew the rate, consume
+  // the quote, or accept an address supplied by the renderer.
+  function nearDepositForRecheck(quoteId: string, session: number) {
+    const row = entries.get(quoteId)
+    if (!row || row.session !== session || row.consumed || active === quoteId || now() >= row.quote.quoteExpiresAt!
+      || !isNearIntentsRoute(row.quote) || !isNearIntentsPlainDepositSource(row.params.fromCaip)
+      || !row.quote.inboundAddress || row.quote.memo || row.quote.relayTx || row.quote.nearOrderReview) {
+      throw new Error('NEAR deposit review unavailable. Get a new quote.')
+    }
+    return {
+      fromCaip: row.params.fromCaip, depositAddress: row.quote.inboundAddress,
+      from: row.params.fromAddress, recipient: row.params.toAddress,
+    }
+  }
+  return { issue, claim, nearDepositForRecheck }
 }

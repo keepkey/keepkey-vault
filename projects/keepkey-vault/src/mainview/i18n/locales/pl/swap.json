@@ -134,6 +134,8 @@
 	"nearDeviceUnsupportedFirmware": "Tylko w KeepKey Desktop. To oprogramowanie sprzętowe nie obsługuje NEAR ClearSign.",
 	"nearDeviceMismatch": "Wymagana weryfikacja wpłaty NEAR",
 	"nearDeviceInstruction": "Sprawdź podpisane zlecenie na swoim urządzeniu KeepKey. Przejrzyj wszystkie cztery ekrany, a następnie przytrzymaj przycisk, aby podpisać.",
+	"nearSignatureRequired": "Vault nie mógł zweryfikować podpisu 1Click dla tej wpłaty. Nie wysyłaj środków.",
+	"nearRecheckFailed": "Wpłata nadal nie została zweryfikowana. Nie wysyłaj środków. Pobierz nową wycenę.",
 	"nearDepositAddress": "Adres wpłaty",
 	"buildingPayloadDetail": "Budowanie dokładnego ładunku transakcji do sprawdzenia...",
 	"evmSummary": "Podsumowanie EVM",

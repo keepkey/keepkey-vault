@@ -8856,6 +8856,15 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const bitcoinOnly = isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant) || watchOnlyViewBtcOnly
 				return vaultAddressEntries().map(e => e.vault!).filter(v => !bitcoinOnly || v.type === 'bitcoin-multisig')
 			},
+			recheckNearSwapDeposit: async ({ quoteId }) => {
+				requireOnline('NEAR Intents deposit review')
+				const { assertNearIntentsPlainDeposit } = await import('./near-intents-deposit')
+				const expected = swapQuoteLeases.nearDepositForRecheck(quoteId, activitySessionEpoch)
+				const identity = await assertNearIntentsPlainDeposit(expected)
+				// A wallet change or expiry while fetching invalidates this reply.
+				swapQuoteLeases.nearDepositForRecheck(quoteId, activitySessionEpoch)
+				return identity
+			},
 			checkNearDepositAddress: async ({ chainId, address }) => {
 				requireOnline('NEAR Intents address check')
 				const { checkNearDepositAddress } = await import('./near-deposit-identity')

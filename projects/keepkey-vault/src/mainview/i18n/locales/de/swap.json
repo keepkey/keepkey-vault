@@ -71,6 +71,8 @@
 	"nearDeviceUnsupportedFirmware": "Nur in KeepKey Desktop. Diese Firmware unterstützt NEAR ClearSign nicht.",
 	"nearDeviceMismatch": "Prüfung der NEAR-Einzahlung erforderlich",
 	"nearDeviceInstruction": "Prüfen Sie den signierten Auftrag auf Ihrem KeepKey. Lesen Sie alle vier Bildschirme, bevor Sie die Taste zum Signieren gedrückt halten.",
+	"nearSignatureRequired": "Vault konnte die 1Click-Signatur für diese Einzahlung nicht prüfen. Sende kein Geld.",
+	"nearRecheckFailed": "Die Einzahlung ist weiterhin unbestätigt. Sende kein Geld. Fordere ein neues Angebot an.",
 	"nearDepositAddress": "Einzahlungsadresse",
 	"buildingPayloadDetail": "Die genaue Transaktions-Payload zur Prüfung wird erstellt…",
 	"evmSummary": "EVM-Zusammenfassung",
