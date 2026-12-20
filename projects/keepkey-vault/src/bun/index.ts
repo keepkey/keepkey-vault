@@ -4330,6 +4330,14 @@ function schedulePostZcashTxRescans(): void {
 	}, 290_000)
 }
 
+// Cached rows only nominate tracked account numbers. Derive all scripts
+// again on the current wallet, even when an older cache lost a 44' row.
+function getTrackedUtxoPaths(chain: ChainDef) {
+	const deviceId = engine.getDeviceState().deviceId
+	const saved = deviceId && !engine.isPassphraseWallet ? getCachedPubkeys(deviceId) : []
+	return trackedUtxoScriptPaths(chain, saved)
+}
+
 // ── Shared swap engine entrypoints ───────────────────────────────────
 // Lifted out of the RPC handlers so the headless REST routes (BEX swap epic)
 // call the exact same logic — getSwapQuote + reserve/net-amount re-quote, and
@@ -4359,7 +4367,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 		}
 		btcAccounts.assertReadyForMax()
 	}
-	const { getSwapQuote } = await import('./swap')
+	const { getSwapQuote, litecoinSwapFunding } = await import('./swap')
 
 	// Firmware gate (see buildTx): selling a THORChain/Maya bank token (TCY,
 	// RUJI) requires firmware 7.15+. Refuse the quote on older firmware — the
@@ -4457,6 +4465,11 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 			let estAccountPath: number[] | undefined
 			if (fromChain?.id === 'bitcoin') {
 				estXpubs = btcAccounts.isInitialized ? btcAccounts.getSpendableXpubs() : []
+			} else if (fromChain?.id === 'litecoin') {
+				const funding = await litecoinSwapFunding(fromChain, wallet, getTrackedUtxoPaths(fromChain))
+				estXpubs = funding.allXpubs
+				estXpub = funding.xpub
+				estAccountPath = funding.accountPath
 			} else if (fromChain) {
 				const results = await (engine.wallet as any).getPublicKeys([{
 					addressNList: fromChain.defaultPath.slice(0, 3),
@@ -4494,9 +4507,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 					amount: params.amount,
 					isMax: true,
 					feeLevel: params.feeLevel,
-					...(estXpubs && estXpubs.length > 0
-						? { allXpubs: estXpubs }
-						: { xpub: estXpub, accountPath: estAccountPath }),
+					xpub: estXpub, accountPath: estAccountPath, allXpubs: estXpubs,
 				})
 				if (!est || est.feeSat <= 0 || est.netSat <= 0) throw new Error('Cannot verify the MAX deposit amount')
 				if ((est.netSat / 10 ** fromChain.decimals) < Number(params.amount)) {
@@ -4641,6 +4652,7 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 		wallet,
 		getAllChains,
 		getEvmRpcSource,
+		getTrackedUtxoPaths,
 		getBtcXpub: () => {
 			if (btcAccounts.isInitialized) {
 				const selected = btcAccounts.getSelectedXpub()
@@ -10750,6 +10762,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					wallet: engine.wallet,
 					getAllChains,
 					getEvmRpcSource,
+					getTrackedUtxoPaths,
 					getBtcXpub: () => {
 						if (btcAccounts.isInitialized) {
 							const selected = btcAccounts.getSelectedXpub()

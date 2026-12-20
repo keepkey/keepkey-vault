@@ -56,6 +56,9 @@ import { encodeDepositWithExpiry, encodeApprove, parseUnits, toHex, readPioneerB
 import { getEvmGasPrice, getEvmFeeData, getEvmNonce, getEvmBalance, getErc20Allowance, getErc20Balance, getErc20Decimals, broadcastEvmTx, EvmSignerVerificationError, EvmBroadcastMismatchError, waitForApprovalReceipt, estimateGas, isPioneerEvmSource } from './evm-rpc'
 import * as txb from './txbuilder'
 import { normalizeBchAddress } from './txbuilder'
+import { deriveUtxoKeys } from './audit-utxo'
+import { utxoAccountScriptPaths } from './chain-scan'
+import type { XpubInfo } from './txbuilder/utxo'
 import { isBurnAddress, sameAddress, validateAddress } from '../shared/address-validation'
 import { thorMemoDestination } from '../shared/swap-risk'
 import { assetSymbol } from './swap-fees'
@@ -699,7 +702,8 @@ export interface SwapContext {
   getAllChains: () => ChainDef[]
   getEvmRpcSource: (chain: ChainDef) => string | undefined
   getBtcXpub: () => { xpub: string; scriptType: string; accountPath?: number[] } | undefined  // selected BTC xpub + account metadata
-  getAllBtcXpubs: () => Array<{ xpub: string; scriptType: string; accountPath: number[] }>  // all funded BTC xpubs
+  getAllBtcXpubs: () => XpubInfo[]  // all funded BTC xpubs
+  getTrackedUtxoPaths?: (chain: ChainDef) => ReturnType<typeof utxoAccountScriptPaths>
   /** Wrap signing ops for emulator (shows confirm UI). Pass-through on real device. */
   wrapSign: (fn: () => Promise<any>, details: { operation: string; chain?: string; to?: string; value?: string; memo?: string }) => Promise<any>
   /** Push a finer-grained substage label to the UI. Required (use NOOP_PUSH_SUBSTAGE
@@ -781,8 +785,101 @@ interface NonceHold {
   signed?: boolean
 }
 
+/** Keep swap funding on the same account set as the dashboard. The device
+ * supplies every key again, including both script types on the 44' branch.
+ * Never send change to the first array item, which is the legacy account. */
+export async function litecoinSwapFunding(
+  chain: ChainDef, wallet: Pick<SwapWallet, 'getPublicKeys'>,
+  paths = utxoAccountScriptPaths(chain, 0),
+) {
+  const keys = await deriveUtxoKeys(chain, paths, async requests => await wallet.getPublicKeys(requests) ?? [])
+  const allXpubs = keys.map((key, i) => ({
+    xpub: key.sourcePubkey, accountPath: paths[i].path, scriptType: paths[i].scriptType,
+  }))
+  const primary = allXpubs.find(key => key.scriptType === chain.scriptType
+    && key.accountPath.every((part, i) => part === chain.defaultPath[i]))
+  if (!primary) throw new Error('Missing Litecoin change account')
+  return { xpub: primary.xpub, accountPath: primary.accountPath, scriptTypeOverride: primary.scriptType, allXpubs }
+}
+
+/** Preview and signing must select inputs and change from the same sources. */
+async function swapUtxoFunding(fromChain: ChainDef, ctx: SwapContext) {
+  const { wallet, getBtcXpub, getAllBtcXpubs } = ctx
+  if (fromChain.id === 'litecoin') {
+    return litecoinSwapFunding(fromChain, wallet, ctx.getTrackedUtxoPaths?.(fromChain))
+  }
+  let xpub: string | undefined
+  let scriptTypeOverride: string | undefined
+  let accountPath: number[] | undefined
+  let allXpubs: XpubInfo[] | undefined
+
+  if (isBitcoin(fromChain)) {
+    // BTC: aggregate UTXOs from every device-supported account type.
+    try {
+      allXpubs = getAllBtcXpubs()
+      if (allXpubs.length > 0) {
+        swapLog(`${TAG} BTC multi-xpub: ${allXpubs.length} funded xpubs`)
+        // Primary xpub for change address = selected, or first funded
+        const btcInfo = getBtcXpub()
+        xpub = btcInfo?.xpub || allXpubs[0].xpub
+        scriptTypeOverride = btcInfo?.scriptType || allXpubs[0].scriptType
+        accountPath = btcInfo?.accountPath || allXpubs[0].accountPath
+      }
+    } catch { /* BTC account manager not ready */ }
+    if (!xpub) {
+      // Fallback: single selected xpub
+      try {
+        const btcInfo = getBtcXpub()
+        if (btcInfo) { xpub = btcInfo.xpub; scriptTypeOverride = btcInfo.scriptType; accountPath = btcInfo.accountPath }
+      } catch {}
+    }
+    if (!xpub) {
+      // Lazy-init: btcAccountManager hasn't been hydrated (user opened swap
+      // without visiting BTC dashboard first). Derive every supported account
+      // type; P2TR is included only when firmware advertises the capability.
+      // Without this we'd fall through to the chain.scriptType fallback below
+      // which is `p2pkh` (Legacy) and miss every modern wallet.
+      const btcScriptTypes = await supportedBtcScriptTypes(wallet)
+      const paths = btcScriptTypes.map(st => ({
+        addressNList: btcAccountPath(st.purpose, 0),
+        coin: 'Bitcoin',
+        scriptType: st.scriptType,
+        curve: 'secp256k1',
+      }))
+      const results = await wallet.getPublicKeys(paths)
+      const derived: XpubInfo[] = []
+      for (let i = 0; i < btcScriptTypes.length; i++) {
+        const xp = results?.[i]?.xpub
+        if (xp) derived.push({ xpub: xp, scriptType: btcScriptTypes[i].scriptType, accountPath: paths[i].addressNList })
+      }
+      if (derived.length > 0) {
+        const native = derived.find(d => d.scriptType === 'p2wpkh') || derived[0]
+        xpub = native.xpub
+        scriptTypeOverride = native.scriptType
+        accountPath = native.accountPath
+        allXpubs = derived
+        swapLog(`${TAG} BTC lazy-derive: ${derived.length} scriptTypes from device (primary=${native.scriptType})`)
+      }
+    }
+  }
+  if (!xpub) {
+    try {
+      const result = await wallet.getPublicKeys([{
+        addressNList: fromChain.defaultPath.slice(0, 3),
+        coin: fromChain.coin,
+        scriptType: fromChain.scriptType,
+        curve: 'secp256k1',
+      }])
+      xpub = result?.[0]?.xpub
+    } catch (e: any) {
+      throw new Error(`Failed to get xpub for ${fromChain.coin}: ${e.message}`)
+    }
+  }
+  return { xpub, allXpubs, scriptTypeOverride, accountPath }
+}
+
 async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hold: NonceHold): Promise<SwapResult> {
-  const { wallet, getAllChains, getEvmRpcSource, getBtcXpub, getAllBtcXpubs, wrapSign, pushSubStage, onClearSignEvent } = ctx
+  const { wallet, getAllChains, getEvmRpcSource, wrapSign, pushSubStage, onClearSignEvent } = ctx
   const stage = (s: SwapSubStage, tx?: SwapSigningTx) => { try { pushSubStage(s, tx) } catch { /* never block on push */ } }
 
   // Resolve source chain
@@ -1055,74 +1152,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
 
   // ── UTXO chains: send to vault, memo in OP_RETURN ──
   } else if (fromChain.chainFamily === 'utxo') {
-    let xpub: string | undefined
-    let scriptTypeOverride: string | undefined
-    let accountPath: number[] | undefined
-    let allXpubs: Array<{ xpub: string; scriptType: string; accountPath: number[] }> | undefined
-
-    if (isBitcoin(fromChain)) {
-      // BTC: aggregate UTXOs from every device-supported account type.
-      try {
-        allXpubs = getAllBtcXpubs()
-        if (allXpubs.length > 0) {
-          swapLog(`${TAG} BTC multi-xpub: ${allXpubs.length} funded xpubs`)
-          // Primary xpub for change address = selected, or first funded
-          const btcInfo = getBtcXpub()
-          xpub = btcInfo?.xpub || allXpubs[0].xpub
-          scriptTypeOverride = btcInfo?.scriptType || allXpubs[0].scriptType
-          accountPath = btcInfo?.accountPath || allXpubs[0].accountPath
-        }
-      } catch { /* BTC account manager not ready */ }
-      if (!xpub) {
-        // Fallback: single selected xpub
-        try {
-          const btcInfo = getBtcXpub()
-          if (btcInfo) { xpub = btcInfo.xpub; scriptTypeOverride = btcInfo.scriptType; accountPath = btcInfo.accountPath }
-        } catch {}
-      }
-      if (!xpub) {
-        // Lazy-init: btcAccountManager hasn't been hydrated (user opened swap
-        // without visiting BTC dashboard first). Derive every supported account
-        // type; P2TR is included only when firmware advertises the capability.
-        // Without this we'd fall through to the chain.scriptType fallback below
-        // which is `p2pkh` (Legacy) and miss every modern wallet.
-        const btcScriptTypes = await supportedBtcScriptTypes(wallet)
-        const paths = btcScriptTypes.map(st => ({
-          addressNList: btcAccountPath(st.purpose, 0),
-          coin: 'Bitcoin',
-          scriptType: st.scriptType,
-          curve: 'secp256k1',
-        }))
-        const results = await wallet.getPublicKeys(paths)
-        const derived: Array<{ xpub: string; scriptType: string; accountPath: number[] }> = []
-        for (let i = 0; i < btcScriptTypes.length; i++) {
-          const xp = results?.[i]?.xpub
-          if (xp) derived.push({ xpub: xp, scriptType: btcScriptTypes[i].scriptType, accountPath: paths[i].addressNList })
-        }
-        if (derived.length > 0) {
-          const native = derived.find(d => d.scriptType === 'p2wpkh') || derived[0]
-          xpub = native.xpub
-          scriptTypeOverride = native.scriptType
-          accountPath = native.accountPath
-          allXpubs = derived
-          swapLog(`${TAG} BTC lazy-derive: ${derived.length} scriptTypes from device (primary=${native.scriptType})`)
-        }
-      }
-    }
-    if (!xpub) {
-      try {
-        const result = await wallet.getPublicKeys([{
-          addressNList: fromChain.defaultPath.slice(0, 3),
-          coin: fromChain.coin,
-          scriptType: fromChain.scriptType,
-          curve: 'secp256k1',
-        }])
-        xpub = result?.[0]?.xpub
-      } catch (e: any) {
-        throw new Error(`Failed to get xpub for ${fromChain.coin}: ${e.message}`)
-      }
-    }
-
+    const { xpub, allXpubs, scriptTypeOverride, accountPath } = await swapUtxoFunding(fromChain, ctx)
     const buildResult = await txb.buildTx(pioneer, fromChain, {
       chainId: fromChain.id,
       to: params.inboundAddress,
@@ -1806,7 +1836,7 @@ export async function previewSwapBuild(
   params: ExecuteSwapParams,
   ctx: SwapContext,
 ): Promise<{ resetApproveTx?: any; approveTx?: any; unsignedTx: any; solanaNonce?: SolanaNonceInfo; runtimeProvider?: RuntimeProviderNamed; nearDepositIdentity?: SwapQuote['nearDepositIdentity']; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
-  const { wallet, getAllChains, getEvmRpcSource, getBtcXpub, getAllBtcXpubs } = ctx
+  const { wallet, getAllChains, getEvmRpcSource } = ctx
 
   const allChains = getAllChains()
   const fromChain = allChains.find(c => c.id === params.fromChainId)
@@ -1895,64 +1925,7 @@ export async function previewSwapBuild(
     return { unsignedTx: result.unsignedTx, resetApproveTx: result.resetApproveTx, approveTx: result.approveTx, allowance: result.allowance, balance: result.balance }
   }
   if (fromChain.chainFamily === 'utxo') {
-    let xpub: string | undefined
-    let scriptTypeOverride: string | undefined
-    let accountPath: number[] | undefined
-    let allXpubs: Array<{ xpub: string; scriptType: string; accountPath: number[] }> | undefined
-    if (isBitcoin(fromChain)) {
-      try {
-        allXpubs = getAllBtcXpubs()
-        if (allXpubs.length > 0) {
-          const btcInfo = getBtcXpub()
-          xpub = btcInfo?.xpub || allXpubs[0].xpub
-          scriptTypeOverride = btcInfo?.scriptType || allXpubs[0].scriptType
-          accountPath = btcInfo?.accountPath || allXpubs[0].accountPath
-        }
-      } catch { /* BTC account manager not ready */ }
-      // The cached btc-account-manager fallback ONLY applies to BTC. Without
-      // this gate the preview path picked up the user's BTC zpub
-      // (m/84'/0'/0', p2wpkh) and queried Pioneer for ZEC unspents under the
-      // Bitcoin native-segwit account — Pioneer naturally returned 0 UTXOs.
-      // Symptom: "Build preview failed: No UTXOs found for Zcash" while
-      // standalone ZEC sends worked because they take a different code path.
-      if (!xpub) {
-        const btcInfo = (() => { try { return getBtcXpub() } catch { return undefined } })()
-        if (btcInfo) { xpub = btcInfo.xpub; scriptTypeOverride = btcInfo.scriptType; accountPath = btcInfo.accountPath }
-      }
-    }
-    if (!xpub && isBitcoin(fromChain)) {
-      // Lazy-init: same as executeSwap — derive all supported BTC scriptTypes when
-      // btcAccountManager is empty. See executeSwap path for rationale.
-      const btcScriptTypes = await supportedBtcScriptTypes(wallet)
-      const paths = btcScriptTypes.map(st => ({
-        addressNList: btcAccountPath(st.purpose, 0),
-        coin: 'Bitcoin',
-        scriptType: st.scriptType,
-        curve: 'secp256k1',
-      }))
-      const results = await wallet.getPublicKeys(paths)
-      const derived: Array<{ xpub: string; scriptType: string; accountPath: number[] }> = []
-      for (let i = 0; i < btcScriptTypes.length; i++) {
-        const xp = results?.[i]?.xpub
-        if (xp) derived.push({ xpub: xp, scriptType: btcScriptTypes[i].scriptType, accountPath: paths[i].addressNList })
-      }
-      if (derived.length > 0) {
-        const native = derived.find(d => d.scriptType === 'p2wpkh') || derived[0]
-        xpub = native.xpub
-        scriptTypeOverride = native.scriptType
-        accountPath = native.accountPath
-        allXpubs = derived
-      }
-    }
-    if (!xpub) {
-      const result = await wallet.getPublicKeys([{
-        addressNList: fromChain.defaultPath.slice(0, 3),
-        coin: fromChain.coin,
-        scriptType: fromChain.scriptType,
-        curve: 'secp256k1',
-      }])
-      xpub = result?.[0]?.xpub
-    }
+    const { xpub, allXpubs, scriptTypeOverride, accountPath } = await swapUtxoFunding(fromChain, ctx)
     const buildResult = await txb.buildTx(pioneer, fromChain, {
       chainId: fromChain.id, to: params.inboundAddress, amount: params.amount, memo: params.memo,
       feeLevel: params.feeLevel, isMax: params.isMax, isSwapDeposit: true, fromAddress, xpub, allXpubs, scriptTypeOverride, accountPath,

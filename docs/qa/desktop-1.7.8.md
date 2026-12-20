@@ -6,7 +6,7 @@ This candidate is for testing on `develop`. Publishing a tag, signing installers
 
 Record the complete Vault commit, host OS and CPU, device transport, firmware, bootloader and exact binary digest for every run. Record the observed screen order and the first divergence. Distinguish simulator evidence, packaged app tests and physical tests.
 
-- Both dependency changes live on `feat/vault-1.7.8-solana-review`. The gitlinks pin [hdwallet](https://github.com/keepkey/hdwallet/commit/743bf09472ed13d2946ff74a7cf3e6bc08d05bd4) and [device-protocol](https://github.com/keepkey/device-protocol/commit/da8255a63df9ca574f18cd95f54ec419ad04d291).
+- The gitlinks pin hdwallet `071cc1de741d96c179c37a31c1836c72b6fa41f2` on `fix/vault-witness-parents-717` and [device-protocol](https://github.com/keepkey/device-protocol/commit/da8255a63df9ca574f18cd95f54ec419ad04d291) on `feat/vault-1.7.8-solana-review`. Verify both pins are available to a fresh checkout before release.
 - Use the repository's [test workflow](../../.github/workflows/test.yml) for toolchain versions and the Electrobun devkit. Follow the [build workflow](../../.github/workflows/build.yml) for pinned sidecars and reviewed native helpers. Use the certified emulator selected by the checked-out manifest.
 - After normal dependency installation and staging, run the commands below from the root. The SDK has its own lockfile and ethers version. Run its build and contracts in an isolated checkout because the build regenerates OpenAPI files.
 
@@ -20,6 +20,7 @@ make test-zcash-cli
 (cd projects/keepkey-vault && bun run typecheck && bun run i18n:check)
 (cd projects/keepkey-sdk && npm ci --ignore-scripts && npm test && npm run test:solana-clearsign:offline && npm run test:near-clearsign:offline)
 (cd projects/keepkey-vault && bun test __tests__/uniswap-runtime-envelope.test.ts)
+(cd projects/keepkey-vault && bun test __tests__/swap-litecoin-funding.test.ts)
 ```
 
 For the additional Apple Silicon development build, obtain the [pinned alpha library](https://github.com/BitHighlander/keepkey-firmware/actions/runs/49829860286/artifacts/17015282089) from firmware revision `007881311631db017218a6d706edf28bb30fb8d6`. Its SHA-256 must be `3d00049450e8f9d86cfc6e70cc55e74bc22f99c01209288264f44b11e76bd256`. Put it in `projects/keepkey-vault/emulator-bundle/alpha/libkkemu-macos-arm64.dylib`. Keep the normal emulator in place. From the app directory with the pinned devkit configured, run the following checks.
@@ -56,6 +57,7 @@ Pair the test extension, choose the account and unlock before requesting a quote
 | Swap receive address | Quote an LTC payout with a cached legacy address. Start on Native SegWit, then switch through Legacy, SegWit and Native SegWit. Check the L, M and ltc1q addresses, fresh quotes and matching BIP-44, 49 and 84 paths in review. Switch while derivation is pending and reject stale replies. For BTC, keep the selected account and offer Taproot only on supported accounts. A custom payout has no wallet path. An empty custom address must block quoting. |
 | Opolis | Inspect each payroll, stake and approval fixture for USDC, DAI and USDT. Expect certified payroll only where supported. Preserve unverified stake warnings. A spender address and amount alone do not establish the spender's name. Keep test-root evidence separate. |
 | History | Select a disposable profile. Every request must be counted by method and outcome. Only public fixtures get a complete screen replay. Decline historical prompts immediately. Record missing requests and incompatible signers as gaps. Stop on session change. Exclude account data and raw requests from reports. |
+| LTC funding | Use a fixture where Native SegWit alone is short. Include Legacy, nested SegWit, Native SegWit and historical SegWit on the 44' branch. Compare the exact deposit, fee and 84' change in preview and on a full 7.17 emulator with broadcasting disabled. Check MAX with a tracked account. Reject duplicates, missing input paths and mismatched previous transactions before signing. |
 | BTC and swaps | Pair each output with its exact amount. Check equal amounts, verified and uncertain change, multiple memos, unreadable memo and no memo. Distinguish router and recipient. Check explicit approval, cancel and retry on both ERC-20 paths. Enter must never approve. |
 | Receive and amounts | Cold start, warm cache, late stale reply, verified zero, timeout, partial refresh, account switch and restart. Test asset, USD, 25%, 50% and MAX with unavailable price and fee reserves. Compare the reviewed, built and recorded base units. |
 | Token ownership | Test TRC-20 USDT without native fallback, two BSC and Base owners, SPL account validation and failed USDC settlement. Reject a mismatched receipt or sender. Verify token identity and activity after restart. |
