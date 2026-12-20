@@ -502,7 +502,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/near-oneclick.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/near-swap-order.test.ts src/bun/near-swap-order-wire.test.ts
 	# Routing suites install different device and provider mocks.
-	cd $(PROJECT_DIR) && bun test __tests__/near-eth-zcash-routing.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-eth-swap-routing.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/near-zcash-routing.test.ts
 	cd projects/keepkey-sdk && bun run test:near-clearsign:offline
 	cd $(PROJECT_DIR) && bun test __tests__/swap-provider-reasons.test.ts

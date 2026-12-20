@@ -82,13 +82,17 @@ export function supportsNearSwapOrder(fromCaip: string, toCaip: string): boolean
     (source.chain.id === 'zcash' || source.chain.id === 'ethereum')
 }
 
-/** Native Ethereum mainnet only. Capability 38 alone still has the older output review. */
-export function isNearEthZecPair(fromCaip: string, toCaip: string): boolean {
+/** Only direct native Ethereum mainnet deposits with tested matched payouts. */
+export function nearEthOrderDestination(fromCaip: string, toCaip: string) {
   const source = nearSwapAsset(fromCaip)
-  return source?.chain.id === 'ethereum' && !source.contract && nearSwapAsset(toCaip)?.chain.id === 'zcash'
+  const target = nearSwapAsset(toCaip)
+  if (source?.chain.id !== 'ethereum' || source.contract || target?.contract) return
+  const id = target?.chain.id
+  if (id === 'zcash' || id === 'litecoin') return id
 }
 
-export function supportsNearEthZecOrder(fromCaip: string, toCaip: string, capabilities?: readonly number[]): boolean {
-  return isNearEthZecPair(fromCaip, toCaip) &&
+/** Capability 38 alone still has the older output review. */
+export function supportsNearEthOrder(fromCaip: string, toCaip: string, capabilities?: readonly number[]): boolean {
+  return !!nearEthOrderDestination(fromCaip, toCaip) &&
     !!capabilities?.includes(NEAR_SWAP_ORDER_CAPABILITY) && capabilities.includes(NEAR_SWAP_MATCHED_CAPABILITY)
 }

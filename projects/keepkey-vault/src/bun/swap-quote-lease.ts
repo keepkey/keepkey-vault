@@ -4,7 +4,7 @@ import { canonicalizeCaip } from '../shared/swap-discovery'
 import { CONFIRM_SLIPPAGE_BPS } from '../shared/slippage'
 import { computeEffectiveSlippageBps } from '../shared/swap-warnings'
 import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
-import { isNearEthZecPair, NEAR_ZCASH_REVIEW_EXPIRED } from '../shared/near-swap-order'
+import { nearEthOrderDestination, NEAR_ZCASH_REVIEW_EXPIRED } from '../shared/near-swap-order'
 
 /** Internal transport state only. Never take this from the execution request. */
 export type NearZcashReviewPhase = 'start' | 'continue'
@@ -78,6 +78,7 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
     if (input.feeLevel != null) same('feeLevel', params.feeLevel ?? 5, input.feeLevel)
     if (input.fromAddressOverride != null) same('source address', params.fromAddress, input.fromAddressOverride)
     if (input.toAddressOverride != null) same('destination address', params.toAddress, input.toAddressOverride)
+    if (input.receiveAccount != null) same('receive account', params.receiveAccount, input.receiveAccount)
     same('source account', params.fromEvmAddressIndex ?? 0, input.fromEvmAddressIndex ?? 0)
     if (input.tokenDecimals != null) same('token decimals', from.decimals, input.tokenDecimals)
     for (const key of routeFields) same(key, quote[key], input[key])
@@ -93,7 +94,7 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
       quote: structuredClone(quote),
       params: structuredClone({ ...input, ...Object.fromEntries(routeFields.map(key => [key, quote[key]])), fromCaip: params.fromCaip, toCaip: params.toCaip, amount: quote.netFromAmount ?? params.amount,
         isMax: quote.netFromAmount ? false : params.isMax, feeLevel: params.feeLevel ?? 5,
-        fromAddressOverride: params.fromAddress, toAddressOverride: params.toAddress,
+        fromAddressOverride: params.fromAddress, toAddressOverride: params.toAddress, receiveAccount: params.receiveAccount,
         tokenDecimals: from.decimals, oneClickReview: quote.oneClickReview, nearOrderReview: quote.nearOrderReview }) as ExecuteSwapParams,
       /** `step` is the wrapSign operation or protectSign kind about to prompt the device. */
       beforeSign(currentSession: number, step = 'swap', phase?: NearZcashReviewPhase) {
@@ -104,13 +105,13 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
         if (phase !== undefined) {
           const pinned = quote.nearOrderReview
           const zecDeposit = from.chainId === 'zcash' && !quote.relayTx
-          const ethDeposit = from.chainId === 'ethereum' && to.chainId === 'zcash' &&
-            isNearEthZecPair(params.fromCaip, params.toCaip) && quote.relayTx?.isDepositChannel &&
+          const ethDeposit = from.chainId === 'ethereum' && to.chainId === nearEthOrderDestination(params.fromCaip, params.toCaip) &&
+            quote.relayTx?.isDepositChannel &&
             quote.relayTx.chainId === 1 && quote.relayTx.data === '0x' && !quote.memo && !quote.router &&
             quote.relayTx.to.toLowerCase() === quote.inboundAddress.toLowerCase()
           if (step !== 'swap' || !(zecDeposit || ethDeposit) || !isNearIntentsRoute(quote) ||
               !pinned || !/^[a-f0-9]{64}$/.test(pinned.proofHash) || quote.oneClickReview) {
-            throw new Error('Expected a verified NEAR Zcash order.')
+            throw new Error('Expected a verified NEAR swap order.')
           }
           if (phase === 'start') {
             if (review) throw new Error('The KeepKey already started reviewing this order.')

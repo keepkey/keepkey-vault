@@ -10,7 +10,8 @@
  * the registered deposit and refund record directly with 1Click.
  */
 import { confirmsUnverifiedTx } from '../shared/unverified-tx'
-import { CHAINS, supportedBtcScriptTypes, btcAccountPath, evmAddressPath } from '../shared/chains'
+import { CHAINS, btcTaprootSupported, supportedBtcScriptTypes, btcAccountPath, evmAddressPath } from '../shared/chains'
+import { matchesSwapReceiveAddress, swapReceiveRequest } from '../shared/swap-receive'
 import type { ChainDef } from '../shared/chains'
 import type { SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, RuntimeProviderNamed, SolanaNonceInfo, SolanaNonceSetupResult } from '../shared/types'
 import { SOLANA_BLIND_SIGNING_REQUIRED, SOLANA_NONCE_SETUP_REQUIRED, evmAdvancedModeRequiredMessage } from '../shared/types'
@@ -28,8 +29,9 @@ import { bindOneClickQuote, quoteOneClick, requireOneClick, oneClickExpectation 
 import { oneClickRoute, previewOneClickPayment, signOneClickSwap } from './near-oneclick-sign'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
 import { nearNetwork } from '../shared/near-deposit'
-import { bindNearEthZecOrder, nearEthZecPlan } from './near-eth-zcash'
-import { NEAR_SWAP_ORDER_CAPABILITY, supportsNearEthZecOrder } from '../shared/near-swap-order'
+import { bindNearEthOrder, nearEthPlan } from './near-eth-swap'
+import { nearUtxoPayout } from './near-swap-order'
+import { NEAR_SWAP_ORDER_CAPABILITY, supportsNearEthOrder } from '../shared/near-swap-order'
 import { bindNearZcashOrder, nearZcashPlan } from './near-zcash-swap'
 import type { NearZcashReviewPhase } from './swap-quote-lease'
 import { assertNearEthDeposit, assertNearIntentsPlainDeposit } from './near-intents-deposit'
@@ -397,6 +399,12 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
   // refuses these too; this is the boundary REST and RPC callers share.
   assertNotBurnRecipient(params.toAddress)
   assertRecipientFormat(params.toAddress, params.toCaip)
+  if (params.receiveAccount) {
+    const chain = CHAINS.find(c => c.caip === params.toCaip)
+    if (!chain || !matchesSwapReceiveAddress(chain, params.receiveAccount, params.toAddress)) {
+      throw new Error('The receive address does not match the selected address type.')
+    }
+  }
   if (params.preferNearOneClick) return quoteOneClick(params, device.capabilities, slippageBps)
 
   const pioneer = await getPioneer()
@@ -536,8 +544,8 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
     // downgrade a failed verification to a plain deposit.
     if (supportsOneClick(params.fromCaip, params.toCaip, device.capabilities)) {
       await bindOneClickQuote(params, result, slippageBps)
-    } else if (supportsNearEthZecOrder(params.fromCaip, params.toCaip, device.capabilities)) {
-      await bindNearEthZecOrder(params, result, slippageBps)
+    } else if (supportsNearEthOrder(params.fromCaip, params.toCaip, device.capabilities)) {
+      await bindNearEthOrder(params, result, slippageBps)
     }
     if (isNearIntentsPlainDepositSource(params.fromCaip)) {
       // ── Refund-address safety validation (two independent layers) ──────────────
@@ -835,7 +843,23 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   if (!toChain) throw new Error(`Unknown destination chain: ${params.toChainId}`)
 
   let toAddress = params.toAddressOverride
-  if (!toAddress) {
+  // An explicit KeepKey payout must still belong to this wallet. Re-derive
+  // before any approval or order review. Never turn a mismatch into a custom
+  // recipient or a transfer to the chain's default account.
+  let verifiedPayout
+  if (params.receiveAccount) {
+    const account = params.receiveAccount
+    if (!toAddress || params.toCaip !== toChain.caip || !matchesSwapReceiveAddress(toChain, account, toAddress) ||
+        (account.scriptType === 'p2tr' && !await btcTaprootSupported(wallet))) {
+      throw new Error('Invalid KeepKey receive account. Review a new swap quote.')
+    }
+    const receive = swapReceiveRequest(toChain, account)
+    const result = await wallet.btcGetAddress(receive)
+    if ((typeof result === 'string' ? result : result?.address) !== toAddress) {
+      throw new Error('The KeepKey receive address changed. Review a new swap quote.')
+    }
+    if (params.nearOrderReview) verifiedPayout = nearUtxoPayout(receive)
+  } else if (!toAddress) {
     const toAddrParams: any = {
       addressNList: toChain.defaultPath,
       showDisplay: false,
@@ -869,8 +893,8 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
 
   assertRecipientFormat(toAddress, toChain.networkId)
   const oneClick = oneClickRoute(params, ctx.getDeviceCapabilities?.())
-  const nearEth = nearEthZecPlan(params, fromAddress, toAddress, ctx)
-  const nearZcash = nearEth ? undefined : nearZcashPlan(params, fromAddress, toAddress, ctx)
+  const nearEth = nearEthPlan(params, fromAddress, toAddress, ctx, verifiedPayout)
+  const nearZcash = nearEth ? undefined : nearZcashPlan(params, fromAddress, toAddress, ctx, verifiedPayout)
   const nearOrder = nearEth ?? nearZcash
   const checkOneClickSession = () => {
     requireOneClick(ctx.checkOneClickSession && oneClickRoute(params, ctx.getDeviceCapabilities?.()),
@@ -1813,7 +1837,7 @@ export async function previewSwapBuild(
   if (!fromAddress) throw new Error('Could not derive sender address')
 
   const oneClick = oneClickRoute(params, ctx.getDeviceCapabilities?.())
-  const nearEth = nearEthZecPlan(params, fromAddress, params.toAddressOverride, ctx)
+  const nearEth = nearEthPlan(params, fromAddress, params.toAddressOverride, ctx)
   if (oneClick) requireOneClick(fromChain.networkId === 'eip155:1' && toChain.networkId === 'eip155:1',
     '1Click requires Ethereum mainnet')
   const hasPrebuiltTx = !!params.relayTx

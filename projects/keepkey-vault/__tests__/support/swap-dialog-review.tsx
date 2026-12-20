@@ -22,6 +22,19 @@ const usdt = { ...arbUsdc, asset: 'ETH.USDT', chainId: 'ethereum', name: 'Tether
 const zec = { asset: 'ZEC.ZEC', chainId: 'zcash', name: 'Zcash', symbol: 'ZEC', chainFamily: 'utxo', decimals: 8,
   caip: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133' }
 const zecPayout = 't1Rv7QGamKCVGQgUvJNLYYaxPMq5t4cBgua'
+const ltc = { ...zec, asset: 'LTC.LTC', chainId: 'litecoin', name: 'Litecoin', symbol: 'LTC',
+  caip: 'bip122:12a765e31ffd4059bada1e25190f6e98/slip44:2' }
+const btc = { ...zec, asset: 'BTC.BTC', chainId: 'bitcoin', name: 'Bitcoin', symbol: 'BTC',
+  caip: 'bip122:000000000019d6689c085ae165831e93/slip44:0' }
+const ltcAddresses: Record<string, string> = {
+  p2pkh: 'LKVsu3q4F1qVREZ4mxMgL5ZcCH88KhzivD', 'p2sh-p2wpkh': 'M8B5sGRdfNmF46qEpo2KJL7BTHe1jVH8tZ',
+  p2wpkh: 'ltc1qqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrspz4sk',
+}
+const btcAccount = (taproot: boolean) => ({
+  selectedXpub: { accountIndex: 2, scriptType: 'p2sh-p2wpkh' },
+  accounts: [{ accountIndex: 2, xpubs: ['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', ...(taproot ? ['p2tr'] : [])].map(scriptType => ({ scriptType })) }],
+})
+let legacyDelay: Promise<string> | undefined, failNative = false
 const FEE_GATE = 'Swap amount too low: quoted fees (20.79%) meet or exceed the slippage allowance (1.00%), so the protocol would refund this swap on-chain — minus another network fee. Increase the amount or choose Custom slippage above 20.79%.'
 
 let signingGate: Promise<void> | undefined
@@ -51,7 +64,7 @@ const quote = (params: any) => {
       relayTx: { to: second, data: '0x', value: '10000000000000000', chainId: params.fromCaip === eth.caip ? 1 : 8453 },
     } : {}),
     ...(nearPreview && deviceState.capabilities.includes(38) && (params.fromCaip === zec.caip ||
-        (params.fromCaip === eth.caip && params.toCaip === zec.caip && deviceState.capabilities.includes(39))) ? {
+        (params.fromCaip === eth.caip && [zec.caip, ltc.caip].includes(params.toCaip) && deviceState.capabilities.includes(39))) ? {
       inboundAddress: nearPreview.address, nearIntentsDepositAddress: nearPreview.address,
       nearDepositIdentity: nearPreview, relayTx: params.fromCaip === zec.caip ? undefined :
         { to: second, data: '0x', value: '10000000000000000', chainId: 1, isDepositChannel: true },
@@ -76,9 +89,21 @@ mock.module('../../src/mainview/lib/rpc', () => ({
   rpcRequest: async (method: string, params: any) => {
     calls.push({ method, params })
     switch (method) {
-      case 'getSwapAssets': return [baseEth, arbEth, arbUsdc, eth, usdt, zec]
-      case 'btcGetAddress': return { address: zecPayout }
-      case 'getBalances': return [{ chainId: 'zcash', address: zecPayout, symbol: 'ZEC', balance: '2', balanceUsd: 500, syncState: 'verified' }]
+      case 'getSwapAssets': return [baseEth, arbEth, arbUsdc, eth, usdt, zec, ltc, btc]
+      case 'getBtcAccounts': return btcAccount(false)
+      case 'btcGetAddress':
+        if (params.coin === 'Litecoin') {
+          if (params.scriptType === 'p2pkh' && legacyDelay) return legacyDelay
+          if (params.scriptType === 'p2wpkh' && failNative) return ltcAddresses.p2pkh
+          return { address: ltcAddresses[params.scriptType] }
+        }
+        if (params.coin === 'Bitcoin') return params.scriptType === 'p2tr' ?
+          'bc1pqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsvk87xn' : '31xwZP1fiFupFbZLiv2yUgrn8b3Zf2otfV'
+        return { address: zecPayout }
+      case 'getBalances': return [
+        { chainId: 'zcash', address: zecPayout, symbol: 'ZEC', balance: '2', balanceUsd: 500, syncState: 'verified' },
+        { chainId: 'litecoin', address: ltcAddresses.p2pkh, symbol: 'LTC', balance: '1', balanceUsd: 45, syncState: 'verified' },
+      ]
       case 'getCustomTokens': return []
       case 'getCachedBalances': return null
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
@@ -397,6 +422,87 @@ try {
   await rerender()
   await newQuote(matchedId)
   if (oneClick() || state.quote.nearOrderReview || count('executeSwap') !== beforeMatched + 1) throw Error('Stale ETH order survived capability change')
+
+  // Cached LTC is legacy. Selecting a script requests that exact path even
+  // on retry, and a slow response cannot overwrite a newer selection.
+  await command({ kind: 'close' })
+  await rerender()
+  const ltcFields = { ...mainnet, toAssetDefinition: ltc, toAsset: ltc.asset }
+  const picker = () => container.querySelector<HTMLSelectElement>('[data-swap-receive-type]')
+  const changeScript = async (script: string) => {
+    await act(async () => {
+      const input = picker()!
+      input.value = script
+      input.dispatchEvent(new window.Event('change', { bubbles: true }))
+    })
+    await settle()
+  }
+  const latest = (method: string) => calls.filter(c => c.method === method).at(-1)?.params
+  const checkPath = (purpose: number, coin: number, account: number) => {
+    const query = latest('btcGetAddress')
+    const path = [0x80000000 + purpose, 0x80000000 + coin, 0x80000000 + account, 0, 0]
+    if (query.showDisplay || JSON.stringify(query.addressNList) !== JSON.stringify(path)) throw Error('Wrong swap receive path')
+  }
+  await toInput(ltcFields)
+  await newQuote('')
+  checkPath(84, 2, 0)
+  if (picker()?.value !== 'p2wpkh' || picker()?.options.length !== 3 || state.toAddress !== ltcAddresses.p2wpkh ||
+      !container.querySelector('[data-near-desktop-only]') || oneClick()) throw Error('LTC cache or old firmware overrode the selection')
+  const initialId = state.quote.quoteId, initialQuotes = count('getSwapQuote')
+  let releaseLegacy!: (address: string) => void
+  legacyDelay = new Promise(resolve => { releaseLegacy = resolve })
+  await changeScript('p2pkh')
+  checkPath(44, 2, 0)
+  if (state.quote || state.toAddress) throw Error('Previous LTC quote survived the pending derivation')
+  await changeScript('p2sh-p2wpkh')
+  checkPath(49, 2, 0)
+  await act(async () => { releaseLegacy(ltcAddresses.p2pkh) })
+  await newQuote(initialId)
+  if (count('getSwapQuote') !== initialQuotes + 1 || state.toAddress !== ltcAddresses['p2sh-p2wpkh'] ||
+      latest('getSwapQuote').receiveAccount?.scriptType !== 'p2sh-p2wpkh') throw Error('Stale receive address won')
+  failNative = true
+  await changeScript('p2wpkh')
+  await settle(850)
+  if (state.quote || state.toAddress || count('getSwapQuote') !== initialQuotes + 1) throw Error('Accepted the wrong script type')
+  failNative = false
+  await click(Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Get Quote'))
+  await newQuote('')
+  checkPath(84, 2, 0)
+  await toInput({ ...ltcFields, useCustomAddress: true, customToAddress: ltcAddresses.p2pkh })
+  await newQuote('')
+  if (picker() || latest('getSwapQuote').receiveAccount || state.toAddress !== ltcAddresses.p2pkh) throw Error('Custom address inherited wallet path')
+  result.receiveScriptSelection = true
+
+  deviceState.capabilities = [38, 39]
+  await rerender()
+  await toInput(ltcFields)
+  await newQuote('')
+  if (!oneClick() || !state.quote.nearOrderReview || !text().includes('NEAR ClearSign')) throw Error('No ETH to LTC device review')
+  await changeScript('p2sh-p2wpkh')
+  await newQuote('')
+  const ltcId = state.quote.quoteId
+  await command({ kind: 'advance' })
+  await until(matchedInstructions, 'ETH → LTC matched review')
+  const details = container.querySelector('[data-trade-receive-type]')?.textContent
+  if (!details?.includes("m/49'/2'/0'/0/0") || !recipientRow()?.textContent?.includes(ltcAddresses['p2sh-p2wpkh']) ||
+      latest('previewSwapBuild').toAddressOverride !== ltcAddresses['p2sh-p2wpkh'] || go()?.disabled) throw Error('Wrong LTC review')
+  await click(go())
+  const ltcExecution = latest('executeSwap')
+  result.nearEthLtcMatched = ltcExecution?.quoteId === ltcId && ltcExecution?.receiveAccount?.scriptType === 'p2sh-p2wpkh' &&
+    !!ltcExecution?.nearOrderReview && ltcExecution.toAddressOverride === ltcAddresses['p2sh-p2wpkh']
+
+  await command({ kind: 'close' })
+  await rerender()
+  await toInput({ ...mainnet, toAssetDefinition: btc, toAsset: btc.asset })
+  await newQuote('')
+  checkPath(49, 0, 2)
+  if (picker()?.value !== 'p2sh-p2wpkh' || picker()?.options.length !== 3) throw Error('Bitcoin account or Taproot gate ignored')
+  await act(async () => { listeners['btc-accounts-update']?.(btcAccount(true)) })
+  await changeScript('p2tr')
+  await newQuote('')
+  checkPath(86, 0, 2)
+  result.bitcoinReceiveAccount = state.toAddress.startsWith('bc1p') && latest('getSwapQuote').receiveAccount?.accountIndex === 2 &&
+    count('setBtcSelectedXpub') === 0
 
   // A ZEC order can expire after approval. Neither a fresh quote nor a new
   // preview may launch until the user explicitly requests a replacement.

@@ -3,7 +3,7 @@ import { NEAR_SWAP_ORDER_CAPABILITY, nearSwapAsset, supportsNearSwapOrder } from
 import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
 import type { ExecuteSwapParams, SwapQuote, SwapQuoteParams } from '../shared/types'
 import { requireOneClick } from './near-oneclick'
-import { nearOrderSession, verifyNearSwapOrder } from './near-swap-order'
+import { nearOrderSession, verifyNearSwapOrder, type NearUtxoPayout } from './near-swap-order'
 import type { NearZcashReviewPhase } from './swap-quote-lease'
 import type { ZcashTransparentDependencies } from './txbuilder/zcash-transparent'
 
@@ -31,7 +31,7 @@ export function nearZcashPlan(params: ExecuteSwapParams, from: string, recipient
   getDeviceCapabilities?: () => readonly number[] | undefined
   checkOneClickSession?: (phase?: NearZcashReviewPhase) => void
   nearPayoutEthAccount?: string | null
-}) {
+}, verifiedPayout?: NearUtxoPayout) {
   const pinned = params.nearOrderReview
   const route = isNearIntentsRoute(params) && params.fromChainId === 'zcash'
   const capable = () => context.getDeviceCapabilities?.()?.includes(NEAR_SWAP_ORDER_CAPABILITY)
@@ -53,7 +53,7 @@ export function nearZcashPlan(params: ExecuteSwapParams, from: string, recipient
   const payment = (zatoshis: bigint, sent: () => void): NonNullable<ZcashTransparentDependencies['nearOrder']> => ({
     deposit: expected.deposit, refund: from, zatoshis,
     async prepare() {
-      return { ...await prepare(sent), payoutAddressN }
+      return { ...await prepare(sent), payoutAddressN, ...verifiedPayout }
     },
   })
   return { payment, refresh, proofHash: pinned.proofHash }

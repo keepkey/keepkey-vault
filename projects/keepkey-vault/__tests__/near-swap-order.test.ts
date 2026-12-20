@@ -1,10 +1,32 @@
 import { describe, expect, test } from 'bun:test'
 import { nearOrderFixture as fixture, ZEC, ETH, BASE } from './fixtures/near-swap-order-fixture'
-import { fetchNearSwapOrder, verifyNearSwapOrder } from '../src/bun/near-swap-order'
+import { fetchNearSwapOrder, nearUtxoPayout, verifyNearSwapOrder } from '../src/bun/near-swap-order'
+import { CHAINS } from '../src/shared/chains'
+import { swapReceiveRequest } from '../src/shared/swap-receive'
 import { supportsNearSwapOrder } from '../src/shared/near-swap-order'
 import { ONE_CLICK_TOKENS } from '../src/shared/near-oneclick'
 import { oneClickFixture, sides } from './fixtures/near-oneclick'
 import samples from './fixtures/near-swap-order.json'
+
+describe('NEAR wire 1714 payout paths', () => {
+  const bitcoin = CHAINS.find(c => c.id === 'bitcoin')!
+  const litecoin = CHAINS.find(c => c.id === 'litecoin')!
+  for (const [scriptType, purpose, wire] of [
+    ['p2pkh', 44, 0], ['p2sh-p2wpkh', 49, 4], ['p2wpkh', 84, 3], ['p2tr', 86, 5],
+  ] as const) test(scriptType + ' uses the protocol input script enum and matching BIP path', () => {
+    for (const chain of scriptType === 'p2tr' ? [bitcoin] : [bitcoin, litecoin]) {
+      const accountIndex = chain === bitcoin ? 2 : 0
+      const request = swapReceiveRequest(chain, { scriptType, accountIndex })
+      expect(nearUtxoPayout(request)).toEqual({ payoutScriptType: wire,
+        payoutAddressN: [0x80000000 + purpose, chain === bitcoin ? 0x80000000 : 0x80000002, 0x80000000 + accountIndex, 0, 0] })
+    }
+  })
+  test('unsupported scripts and out-of-range accounts never become payout paths', () => {
+    expect(() => swapReceiveRequest(litecoin, { scriptType: 'p2tr', accountIndex: 0 })).toThrow()
+    expect(() => swapReceiveRequest(litecoin, { scriptType: 'p2wpkh', accountIndex: 1 })).toThrow()
+    expect(() => swapReceiveRequest(bitcoin, { scriptType: 'p2wpkh', accountIndex: 2 ** 32 })).toThrow()
+  })
+})
 
 describe('NEAR wire 1714 order validation', () => {
   for (const id of Object.keys(samples) as (keyof typeof samples)[]) {

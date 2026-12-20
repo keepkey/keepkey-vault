@@ -31,13 +31,29 @@ for (const [key, value] of Object.entries({ fromCaip: 'eip155:10/slip44:60', toC
   fromChainId: 'polygon', toChainId: 'tron', amount: '1', memo: 'changed', inboundAddress: 'attacker',
   expectedOutput: '999', router: 'attacker', expiry: 9999999, integration: 'relay', swapper: 'Relay',
   relayTx: { to: 'attacker', data: '0x' }, isMax: true, feeLevel: 1, fromAddressOverride: 'attacker',
-  toAddressOverride: 'attacker', tokenDecimals: 6, fromEvmAddressIndex: 1 })) {
+  toAddressOverride: 'attacker', receiveAccount: { accountIndex: 0, scriptType: 'p2wpkh' }, tokenDecimals: 6, fromEvmAddressIndex: 1 })) {
   test(`tampered ${key} is rejected before device access`, () => {
     const { leases, execution } = setup()
     expect(() => leases.claim({ ...execution, [key]: value }, 7)).toThrow(/mismatch/)
     leases.claim(execution, 7).finish(false) // a rejected attempt never poisons the valid quote
   })
 }
+test('the quoted receive script and account cannot be changed or stripped during execution', () => {
+  const { leases, risk } = setup()
+  const receiveAccount = { accountIndex: 2, scriptType: 'p2wpkh' as const }
+  const params = { ...request, toCaip: 'bip122:000000000019d6689c085ae165831e93/slip44:0', receiveAccount }
+  const btc = { chainId: 'bitcoin', decimals: 8 } as SwapAsset
+  const issued = leases.issue(params, quote, from, btc, 7, risk)
+  const execution = { ...issued, quoteId: issued.quoteId, amount: params.amount, fromCaip: params.fromCaip,
+    toCaip: params.toCaip, fromChainId: from.chainId, toChainId: btc.chainId }
+  for (const changed of [{ ...receiveAccount, accountIndex: 0 }, { ...receiveAccount, scriptType: 'p2pkh' as const }]) {
+    expect(() => leases.claim({ ...execution, receiveAccount: changed }, 7)).toThrow(/receive account/)
+  }
+  receiveAccount.accountIndex = 0
+  const claim = leases.claim(execution, 7)
+  expect(claim.params.receiveAccount).toEqual({ accountIndex: 2, scriptType: 'p2wpkh' })
+  claim.finish(false)
+})
 test('quote data is immutable and relay bytes are compared independent of object property order', () => {
   const { leases, execution, issued } = setup({ relayTx: { to: 'router', data: '0x1234', value: '1', chainId: 1 } as any })
   issued.inboundAddress = 'mutated'
