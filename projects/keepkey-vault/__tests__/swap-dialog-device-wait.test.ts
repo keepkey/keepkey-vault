@@ -19,11 +19,18 @@ test('a busy KeepKey is waited out and an aged quote never interrupts the approv
     expiryAndBusyNeverShown: true,
     localClickUsesUpdatedQuote: true,
     cancelEndsDeviceWait: true,
+    busyOwnerUntouched: true,
     cancelMessageKept: true,
     lockedDuringRebuild: true,
     agedConfirmRefreshesWithoutExecuting: true,
     dropRequiresNewConfirm: true,
     otherErrorsSurface: true,
     heldReviewRequiresHistoryCheck: true,
+    scopedToSigningQuote: true,
+    waitsForDevice: true,
+    acknowledgedCancel: true,
+    refusalVisible: true,
+    broadcastCannotCancel: true,
+    receiptWins: true,
   })
 }, 95000)

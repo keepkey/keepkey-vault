@@ -4605,6 +4605,7 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 	const execParams = lease.params
 	// The step names the prompt: an approval carries no rate, the swap needs a fresh quote.
 	const beforeSign = (step: string, phase?: NearZcashReviewPhase) => {
+		deviceOperationContext.getStore()?.assertCurrent()
 		checkRestSession?.()
 		lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step, phase)
 	}
@@ -5979,7 +5980,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				}
 				return { ok: true as const }
 			},
-			cancelForegroundDeviceOperation: async () => ({ ok: engine.cancelDesktopDeviceOperation() }),
+			cancelForegroundDeviceOperation: async (params) => ({ ok: engine.cancelDesktopDeviceOperation(params?.swapQuoteId) }),
 			cancelDeviceSigning: async () => {
 				// User backed out of an in-flight confirm/PIN/passphrase prompt.
 				// Sends a Cancel message to the device, which dismisses the on-
@@ -10721,7 +10722,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				? engine.withDeviceOperation(() => headlessSwapQuote(params), { unlock: true, rejectIfBusy: true, origin: 'desktop' })
 				: restRequest.run({ whileLocked: false, cachedOnly: true }, () => headlessSwapQuote(params)),
 			executeSwap: (params) => headlessExecuteSwap(params, (stage, tx) => {
-				try { rpc.send["swap-substage"]({ stage, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
+				try { rpc.send["swap-substage"]({ stage, quoteId: params.quoteId, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
 			}, true),
 			// One-time durable-nonce account for opaque Solana swaps. The UI shows
 			// the rent and gets consent first; the device still signs (blind).

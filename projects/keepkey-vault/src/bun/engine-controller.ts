@@ -287,6 +287,7 @@ export class EngineController extends EventEmitter {
   private pinUnlock: { retryAfterWrongPin?: boolean; checkingIdentity?: boolean; requester: 'desktop' | 'paired-app'; requestedAt?: number; wallet: unknown; promise: Promise<{ status: string; message: string }>; abort: AbortController } | null = null
   private desktopOperation: {
     abort: AbortController; wallet: unknown; deviceId?: string; seedAddress: string | null; dispatched: boolean
+    swapQuoteId?: string; broadcasting: boolean
   } | null = null
   private deviceOperations = new DeviceOperationCoordinator({
     snapshot: () => ({
@@ -324,19 +325,25 @@ export class EngineController extends EventEmitter {
     const operation = {
       abort: new AbortController(), wallet: this.wallet as unknown,
       deviceId: this.cachedFeatures?.deviceId as string | undefined,
-      seedAddress: this.seedEthAddress, dispatched: false,
+      seedAddress: this.seedEthAddress, dispatched: false, swapQuoteId: options.swapQuoteId, broadcasting: false,
     }
     // Set once before acquiring. A second Desktop request is refused rather
     // than replacing the controller that the visible Cancel button belongs to.
     this.desktopOperation = operation
     const abort = () => operation.abort.abort()
+    let cancellation: Promise<void> | undefined
     const cancelOwnedInput = () => {
       const transport = this.wallet?.transport as any
+      if (cancellation || !operation.abort.signal.aborted) return
+      const waitingForButton = transport?.lastReadType === Messages.MessageType.MESSAGETYPE_BUTTONREQUEST
+      if (operation.swapQuoteId && !awaitingInput(transport) && !(waitingForButton && transport.buttonAckSent)) return
       if (operation.dispatched && this.desktopOperation === operation && this.wallet === operation.wallet
         && this.cachedFeatures?.deviceId === operation.deviceId && this.seedEthAddress === operation.seedAddress
         && !this.setupInProgress && !this.verifyInProgress && !this.wipeInProgress && !this.exclusiveHolder
-        && (awaitingInput(transport) || transport?.userActionRequired)) {
-        void restRequest.exit(() => this.cancelDevicePrompt()).catch(() => {})
+        && (awaitingInput(transport) || waitingForButton || transport?.userActionRequired)) {
+        cancellation = restRequest.exit(() => this.cancelDevicePrompt()).catch(() => {
+          console.warn('[Engine] Could not deliver Cancel. Waiting for the active device request to finish.')
+        })
       }
     }
     options.signal?.addEventListener('abort', abort, { once: true })
@@ -353,16 +360,21 @@ export class EngineController extends EventEmitter {
       // never wake later and run the original GUI signing/build action.
       if (operation.abort.signal.aborted) throw new HttpError(499, 'KeepKey request cancelled')
       operation.dispatched = true
-      return await deviceOperationContext.run({ assertCurrent: () => {
-        if (operation.abort.signal.aborted) throw new HttpError(499, 'KeepKey request cancelled')
-        if (this.desktopOperation !== operation || this.wallet !== operation.wallet
-          || this.cachedFeatures?.deviceId !== operation.deviceId || this.seedEthAddress !== operation.seedAddress) {
-          throw new HttpError(409, 'The KeepKey wallet changed. Start the request again with the current wallet.')
-        }
-      } }, action)
+      return await deviceOperationContext.run({
+        onPromptReady: operation.swapQuoteId ? cancelOwnedInput : undefined,
+        setBroadcasting: active => { operation.broadcasting = active },
+        assertCurrent: () => {
+          if (operation.abort.signal.aborted) throw new HttpError(499, 'KeepKey request cancelled')
+          if (this.desktopOperation !== operation || this.wallet !== operation.wallet
+            || this.cachedFeatures?.deviceId !== operation.deviceId || this.seedEthAddress !== operation.seedAddress) {
+            throw new HttpError(409, 'The KeepKey wallet changed. Start the request again with the current wallet.')
+          }
+        },
+      }, action)
     } finally {
       operation.dispatched = false
       operation.abort.signal.removeEventListener('abort', cancelOwnedInput)
+      if (cancellation) await cancellation
       options.signal?.removeEventListener('abort', abort)
       if (this.desktopOperation === operation) this.desktopOperation = null
       // Do not hand the transport to another owner before the actual action
@@ -371,9 +383,9 @@ export class EngineController extends EventEmitter {
     }
   }
 
-  cancelDesktopDeviceOperation(): boolean {
+  cancelDesktopDeviceOperation(swapQuoteId?: string): boolean {
     const operation = this.desktopOperation
-    if (!operation || operation.abort.signal.aborted) return false
+    if (!operation || operation.broadcasting || operation.abort.signal.aborted || operation.swapQuoteId !== swapQuoteId) return false
     operation.abort.abort()
     return true
   }
@@ -3026,7 +3038,9 @@ export class EngineController extends EventEmitter {
       // firmware asks, without sending anything into the countdown.
       if (!awaitingInput(wallet.transport)) return
     }
-    if (!awaitingInput(wallet.transport)) return wallet.cancel()
+    // ButtonAck keeps the original reader on the wire. wallet.cancel() drops
+    // its call queue and can silently skip Cancel if userActionRequired cleared.
+    if (!awaitingInput(wallet.transport) && wallet.transport?.lastReadType !== Messages.MessageType.MESSAGETYPE_BUTTONREQUEST) return wallet.cancel()
     this.setPinPromptOpen(false)
     await wallet.transport.call(Messages.MessageType.MESSAGETYPE_CANCEL, new Messages.Cancel(), {
       omitLock: true,

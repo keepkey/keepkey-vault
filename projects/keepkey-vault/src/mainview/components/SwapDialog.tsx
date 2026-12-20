@@ -737,7 +737,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // still running. Its completion belongs to that execution, not the new view.
   // Hiding a busy dialog keeps its context so it can finish while hidden.
   const executionUiGeneration = useRef(0)
-  const executeAttempt = useRef(0)
+  const activeExecution = useRef<{ quoteId?: string; waitingBusy: boolean; cancelled: boolean } | null>(null)
+  const [cancelStatus, setCancelStatus] = useState<'pending' | 'unconfirmed' | null>(null)
   useEffect(() => () => { executionUiGeneration.current++ }, [])
   const [phase, setPhase] = useState<SwapPhase>('input')
   const [assets, setAssets] = useState<SwapAsset[]>([])
@@ -889,7 +890,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   type SigningTx = { chainId: number; to?: string; value?: string; data?: string; gasLimit?: string; gasPrice?: string; maxFeePerGas?: string; clearSign: boolean }
   const [signingTx, setSigningTx] = useState<SigningTx | null>(null)
   useEffect(() => {
-    return onRpcMessage('swap-substage', (msg: { stage: SwapSubStage; tx?: SigningTx }) => {
+    return onRpcMessage('swap-substage', (msg: { stage: SwapSubStage; tx?: SigningTx; quoteId?: string }) => {
+      if (msg.quoteId && msg.quoteId !== activeExecution.current?.quoteId) return
       setSubStage(msg.stage)
       if (msg.stage.endsWith('-signing') || msg.stage === 'swap-signing-nonce') setSigningTx(msg.tx ?? null)
     })
@@ -897,6 +899,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // Reset substage whenever we leave the busy phases
   useEffect(() => {
     if (phase !== 'approving' && phase !== 'signing' && phase !== 'broadcasting') {
+      setCancelStatus(null)
       setSubStage(null)
       setSigningTx(null)
     }
@@ -2382,7 +2385,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
   // ── Execute swap ──────────────────────────────────────────────────
   const handleExecuteSwap = useCallback(async () => {
-    if (phase !== 'review' || !quote || !fromAsset || !toAsset || !toAddress || receiveChanged || !outputAssetIdentified) return
+    if (activeExecution.current || phase !== 'review' || !quote || !fromAsset || !toAsset || !toAddress || receiveChanged || !outputAssetIdentified) return
     if (networkMismatch) { setError(uiText("The asset and network do not match. Select the asset again.")); return }
     const generation = executionUiGeneration.current
     if (riskLocked) { setError(swapRisk.blocked ? 'This route exceeds the 5% cost limit for trades of $1,000 or more.' : 'Review and acknowledge the trade cost before signing.'); return }
@@ -2475,7 +2478,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
     // A busy refusal happens before dispatch (no quote claimed, nothing signed):
     // wait for the KeepKey. Cancel (handleCancelSigning) ends the wait.
-    const attempt = ++executeAttempt.current
+    const execution = { quoteId: liveQuote.quoteId, waitingBusy: false, cancelled: false }
+    activeExecution.current = execution
+    setCancelStatus(null)
     try {
       const result = await rpcRequest<{ txid: string; approvalTxid?: string }>('executeSwap', {
         quoteId: liveQuote.quoteId,
@@ -2506,7 +2511,10 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         // A provider description only from the one this preview card named.
         runtimeProvider: previewBuild?.runtimeProvider ?? null,
         solanaNonceMode,
-      }, 600000, () => generation === executionUiGeneration.current && attempt === executeAttempt.current)
+      }, 0, () => {
+        execution.waitingBusy = false
+        return generation === executionUiGeneration.current && !execution.cancelled
+      }, () => { execution.waitingBusy = true })
 
       if (generation === executionUiGeneration.current) {
         setTxid(result.txid)
@@ -2525,16 +2533,21 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           fromSymbol: fromAsset.symbol,
           toSymbol: toAsset.symbol,
           expectedOutput: liveQuote.expectedOutput,
-          // Custom destinations intentionally leave the connected wallet. Do
-          // not wait for an output that should never appear in its portfolio.
+          // A custom address may be outside the tracked portfolio.
           isWalletDestination: !useCustomAddress,
         },
       }))
     } catch (e: any) {
       if (generation !== executionUiGeneration.current) return
-      // Cancelled while waiting for a busy KeepKey: handleCancelSigning owns the dialog.
-      if (attempt !== executeAttempt.current && isDeviceBusyError(e)) return
       const raw = e?.message || ''
+      // Only the original execution can confirm a cancellation. A receipt
+      // that beats Cancel still takes the successful path above.
+      if (execution.cancelled && (isDeviceBusyError(e) || /(?:request|action|operation|signing|transaction|pin) cancelled|Failure_ActionCancelled/i.test(raw))) {
+        setPhase('review')
+        setQuoteFetchedAt(0)
+        setError(t('swapCancelled', 'Swap cancelled — confirm again or change inputs'))
+        return
+      }
       // A device signature may already exist. Drop the old address and payload,
       // and stay in review until the user explicitly requests a different order.
       if (liveQuote.nearOrderReview && (raw.includes(NEAR_ZCASH_REVIEW_EXPIRED) || /quote (?:has )?expired/i.test(raw))) {
@@ -2630,6 +2643,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Any device attempt may have signed even when its response was lost.
       // Require a fresh quote and review before another execute request.
       setQuoteFetchedAt(0)
+    } finally {
+      if (activeExecution.current === execution) activeExecution.current = null
     }
   }, [t, quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, receiveAccount, receiveKey, receiveChanged, slippageBps, balances, phase, refreshingQuote, previewLoading, previewError, previewBuild, nearDeposit, nearDepositBlocked, solanaNonceMode, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
 
@@ -2680,23 +2695,25 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     if (!['signing', 'broadcasting', 'approving'].includes(phase)) reset()
   }, [phase, onClose, reset])
 
-  // Cancel a confirm-on-device prompt and back out to review. Sends a Cancel
-  // message to the device (frees the transport lock + dismisses the on-screen
-  // prompt), then resets the dialog to 'review' so the user can change inputs
-  // or just close. Broadcasting can NOT be cancelled — the signed tx is
-  // already on its way to the network and there's no unwind.
+  const canCancel = (phase === 'signing' || phase === 'approving')
+    && !subStage?.endsWith('-broadcasting') && subStage !== 'approve-waiting-receipt'
   const handleCancelSigning = useCallback(async () => {
-    if (phase !== 'signing' && phase !== 'approving') return
-    executeAttempt.current++ // stops a wait for a busy KeepKey before it dispatches
+    const execution = activeExecution.current
+    if (!canCancel || !execution || (execution.cancelled && cancelStatus !== 'unconfirmed')) return
+    execution.cancelled = true
+    setCancelStatus('pending')
+    if (execution.waitingBusy) return // someone else owns the prompt, just stop retrying
     const generation = executionUiGeneration.current
-    try { await rpcRequest<{ ok: boolean }>('cancelForegroundDeviceOperation', undefined, 5000) } catch (e: any) {
+    try {
+      if (execution.quoteId) {
+        const { ok } = await rpcRequest<{ ok: boolean }>('cancelForegroundDeviceOperation', { swapQuoteId: execution.quoteId }, 5000)
+        if (ok) return // wait for executeSwap to settle
+      }
+    } catch (e: any) {
       console.warn('[SwapDialog] cancelForegroundDeviceOperation failed:', e?.message || e)
     }
-    if (generation !== executionUiGeneration.current) return
-    setPhase('review')
-    setQuoteFetchedAt(0)
-    setError(t('swapCancelled', 'Swap cancelled — confirm again or change inputs'))
-  }, [phase, t])
+    if (generation === executionUiGeneration.current && activeExecution.current === execution) setCancelStatus('unconfirmed')
+  }, [canCancel, cancelStatus])
 
   // Turn on the device's AdvancedMode (Blind Signing) policy. Shipped firmware
   // has no per-transaction exception, so EVM and Solana alike sign only once
@@ -3065,7 +3082,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             <Button size="sm" variant="ghost" color="kk.textSecondary" w="36px" h="36px" minW="36px" p="0" flexShrink={0}
               aria-label={uiText('Close swap')} title={busy ? uiText('Closing this view does not cancel the swap. Track it in Activity.') : uiText('Close swap')}
               _hover={{ color: 'kk.textPrimary', bg: 'whiteAlpha.100' }} onClick={handleClose}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d={busy ? "M5 16h14" : "m6 6 12 12M18 6 6 18"} /></svg>
             </Button>
           </HStack>
         </Flex>
@@ -4003,6 +4020,17 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           {/* The KeepKey on the left as in every signing screen; the step,
               its instruction and Cancel on the right. */}
           {busy && fromAsset && toAsset && (() => {
+            if (canCancel && cancelStatus) return (
+              <VStack gap="4" px="6" py="10" textAlign="center" role="status" aria-live="polite" data-swap-cancelling>
+                <Text fontSize="20px" fontWeight={600} color="kk.textPrimary">
+                  {cancelStatus === 'pending' ? t('cancellingSwap', 'Cancelling swap…') : t('cancelUnconfirmed', 'Could not confirm cancellation')}
+                </Text>
+                <Text maxW="440px" color="kk.textSecondary">
+                  {t('cancelDeviceWait', 'Do not confirm on your KeepKey. If the prompt stays on screen, disconnect your KeepKey.')}
+                </Text>
+                {cancelStatus === 'unconfirmed' && <Button onClick={handleCancelSigning}>{t('retry', 'Retry')}</Button>}
+              </VStack>
+            )
             const approvingStep = subStage?.startsWith('approve-') || (!subStage && phase === 'approving')
             const headline = subStage === 'approve-signing'         ? t("approveOnDevice", "Approve on device")
               : subStage === 'approve-broadcasting'  ? t("approvalBroadcasting", "Broadcasting approval…")
@@ -4068,7 +4096,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     {phase === 'signing' && fromAsset.chainFamily === 'solana' && !approvingStep && subStage !== 'swap-broadcasting' && subStage !== 'swap-signing-nonce' && <SolanaSignCountdown />}
                     <p className="kk-pf-note">{uiText('Closing this view does not cancel the swap. Track it in Activity.')}</p>
                   </div>
-                  {(phase === 'signing' || phase === 'approving') && (
+                  {canCancel && (
                     <div className="kk-pf-foot">
                       {/* Only while the device waits for a press: once confirmed and
                           broadcasting, the transaction is on its way and cannot unwind. */}

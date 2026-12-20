@@ -2,6 +2,7 @@
  * Run in isolation because native device adapters are mocked before import. */
 import { describe, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
+import { deviceOperationContext } from '../src/bun/device-operation'
 import * as core from '@keepkey/hdwallet-core'
 import * as Messages from '@keepkey/device-protocol/lib/messages_pb'
 import * as Ethereum from '@keepkey/device-protocol/lib/messages-ethereum_pb'
@@ -35,6 +36,7 @@ class MemoryKeepKey implements TransportDelegate {
   private replies: Uint8Array[] = []
   private open = true
   holdSign = false
+  rejectOnCancel = false
   constructor(readonly deviceId = 'synthetic-a') {}
   async isOpened() { return this.open }
   async getDeviceID() { return this.deviceId }
@@ -70,6 +72,12 @@ class MemoryKeepKey implements TransportDelegate {
       features.setInitialized(true); features.setDeviceId(this.deviceId)
       this.reply(T.MESSAGETYPE_FEATURES, features)
     } else if (type === T.MESSAGETYPE_ETHEREUMSIGNMESSAGE && !this.holdSign) this.finishSign()
+    else if (type === T.MESSAGETYPE_CANCEL && this.rejectOnCancel) {
+      const refusal = new Messages.Failure()
+      refusal.setCode(4)
+      refusal.setMessage('Action cancelled')
+      this.reply(T.MESSAGETYPE_FAILURE, refusal)
+    }
     // ButtonAck is deliberately held until finishSign(), like a physical button.
   }
   async readChunk() {
@@ -94,6 +102,88 @@ async function fixture() {
 }
 
 describe('Desktop cancellation fences future device dispatch', () => {
+  // Opt in with KK_EMU_DYLIB. Exercise the real firmware confirmation loop
+  // using only a display request, with no transaction or USB device.
+  if (process.env.KK_EMU_DYLIB) test('firmware dismisses the swap-owned prompt and can answer the next request', async () => {
+    const { EmuHarness } = await import('../tests/emulator/harness')
+    const h = new EmuHarness(true)
+    try {
+      await h.boot()
+      await h.connect()
+      expect((await h.getFeatures()).initialized).toBe(false)
+      await h.loadSeed(Array(12).fill('all').join(' '))
+      const wallet = h.wallet!
+      const features = await h.getFeatures()
+      const engine = new EngineController()
+      Object.assign(engine, { wallet, activeTransport: 'emulator', lastState: 'ready', cachedFeatures: features, seedEthAddress: 'fixture' })
+      ;(engine as any).attachTransportListeners()
+      for (const delay of [0, 150]) {
+        const shown = deferred()
+        engine.once('button-request', shown.resolve)
+        const pending = engine.withDeviceOperation(() => wallet.btcGetAddress({
+          addressNList: [0x8000002c, 0x80000002, 0x80000000, 0, 0],
+          coin: 'Litecoin', scriptType: core.BTCInputScriptType.SpendAddress, showDisplay: true,
+        }), { ...desktopOptions, swapQuoteId: 'display' }).then(() => 'confirmed',
+          (e: any) => e?.message?.message ?? e?.message ?? String(e))
+        await Promise.race([shown.promise, pending.then(reason => { throw new Error(reason) })])
+        if (delay) await sleep(delay)
+        expect(engine.cancelDesktopDeviceOperation('display')).toBe(true)
+        expect(await pending).toMatch(/cancel/i)
+        expect((await wallet.getFeatures()).deviceId).toBe(features.deviceId)
+      }
+    } finally { h.shutdown() }
+  }, 30000)
+
+  test('a late cancel cannot claim to recall a submission in progress', async () => {
+    const { engine } = await fixture()
+    await engine.withDeviceOperation(async () => {
+      const owner = deviceOperationContext.getStore()!
+      owner.setBroadcasting!(true)
+      expect(engine.cancelDesktopDeviceOperation('active')).toBe(false)
+      owner.assertCurrent()
+      owner.setBroadcasting!(false)
+      expect(engine.cancelDesktopDeviceOperation()).toBe(false)
+      expect(engine.cancelDesktopDeviceOperation('active')).toBe(true)
+      expect(() => owner.assertCurrent()).toThrow('cancelled')
+    }, { ...desktopOptions, swapQuoteId: 'active' })
+  })
+
+  for (const timing of ['before button', 'during button', 'flag cleared'] as const) {
+    test(`swap cancellation ${timing} sends one Cancel and drains the original reader`, async () => {
+      const { engine, wallet, device, transport } = await fixture()
+      device.holdSign = true
+      device.rejectOnCancel = true
+      const work = engine.withDeviceOperation(() => wallet.ethSignMessage(signParams),
+        { ...desktopOptions, swapQuoteId: 'current' }).then(() => 'signed', () => 'rejected')
+      try {
+        await until(() => device.received.includes(T.MESSAGETYPE_ETHEREUMSIGNMESSAGE))
+        if (timing === 'before button') expect(engine.cancelDesktopDeviceOperation('current')).toBe(true)
+        device.requestButton()
+        await until(() => device.received.includes(T.MESSAGETYPE_BUTTONACK))
+        if (timing === 'flag cleared') transport.userActionRequired = false
+        if (timing !== 'before button') expect(engine.cancelDesktopDeviceOperation('current')).toBe(true)
+        await until(() => device.received.includes(T.MESSAGETYPE_CANCEL))
+        expect(await work).toBe('rejected')
+        expect(device.received.slice(-2)).toEqual([T.MESSAGETYPE_BUTTONACK, T.MESSAGETYPE_CANCEL])
+        expect((await wallet.getFeatures()).majorVersion).toBe(7)
+      } finally { await device.disconnect(); await work }
+    })
+  }
+
+  test('Cancel for a waiting swap never dismisses the active owner', async () => {
+    const { engine, wallet, device } = await fixture()
+    device.holdSign = true
+    const work = engine.withDeviceOperation(() => wallet.ethSignMessage(signParams), { ...desktopOptions, swapQuoteId: 'active' })
+    await until(() => device.received.includes(T.MESSAGETYPE_ETHEREUMSIGNMESSAGE))
+    device.requestButton()
+    await until(() => device.received.includes(T.MESSAGETYPE_BUTTONACK))
+    const cancelled = engine.cancelDesktopDeviceOperation('other')
+    device.finishSign()
+    await work
+    expect(cancelled).toBe(false)
+    expect(device.received).not.toContain(T.MESSAGETYPE_CANCEL)
+  })
+
   test('Cancel during asynchronous preflight prevents the real hdwallet sign write', async () => {
     const { engine, wallet, device } = await fixture()
     const entered = deferred(), preflight = deferred()

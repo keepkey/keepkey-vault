@@ -227,7 +227,7 @@ initTransport()
 export function rpcRequest<T = any>(method: string, params?: any, timeoutMs = 30000, isCurrent: () => boolean = () => true, onBusy?: () => void): Promise<T> {
   const run = () => retryWhileDeviceBusy(() => rawRpcRequest<T>(method, params, timeoutMs), isCurrent, 500, onBusy)
   if (method === 'requestDeviceUnlock') return run()
-  return withUnlockRetry(run, () => rawRpcRequest<void>('requestDeviceUnlock', undefined, 0))
+  return withUnlockRetry(run, () => rawRpcRequest<void>('requestDeviceUnlock', undefined, 0), isCurrent)
 }
 
 function rawRpcRequest<T = any>(method: string, params?: any, timeoutMs = 30000): Promise<T> {

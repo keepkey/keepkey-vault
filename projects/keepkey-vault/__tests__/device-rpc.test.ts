@@ -26,6 +26,13 @@ function fixture<T extends Record<string, any>>(handlers: T, wait?: Promise<void
 }
 
 describe('Desktop device intent and monitoring', () => {
+  test('only swap execution binds cancellation to the reviewed quote', async () => {
+    const f = fixture({ executeSwap: async (_p: any) => 'ok', previewSwapBuild: async (_p: any) => 'ok' })
+    await f.rpc.previewSwapBuild({ quoteId: 'preview' })
+    await f.rpc.executeSwap({ quoteId: 'reviewed' })
+    expect(f.runs).toEqual([{ unlock: true }, { unlock: true, swapQuoteId: 'reviewed' }])
+  })
+
   test('BIP-85 takes an interactive lease while saved directory reads remain available', async () => {
     let displayed = 0
     const f = fixture({

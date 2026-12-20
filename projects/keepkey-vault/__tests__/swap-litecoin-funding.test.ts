@@ -4,6 +4,7 @@ import { RawTx, Transaction } from '@scure/btc-signer'
 import { CHAINS } from '../src/shared/chains'
 import type { ExecuteSwapParams } from '../src/shared/types'
 import { trackedUtxoScriptPaths } from '../src/bun/watch-only-portfolio'
+import { deviceOperationContext } from '../src/bun/device-operation'
 
 // Real preview, coin selection and execute up to the mocked signing boundary.
 // The account path alone cannot identify the script of old Litecoin receipts.
@@ -110,6 +111,23 @@ test('LTC preview and signing preparation use all four branches and the same nat
   await expect(executeSwap(params, ctx)).rejects.toThrow('STOP_BEFORE_DEVICE')
   expect(lookups.sort()).toEqual([legacy, nested, native, oldNative].sort())
   expect(signed).toEqual([unsignedTx])
+})
+
+test('a late Litecoin signature after Desktop cancellation never reaches broadcast', async () => {
+  const { ctx } = scenario()
+  let cancelled = false
+  const stages: string[] = []
+  const operation = { assertCurrent: () => { if (cancelled) throw Error('KeepKey request cancelled') } }
+  const request = deviceOperationContext.run(operation, () => executeSwap({ ...params, amount: '0.03' }, {
+    ...ctx, pushSubStage: stage => stages.push(stage),
+    wallet: { ...ctx.wallet, btcSignTx: async () => {
+      cancelled = true
+      return { serializedTx: '00' }
+    } },
+  }))
+  await expect(request).rejects.toThrow('KeepKey request cancelled')
+  expect(stages).toContain('swap-signing')
+  expect(stages).not.toContain('swap-broadcasting')
 })
 
 test('a real shortfall is still reported and never reaches signing', async () => {

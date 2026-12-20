@@ -35,6 +35,7 @@ import { NEAR_SWAP_ORDER_CAPABILITY, supportsNearEthOrder } from '../shared/near
 import { bindNearZcashOrder, nearZcashPlan } from './near-zcash-swap'
 import type { NearZcashReviewPhase } from './swap-quote-lease'
 import { assertNearEthDeposit, assertNearIntentsPlainDeposit } from './near-intents-deposit'
+import { deviceOperationContext } from './device-operation'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
 import bs58 from 'bs58'
 import { SOLANA_V1_PREFIX } from './solana-tx'
@@ -880,7 +881,14 @@ async function swapUtxoFunding(fromChain: ChainDef, ctx: SwapContext) {
 
 async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hold: NonceHold): Promise<SwapResult> {
   const { wallet, getAllChains, getEvmRpcSource, wrapSign, pushSubStage, onClearSignEvent } = ctx
-  const stage = (s: SwapSubStage, tx?: SwapSigningTx) => { try { pushSubStage(s, tx) } catch { /* never block on push */ } }
+  const operation = deviceOperationContext.getStore()
+  const stage = (s: SwapSubStage, tx?: SwapSigningTx) => {
+    // A device can return a signature after Cancel. Check the owning request
+    // before every approval and deposit, outside the best-effort UI update.
+    operation?.assertCurrent()
+    operation?.setBroadcasting?.(s.endsWith('-broadcasting') || s === 'approve-waiting-receipt')
+    try { pushSubStage(s, tx) } catch { /* never block on push */ }
+  }
 
   // Resolve source chain
   const allChains = getAllChains()
@@ -1511,6 +1519,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     throw toDeviceError(e)
   }
   hold.signed = true
+  operation?.assertCurrent()
   swapLog(`${TAG} Sign complete, serialized=${!!signedTx?.serialized || !!signedTx?.serializedTx}`)
 
   // 5. Broadcast — built-in EVM chains use Pioneer; custom chains use the
@@ -1518,7 +1527,6 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   if (oneClick) checkOneClickSession()
   // An order can be funded or expire while the user reviews the device.
   if (nearOrder) await nearOrder.refresh()
-  stage('swap-broadcasting')
   let txid: string
   const swapRpcUrl = fromChain.chainFamily === 'evm' ? (getEvmRpcSource(fromChain) || fromChain.networkId) : undefined
   if (swapRpcUrl && fromChain.chainFamily === 'evm') {
@@ -1528,6 +1536,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     if (!serializedHex) {
       throw new Error(`Cannot extract serialized tx from signed result: ${JSON.stringify(signedTx).slice(0, 200)}`)
     }
+    stage('swap-broadcasting')
     try {
       txid = await broadcastEvmTx(swapRpcUrl, serializedHex, fromAddress)
       swapLog(`${TAG} Broadcast via ${isPioneerEvmSource(swapRpcUrl) ? 'Pioneer' : 'custom RPC'}: ${txid}`)
@@ -1549,6 +1558,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       // do NOT swallow the original message — log it and fall through to
       // Pioneer, which may reach a better-synced node.
       console.warn(`${TAG} Direct RPC broadcast failed (${directErr.message}), falling back to Pioneer...`)
+      operation?.assertCurrent()
       try {
         const result = await txb.broadcastTx(pioneer, fromChain, signedTx)
         const { ethers } = await import('ethers')
@@ -1570,6 +1580,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     } else {
       ctx.solanaSwapReview?.checkRestSession?.()
     }
+    stage('swap-broadcasting')
     try {
       const result = await txb.broadcastTx(pioneer, fromChain, signedTx)
       if (review && result.txid !== bs58.encode(signedTx.signature)) {
