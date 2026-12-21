@@ -4,7 +4,11 @@ import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import ts from 'typescript'
 
-// Vault and hdwallet-keepkey must both load the 7.16 firmware protocol.
+import { CAPABILITY_UNVERIFIED_TX_CONFIRM } from '../src/shared/unverified-tx'
+import { NEAR_SWAP_ORDER_CAPABILITY, NEAR_SWAP_MATCHED_CAPABILITY } from '../src/shared/near-swap-order'
+import { certifiedSolanaLutMax, supportsGuardedSolanaSchema } from '../src/bun/solana-certified-policy'
+
+// Vault and hdwallet-keepkey must both understand the baseline firmware fields.
 // hdwallet-keepkey resolves it from its real path (modules/hdwallet), so a
 // stale copy there decodes Features without capabilities and drops the Zcash
 // TEX hint while Vault's own copy has both.
@@ -37,6 +41,26 @@ test('fresh installs lock every SDK protocol dependency to the reviewed local fi
   // Bun 1.3.14 can regenerate npm aliases as a registry dependency despite
   // the file override. A top-level local entry alone does not protect the SDK.
   for (const [name, entry] of sdkEntries) expect({ name, target: entry[0] }).toEqual({ name, target: expected })
+})
+
+test('the pinned RC22 bindings match Desktop review capabilities and message IDs', () => {
+  const { Features, MessageType } = require('@keepkey/device-protocol/lib/messages_pb')
+  expect(Features.Capability).toMatchObject({
+    CAPABILITY_UNVERIFIED_TX_CONFIRM,
+    CAPABILITY_SOLANA_TWO_STEP_SIGNING: 36,
+    CAPABILITY_NEAR_SWAP_ORDER: NEAR_SWAP_ORDER_CAPABILITY,
+    CAPABILITY_NEAR_SWAP_MATCHED: NEAR_SWAP_MATCHED_CAPABILITY,
+  })
+  expect(MessageType).toMatchObject({
+    MESSAGETYPE_SOLANAREVIEWSTART: 758,
+    MESSAGETYPE_SOLANAREFRESHREQUEST: 759,
+    MESSAGETYPE_SOLANAREVIEWFINISH: 760,
+    MESSAGETYPE_NEARSWAPORDER: 1714,
+  })
+  // A staging branch once assigned the RC22 warning bit to larger lookup proofs.
+  const capabilities = [Features.Capability.CAPABILITY_UNVERIFIED_TX_CONFIRM]
+  expect(certifiedSolanaLutMax(capabilities)).toBe(8)
+  expect(supportsGuardedSolanaSchema(capabilities)).toBe(false)
 })
 
 describe.each(Object.entries(consumers))('device-protocol seen by %s', (_name, req) => {

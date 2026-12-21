@@ -1,7 +1,6 @@
 import type { SigningRequestInfo } from './types'
 
-/** Features.capabilities value (messages.proto). The vendored protobuf has no
- *  name for it yet; the decoder keeps the number in capabilitiesList. */
+/** Features.Capability in the RC22 device protocol. Keep the shared UI independent of protobuf. */
 export const CAPABILITY_UNVERIFIED_TX_CONFIRM = 33
 
 /** With AdvancedMode off, this firmware signs an unrecognised EVM, Solana or

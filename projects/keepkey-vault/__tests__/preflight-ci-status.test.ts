@@ -14,6 +14,32 @@ const makefile = readFileSync(join(ROOT, 'Makefile'), 'utf8')
 const section = makefile.slice(makefile.indexOf('\techo "4. CI STATUS'), makefile.indexOf('\techo "5. LOCAL BUILD ARTIFACTS"'))
   .split('\n').map((line) => line.replace(/\\$/, '')).join('\n').replaceAll('$$', '$')
 
+test('protocol preflight checks ancestry on the upstream 7.17 branch, including older pins', () => {
+  const canonical = makefile.slice(makefile.indexOf('\techo "3. CANONICAL BRANCHES'), makefile.indexOf('\techo "4. CI STATUS'))
+    .split('\n').map(line => line.replace(/\\$/, '')).join('\n').replaceAll('$$', '$')
+  const protocol = readFileSync(join(ROOT, '.gitmodules'), 'utf8').split('[submodule "modules/device-protocol"]')[1].split('[submodule')[0]
+  expect(protocol).toContain('branch = up/release-protocol')
+  const git = `git() {
+    if [ "$2" != "modules/device-protocol" ]; then
+      case "$3" in rev-parse) echo tip;; rev-list) echo 0;; esac
+      return 0
+    fi
+    case "$3" in
+      fetch) [ "$5" = "https://github.com/keepkey/device-protocol" ] && [ "$6" = up/release-protocol ] && [ "$CASE" != offline ];;
+      rev-parse) echo tip;;
+      rev-list) echo 0;;
+      merge-base) [ "$4 $5 $6" = "--is-ancestor HEAD tip" ] && [ "$CASE" = ancestor ];;
+      *) return 1;;
+    esac
+  }`
+  for (const [scenario, expected] of [['ancestor', 0], ['diverged', 1], ['offline', 1]]) {
+    const run = Bun.spawnSync(['bash', '-c', git + '\nfail=0\n' + canonical + '\nexit "$fail"'], {
+      cwd: ROOT, env: { ...process.env, CASE: String(scenario) },
+    })
+    expect(run.exitCode).toBe(expected)
+  }
+})
+
 const fixtureChecks = (count: number, failures = 0, total = count) => JSON.stringify({
   total_count: total,
   check_runs: Array.from({ length: count }, (_, i) => ({ status: 'completed', conclusion: i < failures ? 'failure' : 'success' })),

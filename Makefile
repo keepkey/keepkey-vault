@@ -1332,11 +1332,17 @@ preflight: submodules
 	else echo "   ❌ certified emulator artifacts missing or invalid — run make stage-pinned-emulator"; fail=1; fi; \
 	echo ""; \
 	echo "3. CANONICAL BRANCHES"; \
-	for spec in "modules/hdwallet|https://github.com/keepkey/hdwallet|master" "modules/proto-tx-builder|https://github.com/BitHighlander/proto-tx-builder|main" "modules/device-protocol|https://github.com/keepkey/device-protocol|master" "modules/electrobun|https://github.com/keepkey/electrobun|keepkey/2.x"; do \
+	for spec in "modules/hdwallet|https://github.com/keepkey/hdwallet|master" "modules/proto-tx-builder|https://github.com/BitHighlander/proto-tx-builder|main" "modules/device-protocol|https://github.com/keepkey/device-protocol|up/release-protocol" "modules/electrobun|https://github.com/keepkey/electrobun|keepkey/2.x"; do \
 		mod=$$(echo "$$spec" | cut -d'|' -f1); url=$$(echo "$$spec" | cut -d'|' -f2); br=$$(echo "$$spec" | cut -d'|' -f3); \
 		tip=$$(git -C "$$mod" fetch -q "$$url" "$$br" 2>/dev/null && git -C "$$mod" rev-parse FETCH_HEAD); \
+		if [ "$$mod" = "modules/device-protocol" ]; then \
+			if [ -n "$$tip" ] && git -C "$$mod" merge-base --is-ancestor HEAD "$$tip"; then \
+				echo "   ✅ $$mod (pin is on $$br)"; \
+			else echo "   ❌ $$mod: cannot verify the pin on $$url $$br"; fail=1; fi; \
+			continue; \
+		fi; \
 		behind=$$( [ -n "$$tip" ] && git -C "$$mod" rev-list --count HEAD.."$$tip" || echo "?"); \
-		if [ "$$behind" = "0" ]; then echo "   ✅ $$mod (on $$br)"; \
+		if [ "$$behind" = "0" ]; then echo "   ✅ $$mod (includes $$br tip)"; \
 		else echo "   ⚠️  $$mod: $$behind behind $$url $$br"; fi; \
 	done; \
 	echo ""; \
