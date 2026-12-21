@@ -93,7 +93,7 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
     return {
       quote: structuredClone(quote),
       params: structuredClone({ ...input, ...Object.fromEntries(routeFields.map(key => [key, quote[key]])), fromCaip: params.fromCaip, toCaip: params.toCaip, amount: quote.netFromAmount ?? params.amount,
-        isMax: quote.netFromAmount ? false : params.isMax, feeLevel: params.feeLevel ?? 5,
+        isMax: quote.netFromAmount ? false : params.isMax, feeLevel: params.feeLevel ?? 5, minimumOutput: quote.minimumOutput,
         fromAddressOverride: params.fromAddress, toAddressOverride: params.toAddress, receiveAccount: params.receiveAccount,
         tokenDecimals: from.decimals, oneClickReview: quote.oneClickReview, nearOrderReview: quote.nearOrderReview }) as ExecuteSwapParams,
       /** `step` is the wrapSign operation or protectSign kind about to prompt the device. */
@@ -147,7 +147,8 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
       throw new Error('NEAR deposit review unavailable. Get a new quote.')
     }
     return {
-      fromCaip: row.params.fromCaip, depositAddress: row.quote.inboundAddress,
+      fromCaip: row.params.fromCaip, toCaip: row.params.toCaip, depositAddress: row.quote.inboundAddress,
+      amount: row.quote.netFromAmount ?? row.params.amount, expectedOutput: row.quote.expectedOutput, minimumOutput: row.quote.minimumOutput,
       from: row.params.fromAddress, recipient: row.params.toAddress,
     }
   }

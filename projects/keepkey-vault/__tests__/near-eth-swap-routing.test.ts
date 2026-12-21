@@ -3,6 +3,7 @@ import { type EthereumSignTx, EthereumTxRequest } from '@keepkey/device-protocol
 import { BinaryReader } from 'google-protobuf'
 import { ethers } from 'ethers'
 import { CHAINS } from '../src/shared/chains'
+import { utxoAccountScriptPaths } from '../src/bun/chain-scan'
 import { createSwapQuoteLeases, type NearZcashReviewPhase } from '../src/bun/swap-quote-lease'
 import { nearOrderFixture } from './fixtures/near-swap-order-fixture'
 
@@ -54,7 +55,7 @@ for (const id of ['eth-zec-fee', 'eth-ltc'] as const) describe(id, () => {
   const ltc = id === 'eth-ltc'
   const toChainId = ltc ? 'litecoin' : 'zcash'
   const minimum = ltc ? '0.34767962' : '0.02125917'
-  const payoutPath = ltc ? [0x80000054, 0x80000002, 0x80000000, 0, 0] : [0x8000002c, 0x80000085, 0x80000000, 0, 0]
+  const payoutPath = (account: number) => ltc ? [0x80000054, 0x80000002, 0x80000000 + account, 0, 0] : [0x8000002c, 0x80000085, 0x80000000, 0, 0]
   let status: ReturnType<typeof nearOrderFixture>['status']
   let clock: number, session: number
   let signingAccount: ethers.Wallet
@@ -105,7 +106,7 @@ for (const id of ['eth-zec-fee', 'eth-ltc'] as const) describe(id, () => {
     return { message_enum: 59, proto: reply }
   }
 
-  function verifyOrder(bytes: Uint8Array, ownedPayout: boolean) {
+  function verifyOrder(bytes: Uint8Array, ownedPayout: boolean, account: number) {
     const reader = new BinaryReader(bytes)
     const fields = new Map<number, unknown>()
     while (reader.nextField()) {
@@ -117,16 +118,17 @@ for (const id of ['eth-zec-fee', 'eth-ltc'] as const) describe(id, () => {
     expect(fields.get(1)).toBe(1)
     expect(fields.get(2)).toEqual(Buffer.from(signature, 'hex'))
     expect(fields.get(3)).toEqual(Buffer.from(JSON.stringify(terms, Object.keys(terms).sort())))
-    expect(fields.get(4)).toEqual(ownedPayout ? payoutPath : undefined)
+    expect(fields.get(4)).toEqual(ownedPayout ? payoutPath(account) : undefined)
     expect(fields.get(5)).toBe(ownedPayout ? (ltc ? 3 : 0) : undefined)
     expect(fields.get(6)).toEqual(path)
   }
 
   const quoteFor = (caps = capabilities) => getSwapQuote(request, { firmwareVersion: '7.17.0', capabilities: caps })
-  async function setup(ownedPayout = false) {
-    const receiveAccount = ltc && ownedPayout ? { scriptType: 'p2wpkh' as const, accountIndex: 0 } : undefined
+  async function setup(ownedPayout = false, accountIndex = 0) {
+    const receiveAccount = ltc && ownedPayout ? { scriptType: 'p2wpkh' as const, accountIndex } : undefined
+    const getTrackedUtxoPaths = (chain: typeof CHAINS[number]) => utxoAccountScriptPaths(chain, accountIndex)
     const selection = { ...request, receiveAccount }
-    const quote = await getSwapQuote(selection, { firmwareVersion: '7.17.0', capabilities })
+    const quote = await getSwapQuote(selection, { firmwareVersion: '7.17.0', capabilities, getTrackedUtxoPaths })
     expect(quote.nearOrderReview).toMatchObject({ minimum, amountOut: terms.amountOutFormatted, slippageBps })
     expect(quote.nearDepositIdentity?.verdict).toBe('verified')
     expect(quote.oneClickReview).toBeUndefined()
@@ -144,7 +146,7 @@ for (const id of ['eth-zec-fee', 'eth-ltc'] as const) describe(id, () => {
       async call(type: number, msg: any) {
         events.push(String(type))
         if (type === 1714) {
-          verifyOrder(msg.serializeBinary(), ownedPayout)
+          verifyOrder(msg.serializeBinary(), ownedPayout, accountIndex)
           afterOrder()
           return { message_enum: 2 }
         }
@@ -156,11 +158,11 @@ for (const id of ['eth-zec-fee', 'eth-ltc'] as const) describe(id, () => {
       wallet: { transport,
         btcGetAddress: async (query: unknown) => {
           expect(ltc && ownedPayout).toBe(true)
-          expect(query).toEqual({ addressNList: payoutPath, coin: 'Litecoin', scriptType: 'p2wpkh', showDisplay: false })
+          expect(query).toEqual({ addressNList: payoutPath(accountIndex), coin: 'Litecoin', scriptType: 'p2wpkh', showDisplay: false })
           return { address: recipient }
         },
         ethSignTx: async () => { events.push('plain'); throw Error('No fallback allowed') } },
-      getAllChains: () => CHAINS, getEvmRpcSource: () => 'eip155:1',
+      getAllChains: () => CHAINS, getEvmRpcSource: () => 'eip155:1', getTrackedUtxoPaths,
       getDeviceCapabilities: () => capabilities, getFirmwareVersion: () => '7.17.0',
       nearPayoutZecAccount: !ltc && ownedPayout ? recipient : undefined,
       checkOneClickSession: (phase?: NearZcashReviewPhase) => lease.beforeSign(session, 'swap', phase),
@@ -323,6 +325,22 @@ for (const id of ['eth-zec-fee', 'eth-ltc'] as const) describe(id, () => {
   })
 
   if (ltc) {
+    test('the tracked Litecoin account reaches address verification and the device order', async () => {
+      const { params, context } = await setup(true, 2)
+      await executeSwap(params, context)
+      expect(events.filter(e => e !== 'status')).toEqual(['1714', '58', 'broadcast'])
+    })
+
+    test('untracked Litecoin accounts cannot be quoted or reused after the wallet loses the account', async () => {
+      const receiveAccount = { accountIndex: 2, scriptType: 'p2wpkh' as const }
+      const getTrackedUtxoPaths = (chain: typeof CHAINS[number]) => utxoAccountScriptPaths(chain, 1)
+      await expect(getSwapQuote({ ...request, receiveAccount }, { capabilities, getTrackedUtxoPaths })).rejects.toThrow(/address type/)
+      expect(events).toEqual([])
+      const { params, context } = await setup(true, 2)
+      await expect(executeSwap(params, { ...context, getTrackedUtxoPaths })).rejects.toThrow(/receive account/i)
+      expect(events.filter(e => e !== 'status')).toEqual([])
+    })
+
     test('a wallet returning another LTC address stops before any signing request', async () => {
       const { params, context } = await setup(true)
       context.wallet.btcGetAddress = async () => ({ address: 'another' })

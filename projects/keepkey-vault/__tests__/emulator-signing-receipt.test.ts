@@ -37,13 +37,18 @@ if(import.meta.main){
       } }) }))
     } }] })
   if (!result.success) throw new Error(result.logs.join('\n'))
-  const module = await import(join(code, 'verification.mjs'))
+  const modulePath = join(code, 'verification.mjs')
+  const pinnedPath = join(code, 'pinned.mjs')
+  // Bun 1.3 caches the directory listing on the first dynamic import.
+  // Stage the second module now, but import it only after binding the DLL.
+  if (platform === 'win32') copyFileSync(modulePath, pinnedPath)
+  const module = await import(modulePath)
   const library = join(bundle, filename); writeFileSync(library, source)
   const sourceIdentity = module.verifyEmulatorBeforeSigning(library)
   // A signing operation changes bytes; the receipt is written afterwards.
   writeFileSync(library, source + '\nPUBLIC SYNTHETIC PLATFORM SIGNATURE')
   module.writeEmulatorSigningReceipt(library, sourceIdentity)
-  return { directory, bundle, library, filename, sourceSha, module, modulePath: join(code, 'verification.mjs'),
+  return { directory, bundle, library, filename, sourceSha, module, modulePath, pinnedPath,
     receipt: join(bundle, EMULATOR_RECEIPT_FILENAME), loadedSha: sha(readFileSync(library)) }
 }
 
@@ -148,8 +153,7 @@ test('Windows accepts only the packaged signed DLL, including its exact signatur
   const { pristine, signed } = imageFixture()
   const original = windowsImageIdentity(pristine, false)
   writeFileSync(f.library, signed)
-  const entry = join(f.bundle, '..', 'bun', 'pinned.mjs')
-  copyFileSync(f.modulePath, entry)
+  const entry = f.pinnedPath
   expect(() => bindWindowsEmulator(entry, f.library, original, f.loadedSha)).toThrow()
   expect(() => bindWindowsEmulator(entry, f.library, 'f'.repeat(64), sha(signed))).toThrow()
   bindWindowsEmulator(entry, f.library, original, sha(signed))

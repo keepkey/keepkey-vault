@@ -19,7 +19,7 @@ import { AmountControls, selectAmountInput, usdInputValue } from './AmountContro
 import { nativePriceFromBalance, useMarketPrice } from '../hooks/useMarketPrice'
 import { useFiat } from "../lib/fiat-context"
 import { normalizeAmountInput, usdToCryptoAmount } from '../../shared/locale'
-import { canonicalSwapAmount, quantizeComputedSwapAmount, swapAmountExceedsPrecision, swapAssetDecimals } from '../../shared/swap-amount'
+import { canonicalSwapAmount, nativeSwapAssetDecimals, quantizeComputedSwapAmount, swapAmountExceedsPrecision, swapAssetDecimals } from '../../shared/swap-amount'
 import { AssetIcon } from "./AssetIcon"
 import { CHAINS, getExplorerTxUrl, getExplorerBlockUrl } from "../../shared/chains"
 import type { ChainDef } from "../../shared/chains"
@@ -76,7 +76,9 @@ import {
   parseCustomSlippagePercent,
   slippageAfterSwap,
 } from "../../shared/slippage"
-import { OledText, RouteMap, SpinningDevice } from "./v3"
+import { OledConfirm, OledText, RouteMap, SpinningDevice } from "./v3"
+import { deviceAmountText } from "../../shared/device-amount"
+import { drawBody } from "../../shared/hive-device-screens"
 import { DeviceMirrorPanel } from "./device/SigningReviewCompanion"
 import { ethSignTxMirror, ethTxFromBody } from "../../shared/eth-device-screens"
 import { getSwapperAnimation, getSwapperStill } from "../lib/swapper-animations"
@@ -287,6 +289,21 @@ function formatUnitsBigInt(value: bigint, decimals: unknown, maxFraction = 8): s
 function formatNativeUnits(value: bigint | null, decimals: unknown, symbol: string, maxFraction = 8): string {
   if (value === null) return '-'
   return `${formatUnitsBigInt(value, decimals, maxFraction)} ${symbol}`
+}
+
+// The compact balance formatter can round a signed minimum up by dozens of
+// satoshis. Show whole atomic units consistently from the quote through review.
+function formatSwapPayout(value: string, asset: SwapAsset | null): string {
+  if (value && (asset?.chainId === 'bitcoin' || asset?.chainId === 'litecoin') && nativeSwapAssetDecimals(asset) === 8) {
+    const amount = quantizeComputedSwapAmount(value, 8)
+    if (amount !== null) {
+      const n = Number(amount)
+      // Keep the exact decimal if a large amount loses a unit on conversion.
+      if (quantizeComputedSwapAmount(String(n), 8) !== amount) return amount
+      return n.toLocaleString(getNumberLocale(), { maximumFractionDigits: 8 })
+    }
+  }
+  return formatBalance(value)
 }
 
 function formatGwei(value: bigint | null): string {
@@ -610,13 +627,21 @@ const DIALOG_CSS = `
   .kk-sw-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .kk-sw-meta { min-height: 22px; flex: none; flex-wrap: wrap; row-gap: 4px; display: flex; align-items: center; justify-content: space-between; column-gap: 12px; min-width: 0; }
   .kk-sw-meta > :first-child { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .kk-sw-receive-type { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
-  .kk-sw-receive-type select {
-    max-width: 100%; min-height: 30px; border-radius: 8px; padding: 6px 10px; cursor: pointer;
+  .kk-sw-receive-type { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+  .kk-sw-receive-type > label, .kk-sw-receive-account { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .kk-sw-receive-type > label { flex-wrap: wrap; }
+  /* The two panels stack at 760px. Keep the accessible label in both layouts. */
+  @media (min-width: 761px) and (max-width: 1024px), (max-width: 524px) {
+    .kk-sw-receive-type > label > span { display: none; }
+  }
+  .kk-sw-receive-type select, .kk-sw-add-account {
+    max-width: 100%; min-height: 30px; border-radius: 8px; padding: 6px; cursor: pointer;
     border: 1px solid var(--line-2); background: var(--ink-2); color: var(--gold);
     font: 12px var(--font-mono); appearance: auto; color-scheme: dark;
   }
-  .kk-sw-receive-type select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .kk-sw-add-account { width: 30px; padding: 0; font-size: 18px; flex-shrink: 0; }
+  .kk-sw-receive-type :disabled { opacity: .65; cursor: default; }
+  .kk-sw-receive-type :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
   [data-swap-form] .kk-sw-meta > :last-child { max-width: 100%; overflow-wrap: anywhere; }
   [data-swap-form] .kk-sw-meta > [data-recipient-warning] {
     white-space: normal; overflow: visible; overflow-wrap: anywhere; flex-basis: 100%;
@@ -721,6 +746,28 @@ interface SwapDialogProps {
   onMagiBtc?: () => void
 }
 
+type SwapExecution = {
+  quoteId?: string
+  waitingBusy: boolean
+  cancelled: boolean
+  broadcasting?: boolean
+  onCancelled?: () => void
+}
+
+// Only the request admitted for this quote can own the prompt. A busy
+// refusal means the retry loop will stop locally without touching its owner.
+async function cancelSwapPrompt(execution: SwapExecution): Promise<boolean> {
+  if (execution.waitingBusy) return true
+  if (!execution.quoteId || execution.broadcasting) return false
+  try {
+    const { ok } = await rpcRequest<{ ok: boolean }>('cancelForegroundDeviceOperation', { swapQuoteId: execution.quoteId }, 5000)
+    return ok
+  } catch (e: any) {
+    console.warn('[SwapDialog] cancelForegroundDeviceOperation failed:', e?.message || e)
+    return false
+  }
+}
+
 // ── Main SwapDialog ─────────────────────────────────────────────────
 export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap, onOutputAssetChange, initialFromCaip, initialFromAsset, onMagiBtc }: SwapDialogProps) {
   const uiText = useUiTranslation()
@@ -735,11 +782,21 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // ── State ─────────────────────────────────────────────────────────
   // A retained dialog can show another receipt while an older execution is
   // still running. Its completion belongs to that execution, not the new view.
-  // Hiding a busy dialog keeps its context so it can finish while hidden.
   const executionUiGeneration = useRef(0)
-  const activeExecution = useRef<{ quoteId?: string; waitingBusy: boolean; cancelled: boolean } | null>(null)
+  const activeExecution = useRef<SwapExecution | null>(null)
   const [cancelStatus, setCancelStatus] = useState<'pending' | 'unconfirmed' | null>(null)
-  useEffect(() => () => { executionUiGeneration.current++ }, [])
+  useEffect(() => {
+    if (!open) return
+    return () => {
+      executionUiGeneration.current++
+      // A parent can remove this view without using its X. Release the same
+      // pending request then, too, and never cancel a broadcast or another owner.
+      const execution = activeExecution.current
+      if (!execution || execution.cancelled || execution.broadcasting) return
+      execution.cancelled = true
+      void cancelSwapPrompt(execution)
+    }
+  }, [open])
   const [phase, setPhase] = useState<SwapPhase>('input')
   const [assets, setAssets] = useState<SwapAsset[]>([])
   const [assetAttempt, setAssetAttempt] = useState(0)
@@ -891,7 +948,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   const [signingTx, setSigningTx] = useState<SigningTx | null>(null)
   useEffect(() => {
     return onRpcMessage('swap-substage', (msg: { stage: SwapSubStage; tx?: SigningTx; quoteId?: string }) => {
-      if (msg.quoteId && msg.quoteId !== activeExecution.current?.quoteId) return
+      const execution = activeExecution.current
+      if (!execution || (msg.quoteId && msg.quoteId !== execution.quoteId)) return
+      execution.broadcasting = msg.stage.endsWith('-broadcasting') || msg.stage === 'approve-waiting-receipt'
       setSubStage(msg.stage)
       if (msg.stage.endsWith('-signing') || msg.stage === 'swap-signing-nonce') setSigningTx(msg.tx ?? null)
     })
@@ -2041,7 +2100,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
   const receiveSession = [deviceId, isHiddenWallet, balanceReloadEpoch].join('|')
   const receive = useSwapReceive(open && !resumeSwap ? toAsset?.chainId : undefined,
-    XPUB_RE.test(cachedToAddress) ? '' : cachedToAddress, receiveSession)
+    XPUB_RE.test(cachedToAddress) ? '' : cachedToAddress, receiveSession, isHiddenWallet)
   const keepKeyToAddress = receive.address
   const receiveAccount = useCustomAddress ? undefined : receive.receiveAccount
   const toAddress = useCustomAddress ? customToAddress.trim() : keepKeyToAddress
@@ -2495,7 +2554,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
     // A busy refusal happens before dispatch (no quote claimed, nothing signed):
     // wait for the KeepKey. Cancel (handleCancelSigning) ends the wait.
-    const execution = { quoteId: liveQuote.quoteId, waitingBusy: false, cancelled: false }
+    const execution: SwapExecution = { quoteId: liveQuote.quoteId, waitingBusy: false, cancelled: false }
     activeExecution.current = execution
     setCancelStatus(null)
     try {
@@ -2560,6 +2619,10 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Only the original execution can confirm a cancellation. A receipt
       // that beats Cancel still takes the successful path above.
       if (execution.cancelled && (isDeviceBusyError(e) || /(?:request|action|operation|signing|transaction|pin) cancelled|Failure_ActionCancelled/i.test(raw))) {
+        if (execution.onCancelled) {
+          execution.onCancelled()
+          return
+        }
         setPhase('review')
         setQuoteFetchedAt(0)
         setError(t('swapCancelled', 'Swap cancelled — confirm again or change inputs'))
@@ -2705,32 +2768,35 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setQuoteDetailsOpen(false)
   }, [])
 
-  const handleClose = useCallback(() => {
-    onClose()
-    // Closing hides the view. Bun owns execution, its lease and saved receipt.
-    // Do not reset state still used by a pending execution callback.
-    if (!['signing', 'broadcasting', 'approving'].includes(phase)) reset()
-  }, [phase, onClose, reset])
-
-  const canCancel = (phase === 'signing' || phase === 'approving')
-    && !subStage?.endsWith('-broadcasting') && subStage !== 'approve-waiting-receipt'
+  const busy = phase === 'approving' || phase === 'signing' || phase === 'broadcasting'
+  const approvalInFlight = busy && (subStage === 'approve-broadcasting' || subStage === 'approve-waiting-receipt')
+  const canCancel = (phase === 'signing' || phase === 'approving') && !approvalInFlight && subStage !== 'swap-broadcasting'
+  const closeDisabled = approvalInFlight || (canCancel && cancelStatus === 'pending')
   const handleCancelSigning = useCallback(async () => {
     const execution = activeExecution.current
     if (!canCancel || !execution || (execution.cancelled && cancelStatus !== 'unconfirmed')) return
     execution.cancelled = true
     setCancelStatus('pending')
-    if (execution.waitingBusy) return // someone else owns the prompt, just stop retrying
     const generation = executionUiGeneration.current
-    try {
-      if (execution.quoteId) {
-        const { ok } = await rpcRequest<{ ok: boolean }>('cancelForegroundDeviceOperation', { swapQuoteId: execution.quoteId }, 5000)
-        if (ok) return // wait for executeSwap to settle
-      }
-    } catch (e: any) {
-      console.warn('[SwapDialog] cancelForegroundDeviceOperation failed:', e?.message || e)
-    }
+    if (await cancelSwapPrompt(execution)) return // wait for executeSwap to settle
     if (generation === executionUiGeneration.current && activeExecution.current === execution) setCancelStatus('unconfirmed')
   }, [canCancel, cancelStatus])
+
+  const handleClose = useCallback(() => {
+    // A token approval can still be followed by a signing prompt. Keep its
+    // owner visible until that step can be cancelled or the swap is sent.
+    if (closeDisabled) return
+    if (canCancel) {
+      const execution = activeExecution.current
+      if (!execution || execution.broadcasting) return
+      execution.onCancelled = () => { reset(); onClose() }
+      void handleCancelSigning()
+      return
+    }
+    // A final broadcast has no remaining device prompts. Bun owns the receipt.
+    if (!busy) reset()
+    onClose()
+  }, [closeDisabled, canCancel, handleCancelSigning, busy, onClose, reset])
 
   // Turn on the device's AdvancedMode (Blind Signing) policy. Shipped firmware
   // has no per-transaction exception, so EVM and Solana alike sign only once
@@ -2816,7 +2882,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     return secs > 0 ? `~${mins}${t("minutes")} ${secs}${t("seconds")}` : `~${mins}${t("minutes")}`
   }, [t])
 
-  const busy = phase === 'approving' || phase === 'signing' || phase === 'broadcasting'
   const displayAmount = sentAmount ?? quotedSendAmount
 
   // Must be above early return to satisfy Rules of Hooks
@@ -2899,7 +2964,12 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       // Recheck in the mounted dialog as well: signing may begin between the
       // REST snapshot check and delivery of this command to the renderer.
       if (blocksSwapUiCommand(phase, cmd.kind)) return
-      if (cmd.kind === 'close') { handleClose(); return }
+      if (cmd.kind === 'close') {
+        // Remote window control must never cancel a local signing request,
+        // including in the instant between dispatch and the next render.
+        if (!activeExecution.current) handleClose()
+        return
+      }
       if (cmd.kind === 'requote') { setRequoteTick(t => t + 1); return }
       if (cmd.kind === 'advance') {
         // input → review (UI navigation only; signing still requires user button press)
@@ -3097,9 +3167,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             <DocsLink href={DOCS_LINKS.swap} />
             <DocsLink href={watch('course-07-swap')} label={uiText("Watch video")} display={{ base: "none", sm: "inline-flex" }} />
             <Button size="sm" variant="ghost" color="kk.textSecondary" w="36px" h="36px" minW="36px" p="0" flexShrink={0}
-              aria-label={uiText('Close swap')} title={busy ? uiText('Closing this view does not cancel the swap. Track it in Activity.') : uiText('Close swap')}
+              data-swap-close disabled={closeDisabled} aria-label={uiText('Close swap')}
+              title={approvalInFlight ? t('approvalWaiting') : canCancel ? t('closeCancelsRequest') :
+                busy ? uiText('Closing this view does not cancel the swap. Track it in Activity.') : uiText('Close swap')}
               _hover={{ color: 'kk.textPrimary', bg: 'whiteAlpha.100' }} onClick={handleClose}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d={busy ? "M5 16h14" : "m6 6 12 12M18 6 6 18"} /></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
             </Button>
           </HStack>
         </Flex>
@@ -3289,7 +3361,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                       <Flex position="relative" align="baseline" gap="2.5">
                         <Text fontFamily="mono" fontSize="30px" fontWeight={600} color="var(--gold)"
                           letterSpacing="-0.02em" lineHeight="1.05">
-                          {liveReceivedOutput ? formatBalance(liveReceivedOutput) : quote?.expectedOutput ? `~${formatBalance(quote.expectedOutput)}` : '—'}
+                          {liveReceivedOutput ? formatSwapPayout(liveReceivedOutput, toAsset) : quote?.expectedOutput ? `~${formatSwapPayout(quote.expectedOutput, toAsset)}` : '—'}
                         </Text>
                         <Text fontSize="16px" color="kk.textSecondary" fontWeight={500}>{toAsset.symbol}</Text>
                       </Flex>
@@ -4057,7 +4129,18 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
               : phase === 'approving'                ? t("approvingToken")
               : phase === 'signing'                  ? t("confirmOnDevice")
                                                      : t("broadcasting")
-            const expected = quote?.expectedOutput ? formatBalance(quote.expectedOutput) : '—'
+            const expected = quote?.expectedOutput ? formatSwapPayout(quote.expectedOutput, toAsset) : '—'
+            // An ordinary UTXO signer sees a payment to the deposit address.
+            // The estimated payout is only a Desktop quote, never a device field.
+            const depositAddress = plainNearDeposit && !nearDeviceReview && fromAsset.chainFamily === 'utxo' &&
+              signingDeposit?.verdict === 'verified' ? signingDeposit.address : undefined
+            const payment = depositAddress ? drawBody(depositAddress) : undefined
+            const paymentAmount = payment && deviceAmountText(displayAmount, {
+              chain: fromAsset.chainId, chainFamily: fromAsset.chainFamily, decimals: nativeSwapAssetDecimals(fromAsset) ?? fromAsset.decimals,
+              symbol: fromAsset.symbol, isToken: !!fromAsset.contractAddress,
+            })
+            const amountLabel = paymentAmount || `${displayAmount} ${fromAsset.symbol}`
+            const deviceTitle = payment ? `Send ${amountLabel} to` : approvingStep ? 'APPROVE' : uiText("CONFIRM SWAP")
             return (
               <div className="kk-pf kk-pf-sg kk-pf-inset" data-swap-signing style={{ animation: 'kkSwapFadeIn 0.3s ease-out' }}>
                 {/* Left: the KeepKey, still, with what it asks for. */}
@@ -4068,8 +4151,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     ? <DeviceMirrorPanel key={`${signingTxKind}:${signingTx?.data ?? ''}`} mirror={signingMirror} devicePrompts={devicePrompts} following scale={shortWindow ? 0.8 : 1} />
                     : <>
                       <SpinningDevice motion="still" scale={shortWindow ? 0.8 : 1}
-                        label={`${approvingStep ? 'APPROVE' : uiText("CONFIRM SWAP")}: ${displayAmount} ${fromAsset.symbol}`}
-                        screen={<OledText kicker={approvingStep ? 'APPROVE' : uiText("CONFIRM SWAP")} headline={`${displayAmount} ${fromAsset.symbol}`} sub={`→ ~${expected} ${toAsset.symbol}`} />} />
+                        label={payment ? `${deviceTitle} ${depositAddress}` : `${deviceTitle}: ${amountLabel}`}
+                        screen={payment?.fits
+                          ? <OledConfirm title={deviceTitle} rows={payment.rows} />
+                          : <OledText kicker={payment ? fromAsset.name : deviceTitle} headline={amountLabel}
+                              sub={payment ? undefined : `→ ~${expected} ${toAsset.symbol}`} />} />
                       <p className="kk-pf-cap" style={{ maxWidth: 'none' }}>{uiText('A sketch, not a readback. Trust your KeepKey’s own screen.')}</p>
                     </>}
                 </div>
@@ -4111,7 +4197,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                       </div>
                     })()}
                     {phase === 'signing' && fromAsset.chainFamily === 'solana' && !approvingStep && subStage !== 'swap-broadcasting' && subStage !== 'swap-signing-nonce' && <SolanaSignCountdown />}
-                    <p className="kk-pf-note">{uiText('Closing this view does not cancel the swap. Track it in Activity.')}</p>
+                    <p className="kk-pf-note">{approvalInFlight ? t('approvalWaitingDesc') : canCancel ? t('closeCancelsRequest') :
+                      uiText('Closing this view does not cancel the swap. Track it in Activity.')}</p>
                   </div>
                   {canCancel && (
                     <div className="kk-pf-foot">
@@ -4401,7 +4488,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         <small><span data-trade-from-network>{fromNetwork?.name}</span>{swapRisk.inputUsd !== undefined && fmt(swapRisk.inputUsd) && <>{' · '}<span data-trade-input-fiat>{fmt(swapRisk.inputUsd)}</span></>}</small>
                       </div>
                       <div>
-                        <b data-trade-output>{formatBalance(quote.expectedOutput)} {toAsset.symbol}</b>
+                        <b data-trade-output>{formatSwapPayout(quote.expectedOutput, toAsset)} {toAsset.symbol}</b>
                         <small><span data-trade-to-network>{toNetwork?.name}</span>{swapRisk.expectedUsd !== undefined && fmt(swapRisk.expectedUsd) && <>{' · '}<span data-trade-output-fiat>{fmt(swapRisk.expectedUsd)}</span></>}</small>
                       </div>
                     </div>
@@ -4422,7 +4509,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     {/* The terms, read with the checks before the decision. */}
                     <dl className="kk-pf-facts" data-trade-terms>
                       <div><dt>{quote.minimumOutputSource === 'estimate' ? uiText("Estimated minimum") : uiText("Minimum receive")}</dt>
-                        <dd>{formatBalance(quote.minimumOutput)} {toAsset.symbol}{swapRisk.minimumUsd !== undefined && fmt(swapRisk.minimumUsd) ? ` (${fmt(swapRisk.minimumUsd)})` : ''}</dd></div>
+                        <dd>{formatSwapPayout(quote.minimumOutput, toAsset)} {toAsset.symbol}{swapRisk.minimumUsd !== undefined && fmt(swapRisk.minimumUsd) ? ` (${fmt(swapRisk.minimumUsd)})` : ''}</dd></div>
                       <div><dt>{uiText("Estimated swap cost")}</dt>
                         <dd><span data-trade-cost>{swapRisk.expectedLossPct !== undefined
                           ? `${swapRisk.expectedLossUsd !== undefined && fmt(swapRisk.expectedLossUsd) ? `${fmt(swapRisk.expectedLossUsd)} · ` : ''}${swapRisk.expectedLossPct.toFixed(2)}%`
@@ -4453,9 +4540,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         <dd style={unverifiedRecipient ? { color: 'var(--rose)' } : undefined}>{toAddress}
                           {unverifiedRecipient && <><br />{t("customRecipientUnverified", "Custom recipient · wallet ownership unverified")}</>}</dd>
                       </div>
-                      {receivePath && receive.type && <div data-trade-receive-type>
+                      {receivePath && receive.type && receiveAccount && <div data-trade-receive-type>
                         <dt>{uiText("Address Type")}</dt>
-                        <dd>{receive.type.label} · {receive.type.scriptType.toUpperCase()}<br /><bdi dir="ltr">{receivePath}</bdi></dd>
+                        <dd>{t("account", { ns: "receive", index: receiveAccount.accountIndex })} · {receive.type.label} · {receive.type.scriptType.toUpperCase()}<br /><bdi dir="ltr">{receivePath}</bdi></dd>
                       </div>}
                     </dl>
                     {previewBuild?.solanaNonce?.active && (
@@ -4736,7 +4823,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                       ? <>
                           {/* The quoted figure itself: a count-up from 0 read as "0.00000000" for a second on every quote. */}
                           <output className="kk-pf-field" data-expected-output aria-label={t("expectedOutput")} title={`${quote.expectedOutput} ${toAsset.symbol}`}>
-                            {formatBalance(quote.expectedOutput)} {toAsset.symbol}
+                            {formatSwapPayout(quote.expectedOutput, toAsset)} {toAsset.symbol}
                           </output>
                           {hasToPrice && !!fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd) && <span className="kk-sw-alt">≈ {fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd)}</span>}
                         </>
@@ -4749,26 +4836,63 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {/* ── Secondary: the floor, a custom recipient, why there is no quote, ids ── */}
                   {toAsset && quote && <p className="kk-pf-detail" style={{ margin: 0 }} data-swap-min-receive>
                     <span className="kk-pf-dim">{t("minimumAfterFeesSlippage", "Min. receive")}</span>{' '}
-                    <span style={{ fontFamily: 'var(--font-mono)' }}>{formatBalance(quote.minimumOutput)} {toAsset.symbol}</span>
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>{formatSwapPayout(quote.minimumOutput, toAsset)} {toAsset.symbol}</span>
                   </p>}
-                  {!useCustomAddress && receive.types.length > 0 && (
-                    <label className="kk-sw-receive-type kk-pf-detail">
-                      <span>{uiText("Address Type")}{toAsset?.chainId === 'bitcoin' && receiveAccount &&
-                        <> · {t("account", { ns: "receive", index: receiveAccount.accountIndex })}</>}</span>
-                      <select data-swap-receive-type aria-label={uiText("Address Type")} title={receivePath}
-                        value={receive.type?.scriptType ?? ''} disabled={busy}
-                        onChange={event => {
-                          const selected = receive.types.find(option => option.scriptType === event.target.value)
-                          if (!selected) return
+                  {!useCustomAddress && receive.accounts.length > 0 && (
+                    <div className="kk-sw-receive-type kk-pf-detail">
+                      <div className="kk-sw-receive-account">
+                        <select data-swap-receive-account aria-label={uiText("Account")} title={receivePath}
+                          value={receive.accountIndex ?? ''} disabled={busy || receive.adding}
+                          onChange={event => {
+                            const index = receive.accounts.find(n => String(n) === event.target.value)
+                            if (index === undefined) return
+                            handleBackToInput()
+                            receive.selectAccount(index)
+                          }}>
+                          {receive.accountIndex === undefined && <option value="" disabled>
+                            {receive.adding ? uiText("Adding…") : uiText("Choose account")}
+                          </option>}
+                          {receive.accounts.map(index => <option key={index} value={index}>
+                            {t("account", { ns: "receive", index })}
+                          </option>)}
+                        </select>
+                        {(receive.canAdd || receive.adding) && <button type="button" className="kk-sw-add-account"
+                          data-swap-add-account aria-label={uiText("Add account")} title={uiText("Add account")}
+                          disabled={busy || !receive.canAdd} onClick={() => {
+                            handleBackToInput()
+                            void receive.addAccount()
+                          }}>+</button>}
+                      </div>
+                      <label>
+                        <span>{uiText("Address Type")}</span>
+                        <select data-swap-receive-type aria-label={uiText("Address Type")} title={receivePath}
+                          value={receive.type?.scriptType ?? ''} disabled={busy || receive.accountIndex === undefined}
+                          onChange={event => {
+                            const selected = receive.types.find(option => option.scriptType === event.target.value)
+                            if (!selected) return
+                            handleBackToInput()
+                            receive.select(selected.scriptType)
+                          }}>
+                          {!receive.type && <option value="" disabled>—</option>}
+                          {receive.types.map(option => <option key={option.scriptType} value={option.scriptType}>
+                            {option.label} ({option.prefix}…)
+                          </option>)}
+                        </select>
+                      </label>
+                    </div>
+                  )}
+                  {!useCustomAddress && (receive.addFailed || receive.accountsIncomplete) && (
+                    <p className="kk-pf-detail" role="alert" style={{ margin: 0, color: 'var(--rose)' }}>
+                      {receive.addFailed ? uiText("Account unavailable") : toAsset?.chainId === 'bitcoin'
+                        ? uiText("Some Bitcoin accounts haven’t loaded. Refresh Bitcoin to see your full balance.")
+                        : uiText("Couldn’t verify this account in the portfolio. Refresh and try again.")}{' '}
+                      <button type="button" className="kk-pf-link" disabled={busy || receive.pending}
+                        onClick={() => {
                           handleBackToInput()
-                          receive.select(selected.scriptType)
-                        }}>
-                        {!receive.type && <option value="" disabled>—</option>}
-                        {receive.types.map(option => <option key={option.scriptType} value={option.scriptType}>
-                          {option.label} ({option.prefix}…)
-                        </option>)}
-                      </select>
-                    </label>
+                          if (receive.addFailed) void receive.addAccount()
+                          else receive.retry()
+                        }}>{t("retry")}</button>
+                    </p>
                   )}
                   <SquatterWarning selected={toAsset} />
                   {toAsset && useCustomAddress && <>
@@ -4778,7 +4902,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   </>}
                   {/* Stuck without a quote (an address did not resolve): the reason,
                       and a Get Quote that re-derives it and asks again. */}
-                  {phase === 'input' && !quote && !error && (quoteBlockReason || canQuote) && (
+                  {phase === 'input' && !quote && !error && (useCustomAddress || !receive.addFailed) && (quoteBlockReason || canQuote) && (
                     <div style={{ display: 'grid', gap: 8 }}>
                       <p className="kk-pf-detail" style={{ margin: 0 }}>{quoteBlockReason || t("readyForQuote", "Ready to fetch a fresh quote.")}</p>
                       {(!quoteBlockReason || needsDestAddress) && <div className="kk-pf-actions kk-pf-wrap" style={{ marginTop: 0 }}>
@@ -4971,8 +5095,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 )}
                 <VStack gap="2" align="stretch">
                   <ReviewRow label={t("rate")}>1 {fromAsset.symbol} = {formatBalance((parseFloat(quote.expectedOutput) / parseFloat(quotedSendAmount || '1')).toString())} {toAsset.symbol}</ReviewRow>
-                  <ReviewRow label={t("expectedAfterFees", "Expected")}>{formatBalance(quote.expectedOutput)} {toAsset.symbol}{hasToPrice ? ` (${fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd)})` : ''}</ReviewRow>
-                  <ReviewRow label={t("minimumAfterFeesSlippage", "Min. receive")} accent>{formatBalance(quote.minimumOutput)} {toAsset.symbol}</ReviewRow>
+                  <ReviewRow label={t("expectedAfterFees", "Expected")}>{formatSwapPayout(quote.expectedOutput, toAsset)} {toAsset.symbol}{hasToPrice ? ` (${fmtCompact(parseFloat(quote.expectedOutput) * toPriceUsd)})` : ''}</ReviewRow>
+                  <ReviewRow label={t("minimumAfterFeesSlippage", "Min. receive")} accent>{formatSwapPayout(quote.minimumOutput, toAsset)} {toAsset.symbol}</ReviewRow>
                   <QuoteFeeRows fees={quote.fees} />
                   <ReviewRow label={t("slippageTolerance", "Slippage")}>{(slippageBps / 100).toFixed(2)}{uiText("% max")}</ReviewRow>
                   <ReviewRow label={t("estimatedTime")}>{formatTime(quote.estimatedTime)}</ReviewRow>

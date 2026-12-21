@@ -6,6 +6,7 @@ import { signedOneClickDeposit } from '../src/bun/one-click-signature'
 import { swapDepositAddressFromTx } from '../src/bun/swap-parsing'
 // Public SDK fixtures, commit 414467b879863661e736eab338b316f567db68fe. See fixtures/LICENSE-1click.txt.
 import { NON_DRY_QUOTE, DRY_QUOTE, STATUS_QUOTE_RESPONSE } from './fixtures/one-click-staging.json'
+import bitcoinPayout from './fixtures/near-ltc-btc-deposit.json'
 
 const staging = '5J5tkaxyPoR3Q9S8LXfo5bWnXK5Z2bctJ4mB9gENh7co'
 const btc = CHAINS.find(c => c.id === 'bitcoin')!
@@ -161,6 +162,59 @@ test('EVM review takes only the canonical payment recipient, including ERC-20 tr
   }
   expect(swapDepositAddressFromTx({ to: 'bad' }, eth.caip)).toBeUndefined()
   expect(swapDepositAddressFromTx({ ...tx, to: address }, caip)).toBeUndefined()
+})
+
+// Unfunded 1Click response for synthetic LTC and BTC addresses, December 2026.
+// Keep the original manager signature and the legacy identifier echoed by status.
+test('only a matching LTC → BTC order can reconcile the 1Click Bitcoin asset ID', async () => {
+  const { assertNearIntentsPlainDeposit } = await import('../src/bun/near-intents-deposit')
+  const ltc = CHAINS.find(c => c.id === 'litecoin')!
+  const { quoteRequest: request, quote } = bitcoinPayout
+  const order = { depositAddress: quote.depositAddress, fromCaip: ltc.caip, toCaip: btc.caip,
+    from: request.refundTo, recipient: request.recipient, amount: '0.25', expectedOutput: '0.00021569', minimumOutput: '0.0002135331' }
+  const originalNow = Date.now
+  try {
+    Date.now = () => Date.parse(bitcoinPayout.timestamp) + 1000
+    const check = (record: typeof bitcoinPayout, override: Partial<typeof order> = {}) => {
+      reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: record })
+      return assertNearIntentsPlainDeposit({ ...order, ...override })
+    }
+    // The standalone address check must never infer a BTC payout from this record.
+    expect(signedOneClickDeposit(bitcoinPayout)).toBeUndefined()
+    expect(await check(bitcoinPayout)).toEqual({ address: quote.depositAddress, network: ltc.networkId,
+      verdict: 'verified', signedMinimumOutput: '0.00021353' })
+    expect((await check(bitcoinPayout, { minimumOutput: '0.00021353' })).verdict).toBe('verified')
+    expect((await readNearDeposit(quote.depositAddress, ltc.caip)).identity.verdict).toBe('unverified')
+    expect((await assertNearIntentsPlainDeposit(order, () => {})).verdict).toBe('unverified')
+    for (const change of [
+      { fromCaip: btc.caip }, { toCaip: eth.caip }, { toCaip: btc.networkId + '/slip44:2' },
+      { amount: '0.250000001' }, { amount: '0.26' }, { expectedOutput: '0.00021568' },
+      { minimumOutput: '0.00021354' }, { minimumOutput: '0.00021352' }, { minimumOutput: undefined },
+    ]) expect((await check(bitcoinPayout, change)).verdict).toBe('unverified')
+    for (const edit of [
+      (r: typeof bitcoinPayout) => { r.signature = 'ed25519:' + '2'.repeat(88) },
+      (r: typeof bitcoinPayout) => { r.timestamp += '0' },
+      (r: typeof bitcoinPayout) => { r.quoteRequest.destinationAsset += '.fake' },
+      (r: typeof bitcoinPayout) => { r.quoteRequest.originAsset = 'nep141:doge.omft.near' },
+      (r: typeof bitcoinPayout) => { r.quoteRequest.amount = '26000000' },
+      (r: typeof bitcoinPayout) => { r.quoteRequest.dry = true },
+      (r: typeof bitcoinPayout) => { r.quote.amountOut = '21570' },
+      (r: typeof bitcoinPayout) => { r.quote.minAmountOut = '21354' },
+      (r: typeof bitcoinPayout) => { r.quote.depositAddress = 'LKVsu3q4F1qVREZ4mxMgL5ZcCH88KhzivD' },
+      (r: typeof bitcoinPayout) => { r.quoteRequest.refundTo = quote.depositAddress },
+      (r: typeof bitcoinPayout) => { r.quoteRequest.recipient = 'bc1qqgpqyqszqgpqyqszqgpqyqszqgpqyqsz4desz8' },
+    ]) {
+      const changed = structuredClone(bitcoinPayout)
+      edit(changed)
+      // Even when the local comparison values agree, the original signature must fail.
+      expect((await check(changed, { from: changed.quoteRequest.refundTo, recipient: changed.quoteRequest.recipient,
+        depositAddress: changed.quote.depositAddress })).verdict).toBe('unverified')
+    }
+    await expect(check(bitcoinPayout, { recipient: 'bc1qqgpqyqszqgpqyqszqgpqyqszqgpqyqsz4desz8' })).rejects.toThrow(/pays out to/)
+    await expect(check(bitcoinPayout, { from: quote.depositAddress })).rejects.toThrow(/refund/i)
+    Date.now = () => Date.parse(request.deadline) + 1
+    await expect(check(bitcoinPayout)).rejects.toThrow(/passed|expired/)
+  } finally { Date.now = originalNow }
 })
 
 test('a plain deposit can be verified again without trusting a previous response', async () => {

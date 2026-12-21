@@ -28,7 +28,8 @@ test('rechecking a NEAR deposit reads only the original unspent order in this wa
   const { leases, issued, execution, tick } = setup({}, {}, { fromCaip })
   const id = issued.quoteId!
   issued.inboundAddress = 'changed-in-ui'
-  const expected = { fromCaip, depositAddress: 'deposit', from: 'sender', recipient: 'recipient' }
+  const expected = { fromCaip, toCaip: request.toCaip, amount: request.amount, expectedOutput: quote.expectedOutput,
+    minimumOutput: quote.minimumOutput, depositAddress: 'deposit', from: 'sender', recipient: 'recipient' }
   expect(leases.nearDepositForRecheck(id, 7)).toEqual(expected)
   expect(() => leases.nearDepositForRecheck('unknown', 7)).toThrow()
   expect(() => leases.nearDepositForRecheck(id, 8)).toThrow()

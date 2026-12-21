@@ -29,8 +29,11 @@ test('a busy KeepKey is waited out and an aged quote never interrupts the approv
     scopedToSigningQuote: true,
     waitsForDevice: true,
     acknowledgedCancel: true,
+    approvalKeepsOwner: true,
+    escapeAwaitsCancellation: true,
     refusalVisible: true,
     broadcastCannotCancel: true,
     receiptWins: true,
+    receiptCloseLeavesDeviceAlone: true,
   })
 }, 95000)

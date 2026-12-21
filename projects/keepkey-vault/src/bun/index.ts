@@ -4440,7 +4440,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	}
 
 	// Device context comes from the engine, never from GUI/REST caller claims.
-	const quoteDevice = engine.getDeviceState()
+	const quoteDevice = { ...engine.getDeviceState(), getTrackedUtxoPaths }
 	let quoteParams = params
 	if (params.isMax && fromAsset.chainId === 'ripple' && !fromAsset.contractAddress) {
 		const { getXrpMaxAmount } = await import('./txbuilder/xrp')

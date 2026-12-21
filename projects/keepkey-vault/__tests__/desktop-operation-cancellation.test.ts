@@ -102,9 +102,9 @@ async function fixture() {
 }
 
 describe('Desktop cancellation fences future device dispatch', () => {
-  // Opt in with KK_EMU_DYLIB. Exercise the real firmware confirmation loop
-  // using only a display request, with no transaction or USB device.
-  if (process.env.KK_EMU_DYLIB) test('firmware dismisses the swap-owned prompt and can answer the next request', async () => {
+  // Opt in with KK_EMU_DYLIB. The signer uses an invented outpoint on an
+  // in-memory emulator. No button approval, USB device or broadcaster.
+  if (process.env.KK_EMU_DYLIB) test('firmware cancels display and Litecoin payment prompts and accepts the next request', async () => {
     const { EmuHarness } = await import('../tests/emulator/harness')
     const h = new EmuHarness(true)
     try {
@@ -117,17 +117,29 @@ describe('Desktop cancellation fences future device dispatch', () => {
       const engine = new EngineController()
       Object.assign(engine, { wallet, activeTransport: 'emulator', lastState: 'ready', cachedFeatures: features, seedEthAddress: 'fixture' })
       ;(engine as any).attachTransportListeners()
-      for (const delay of [0, 150]) {
-        const shown = deferred()
-        engine.once('button-request', shown.resolve)
-        const pending = engine.withDeviceOperation(() => wallet.btcGetAddress({
+      const prompts = {
+        display: () => wallet.btcGetAddress({
           addressNList: [0x8000002c, 0x80000002, 0x80000000, 0, 0],
           coin: 'Litecoin', scriptType: core.BTCInputScriptType.SpendAddress, showDisplay: true,
-        }), { ...desktopOptions, swapQuoteId: 'display' }).then(() => 'confirmed',
+        }),
+        payment: () => wallet.btcSignTx({
+          coin: 'Litecoin',
+          inputs: [{
+            txid: '42'.repeat(32), vout: 0, amount: '25001000',
+            addressNList: [0x80000054, 0x80000002, 0x80000000, 0, 0],
+            scriptType: core.BTCInputScriptType.SpendWitness,
+          }],
+          outputs: [{ address: 'ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9', amount: '25000000' }],
+        }),
+      }
+      for (const [swapQuoteId, request] of Object.entries(prompts)) for (const delay of [0, 150]) {
+        const shown = deferred()
+        engine.once('button-request', shown.resolve)
+        const pending = engine.withDeviceOperation(request, { ...desktopOptions, swapQuoteId }).then(() => 'confirmed',
           (e: any) => e?.message?.message ?? e?.message ?? String(e))
         await Promise.race([shown.promise, pending.then(reason => { throw new Error(reason) })])
         if (delay) await sleep(delay)
-        expect(engine.cancelDesktopDeviceOperation('display')).toBe(true)
+        expect(engine.cancelDesktopDeviceOperation(swapQuoteId)).toBe(true)
         expect(await pending).toMatch(/cancel/i)
         expect((await wallet.getFeatures()).deviceId).toBe(features.deviceId)
       }

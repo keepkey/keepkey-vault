@@ -379,9 +379,19 @@ function assertRecipientFormat(address: string | undefined, toCaip: string | und
   throw new Error(`Swap recipient ${address.trim()} is not a valid address for this network (${validateAddress(address, chains[0]).error}). Copy it again from the source.`)
 }
 
+type TrackedUtxoPaths = (chain: ChainDef) => ReturnType<typeof utxoAccountScriptPaths>
+
+// The app can request a payout account, but only the current wallet's
+// own tracked paths can authorize a nonzero Litecoin account.
+function trackedLitecoinAccounts(chain: ChainDef, accountIndex: number, getPaths?: TrackedUtxoPaths) {
+  if (chain.id !== 'litecoin' || accountIndex === 0) return
+  return getPaths?.(chain).map(({ path }) => path[2] - 0x80000000)
+}
+
 /** Fetch a swap quote from Pioneer (aggregated across DEXes) */
 export async function getSwapQuote(params: SwapQuoteParams, device: {
   firmwareVersion?: string; capabilities?: readonly number[]
+  getTrackedUtxoPaths?: TrackedUtxoPaths
 } = {}): Promise<SwapQuote> {
   if (!params.amount || parseFloat(params.amount) <= 0) {
     throw new Error('Amount must be greater than 0')
@@ -405,7 +415,8 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
   assertRecipientFormat(params.toAddress, params.toCaip)
   if (params.receiveAccount) {
     const chain = CHAINS.find(c => c.caip === params.toCaip)
-    if (!chain || !matchesSwapReceiveAddress(chain, params.receiveAccount, params.toAddress)) {
+    if (!chain || !matchesSwapReceiveAddress(chain, params.receiveAccount, params.toAddress,
+        trackedLitecoinAccounts(chain, params.receiveAccount.accountIndex, device.getTrackedUtxoPaths))) {
       throw new Error('The receive address does not match the selected address type.')
     }
   }
@@ -605,10 +616,16 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
       // never sends (an XRP deposit without its tag is not credited) — blocked.
       const zecOrder = nearNetwork(params.fromCaip.split('/')[0]) === 'zec' &&
         device.capabilities?.includes(NEAR_SWAP_ORDER_CAPABILITY)
-      result.nearDepositIdentity = await assertNearIntentsPlainDeposit({
-        fromCaip: params.fromCaip,
+      const { signedMinimumOutput, ...identity } = await assertNearIntentsPlainDeposit({
+        fromCaip: params.fromCaip, toCaip: params.toCaip, amount: params.amount,
+        expectedOutput: result.expectedOutput, minimumOutput: result.minimumOutput,
         depositAddress: depositAddr, from: senderAddrNorm, recipient: recipientAddr,
       }, zecOrder ? status => bindNearZcashOrder(params, result, status, slippageBps) : undefined)
+      result.nearDepositIdentity = identity
+      if (signedMinimumOutput) {
+        result.minimumOutput = signedMinimumOutput
+        if (result.nearIntentsTracking) result.nearIntentsTracking.minimumAmountOut = signedMinimumOutput
+      }
       if (zecOrder) requireOneClick(result.nearOrderReview && result.nearDepositIdentity.verdict === 'verified',
         'Could not verify the signed Zcash order')
       swapLog(`${TAG} NEAR Intents: 1Click recipient and refund match, deposit signature ${result.nearDepositIdentity.verdict}`)
@@ -704,7 +721,7 @@ export interface SwapContext {
   getEvmRpcSource: (chain: ChainDef) => string | undefined
   getBtcXpub: () => { xpub: string; scriptType: string; accountPath?: number[] } | undefined  // selected BTC xpub + account metadata
   getAllBtcXpubs: () => XpubInfo[]  // all funded BTC xpubs
-  getTrackedUtxoPaths?: (chain: ChainDef) => ReturnType<typeof utxoAccountScriptPaths>
+  getTrackedUtxoPaths?: TrackedUtxoPaths
   /** Wrap signing ops for emulator (shows confirm UI). Pass-through on real device. */
   wrapSign: (fn: () => Promise<any>, details: { operation: string; chain?: string; to?: string; value?: string; memo?: string }) => Promise<any>
   /** Push a finer-grained substage label to the UI. Required (use NOOP_PUSH_SUBSTAGE
@@ -954,11 +971,12 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   let verifiedPayout
   if (params.receiveAccount) {
     const account = params.receiveAccount
-    if (!toAddress || params.toCaip !== toChain.caip || !matchesSwapReceiveAddress(toChain, account, toAddress) ||
+    const tracked = trackedLitecoinAccounts(toChain, account.accountIndex, ctx.getTrackedUtxoPaths)
+    if (!toAddress || params.toCaip !== toChain.caip || !matchesSwapReceiveAddress(toChain, account, toAddress, tracked) ||
         (account.scriptType === 'p2tr' && !await btcTaprootSupported(wallet))) {
       throw new Error('Invalid KeepKey receive account. Review a new swap quote.')
     }
-    const receive = swapReceiveRequest(toChain, account)
+    const receive = swapReceiveRequest(toChain, account, tracked)
     const result = await wallet.btcGetAddress(receive)
     if ((typeof result === 'string' ? result : result?.address) !== toAddress) {
       throw new Error('The KeepKey receive address changed. Review a new swap quote.')
@@ -991,7 +1009,8 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       throw new Error('NEAR Intents: this source requires a plain deposit without a prebuilt transaction or memo. Get a new quote.')
     }
     const identity = await assertNearIntentsPlainDeposit({
-      fromCaip: fromChain.caip,
+      fromCaip: params.fromCaip, toCaip: params.toCaip, amount: params.amount,
+      expectedOutput: params.expectedOutput, minimumOutput: params.minimumOutput,
       depositAddress: params.inboundAddress, from: fromAddress, recipient: toAddress,
     })
     // A registered order can still lack a verifiable deposit signature.

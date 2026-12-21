@@ -113,8 +113,9 @@ const toReview = async () => {
   await until(() => state?.phase === 'review' && !!state?.previewBuild?.unsignedTx, 'a built payload')
 }
 const result: Record<string, unknown> = {}
+let closed = 0
 try {
-  await act(async () => { root.render(<ChakraProvider value={defaultSystem}><SwapDialog open onClose={() => {}} /></ChakraProvider>) })
+  await act(async () => { root.render(<ChakraProvider value={defaultSystem}><SwapDialog open onClose={() => { closed++ }} /></ChakraProvider>) })
   await until(() => !!listeners['swap-cmd'], 'the swap command listener')
 
   // 1. The reported failure: the payload build meets a KeepKey still held by another request.
@@ -223,16 +224,48 @@ try {
   await until(() => state.phase === 'review', 'device acknowledged Cancel')
   result.acknowledgedCancel = /Swap cancelled/.test(state.error)
 
-  // 8. Do not claim cancellation if the backend no longer owns this request.
+  // 8. A token approval is already on the network. Keep the next prompt
+  // visible, then let Escape cancel that prompt and wait for acknowledgement.
+  const closeButton = () => container.querySelector<HTMLButtonElement>('[data-swap-close]')!
+  const escape = async () => act(async () => {
+    container.querySelector('[data-swap-panel]')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  const closing = await holdExecution()
+  await command({ kind: 'close' })
+  for (const stage of ['approve-broadcasting', 'approve-waiting-receipt']) {
+    await act(async () => { listeners['swap-substage']?.({ stage, quoteId: closing.id }) })
+    if (!closeButton().disabled) throw Error('Approval could leave an unattended signing request')
+    await act(async () => { closeButton().click() })
+    await escape()
+  }
+  result.approvalKeepsOwner = closed === 0 && count('cancelForegroundDeviceOperation') === sent.length
+  await act(async () => { listeners['swap-substage']?.({ stage: 'swap-signing', quoteId: closing.id }) })
+  await escape()
+  await escape()
+  const cancelled = calls.filter(c => c.method === 'cancelForegroundDeviceOperation')
+  result.escapeAwaitsCancellation = closed === 0 && closeButton().disabled && !!container.querySelector('[data-swap-cancelling]') &&
+    cancelled.length === sent.length + 1 && cancelled.at(-1)?.params?.swapQuoteId === closing.id
+  await act(async () => { closing.reject(new Error('KeepKey request cancelled')) })
+  await until(() => closed === 1 && state.phase === 'input' && !state.quote, 'close after confirmed cancellation')
+  await toReview()
+
+  // 9. Do not claim cancellation if the backend no longer owns this request.
+  // A receipt that beats a close request must still appear.
+  execute = [async () => { throw Error('Insufficient funds for gas') }]
+  await confirmLocally()
+  await until(() => state.phase === 'review' && !!state.error, 'fresh review after closing')
   const racing = await holdExecution()
   acceptCancel = false
-  await act(async () => { cancelButton()?.click() })
-  result.refusalVisible = state.phase === 'approving' && /could not confirm cancellation/i.test(text()) && !/Swap cancelled/i.test(text())
+  await act(async () => { closeButton().click() })
+  result.refusalVisible = closed === 1 && state.phase === 'approving' && /could not confirm cancellation/i.test(text()) && !/Swap cancelled/i.test(text())
   await act(async () => { listeners['swap-substage']?.({ stage: 'swap-broadcasting', quoteId: racing.id }) })
   result.broadcastCannotCancel = !cancelButton() && /Broadcasting/i.test(text())
   await act(async () => { racing.resolve({ txid: 'f'.repeat(64) }) })
   await until(() => state.phase === 'submitted', 'receipt won a race with Cancel')
-  result.receiptWins = state.txid === 'f'.repeat(64) && !/Swap cancelled/i.test(text())
+  result.receiptWins = closed === 1 && state.txid === 'f'.repeat(64) && !/Swap cancelled/i.test(text())
+  const beforeReceiptClose = count('cancelForegroundDeviceOperation')
+  await act(async () => { closeButton().click() })
+  result.receiptCloseLeavesDeviceAlone = closed === 2 && count('cancelForegroundDeviceOperation') === beforeReceiptClose
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

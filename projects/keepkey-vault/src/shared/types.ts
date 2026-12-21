@@ -2487,6 +2487,8 @@ export interface SwapQuoteParams {
  *  resolves symbol/name/asset-string for display from the CAIP via
  *  pioneer-discovery. Caller never specifies a token via symbol. */
 export interface ExecuteSwapParams {
+  /** Supplied by the quote lease when checking a plain 1Click deposit. */
+  minimumOutput?: string
   /** Taken from the quote lease and checked on the connected wallet. */
   receiveAccount?: SwapReceiveAccount
   /** Set by the claimed quote in Bun. Ignore any caller-supplied value. */

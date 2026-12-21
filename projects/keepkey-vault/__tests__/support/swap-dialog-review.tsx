@@ -30,9 +30,16 @@ const ltcAddresses: Record<string, string> = {
   p2pkh: 'LKVsu3q4F1qVREZ4mxMgL5ZcCH88KhzivD', 'p2sh-p2wpkh': 'M8B5sGRdfNmF46qEpo2KJL7BTHe1jVH8tZ',
   p2wpkh: 'ltc1qqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrspz4sk',
 }
-const btcAccount = (taproot: boolean) => ({
+const btcNative = [
+  'bc1qqgpqyqszqgpqyqszqgpqyqszqgpqyqsz4desz8', 'bc1qqyqszqgpqyqszqgpqyqszqgpqyqszqgpyfl4f3',
+  'bc1qqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcr5ac3gx', 'bc1qqszqgpqyqszqgpqyqszqgpqyqszqgpqy5dl506',
+]
+let btcDelay: Promise<string> | undefined, addBtcReply: Promise<unknown> | undefined
+const btcAccount = (taproot: boolean, indices = [0, 1, 2]) => ({
   selectedXpub: { accountIndex: 2, scriptType: 'p2sh-p2wpkh' },
-  accounts: [{ accountIndex: 2, xpubs: ['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', ...(taproot ? ['p2tr'] : [])].map(scriptType => ({ scriptType })) }],
+  accounts: indices.map(accountIndex => ({ accountIndex,
+    xpubs: ['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', ...(taproot && accountIndex === 2 ? ['p2tr'] : [])].map(scriptType => ({ scriptType })),
+  })),
 })
 let legacyDelay: Promise<string> | undefined, failNative = false
 const FEE_GATE = 'Swap amount too low: quoted fees (20.79%) meet or exceed the slippage allowance (1.00%), so the protocol would refund this swap on-chain — minus another network fee. Increase the amount or choose Custom slippage above 20.79%.'
@@ -67,6 +74,7 @@ const quote = (params: any) => {
     ...(nearPreview && params.fromCaip === ltc.caip ? {
       inboundAddress: nearPreview.address, nearIntentsDepositAddress: nearPreview.address,
       nearDepositIdentity: nearPreview, relayTx: undefined,
+      ...(params.toCaip === btc.caip ? { expectedOutput: '0.00021569', minimumOutput: '0.00021353' } : {}),
     } : {}),
     ...(nearPreview && deviceState.capabilities.includes(38) && (params.fromCaip === zec.caip ||
         (params.fromCaip === eth.caip && [zec.caip, ltc.caip].includes(params.toCaip) && deviceState.capabilities.includes(39))) ? {
@@ -96,11 +104,19 @@ mock.module('../../src/mainview/lib/rpc', () => ({
     switch (method) {
       case 'getSwapAssets': return [baseEth, arbEth, arbUsdc, eth, usdt, zec, ltc, btc]
       case 'getBtcAccounts': return btcAccount(false)
+      case 'addBtcAccount': return addBtcReply ?? btcAccount(true, [0, 1, 2, 3])
+      case 'getUtxoAccounts': return { accounts: [0, 2] }
+      case 'addUtxoAccount': return { saved: 4, account: params.level }
       case 'btcGetAddress':
         if (params.coin === 'Litecoin') {
           if (params.scriptType === 'p2pkh' && legacyDelay) return legacyDelay
           if (params.scriptType === 'p2wpkh' && failNative) return ltcAddresses.p2pkh
+          if (params.scriptType === 'p2wpkh' && params.addressNList[2] === 0x80000002) return 'ltc1qqgpqyqszqgpqyqszqgpqyqszqgpqyqsz33r56h'
           return { address: ltcAddresses[params.scriptType] }
+        }
+        if (params.coin === 'Bitcoin' && params.scriptType === 'p2wpkh') {
+          const index = params.addressNList[2] - 0x80000000
+          return index === 0 && btcDelay ? btcDelay : btcNative[index]
         }
         if (params.coin === 'Bitcoin') return params.scriptType === 'p2tr' ?
           'bc1pqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsvk87xn' : '31xwZP1fiFupFbZLiv2yUgrn8b3Zf2otfV'
@@ -114,6 +130,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
       case 'getSwapQuote': return quote(params)
       case 'recheckNearSwapDeposit': return retryIdentity ?? nearPreview
+      case 'cancelForegroundDeviceOperation': return { ok: true }
       case 'previewSwapBuild': return { nearDepositIdentity: nearPreview, unsignedTx: { chainId: params.relayTx?.chainId, to: params.relayTx?.to, data: params.relayTx?.data, value: '0x2386f26fc10000', gasLimit: '0x7fb9', nonce: '0x1' } }
       case 'executeSwap':
         if (signingGate) await signingGate
@@ -133,7 +150,7 @@ const evm = {
   evmAddresses: { addresses: [{ addressIndex: 0, address: owner, chainBalances: degraded(owner) }, { addressIndex: 1, address: second, chainBalances: degraded(second) }], selectedIndex: 0, totalBalanceUsd: 0 },
   initialLoaded: true, refresh: async () => {}, selectIndex() {},
 }
-const deviceState = { firmwareVersion: '7.17.0', capabilities: [] as number[] }
+const deviceState = { firmwareVersion: '7.17.0', capabilities: [] as number[], isHiddenWallet: false }
 mock.module('../../src/mainview/hooks/useEvmAddresses', () => ({ useEvmAddresses: () => evm }))
 mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => deviceState }))
 
@@ -469,14 +486,17 @@ try {
   await rerender()
   const ltcFields = { ...mainnet, toAssetDefinition: ltc, toAsset: ltc.asset }
   const picker = () => container.querySelector<HTMLSelectElement>('[data-swap-receive-type]')
-  const changeScript = async (script: string) => {
+  const accountPicker = () => container.querySelector<HTMLSelectElement>('[data-swap-receive-account]')
+  const addButton = () => container.querySelector<HTMLButtonElement>('[data-swap-add-account]')
+  const changeSelection = async (input: HTMLSelectElement, value: string) => {
     await act(async () => {
-      const input = picker()!
-      input.value = script
+      input.value = value
       input.dispatchEvent(new window.Event('change', { bubbles: true }))
     })
     await settle()
   }
+  const changeScript = (script: string) => changeSelection(picker()!, script)
+  const changeAccount = (index: number) => changeSelection(accountPicker()!, String(index))
   const latest = (method: string) => calls.filter(c => c.method === method).at(-1)?.params
   const checkPath = (purpose: number, coin: number, account: number) => {
     const query = latest('btcGetAddress')
@@ -508,9 +528,24 @@ try {
   await click(Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Get Quote'))
   await newQuote('')
   checkPath(84, 2, 0)
+  await changeAccount(2)
+  await newQuote('')
+  checkPath(84, 2, 2)
+  if (accountPicker()?.value !== '2' || state.toAddress !== 'ltc1qqgpqyqszqgpqyqszqgpqyqszqgpqyqsz33r56h' ||
+      latest('getSwapQuote').receiveAccount?.accountIndex !== 2) throw Error('Wrong tracked Litecoin account')
+  await click(addButton())
+  checkPath(84, 2, 3)
+  if (accountPicker()?.value !== '3' || latest('addUtxoAccount').level !== 3) throw Error('Failed to add Litecoin account')
+  deviceState.isHiddenWallet = true
+  await rerender()
+  checkPath(84, 2, 0)
+  if (accountPicker()?.options.length !== 1 || addButton()) throw Error('Hidden wallet inherited tracked Litecoin accounts')
+  deviceState.isHiddenWallet = false
+  await rerender()
+  result.litecoinReceiveAccounts = true
   await toInput({ ...ltcFields, useCustomAddress: true, customToAddress: ltcAddresses.p2pkh })
   await newQuote('')
-  if (picker() || latest('getSwapQuote').receiveAccount || state.toAddress !== ltcAddresses.p2pkh) throw Error('Custom address inherited wallet path')
+  if (picker() || accountPicker() || addButton() || latest('getSwapQuote').receiveAccount || state.toAddress !== ltcAddresses.p2pkh) throw Error('Custom address inherited wallet path')
   result.receiveScriptSelection = true
 
   deviceState.capabilities = [38, 39]
@@ -543,6 +578,82 @@ try {
   checkPath(86, 0, 2)
   result.bitcoinReceiveAccount = state.toAddress.startsWith('bc1p') && latest('getSwapQuote').receiveAccount?.accountIndex === 2 &&
     count('setBtcSelectedXpub') === 0
+
+  // A late response for account 0 must not replace account 1. Account 0
+  // lacks Taproot, so switching to it also changes to its native path.
+  const previousBtc = state.quote.quoteId, btcQuotes = count('getSwapQuote')
+  let releaseBtc!: (address: string) => void
+  btcDelay = new Promise(resolve => { releaseBtc = resolve })
+  await changeAccount(0)
+  checkPath(84, 0, 0)
+  if (picker()?.value !== 'p2wpkh' || picker()?.options.length !== 3 || state.quote || state.toAddress) throw Error('Stale Taproot quote')
+  await changeAccount(1)
+  await act(async () => { releaseBtc(btcNative[0]) })
+  await newQuote(previousBtc)
+  checkPath(84, 0, 1)
+  if (state.toAddress !== btcNative[1] || latest('getSwapQuote').toAddress !== btcNative[1] ||
+      count('getSwapQuote') !== btcQuotes + 1) throw Error('Late Bitcoin account won')
+  await changeScript('p2sh-p2wpkh')
+  checkPath(49, 0, 1)
+  await changeScript('p2wpkh')
+  await newQuote('')
+  await act(async () => { listeners['btc-accounts-update']?.(btcAccount(true)) })
+  if (accountPicker()?.value !== '1' || picker()?.value !== 'p2wpkh') throw Error('Asset page overrode swap choice')
+
+  let finishAdd!: (value: unknown) => void
+  addBtcReply = new Promise(resolve => { finishAdd = resolve })
+  await click(addButton())
+  if (!accountPicker()?.disabled || !addButton()?.disabled || state.toAddress || state.quote) throw Error('Previous recipient visible while adding')
+  await act(async () => { finishAdd(btcAccount(true)) }) // No new account returned.
+  await settle(850)
+  if (state.toAddress || state.quote || accountPicker()?.value !== '' || !text().includes('Account unavailable')) throw Error('Failed add fell back to old address')
+  addBtcReply = undefined
+  await click(addButton())
+  await newQuote('')
+  checkPath(84, 0, 3)
+  if (state.toAddress !== btcNative[3] || accountPicker()?.value !== '3') throw Error('Failed to use new Bitcoin account')
+  result.addReceiveAccount = true
+
+  nearPreview = { address: ltcAddresses.p2pkh, network: ltc.caip.split('/')[0], verdict: 'verified' }
+  await toInput({ fromAssetDefinition: ltc, fromAsset: ltc.asset, toAssetDefinition: btc, toAsset: btc.asset, amount: '0.25' })
+  await changeAccount(1)
+  await newQuote('')
+  checkPath(84, 0, 1)
+  const selectedQuote = state.quote.quoteId
+  const exactInput = container.querySelector('[data-expected-output]')?.textContent === '0.00021569 BTC' &&
+    container.querySelector('[data-swap-min-receive]')?.textContent?.includes('0.00021353 BTC')
+  await command({ kind: 'advance' })
+  await until(() => !!go() && !go()?.disabled, 'LTC to BTC account review')
+  const btcSummary = container.querySelector('[data-trade-receive-type]')?.textContent
+  result.bitcoinPayoutPrecision = exactInput && container.querySelector('[data-trade-output]')?.textContent === '0.00021569 BTC' &&
+    container.querySelector('[data-trade-terms]')?.textContent?.includes('0.00021353 BTC')
+  if (!btcSummary?.includes("m/84'/0'/1'/0/0") || !btcSummary.includes('Account 1') ||
+      !recipientRow()?.textContent?.includes(btcNative[1])) throw Error('Bitcoin review lost the selected account')
+  const paymentOnly = () => container.querySelector('[data-near-device="vault-only"]')?.textContent?.includes('without a separate NEAR confirmation')
+  if (!paymentOnly()) throw Error('Missing payment-only explanation for Litecoin')
+  let rejectPayment!: (reason: Error) => void
+  signingGate = new Promise<void>((_, reject) => { rejectPayment = reject })
+  await click(go())
+  for (const method of ['getSwapQuote', 'previewSwapBuild', 'executeSwap']) {
+    const params = latest(method)
+    if (params.receiveAccount?.accountIndex !== 1 || params.receiveAccount.scriptType !== 'p2wpkh' ||
+        (method === 'getSwapQuote' ? params.toAddress : params.toAddressOverride) !== btcNative[1]) throw Error('Wrong destination for ' + method)
+  }
+  result.ltcToBitcoinAccountReview = latest('executeSwap').quoteId === selectedQuote && count('setBtcSelectedXpub') === 0
+  const close = () => container.querySelector<HTMLButtonElement>('button[data-swap-close]')
+  const deviceSide = container.querySelector('[data-swap-signing] .kk-pf-left')
+  const payment = deviceSide?.querySelector('[data-oled-screen]')?.textContent
+  result.litecoinPaymentSketch = payment === 'Send 0.25 LTC to' + ltcAddresses.p2pkh &&
+    !deviceSide?.textContent?.includes('BTC') && !deviceSide?.textContent?.includes('CONFIRM SWAP')
+  if (state.phase !== 'signing' || !paymentOnly() || close()?.querySelector('path')?.getAttribute('d') !== 'm6 6 12 12M18 6 6 18' ||
+      !close()?.title.includes('cancel the signing request') || text().includes('Closing this view does not cancel')) throw Error('Missing signing X or incorrect instructions')
+  await click(close())
+  await click(close())
+  result.litecoinCloseWaitsForDevice = state.phase === 'signing' && !!container.querySelector('[data-swap-cancelling]') &&
+    close()?.disabled && count('cancelForegroundDeviceOperation') === 1 && latest('cancelForegroundDeviceOperation')?.swapQuoteId === selectedQuote
+  await act(async () => { rejectPayment(new Error('Action cancelled')) })
+  await until(() => state.phase === 'input' && !state.quote && !state.txid, 'Litecoin prompt cancelled and quote cleared')
+  signingGate = undefined
 
   // A ZEC order can expire after approval. Neither a fresh quote nor a new
   // preview may launch until the user explicitly requests a replacement.

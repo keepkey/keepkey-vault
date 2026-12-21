@@ -5,6 +5,9 @@ import { CHAINS } from '../src/shared/chains'
 import type { ExecuteSwapParams } from '../src/shared/types'
 import { trackedUtxoScriptPaths } from '../src/bun/watch-only-portfolio'
 import { deviceOperationContext } from '../src/bun/device-operation'
+import { createSwapQuoteLeases } from '../src/bun/swap-quote-lease'
+import { assertNearIntentsPlainDeposit } from '../src/bun/near-intents-deposit'
+import btcPayout from './fixtures/near-ltc-btc-deposit.json'
 
 // Real preview, coin selection and execute up to the mocked signing boundary.
 // The account path alone cannot identify the script of old Litecoin receipts.
@@ -40,6 +43,12 @@ let failed: string | undefined
 let lookups: string[]
 let history: string[]
 const pioneer = {
+  Quote: async () => ({ data: [{ integration: 'nearIntents', quote: {
+    swapper: 'NEAR Intents', buyAmount: btcPayout.quote.amountOutFormatted, amountOutMin: '0.0002135331',
+    meta: { depositAddress: btcPayout.quote.depositAddress, recipient: btcPayout.quoteRequest.recipient },
+    txs: [{ txParams: { to: btcPayout.quote.depositAddress, recipientAddress: btcPayout.quote.depositAddress,
+      senderAddress: btcPayout.quoteRequest.refundTo, amount: '0.25' } }],
+  } }] }),
   ListUnspent: async ({ network, xpub }: any) => {
     if (network !== ltc.networkId) throw Error('Wrong network')
     lookups.push(xpub)
@@ -57,7 +66,7 @@ const pioneer = {
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => pioneer, getPioneerApiBase: () => 'https://fixture.invalid', getQueryKey: () => 'fixture' }))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/private/tmp/vault-swap-ltc-test' } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/private/tmp/vault-swap-ltc-test' } }))
-const { previewSwapBuild, executeSwap, litecoinSwapFunding } = await import('../src/bun/swap')
+const { getSwapQuote, previewSwapBuild, executeSwap, litecoinSwapFunding } = await import('../src/bun/swap')
 const { estimateUtxoFee } = await import('../src/bun/txbuilder/utxo')
 const originalFetch = globalThis.fetch
 beforeEach(() => {
@@ -87,6 +96,47 @@ function scenario() {
   }
   return { ctx, signed }
 }
+
+test('a real 1Click signature binds the LTC payment to the BTC account through recheck and execution', async () => {
+  const clock = Date.now
+  const btc = CHAINS.find(c => c.id === 'bitcoin')!
+  const { ctx, signed } = scenario()
+  const request = { fromCaip: ltc.caip, toCaip: btc.caip, amount: '0.25', slippageBps: 100,
+    fromAddress: btcPayout.quoteRequest.refundTo, toAddress: btcPayout.quoteRequest.recipient,
+    receiveAccount: { accountIndex: 1, scriptType: 'p2wpkh' as const } }
+  const record = structuredClone(btcPayout)
+  globalThis.fetch = (async url => {
+    expect(String(url)).toBe('https://1click.chaindefuser.com/v0/status?depositAddress=' + btcPayout.quote.depositAddress)
+    return Response.json({ status: 'PENDING_DEPOSIT', quoteResponse: record })
+  }) as typeof fetch
+  const wallet = { ...ctx.wallet, btcGetAddress: async (req: any) => {
+    expect(req).toEqual({ addressNList: [H + 84, H, H + 1, 0, 0], coin: 'Bitcoin', scriptType: 'p2wpkh', showDisplay: false })
+    return request.toAddress
+  } }
+  amounts[legacy] = [coin(2, 30_000_000, 44, 'p2pkh')]
+  try {
+    Date.now = () => Date.parse(record.timestamp) + 1_000
+    const quote = await getSwapQuote(request)
+    expect(quote.nearDepositIdentity).toEqual({ address: record.quote.depositAddress, network: ltc.networkId, verdict: 'verified' })
+    expect(quote.minimumOutput).toBe('0.00021353')
+    expect(quote.nearIntentsTracking?.minimumAmountOut).toBe(quote.minimumOutput)
+    const leases = createSwapQuoteLeases()
+    const issued = leases.issue(request, quote, { chainId: ltc.id, decimals: ltc.decimals } as any,
+      { chainId: btc.id, decimals: btc.decimals } as any, 7, { quoteMaxAgeMs: 60_000 } as any)
+    expect((await assertNearIntentsPlainDeposit(leases.nearDepositForRecheck(issued.quoteId!, 7))).verdict).toBe('verified')
+    const claim = leases.claim({ ...issued, ...request, fromChainId: ltc.id, toChainId: btc.id, minimumOutput: '0' }, 7)
+    expect(claim.params.minimumOutput).toBe('0.00021353')
+    const { unsignedTx } = await previewSwapBuild(claim.params, { ...ctx, wallet })
+    expect(unsignedTx.outputs[0]).toMatchObject({ address: record.quote.depositAddress, amount: '25000000' })
+    record.signature = 'ed25519:' + '2'.repeat(88)
+    await expect(executeSwap(claim.params, { ...ctx, wallet })).rejects.toThrow(/signature/)
+    expect(signed).toHaveLength(0)
+    record.signature = btcPayout.signature
+    await expect(executeSwap(claim.params, { ...ctx, wallet })).rejects.toThrow('STOP_BEFORE_DEVICE')
+    expect(signed).toHaveLength(1)
+    expect(signed[0].outputs[0]).toMatchObject({ address: record.quote.depositAddress, amount: '25000000' })
+  } finally { Date.now = clock }
+})
 
 test('LTC preview and signing preparation use all four branches and the same native change account', async () => {
   amounts[legacy] = [coin(2, 75_000_000, 44, 'p2pkh')]
