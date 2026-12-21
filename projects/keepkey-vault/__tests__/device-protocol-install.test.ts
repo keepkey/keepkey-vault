@@ -62,13 +62,15 @@ test('standalone and Desktop installs use the same generated protocol files', ()
 })
 
 describe.each(Object.entries(consumers))('device-protocol seen by %s', (_name, req) => {
-  test('the pinned RC22 bindings match Desktop review capabilities and message IDs', () => {
+  test('the pinned 7.17 bindings match Desktop review capabilities and message IDs', () => {
     const { Features, MessageType } = req('@keepkey/device-protocol/lib/messages_pb')
     expect(Features.Capability).toMatchObject({
       CAPABILITY_UNVERIFIED_TX_CONFIRM,
       CAPABILITY_SOLANA_TWO_STEP_SIGNING: 36,
       CAPABILITY_NEAR_SWAP_ORDER: NEAR_SWAP_ORDER_CAPABILITY,
       CAPABILITY_NEAR_SWAP_MATCHED: NEAR_SWAP_MATCHED_CAPABILITY,
+      CAPABILITY_DIGIDOLLAR_ADDRESS: 40,
+      CAPABILITY_DIGIDOLLAR_TRANSFER: 41,
     })
     expect(MessageType).toMatchObject({
       MESSAGETYPE_SOLANAREVIEWSTART: 758,
@@ -80,6 +82,15 @@ describe.each(Object.entries(consumers))('device-protocol seen by %s', (_name, r
     const capabilities = [Features.Capability.CAPABILITY_UNVERIFIED_TX_CONFIRM]
     expect(certifiedSolanaLutMax(capabilities)).toBe(8)
     expect(supportsGuardedSolanaSchema(capabilities)).toBe(false)
+  })
+
+  test('GetAddress keeps the new optional field off the wire unless explicitly requested', () => {
+    const { GetAddress } = req('@keepkey/device-protocol/lib/messages_pb')
+    const request = new GetAddress()
+    expect(request.hasDigidollar()).toBe(false)
+    expect(Array.from(request.serializeBinary())).toEqual([])
+    request.setDigidollar(true)
+    expect(Array.from(request.serializeBinary())).toEqual([0x30, 0x01]) // bool, field 6
   })
 
   test('decodes Features.capabilities', () => {

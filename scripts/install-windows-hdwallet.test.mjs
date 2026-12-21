@@ -7,7 +7,9 @@ import { installWindowsHDWallet } from './install-windows-hdwallet.mjs'
 
 const sha = 'a'.repeat(40)
 const spec = 'https://github.com/keepkey/device-protocol.git#' + sha
-const messages = 'CAPABILITY_UNVERIFIED_TX_CONFIRM: 33, CAPABILITY_NEAR_SWAP_MATCHED: 39, MESSAGETYPE_NEARSWAPORDER: 1714,'
+const rc22 = 'MESSAGETYPE_NEARSWAPORDER: 1714, CAPABILITY_UNVERIFIED_TX_CONFIRM: 33, CAPABILITY_NEAR_SWAP_MATCHED: 39'
+const messages = rc22 + ', CAPABILITY_DIGIDOLLAR_ADDRESS: 40, CAPABILITY_DIGIDOLLAR_TRANSFER: 41\r\n' +
+  'proto.GetAddress.prototype.hasDigidollar = function() {}'
 const writeJson = (path, data) => writeFileSync(path, JSON.stringify(data) + '\r\n')
 
 function fixture(t) {
@@ -52,6 +54,15 @@ test('missing or stale prebuilt bindings stop installation', t => {
   const { protocol, install } = fixture(t)
   writeFileSync(join(protocol, 'lib/messages_pb.js'), 'CAPABILITY_SOLANA_CERTIFIED_LUT_20: 33,')
   assert.throws(install, /RC22/)
+  for (const stale of [
+    rc22,
+    messages.replace(': 40,', ': 42,'),
+    messages.replace(': 41', ': 410'),
+    messages.replace('hasDigidollar', 'hasOther'),
+  ]) {
+    writeFileSync(join(protocol, 'lib/messages_pb.js'), stale)
+    assert.throws(install, /DigiDollar/)
+  }
   rmSync(join(protocol, 'lib/messages_pb.d.ts'))
   assert.throws(install, /Incomplete or stale/)
 })

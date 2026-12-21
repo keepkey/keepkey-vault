@@ -37,6 +37,11 @@ export function installWindowsHDWallet(root, sha, { offline = false } = {}) {
       !messages.includes('MESSAGETYPE_NEARSWAPORDER: 1714,')) {
     throw new Error('The staged device-protocol bindings lack the RC22 capabilities or message IDs.')
   }
+  if (!messages.includes('CAPABILITY_DIGIDOLLAR_ADDRESS: 40,') ||
+      !/\bCAPABILITY_DIGIDOLLAR_TRANSFER: 41\b/.test(messages) ||
+      !messages.includes('proto.GetAddress.prototype.hasDigidollar = function()')) {
+    throw new Error('The staged device-protocol bindings lack the pinned DigiDollar capabilities or GetAddress accessor.')
+  }
 
   // Git dependencies in Yarn 1 use <repository basename>-<commit> in the
   // mirror. Use a private cache so a previous build cannot supply stale files.
