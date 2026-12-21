@@ -228,6 +228,12 @@ jobs:
       - name: Build device-protocol lib/ from the pinned submodule
         run: make device-protocol-build
 
+      # Exercise the Git dependency before Vault's local override is installed.
+      - name: Test the pinned standalone HDWallet
+        if: runner.os == 'Linux'
+        working-directory: modules/hdwallet
+        run: yarn test --runInBand --coverage=false
+
       - name: Install vault dependencies and project the devkit
         shell: bash
         run: |

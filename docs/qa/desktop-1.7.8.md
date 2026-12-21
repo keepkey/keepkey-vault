@@ -1,18 +1,22 @@
 # KeepKey Desktop 1.7.8 · final QA
 
-This candidate is for testing on `develop`. Publishing a tag, signing installers and release approval are separate steps. Use disposable profiles and public fixtures. Never enter a customer's recovery words, PIN or passphrase. Keep broadcasting disabled. Do not flash unsigned firmware over a populated device.
+This candidate is for testing on `release/1.7.8`. Publishing a tag, signing installers and release approval are separate steps. Use disposable profiles and public fixtures. Never enter a customer's recovery words, PIN or passphrase. Keep broadcasting disabled. Do not flash unsigned firmware over a populated device.
 
 ## Reproduce the candidate
 
 Record the complete Vault commit, host OS and CPU, device transport, firmware, bootloader and exact binary digest for every run. Record the observed screen order and the first divergence. Distinguish simulator evidence, packaged app tests and physical tests.
 
-- The gitlinks pin hdwallet `071cc1de741d96c179c37a31c1836c72b6fa41f2` on `fix/vault-witness-parents-717` and [device-protocol](https://github.com/keepkey/device-protocol/commit/30d95c3dade6107c7759d35785cb8e6b04f9817d) on `keepkey/device-protocol:up/release-protocol`, the 7.17 RC22 protocol branch. Verify both pins are available to a fresh checkout before release. Run `make preflight` to verify the protocol pin belongs to that branch. The RC22 protocol uses capability 33 for unverified transaction confirmation, 36 for Solana two-step signing and 38 and 39 for NEAR order review.
+- Vault pins [HDWallet `60ac1e3543d1bf5824db8d2e283d3649e0c9a456`](https://github.com/keepkey/hdwallet/commit/60ac1e3543d1bf5824db8d2e283d3649e0c9a456) on `fix/vault-witness-parents-717`. Vault and standalone HDWallet both pin [device-protocol `30d95c3dade6107c7759d35785cb8e6b04f9817d`](https://github.com/keepkey/device-protocol/commit/30d95c3dade6107c7759d35785cb8e6b04f9817d), the 7.17 RC22 head of `keepkey/device-protocol:up/release-protocol`. Follow the [pinning SOP](../submodule-pinning-sop.md#device-protocol-keepkeydevice-protocol) while [PR #127](https://github.com/keepkey/device-protocol/pull/127) remains open.
+- Verify the pins from a fresh checkout. Run `yarn install --frozen-lockfile` in `modules/hdwallet` on macOS or Linux. On Windows, stage the same protocol bindings built on Linux.
+- Check standalone HDWallet, Vault and the packaged backend for capability 33 (unverified transaction confirmation), 36 (Solana two-step signing), 38 and 39 (NEAR order review), Solana messages 758–760 and NEAR order message 1714. In Desktop, capability 33 alone must leave the Solana lookup limit at eight accounts.
 - Use the repository's [test workflow](../../.github/workflows/test.yml) for toolchain versions and the Electrobun devkit. Follow the [build workflow](../../.github/workflows/build.yml) for pinned sidecars and reviewed native helpers. Use the certified emulator selected by the checked-out manifest.
 - After normal dependency installation and staging, run the commands below from the root. The SDK has its own lockfile and ethers version. Run its build and contracts in an isolated checkout because the build regenerates OpenAPI files.
 
 ```sh
 git rev-parse HEAD
-git submodule status
+git submodule status modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+make preflight
+(cd projects/keepkey-vault && bun test __tests__/device-protocol-install.test.ts __tests__/preflight-ci-status.test.ts)
 node scripts/verify-certified-emulator.mjs
 make test-unit
 make test-solana

@@ -88,8 +88,8 @@ $(PROTO_BUILD_STAMP): $(PROTO_BUILD_INPUTS) $(PROTO_INSTALL_STAMP) | $(STAMP_DIR
 	@test -f modules/proto-tx-builder/dist/index.js || (echo "ERROR: proto-tx-builder/dist/index.js missing after build"; exit 1)
 	@touch $@
 
-$(HDWALLET_INSTALL_STAMP): modules/hdwallet/package.json modules/hdwallet/yarn.lock $(SUBMODULES_STAMP) | $(STAMP_DIR)
-	cd modules/hdwallet && yarn install
+$(HDWALLET_INSTALL_STAMP): modules/hdwallet/package.json modules/hdwallet/packages/hdwallet-keepkey/package.json modules/hdwallet/yarn.lock $(SUBMODULES_STAMP) | $(STAMP_DIR)
+	cd modules/hdwallet && yarn install --frozen-lockfile
 	@touch $@
 
 modules-install: $(PROTO_INSTALL_STAMP) $(HDWALLET_INSTALL_STAMP)
@@ -1321,9 +1321,9 @@ preflight: submodules
 	@echo "1. SUBMODULE PINS"
 	@fail=0; \
 	for mod in modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun; do \
-		pinned=$$(git ls-tree HEAD "$$mod" | awk '{print substr($$3,1,12)}'); \
-		actual=$$(cd "$$mod" && git rev-parse --short=12 HEAD 2>/dev/null); \
-		if [ "$$pinned" = "$$actual" ]; then echo "   ✅ $$mod"; \
+		pinned=$$(git ls-tree HEAD "$$mod" | awk '$$1 == "160000" && $$2 == "commit" {print $$3}'); \
+		actual=$$(git -C "$$mod" rev-parse HEAD 2>/dev/null); \
+		if [ -n "$$pinned" ] && [ "$$pinned" = "$$actual" ]; then echo "   ✅ $$mod"; \
 		else echo "   ❌ $$mod DRIFT (pin=$$pinned actual=$$actual)"; fail=1; fi; \
 	done; \
 	echo ""; \
@@ -1332,15 +1332,10 @@ preflight: submodules
 	else echo "   ❌ certified emulator artifacts missing or invalid — run make stage-pinned-emulator"; fail=1; fi; \
 	echo ""; \
 	echo "3. CANONICAL BRANCHES"; \
-	for spec in "modules/hdwallet|https://github.com/keepkey/hdwallet|master" "modules/proto-tx-builder|https://github.com/BitHighlander/proto-tx-builder|main" "modules/device-protocol|https://github.com/keepkey/device-protocol|up/release-protocol" "modules/electrobun|https://github.com/keepkey/electrobun|keepkey/2.x"; do \
+	node scripts/preflight-protocol.mjs || fail=1; \
+	for spec in "modules/hdwallet|https://github.com/keepkey/hdwallet|master" "modules/proto-tx-builder|https://github.com/BitHighlander/proto-tx-builder|main" "modules/electrobun|https://github.com/keepkey/electrobun|keepkey/2.x"; do \
 		mod=$$(echo "$$spec" | cut -d'|' -f1); url=$$(echo "$$spec" | cut -d'|' -f2); br=$$(echo "$$spec" | cut -d'|' -f3); \
 		tip=$$(git -C "$$mod" fetch -q "$$url" "$$br" 2>/dev/null && git -C "$$mod" rev-parse FETCH_HEAD); \
-		if [ "$$mod" = "modules/device-protocol" ]; then \
-			if [ -n "$$tip" ] && git -C "$$mod" merge-base --is-ancestor HEAD "$$tip"; then \
-				echo "   ✅ $$mod (pin is on $$br)"; \
-			else echo "   ❌ $$mod: cannot verify the pin on $$url $$br"; fail=1; fi; \
-			continue; \
-		fi; \
 		behind=$$( [ -n "$$tip" ] && git -C "$$mod" rev-list --count HEAD.."$$tip" || echo "?"); \
 		if [ "$$behind" = "0" ]; then echo "   ✅ $$mod (includes $$br tip)"; \
 		else echo "   ⚠️  $$mod: $$behind behind $$url $$br"; fi; \
@@ -1380,6 +1375,11 @@ preflight: submodules
 		|| { echo "   ❌ device-protocol pin is missing Ironwood fields 19/20"; fail=1; }; \
 	echo ""; \
 	echo "6. HOST/SUBMODULE CONTRACT TESTS"; \
+	if (cd $(PROJECT_DIR) && bun test __tests__/device-protocol-install.test.ts >/dev/null 2>&1); then \
+		echo "   ✅ Vault and HDWallet protocol bindings"; \
+	else \
+		echo "   ❌ protocol binding contract failed — run: cd $(PROJECT_DIR) && bun test __tests__/device-protocol-install.test.ts"; fail=1; \
+	fi; \
 	if (cd $(PROJECT_DIR) && bun test __tests__/taproot-host.test.ts >/dev/null 2>&1); then \
 		echo "   ✅ Bitcoin account + pinned hdwallet Taproot contract"; \
 	else \
