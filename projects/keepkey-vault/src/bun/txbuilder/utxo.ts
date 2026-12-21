@@ -5,6 +5,7 @@
  * Returns an object ready for hdwallet's btcSignTx().
  */
 import coinSelect from 'coinselect'
+import { pendingUtxos } from './pending-utxos'
 import { selectZcashCoins } from './zcash-coinselect'
 import { prepareLitecoinSwapInputs } from './litecoin-swap-inputs'
 import { changeDustLimit, foldDustChange, outputDustLimit } from './utxo-dust'
@@ -471,6 +472,7 @@ export async function estimateUtxoFee(
     } else {
       utxos = await fetchUtxosForXpub(pioneer, chain.networkId, primaryXpub, scriptType, accountPath)
     }
+    utxos = pendingUtxos.available(chain.networkId, utxos)
     // Quote against the same set buildUtxoTx will actually spend, or the
     // estimate covers immature outputs the build then refuses.
     if (chain.id === 'zcash') {
@@ -587,6 +589,9 @@ export async function buildUtxoTx(
   } else {
     utxos = await fetchUtxosForXpub(pioneer, chain.networkId, primaryXpub, scriptType, accountPath || undefined, strictBackend)
   }
+  // Check after all the account reads complete. An earlier read can go stale
+  // while another account is still loading.
+  utxos = pendingUtxos.available(chain.networkId, utxos)
   if (chain.id === 'zcash') {
     zcashTip = await zcashTipHeight()
     const tipHeight = zcashTip
@@ -952,6 +957,7 @@ export async function buildUtxoTx(
 
   // Safety validation — prevent fee burn or empty transactions
   if (!preparedInputs.length) throw new Error('No inputs selected — cannot build transaction')
+  pendingUtxos.assertAvailable(chain.networkId, preparedInputs)
   if (!preparedOutputs.length) throw new Error('No outputs produced — funds would be burned as fee')
 
   const totalIn = inputs.reduce((s: number, i: any) => s + i.value, 0)

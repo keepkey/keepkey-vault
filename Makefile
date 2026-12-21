@@ -534,6 +534,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/pinned-proxy-pioneer-measure.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/hive-device-screens.test.ts __tests__/hive-mirror-wire.test.ts __tests__/signing-device-mirror-ui.test.ts __tests__/signing-console-fit-ui.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/broadcast-provider-error.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/pending-utxos.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-nu7-admission.test.ts __tests__/zcash-nu7-binary.test.ts __tests__/zcash-tex-admission.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-nu7-physical.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-nu7-transparent.test.ts

@@ -11,6 +11,7 @@
 import { btcScriptTypes, btcTaprootSupported, btcAccountPath } from '../shared/chains'
 import { getBackendForNetwork } from './btc-backend'
 import coinSelectSplit from 'coinselect/split'
+import { pendingUtxos } from './txbuilder/pending-utxos'
 
 const TAG = '[sweep]'
 
@@ -365,6 +366,8 @@ export async function buildSweepTx(
   // Collect all UTXOs across all funded addresses
   const allUtxos: Array<{ value: number; entry: SweepAddress; utxo: SweepUtxo }> = []
   for (const entry of funded) {
+    // Sweep scans can predate the most recent send. Do not silently sweep a subset.
+    pendingUtxos.assertAvailable(networkId, entry.utxos)
     for (const utxo of entry.utxos) {
       allUtxos.push({ value: utxo.value, entry, utxo })
     }

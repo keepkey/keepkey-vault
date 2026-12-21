@@ -334,6 +334,7 @@ import { assertPioneerSuccess } from './btc-backend/normalize'
 import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, utxoNetworkFault, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
 import { createTxWatch, MAX_WATCH_MS, UNSEEN_GIVE_UP_MS } from "./tx-watch"
+import { pendingUtxos } from "./txbuilder/pending-utxos"
 import { createTokenChangeRescan } from "./token-change-rescan"
 import { activityBalanceTarget, createPostTxBalanceRefresh, sameBalanceRefreshScope, type BalanceRefreshScope } from "./post-tx-balance"
 import { getRequiredConfs } from "../shared/confirmations"
@@ -3958,6 +3959,8 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 		notifyActivityChanged()
 		throw new Error(partialHistoryMessage(chainId))
 	}
+	const scanned = getAllChains().find(chain => chain.id === chainId)
+	if (scanned?.chainFamily === 'utxo') pendingUtxos.observe(scanned.networkId, rows)
 	const added = hidden ? addSessionActivity(rows) : (chainResult?.inserted || 0)
 	notifyActivityChanged()
 	return { rows, added, txs: chainResult?.txs || 0, updated: chainResult?.updated || 0 }
@@ -6425,7 +6428,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (params.backend !== backendKind || params.backendId !== backendId) {
 						throw new Error('The broadcast backend or its settings changed since the review. Drop the transaction again to review it.')
 					}
-					const { txid } = await backend.broadcast({ network, rawTxHex: parsed.txHex })
+					const { txid } = await pendingUtxos.submit(network, parsed.txHex,
+						() => backend.broadcast({ network, rawTxHex: parsed.txHex }), { allowReplacement: true })
 					if (txid !== parsed.txid) {
 						throw new Error(`The broadcast returned txid ${txid}, not ${parsed.txid}. Check both on a block explorer before doing anything else.`)
 					}
@@ -11671,10 +11675,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!serializedTx) throw new Error('Device signing failed')
 
 				const { getBtcBackend } = await import('./btc-backend')
-				const { txid } = await getBtcBackend().broadcast({
-					network: 'bip122:000000000019d6689c085ae165831e93',
-					rawTxHex: serializedTx,
-				})
+				const network = 'bip122:000000000019d6689c085ae165831e93'
+				const { txid } = await pendingUtxos.submit(network, serializedTx,
+					() => getBtcBackend().broadcast({ network, rawTxHex: serializedTx }))
 
 				return { txid, destination, inputCount: sweepResult.inputCount, totalSweptSats: sweepResult.totalInputSats, fee: sweepResult.fee, outputSats: sweepResult.totalInputSats - sweepResult.fee }
 			},

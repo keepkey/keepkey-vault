@@ -14,6 +14,7 @@ import { utxoDiscoveryKey } from './btc-backend/types'
 import { CHAINS, type ChainDef } from '../shared/chains'
 import type { RestActivityTag } from './rest-api'
 import { assertPioneerSuccess } from './btc-backend/normalize'
+import { pendingUtxos } from './txbuilder/pending-utxos'
 
 const TAG = '[rest-v2]'
 
@@ -128,16 +129,22 @@ export async function handleV2DataRoute(
       auth.requireAuth(req)
       const body = await parseRequest(req, S.BroadcastRequest)
       const pioneer = await getPioneer()
-      const resp = await pioneer.Broadcast({ networkId: body.networkId, serialized: body.serialized })
-      assertPioneerSuccess(resp, 'Broadcast')
-      const data = resp?.data || resp
+      const relay = async () => {
+        const resp = await pioneer.Broadcast({ networkId: body.networkId, serialized: body.serialized })
+        assertPioneerSuccess(resp, 'Broadcast')
+        const data = resp?.data || resp
+        return { data, txid: broadcastTxid(data) }
+      }
+      const broadcastChain = resolveChain?.(body.networkId) ?? CHAINS.find(c => c.networkId === body.networkId)
+      const localUtxo = broadcastChain?.chainFamily === 'utxo' && signedHereThisSession?.(body.serialized)
+      const { data, txid: parsedTxid } = localUtxo
+        ? await pendingUtxos.submit(body.networkId, body.serialized, relay, { allowReplacement: true })
+        : await relay()
       // External clients (kkclient) broadcast here. Log it as activity so the
       // vault lists the tx, resyncs the balance and follows its confirmations —
       // only when a real txid came back (never a rejected broadcast) AND this
       // device signed the tx in the current wallet session (hidden-wallet txs
       // must never be attributed to the standard wallet).
-      const parsedTxid = broadcastTxid(data)
-      const broadcastChain = resolveChain?.(body.networkId) ?? CHAINS.find(c => c.networkId === body.networkId)
       if (broadcastChain?.chainFamily === 'cosmos' || broadcastChain?.chainFamily === 'xrp') {
         if (!parsedTxid) throw new Error('Broadcast rejected or returned no transaction hash')
         confirmAccountTx(broadcastChain, parsedTxid).catch(error => console.warn(`[broadcast] ${error?.message || error}`))

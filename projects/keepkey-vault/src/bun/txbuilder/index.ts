@@ -6,6 +6,7 @@ import type { BuildTxParams } from '../../shared/types'
 import { baseUnitsToDecimalString, decimalToBaseUnitsStrict, tokenMaxSpendableAmount, tokenMaxPrecisionReserveUnits } from '../../shared/max-send'
 import { buildUtxoTx, type XpubInfo } from './utxo'
 import { signUtxoTx } from './zcash-transparent'
+import { isBroadcastTimeout, pendingUtxos } from './pending-utxos'
 import { buildEvmTx } from './evm'
 import { confirmAccountTx } from './confirm-account-tx'
 import { buildCosmosTx } from './cosmos'
@@ -1004,6 +1005,11 @@ export async function broadcastTx(
     return { txid: rpc.result }
   }
 
+  const submit = () => broadcastSerialized(pioneer, chain, serializedTx)
+  return chain.chainFamily === 'utxo' ? pendingUtxos.submit(chain.networkId, serializedTx, submit) : submit()
+}
+
+async function broadcastSerialized(pioneer: any, chain: ChainDef, serializedTx: string): Promise<{ txid: string }> {
   // BTC self-host: broadcast via the node, not Pioneer (no auto-fallback).
   if (chain.networkId === BTC_NETWORK_ID && getBtcBackend().kind !== 'pioneer') {
     const backend = getBtcBackend()
@@ -1017,6 +1023,10 @@ export async function broadcastTx(
     result = await pioneer.Broadcast({ networkId: chain.networkId, serialized: serializedTx })
   } catch (error: any) {
     // Swagger rejects non-2xx responses before the ordinary result parser runs.
+    // A gateway timeout is not a node rejection, even when it has a JSON body.
+    if (chain.chainFamily === 'utxo' && isBroadcastTimeout(error)) {
+      throw new Error('Request timed out. Check Activity before sending again.')
+    }
     const reason = broadcastHttpRejectionReason(error)
     if (reason) throw new Error(`Broadcast rejected: ${reason}`)
     const message = typeof error?.message === 'string' ? error.message : typeof error === 'string' ? error : ''
