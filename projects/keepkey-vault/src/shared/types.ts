@@ -993,6 +993,10 @@ export interface ZcashTransaction {
 
 // ── Bitcoin multi-account types ─────────────────────────────────────────
 export type BtcScriptType = 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
+export interface SwapReceiveAccount {
+  accountIndex: number
+  scriptType: BtcScriptType
+}
 
 export interface BtcXpub {
   scriptType: BtcScriptType
@@ -2464,6 +2468,8 @@ export interface SwapQuote {
  *  THORChain-style asset names are display concerns — derived from CAIP
  *  by the tracker, not passed as parameters. */
 export interface SwapQuoteParams {
+  /** Local BTC/LTC receive selection. Omitted for custom addresses. */
+  receiveAccount?: SwapReceiveAccount
   /** Explicitly request a signed 1Click order for the connected device. */
   preferNearOneClick?: boolean
   fromEvmAddressIndex?: number
@@ -2481,6 +2487,10 @@ export interface SwapQuoteParams {
  *  resolves symbol/name/asset-string for display from the CAIP via
  *  pioneer-discovery. Caller never specifies a token via symbol. */
 export interface ExecuteSwapParams {
+  /** Supplied by the quote lease when checking a plain 1Click deposit. */
+  minimumOutput?: string
+  /** Taken from the quote lease and checked on the connected wallet. */
+  receiveAccount?: SwapReceiveAccount
   /** Set by the claimed quote in Bun. Ignore any caller-supplied value. */
   oneClickReview?: import('./near-oneclick').OneClickReview
   nearOrderReview?: import('./near-swap-order').NearSwapOrderReview

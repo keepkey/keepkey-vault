@@ -13,12 +13,22 @@ import { CHAINS } from '../../src/shared/chains'
 import { pathToBip32, utxoAccountScriptPaths } from '../../src/bun/chain-scan'
 import { auditUtxoAccount } from '../../src/bun/audit-utxo'
 
-const chain = CHAINS.find(c => c.id === 'litecoin')!
+let chain = CHAINS.find(c => c.id === 'litecoin')!
 const snapshot = { chains: [], degradedChainIds: [], staleChainIds: [], unresolvedFaultCount: 0 }
 const accounts = await Promise.all([0, 1].map(level => auditUtxoAccount(chain, level, utxoAccountScriptPaths(chain, level),
   async paths => paths.map((_, i) => ({ xpub: `synthetic-owner-${level}-${i}` })),
   async owners => ({ entries: owners.map((owner, i) => ({ ...owner, balance: ['1.00000001', '2', '3', '0'][i] })) }))))
 const tracked: number[] = []
+const btc = CHAINS.find(c => c.id === 'bitcoin')!
+const btcAccounts = await Promise.all([0, 1, 2].map(level => auditUtxoAccount(btc, level, utxoAccountScriptPaths(btc, level),
+  async paths => paths.map(p => ({ xpub: `synthetic-btc-${level}-${p.scriptType}` })),
+  async owners => ({ entries: owners.map(owner => ({ ...owner, balance: owner.pubkey === 'synthetic-btc-1-p2wpkh' ? '0.00001234' : '0' })) }))))
+let btcCount = 1, refreshes = 0, addAttempts = 0
+let btcMode = 'no-progress'
+const loaded = () => ({ totalBalance: btcCount > 1 && btcMode !== 'mismatch' ? '0.00001234' : '0',
+  accounts: btcAccounts.slice(0, btcCount).map((a, accountIndex) => ({
+  accountIndex, xpubs: a.xpubs!.map(x => ({ ...x, balance: btcMode === 'mismatch' ? '0' : x.balance })),
+})) })
 let copied = '', incomplete = false, covered: boolean | null = true
 const finds: string[] = []
 Object.assign(navigator, { clipboard: { writeText: async (s: string) => { copied = s } } })
@@ -35,7 +45,25 @@ mock.module('../../src/mainview/lib/rpc', () => ({
     switch (method) {
       case 'auditStart': return { auditId: 'test' }
       case 'auditGetStatus': return { status: 'complete', chains: [{ chainId: chain.id, family: 'utxo', symbol: chain.symbol, balanceUsd: 0, coverage: 'funded' }] }
-      case 'auditScanUtxoAccounts': return { results: accounts }
+      case 'auditScanUtxoAccounts': return { results: chain === btc ? btcAccounts : accounts }
+      case 'getBtcAccounts': return loaded()
+      case 'addBtcAccount':
+        addAttempts++
+        if (btcMode !== 'no-progress') btcCount++
+        return loaded()
+      case 'getBalance':
+        assert.deepEqual(params, { chainId: 'bitcoin', forceRefresh: true })
+        refreshes++
+        return { chainId: 'bitcoin', balance: btcMode === 'zero-row' ? '0' : loaded().totalBalance,
+          syncState: btcMode === 'stale' ? 'stale' : 'confirmed' }
+      case 'auditDeriveCustom':
+        assert.equal(params.chainId, 'bitcoin')
+        assert.equal(params.scriptType, 'p2wpkh')
+        assert.equal(pathToBip32(params.addressNList), "m/84'/0'/1'/0/1")
+        if (btcMode === 'empty-path') return { ...params, pathStr: pathToBip32(params.addressNList),
+          address: 'synthetic-receive', native: '0', symbol: 'BTC', hasBalance: false, explorerUrl: null }
+        return { ...params, pathStr: pathToBip32(params.addressNList), address: 'synthetic-receive',
+          native: '0.00001234', symbol: 'BTC', hasBalance: true, explorerUrl: null }
       case 'auditScanPaths': return { results: params.paths.map((path: number[]) => {
         const funded = params.scriptType === 'p2pkh' && path[4] === 4
         return { pathStr: pathToBip32(path), addressNList: path, address: 'synthetic-address', symbol: 'LTC',
@@ -159,6 +187,35 @@ try {
   }
   assert.deepEqual(tracked, [0, 1, 0, 0, 0, 0, 0, 0, 0])
   assert.deepEqual(finds, Array(5).fill("m/44'/2'/0'/0/4 p2pkh"))
+
+  chain = btc
+  await act(async () => root.render(<ChakraProvider value={defaultSystem}>
+    <AuditDialog key="bitcoin" onClose={() => {}} snapshot={snapshot} isHidden={false} chainCatalog={[btc]} chainAddresses={{}} />
+  </ChakraProvider>))
+  await waitFor('Walk me through it')
+  await click('Walk me through it')
+  await waitFor('track')
+  await click('Scan a custom path')
+  const plus = Array.from(container.querySelectorAll('button')).filter(b => b.textContent === '+')
+  for (const stepper of plus) await act(async () => stepper.click())
+  btcMode = 'empty-path'
+  await click('Check this path')
+  assert.ok(text().includes('1 account · 1 address') && !text().includes('2 more accounts'))
+  assert.ok(!button('track account'))
+  btcMode = 'no-progress'
+  await click('Check this path')
+  assert.ok(text().includes("m/84'/0'/1'/0/1"))
+  assert.ok(!text().includes('1 account · 1 address'), 'a retry must replace the previous empty result')
+  assert.ok(button('track account') && !button('Sweep to main wallet'))
+  for (btcMode of ['no-progress', 'stale', 'mismatch', 'zero-row']) {
+    await click('track account')
+    assert.ok(text().includes('Couldn’t verify this account in the portfolio') && !text().includes('Portfolio refreshed'))
+  }
+  btcMode = 'ok'
+  await click('track account')
+  assert.ok(text().includes('Portfolio refreshed for account #1'))
+  assert.equal(addAttempts, 2, 'one stalled add, one successful add and no duplicates')
+  assert.equal(refreshes, 4, 'fresh Bitcoin balance on each retry after the add')
 } finally {
   await act(async () => root.unmount())
   dom.window.close()

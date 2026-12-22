@@ -1,14 +1,27 @@
 import { createHash } from 'node:crypto'
 import { base58 } from '@scure/base'
+import { InputScriptType } from '@keepkey/device-protocol/lib/types_pb'
 import { validateAddress } from '../shared/address-validation'
 import { CHAINS } from '../shared/chains'
 import { MAX_SLIPPAGE_BPS } from '../shared/slippage'
 import { nearSwapAsset, supportsNearSwapOrder, type NearSwapAsset, type NearSwapOrderReview } from '../shared/near-swap-order'
 import type { NearZcashReviewPhase } from './swap-quote-lease'
 import { signedOneClickProof } from './one-click-signature'
+import type { swapReceiveRequest } from '../shared/swap-receive'
 
 export { supportsNearSwapOrder }
 export type { NearSwapOrderReview }
+
+/** Only called with the path that reproduced the leased payout on the wallet.
+ * Wire 1714 uses InputScriptType, not the transaction output enum. */
+export function nearUtxoPayout(request: ReturnType<typeof swapReceiveRequest>) {
+  const scripts = {
+    p2pkh: InputScriptType.SPENDADDRESS, 'p2sh-p2wpkh': InputScriptType.SPENDP2SHWITNESS,
+    p2wpkh: InputScriptType.SPENDWITNESS, p2tr: InputScriptType.SPENDTAPROOT,
+  }
+  return { payoutAddressN: request.addressNList, payoutScriptType: scripts[request.scriptType] }
+}
+export type NearUtxoPayout = ReturnType<typeof nearUtxoPayout>
 
 export interface NearSwapOrderExpected {
   fromCaip: string

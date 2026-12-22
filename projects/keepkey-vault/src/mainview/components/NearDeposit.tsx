@@ -82,21 +82,41 @@ export function swapDepositReview(quote: SwapQuote, network: string, preview: Ne
   return { verdict, address }
 }
 
-export function SwapNearDeposit({ review, networkName, device, pairSupported }: {
+export function SwapNearDeposit({ review, networkName, device, pairSupported, retry }: {
   review: NonNullable<ReturnType<typeof swapDepositReview>>
   networkName: string
   device: boolean
   pairSupported: boolean
+  retry?: { check: () => Promise<boolean>; newQuote: () => void }
 }) {
   const { t } = useTranslation('swap')
+  const [retrying, setRetrying] = useState<'idle' | 'checking' | 'failed'>('idle')
   const verified = review.verdict === 'verified'
+  const checking = !!retry && retrying === 'checking'
+  const recheck = async () => {
+    if (!retry || checking) return
+    setRetrying('checking')
+    try { setRetrying(await retry.check() ? 'idle' : 'failed') }
+    catch { setRetrying('failed') }
+  }
   return (
     <section data-near-review style={{
       padding: '12px 14px', borderRadius: 12, marginBottom: 12, overflowWrap: 'anywhere',
       background: verified ? 'rgba(106,224,184,.06)' : 'rgba(233,196,106,.05)',
       border: '1px solid ' + (verified ? 'rgba(106,224,184,.36)' : 'var(--line-2)'),
     }}>
-      <DepositLabel swap verdict={review.verdict} address={review.address} networkName={networkName} />
+      <DepositLabel swap verdict={checking ? 'checking' : review.verdict} address={review.address} networkName={networkName} />
+      {retry && (
+        <div style={{ marginTop: 8, fontSize: 13, lineHeight: 1.5 }}>
+          <div role="alert" style={{ color: 'var(--gold)' }}>
+            {retrying === 'failed' ? t('nearRecheckFailed') : t('nearSignatureRequired')}
+          </div>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 6 }}>
+            <button type="button" className="kk-pf-link" disabled={checking} data-recheck-near-deposit onClick={recheck}>{t('retry')}</button>
+            <button type="button" className="kk-pf-link" data-renew-near-deposit onClick={retry.newQuote}>{t('getNewQuote')}</button>
+          </div>
+        </div>
+      )}
       {verified && <div data-near-device={device ? 'clearsign' : 'vault-only'}
         style={{ marginTop: 7, color: device ? 'var(--teal)' : 'var(--gold)', fontSize: 12, lineHeight: 1.5 }}>
         {device ? t('nearDeviceReview') : pairSupported ? t('nearDeviceUnsupportedFirmware') : t('nearDeviceUnsupportedPair')}

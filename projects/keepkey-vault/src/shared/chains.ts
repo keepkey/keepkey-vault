@@ -38,6 +38,13 @@ export const BTC_SCRIPT_TYPES: Array<{
   { scriptType: 'p2wpkh',      purpose: 84, xpubPrefix: 'zpub', label: 'Native SegWit',  addressPrefix: 'bc1' },
 ]
 
+/** The same three standard accounts are available in Receive and Swap. */
+export const LTC_SCRIPT_TYPES = [
+  { scriptType: 'p2pkh', purpose: 44, label: 'Legacy', prefix: 'L' },
+  { scriptType: 'p2sh-p2wpkh', purpose: 49, label: 'SegWit', prefix: 'M' },
+  { scriptType: 'p2wpkh', purpose: 84, label: 'Native SegWit', prefix: 'ltc1' },
+] satisfies Array<{ scriptType: BtcScriptType; purpose: number; label: string; prefix: string }>
+
 /** BIP86 deliberately reuses ordinary xpub version bytes; script intent must
  * travel separately (Pioneer/Blockbook use a `tr(xpub...)` descriptor). Keep
  * this outside BTC_SCRIPT_TYPES so old firmware never receives a P2TR request

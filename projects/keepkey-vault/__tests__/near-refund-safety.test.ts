@@ -35,6 +35,7 @@ const sources = [
   { name: 'XRP', caip: caip('ripple'), sender: 'rSenderFixture1111111111111111111' },
   { name: 'TRX', caip: caip('tron'), sender: 'TSenderFixture111111111111111111111' },
   { name: 'USDT-TRON', caip: 'tron:0x2b6653dc/token:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', sender: 'TSenderFixture111111111111111111111' },
+  { name: 'LTC', caip: caip('litecoin'), sender: 'LSenderFixture111111111111111111111' },
 ]
 
 function oneClick(status: number, body: any) {
@@ -77,6 +78,8 @@ const unsafeRecords: Array<{ name: string; mutate: (record: any) => void; messag
   { name: 'expired deposit deadline', mutate: r => { r.quoteResponse.quoteRequest.deadline = new Date(Date.now() - 1000).toISOString() }, message: /has passed or cannot be read/ },
   { name: 'missing deposit deadline', mutate: r => { delete r.quoteResponse.quoteRequest.deadline }, message: /has passed or cannot be read/ },
   { name: 'invalid deposit deadline', mutate: r => { r.quoteResponse.quoteRequest.deadline = 'not-a-deadline' }, message: /has passed or cannot be read/ },
+  { name: 'expired provider quote', mutate: r => { r.quoteResponse.quote.deadline = '2020-01-01T00:00:00.000Z' }, message: /deposit has expired/ },
+  { name: 'inactive deposit', mutate: r => { r.quoteResponse.quote.timeWhenInactive = '2020-01-01T00:00:00.000Z' }, message: /deposit has expired/ },
   ...['KNOWN_DEPOSIT_TX', 'INCOMPLETE_DEPOSIT', 'PROCESSING', 'SUCCESS', 'REFUNDED', 'FAILED'].map(status => ({
     name: `deposit already ${status}`, mutate: (r: any) => { r.status = status }, message: /not waiting for a deposit/,
   })),
@@ -168,10 +171,10 @@ for (const source of sources.filter(source => source.sender !== source.sender.to
   })
 }
 
-const executionSources = sources.filter(source => ['XRP', 'TRX', 'USDT-TRON'].includes(source.name))
+const executionSources = sources.filter(source => ['LTC', 'XRP', 'TRX', 'USDT-TRON'].includes(source.name))
 function execute(source: typeof sources[number], overrides: Record<string, unknown> = {}) {
   return executeSwap({
-    fromChainId: source.name === 'XRP' ? 'ripple' : 'tron', toChainId: 'ethereum',
+    fromChainId: source.name === 'LTC' ? 'litecoin' : source.name === 'XRP' ? 'ripple' : 'tron', toChainId: 'ethereum',
     fromCaip: source.caip, toCaip: 'eip155:1/slip44:60', amount: '10',
     memo: '', inboundAddress: DEPOSIT, expectedOutput: '0.01',
     fromAddressOverride: source.sender, toAddressOverride: RECIPIENT,
@@ -184,10 +187,14 @@ function execute(source: typeof sources[number], overrides: Record<string, unkno
 }
 
 for (const source of executionSources) {
-  test(`NEAR ${source.name} execution: verifies a registered deposit before building`, async () => {
-    const calls = oneClick(200, intent(source.sender))
-    await expect(execute(source)).rejects.toThrow('fixture builder reached')
-    expect(calls).toEqual([`https://1click.chaindefuser.com/v0/status?depositAddress=${DEPOSIT}`])
+  test(`NEAR ${source.name} execution: a registered deposit without a valid signature stops before building`, async () => {
+    for (const signature of [undefined, 'ed25519:' + '2'.repeat(88)]) {
+      const record = intent(source.sender)
+      Object.assign(record.quoteResponse, { signature })
+      const calls = oneClick(200, record)
+      await expect(execute(source, { nearDepositIdentity: { verdict: 'verified' } })).rejects.toThrow(/1Click signature/)
+      expect(calls).toEqual([`https://1click.chaindefuser.com/v0/status?depositAddress=${DEPOSIT}`])
+    }
   })
   test(`NEAR ${source.name} execution: a wrong refund wallet stops before building`, async () => {
     oneClick(200, intent('keepkey.near'))

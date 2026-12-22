@@ -1,5 +1,5 @@
 /**
- * `make preflight` section 4 (CI STATUS), run as written in the Makefile
+ * `make preflight` pin and CI checks, run as written in the Makefile
  * against a stand-in `gh`: the hdwallet pin is a keepkey/hdwallet commit, and
  * a repo without the commit falls back to the fork. Missing or incomplete
  * evidence must never be reported as green.
@@ -13,6 +13,78 @@ const ROOT = new URL('../../../', import.meta.url).pathname
 const makefile = readFileSync(join(ROOT, 'Makefile'), 'utf8')
 const section = makefile.slice(makefile.indexOf('\techo "4. CI STATUS'), makefile.indexOf('\techo "5. LOCAL BUILD ARTIFACTS"'))
   .split('\n').map((line) => line.replace(/\\$/, '')).join('\n').replaceAll('$$', '$')
+
+test('protocol preflight requires the live upstream release head in Vault, HDWallet and Yarn', () => {
+  const canonical = makefile.slice(makefile.indexOf('\techo "3. CANONICAL BRANCHES'), makefile.indexOf('\techo "4. CI STATUS'))
+    .split('\n').map(line => line.replace(/\\$/, '')).join('\n').replaceAll('$$', '$')
+  expect(canonical).toContain('node scripts/preflight-protocol.mjs || fail=1')
+  expect(makefile).toContain('cd modules/hdwallet && yarn install --frozen-lockfile')
+  expect(makefile).toContain('bun test __tests__/device-protocol-install.test.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'preflight-protocol-'))
+  const sha = 'a'.repeat(40)
+  const earlier = 'b'.repeat(40)
+  const upstream = 'https://github.com/keepkey/device-protocol'
+  const spec = `${upstream}.git#${sha}`
+  const fork = spec.replace('/keepkey/', '/BitHighlander/')
+  const lock = (selector = spec, source = spec) =>
+    `"@keepkey/device-protocol@${selector}":\r\n  version "7.14.1"\r\n  resolved "${source}"\r\n`
+  function write(name: string, data: string) {
+    const path = join(dir, name)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, data)
+  }
+  try {
+    write('scripts/preflight-protocol.mjs', readFileSync(join(ROOT, 'scripts/preflight-protocol.mjs'), 'utf8'))
+    write('.gitmodules', readFileSync(join(ROOT, '.gitmodules'), 'utf8'))
+    write('modules/device-protocol/package.json', JSON.stringify({ version: '7.14.1' }))
+    // Read the actual .gitmodules with Git, and stub every remote response.
+    write('git', `#!/bin/sh
+case "$*" in
+  'config --file .gitmodules '*) exec "$REAL_GIT" "$@";;
+  'ls-remote --exit-code --refs ${upstream} refs/heads/up/release-protocol')
+    [ "$CASE" != offline ] || exit 1
+    printf '%s\\trefs/heads/up/release-protocol\\n' "${sha}";;
+  'ls-tree HEAD modules/device-protocol')
+    printf '160000 commit %s\\tmodules/device-protocol\\n' "$PIN";;
+  '-C modules/device-protocol rev-parse HEAD') echo "$CHECKOUT";;
+  'diff --quiet '*) exit 0;;
+  '-C modules/hdwallet diff --quiet '*) [ "$CASE" != dirty ];;
+  '-C '*) echo 0;;
+  *) exit 2;;
+esac
+`)
+    chmodSync(join(dir, 'git'), 0o755)
+    const run = (scenario: string, { pin = sha, checkout = pin, dependency = spec, yarn = lock() } = {}) => {
+      write('modules/hdwallet/packages/hdwallet-keepkey/package.json',
+        JSON.stringify({ dependencies: { '@keepkey/device-protocol': dependency } }))
+      write('modules/hdwallet/yarn.lock', `# yarn lockfile v1\n\n${yarn}\nother@1:\n  resolved "${spec}"\n`)
+      const result = Bun.spawnSync(['bash', '-c', `fail=0\n${canonical}\nexit "$fail"`], {
+        cwd: dir, env: {
+          ...process.env, PATH: `${dir}:${process.env.PATH}`, REAL_GIT: Bun.which('git')!,
+          CASE: scenario, PIN: pin, CHECKOUT: checkout,
+        },
+      })
+      const expected = scenario === 'current' ? 0 : 1
+      expect(result.exitCode, `${scenario}: ${result.stderr.toString()}`).toBe(expected)
+      if (expected === 0) expect(result.stdout.toString()).toContain(`up/release-protocol HEAD ${sha}`)
+    }
+    run('current')
+    run('offline')
+    run('dirty')
+    run('older pin', { pin: earlier, dependency: spec.replace(sha, earlier), yarn: lock().replaceAll(sha, earlier) })
+    run('gitlink drift', { pin: earlier, checkout: sha })
+    run('checkout drift', { checkout: earlier })
+    run('fork manifest', { dependency: fork })
+    run('npm alias', { dependency: 'npm:@bithighlander/device-protocol@7.20.0' })
+    run('wrong selector', { yarn: lock(fork) })
+    run('wrong resolved source', { yarn: lock(spec, fork) })
+    run('missing resolved source', { yarn: lock().split('  resolved')[0] })
+    run('duplicate', { yarn: lock() + '\n' + lock(fork) })
+    run('wrong version', { yarn: lock().replace('7.14.1', '7.20.0') })
+    write('.gitmodules', readFileSync(join(ROOT, '.gitmodules'), 'utf8').replace('up/release-protocol', 'master'))
+    run('wrong branch')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}, 20000)
 
 const fixtureChecks = (count: number, failures = 0, total = count) => JSON.stringify({
   total_count: total,

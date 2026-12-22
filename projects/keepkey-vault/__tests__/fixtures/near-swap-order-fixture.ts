@@ -3,6 +3,7 @@ import { ONE_CLICK_TOKENS } from '../../src/shared/near-oneclick'
 import samples from './near-swap-order.json'
 
 export const ZEC = 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133'
+export const LTC = 'bip122:12a765e31ffd4059bada1e25190f6e98/slip44:2'
 export const ETH = ONE_CLICK_TOKENS.eth
 export const BASE = 'eip155:8453/slip44:60'
 
@@ -21,7 +22,7 @@ export function nearOrderFixture(id: keyof typeof samples = 'zec-eth') {
   const reply = { timestamp, quote, quoteRequest, signature: 'ed25519:' + base58.encode(Uint8Array.from(Buffer.from(signature, 'hex'))) }
   const status = { status: 'PENDING_DEPOSIT', quoteResponse: reply, swapDetails: { depositedAmount: null,
     originChainTxHashes: [], nearTxHashes: [], destinationChainTxHashes: [], intentHashes: [] } }
-  const expected = { fromCaip: id === 'zec-eth' ? ZEC : ETH, toCaip: id === 'zec-eth' ? ETH : id === 'eth-base' ? BASE : ZEC,
+  const expected = { fromCaip: id === 'zec-eth' ? ZEC : ETH, toCaip: id === 'zec-eth' ? ETH : id === 'eth-base' ? BASE : id === 'eth-ltc' ? LTC : ZEC,
     from: terms.refundTo, recipient: terms.recipient, deposit: terms.depositAddress, amount: terms.amountInFormatted,
     expectedOutput: terms.amountOutFormatted, slippageBps: terms.slippageTolerance }
   return { signature, terms, now, reply, status, expected }

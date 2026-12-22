@@ -1281,13 +1281,16 @@ jobs:
           name: device-protocol-lib
           path: modules/device-protocol/lib
 
-      - name: Build modules (hdwallet, proto-tx-builder)
+      # Production PowerShell owns the one frozen HDWallet install. Running
+      # Yarn first here would try to regenerate the protocol on Windows.
+      - name: Test prebuilt HDWallet protocol installation
+        run: node --test scripts/install-windows-hdwallet.test.mjs
+
+      - name: Build proto-tx-builder
         shell: bash
         run: |
           set -euo pipefail
-          (cd modules/hdwallet && yarn install --frozen-lockfile && yarn tsc --build)
           (cd modules/proto-tx-builder && git submodule update --init osmosis-frontend && yarn install --frozen-lockfile && npx tsc -p . && test -f dist/index.js)
-          # Same as the Makefile's device-protocol stamp: force protobufjs's pbjs.
 
       - name: Install Zig 0.15.1 (wrapper EXE, as on the Windows box)
         shell: pwsh

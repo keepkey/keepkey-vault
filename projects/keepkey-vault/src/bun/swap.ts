@@ -10,7 +10,8 @@
  * the registered deposit and refund record directly with 1Click.
  */
 import { confirmsUnverifiedTx } from '../shared/unverified-tx'
-import { CHAINS, supportedBtcScriptTypes, btcAccountPath, evmAddressPath } from '../shared/chains'
+import { CHAINS, btcTaprootSupported, supportedBtcScriptTypes, btcAccountPath, evmAddressPath } from '../shared/chains'
+import { matchesSwapReceiveAddress, swapReceiveRequest } from '../shared/swap-receive'
 import type { ChainDef } from '../shared/chains'
 import type { SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, RuntimeProviderNamed, SolanaNonceInfo, SolanaNonceSetupResult } from '../shared/types'
 import { SOLANA_BLIND_SIGNING_REQUIRED, SOLANA_NONCE_SETUP_REQUIRED, evmAdvancedModeRequiredMessage } from '../shared/types'
@@ -28,11 +29,13 @@ import { bindOneClickQuote, quoteOneClick, requireOneClick, oneClickExpectation 
 import { oneClickRoute, previewOneClickPayment, signOneClickSwap } from './near-oneclick-sign'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
 import { nearNetwork } from '../shared/near-deposit'
-import { bindNearEthZecOrder, nearEthZecPlan } from './near-eth-zcash'
-import { NEAR_SWAP_ORDER_CAPABILITY, supportsNearEthZecOrder } from '../shared/near-swap-order'
+import { bindNearEthOrder, nearEthPlan } from './near-eth-swap'
+import { nearUtxoPayout } from './near-swap-order'
+import { NEAR_SWAP_ORDER_CAPABILITY, supportsNearEthOrder } from '../shared/near-swap-order'
 import { bindNearZcashOrder, nearZcashPlan } from './near-zcash-swap'
 import type { NearZcashReviewPhase } from './swap-quote-lease'
 import { assertNearEthDeposit, assertNearIntentsPlainDeposit } from './near-intents-deposit'
+import { deviceOperationContext } from './device-operation'
 import { bufferedSwapGasLimit } from '../shared/swap-gas'
 import bs58 from 'bs58'
 import { SOLANA_V1_PREFIX } from './solana-tx'
@@ -54,6 +57,9 @@ import { encodeDepositWithExpiry, encodeApprove, parseUnits, toHex, readPioneerB
 import { getEvmGasPrice, getEvmFeeData, getEvmNonce, getEvmBalance, getErc20Allowance, getErc20Balance, getErc20Decimals, broadcastEvmTx, EvmSignerVerificationError, EvmBroadcastMismatchError, waitForApprovalReceipt, estimateGas, isPioneerEvmSource } from './evm-rpc'
 import * as txb from './txbuilder'
 import { normalizeBchAddress } from './txbuilder'
+import { deriveUtxoKeys } from './audit-utxo'
+import { utxoAccountScriptPaths } from './chain-scan'
+import type { XpubInfo } from './txbuilder/utxo'
 import { isBurnAddress, sameAddress, validateAddress } from '../shared/address-validation'
 import { thorMemoDestination } from '../shared/swap-risk'
 import { assetSymbol } from './swap-fees'
@@ -189,12 +195,14 @@ const DEPOSIT_GAS_LIMITS: Record<string, bigint> = {
 
 let assetCache: SwapAsset[] = []
 let assetCacheTime = 0
+let pendingAssets: Promise<SwapAsset[]> | undefined
 const ASSET_CACHE_TTL = 5 * 60_000 // 5 minutes
 
 /** Invalidate the asset cache (e.g., after Pioneer reconnects) */
 export function clearSwapCache(): void {
   assetCache = []
   assetCacheTime = 0
+  pendingAssets = undefined
 }
 
 /** Search Pioneer's full asset discovery database (not just swap-pool tokens).
@@ -239,12 +247,30 @@ export async function searchDiscoveryAssets(query: string): Promise<SwapAsset[]>
   return assets
 }
 
-/** Fetch available swap assets from Pioneer GetAvailableAssets */
-export async function getSwapAssets(): Promise<SwapAsset[]> {
+/** The asset page and swap picker often open together. Share their read, but
+ * let an explicit Retry start a new one if Pioneer is still failing over. */
+export async function getSwapAssets(retry = false): Promise<SwapAsset[]> {
   if (assetCache.length > 0 && Date.now() - assetCacheTime < ASSET_CACHE_TTL) {
     return assetCache
   }
+  if (pendingAssets && !retry) return pendingAssets
 
+  const request = fetchSwapAssets()
+  pendingAssets = request
+  try {
+    const assets = await request
+    // A late response must not replace a retry or repopulate a cleared cache.
+    if (pendingAssets === request) {
+      assetCache = assets
+      assetCacheTime = Date.now()
+    }
+    return assets
+  } finally {
+    if (pendingAssets === request) pendingAssets = undefined
+  }
+}
+
+async function fetchSwapAssets(): Promise<SwapAsset[]> {
   const pioneer = await getPioneer()
   swapLog(`${TAG} Fetching available swap assets from Pioneer...`)
 
@@ -330,8 +356,6 @@ export async function getSwapAssets(): Promise<SwapAsset[]> {
   }
 
   swapLog(`${TAG} Loaded ${assets.length} swap assets from Pioneer`)
-  assetCache = assets
-  assetCacheTime = Date.now()
   return assets
 }
 
@@ -355,9 +379,19 @@ function assertRecipientFormat(address: string | undefined, toCaip: string | und
   throw new Error(`Swap recipient ${address.trim()} is not a valid address for this network (${validateAddress(address, chains[0]).error}). Copy it again from the source.`)
 }
 
+type TrackedUtxoPaths = (chain: ChainDef) => ReturnType<typeof utxoAccountScriptPaths>
+
+// The app can request a payout account, but only the current wallet's
+// own tracked paths can authorize a nonzero Litecoin account.
+function trackedLitecoinAccounts(chain: ChainDef, accountIndex: number, getPaths?: TrackedUtxoPaths) {
+  if (chain.id !== 'litecoin' || accountIndex === 0) return
+  return getPaths?.(chain).map(({ path }) => path[2] - 0x80000000)
+}
+
 /** Fetch a swap quote from Pioneer (aggregated across DEXes) */
 export async function getSwapQuote(params: SwapQuoteParams, device: {
   firmwareVersion?: string; capabilities?: readonly number[]
+  getTrackedUtxoPaths?: TrackedUtxoPaths
 } = {}): Promise<SwapQuote> {
   if (!params.amount || parseFloat(params.amount) <= 0) {
     throw new Error('Amount must be greater than 0')
@@ -379,6 +413,13 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
   // refuses these too; this is the boundary REST and RPC callers share.
   assertNotBurnRecipient(params.toAddress)
   assertRecipientFormat(params.toAddress, params.toCaip)
+  if (params.receiveAccount) {
+    const chain = CHAINS.find(c => c.caip === params.toCaip)
+    if (!chain || !matchesSwapReceiveAddress(chain, params.receiveAccount, params.toAddress,
+        trackedLitecoinAccounts(chain, params.receiveAccount.accountIndex, device.getTrackedUtxoPaths))) {
+      throw new Error('The receive address does not match the selected address type.')
+    }
+  }
   if (params.preferNearOneClick) return quoteOneClick(params, device.capabilities, slippageBps)
 
   const pioneer = await getPioneer()
@@ -518,8 +559,8 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
     // downgrade a failed verification to a plain deposit.
     if (supportsOneClick(params.fromCaip, params.toCaip, device.capabilities)) {
       await bindOneClickQuote(params, result, slippageBps)
-    } else if (supportsNearEthZecOrder(params.fromCaip, params.toCaip, device.capabilities)) {
-      await bindNearEthZecOrder(params, result, slippageBps)
+    } else if (supportsNearEthOrder(params.fromCaip, params.toCaip, device.capabilities)) {
+      await bindNearEthOrder(params, result, slippageBps)
     }
     if (isNearIntentsPlainDepositSource(params.fromCaip)) {
       // ── Refund-address safety validation (two independent layers) ──────────────
@@ -575,13 +616,19 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
       // never sends (an XRP deposit without its tag is not credited) — blocked.
       const zecOrder = nearNetwork(params.fromCaip.split('/')[0]) === 'zec' &&
         device.capabilities?.includes(NEAR_SWAP_ORDER_CAPABILITY)
-      result.nearDepositIdentity = await assertNearIntentsPlainDeposit({
-        fromCaip: params.fromCaip,
+      const { signedMinimumOutput, ...identity } = await assertNearIntentsPlainDeposit({
+        fromCaip: params.fromCaip, toCaip: params.toCaip, amount: params.amount,
+        expectedOutput: result.expectedOutput, minimumOutput: result.minimumOutput,
         depositAddress: depositAddr, from: senderAddrNorm, recipient: recipientAddr,
       }, zecOrder ? status => bindNearZcashOrder(params, result, status, slippageBps) : undefined)
+      result.nearDepositIdentity = identity
+      if (signedMinimumOutput) {
+        result.minimumOutput = signedMinimumOutput
+        if (result.nearIntentsTracking) result.nearIntentsTracking.minimumAmountOut = signedMinimumOutput
+      }
       if (zecOrder) requireOneClick(result.nearOrderReview && result.nearDepositIdentity.verdict === 'verified',
         'Could not verify the signed Zcash order')
-      swapLog(`${TAG} NEAR Intents Layer 2 OK: 1Click deposit, recipient and on-chain refund verified, no depositMemo`)
+      swapLog(`${TAG} NEAR Intents: 1Click recipient and refund match, deposit signature ${result.nearDepositIdentity.verdict}`)
       // ─────────────────────────────────────────────────────────────────────────
     }
 
@@ -673,7 +720,8 @@ export interface SwapContext {
   getAllChains: () => ChainDef[]
   getEvmRpcSource: (chain: ChainDef) => string | undefined
   getBtcXpub: () => { xpub: string; scriptType: string; accountPath?: number[] } | undefined  // selected BTC xpub + account metadata
-  getAllBtcXpubs: () => Array<{ xpub: string; scriptType: string; accountPath: number[] }>  // all funded BTC xpubs
+  getAllBtcXpubs: () => XpubInfo[]  // all funded BTC xpubs
+  getTrackedUtxoPaths?: TrackedUtxoPaths
   /** Wrap signing ops for emulator (shows confirm UI). Pass-through on real device. */
   wrapSign: (fn: () => Promise<any>, details: { operation: string; chain?: string; to?: string; value?: string; memo?: string }) => Promise<any>
   /** Push a finer-grained substage label to the UI. Required (use NOOP_PUSH_SUBSTAGE
@@ -755,9 +803,109 @@ interface NonceHold {
   signed?: boolean
 }
 
+/** Keep swap funding on the same account set as the dashboard. The device
+ * supplies every key again, including both script types on the 44' branch.
+ * Never send change to the first array item, which is the legacy account. */
+export async function litecoinSwapFunding(
+  chain: ChainDef, wallet: Pick<SwapWallet, 'getPublicKeys'>,
+  paths = utxoAccountScriptPaths(chain, 0),
+) {
+  const keys = await deriveUtxoKeys(chain, paths, async requests => await wallet.getPublicKeys(requests) ?? [])
+  const allXpubs = keys.map((key, i) => ({
+    xpub: key.sourcePubkey, accountPath: paths[i].path, scriptType: paths[i].scriptType,
+  }))
+  const primary = allXpubs.find(key => key.scriptType === chain.scriptType
+    && key.accountPath.every((part, i) => part === chain.defaultPath[i]))
+  if (!primary) throw new Error('Missing Litecoin change account')
+  return { xpub: primary.xpub, accountPath: primary.accountPath, scriptTypeOverride: primary.scriptType, allXpubs }
+}
+
+/** Preview and signing must select inputs and change from the same sources. */
+async function swapUtxoFunding(fromChain: ChainDef, ctx: SwapContext) {
+  const { wallet, getBtcXpub, getAllBtcXpubs } = ctx
+  if (fromChain.id === 'litecoin') {
+    return litecoinSwapFunding(fromChain, wallet, ctx.getTrackedUtxoPaths?.(fromChain))
+  }
+  let xpub: string | undefined
+  let scriptTypeOverride: string | undefined
+  let accountPath: number[] | undefined
+  let allXpubs: XpubInfo[] | undefined
+
+  if (isBitcoin(fromChain)) {
+    // BTC: aggregate UTXOs from every device-supported account type.
+    try {
+      allXpubs = getAllBtcXpubs()
+      if (allXpubs.length > 0) {
+        swapLog(`${TAG} BTC multi-xpub: ${allXpubs.length} funded xpubs`)
+        // Primary xpub for change address = selected, or first funded
+        const btcInfo = getBtcXpub()
+        xpub = btcInfo?.xpub || allXpubs[0].xpub
+        scriptTypeOverride = btcInfo?.scriptType || allXpubs[0].scriptType
+        accountPath = btcInfo?.accountPath || allXpubs[0].accountPath
+      }
+    } catch { /* BTC account manager not ready */ }
+    if (!xpub) {
+      // Fallback: single selected xpub
+      try {
+        const btcInfo = getBtcXpub()
+        if (btcInfo) { xpub = btcInfo.xpub; scriptTypeOverride = btcInfo.scriptType; accountPath = btcInfo.accountPath }
+      } catch {}
+    }
+    if (!xpub) {
+      // Lazy-init: btcAccountManager hasn't been hydrated (user opened swap
+      // without visiting BTC dashboard first). Derive every supported account
+      // type; P2TR is included only when firmware advertises the capability.
+      // Without this we'd fall through to the chain.scriptType fallback below
+      // which is `p2pkh` (Legacy) and miss every modern wallet.
+      const btcScriptTypes = await supportedBtcScriptTypes(wallet)
+      const paths = btcScriptTypes.map(st => ({
+        addressNList: btcAccountPath(st.purpose, 0),
+        coin: 'Bitcoin',
+        scriptType: st.scriptType,
+        curve: 'secp256k1',
+      }))
+      const results = await wallet.getPublicKeys(paths)
+      const derived: XpubInfo[] = []
+      for (let i = 0; i < btcScriptTypes.length; i++) {
+        const xp = results?.[i]?.xpub
+        if (xp) derived.push({ xpub: xp, scriptType: btcScriptTypes[i].scriptType, accountPath: paths[i].addressNList })
+      }
+      if (derived.length > 0) {
+        const native = derived.find(d => d.scriptType === 'p2wpkh') || derived[0]
+        xpub = native.xpub
+        scriptTypeOverride = native.scriptType
+        accountPath = native.accountPath
+        allXpubs = derived
+        swapLog(`${TAG} BTC lazy-derive: ${derived.length} scriptTypes from device (primary=${native.scriptType})`)
+      }
+    }
+  }
+  if (!xpub) {
+    try {
+      const result = await wallet.getPublicKeys([{
+        addressNList: fromChain.defaultPath.slice(0, 3),
+        coin: fromChain.coin,
+        scriptType: fromChain.scriptType,
+        curve: 'secp256k1',
+      }])
+      xpub = result?.[0]?.xpub
+    } catch (e: any) {
+      throw new Error(`Failed to get xpub for ${fromChain.coin}: ${e.message}`)
+    }
+  }
+  return { xpub, allXpubs, scriptTypeOverride, accountPath }
+}
+
 async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hold: NonceHold): Promise<SwapResult> {
-  const { wallet, getAllChains, getEvmRpcSource, getBtcXpub, getAllBtcXpubs, wrapSign, pushSubStage, onClearSignEvent } = ctx
-  const stage = (s: SwapSubStage, tx?: SwapSigningTx) => { try { pushSubStage(s, tx) } catch { /* never block on push */ } }
+  const { wallet, getAllChains, getEvmRpcSource, wrapSign, pushSubStage, onClearSignEvent } = ctx
+  const operation = deviceOperationContext.getStore()
+  const stage = (s: SwapSubStage, tx?: SwapSigningTx) => {
+    // A device can return a signature after Cancel. Check the owning request
+    // before every approval and deposit, outside the best-effort UI update.
+    operation?.assertCurrent()
+    operation?.setBroadcasting?.(s.endsWith('-broadcasting') || s === 'approve-waiting-receipt')
+    try { pushSubStage(s, tx) } catch { /* never block on push */ }
+  }
 
   // Resolve source chain
   const allChains = getAllChains()
@@ -817,7 +965,24 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   if (!toChain) throw new Error(`Unknown destination chain: ${params.toChainId}`)
 
   let toAddress = params.toAddressOverride
-  if (!toAddress) {
+  // An explicit KeepKey payout must still belong to this wallet. Re-derive
+  // before any approval or order review. Never turn a mismatch into a custom
+  // recipient or a transfer to the chain's default account.
+  let verifiedPayout
+  if (params.receiveAccount) {
+    const account = params.receiveAccount
+    const tracked = trackedLitecoinAccounts(toChain, account.accountIndex, ctx.getTrackedUtxoPaths)
+    if (!toAddress || params.toCaip !== toChain.caip || !matchesSwapReceiveAddress(toChain, account, toAddress, tracked) ||
+        (account.scriptType === 'p2tr' && !await btcTaprootSupported(wallet))) {
+      throw new Error('Invalid KeepKey receive account. Review a new swap quote.')
+    }
+    const receive = swapReceiveRequest(toChain, account, tracked)
+    const result = await wallet.btcGetAddress(receive)
+    if ((typeof result === 'string' ? result : result?.address) !== toAddress) {
+      throw new Error('The KeepKey receive address changed. Review a new swap quote.')
+    }
+    if (params.nearOrderReview) verifiedPayout = nearUtxoPayout(receive)
+  } else if (!toAddress) {
     const toAddrParams: any = {
       addressNList: toChain.defaultPath,
       showDisplay: false,
@@ -843,16 +1008,22 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     if (params.relayTx || params.memo) {
       throw new Error('NEAR Intents: this source requires a plain deposit without a prebuilt transaction or memo. Get a new quote.')
     }
-    await assertNearIntentsPlainDeposit({
-      fromCaip: fromChain.caip,
+    const identity = await assertNearIntentsPlainDeposit({
+      fromCaip: params.fromCaip, toCaip: params.toCaip, amount: params.amount,
+      expectedOutput: params.expectedOutput, minimumOutput: params.minimumOutput,
       depositAddress: params.inboundAddress, from: fromAddress, recipient: toAddress,
     })
+    // A registered order can still lack a verifiable deposit signature.
+    // Never treat an earlier UI check as authority to build or sign.
+    if (identity.verdict !== 'verified') {
+      throw new Error('NEAR Intents: could not verify the 1Click signature for this deposit address and network. Do not send funds. Get a new quote.')
+    }
   }
 
   assertRecipientFormat(toAddress, toChain.networkId)
   const oneClick = oneClickRoute(params, ctx.getDeviceCapabilities?.())
-  const nearEth = nearEthZecPlan(params, fromAddress, toAddress, ctx)
-  const nearZcash = nearEth ? undefined : nearZcashPlan(params, fromAddress, toAddress, ctx)
+  const nearEth = nearEthPlan(params, fromAddress, toAddress, ctx, verifiedPayout)
+  const nearZcash = nearEth ? undefined : nearZcashPlan(params, fromAddress, toAddress, ctx, verifiedPayout)
   const nearOrder = nearEth ?? nearZcash
   const checkOneClickSession = () => {
     requireOneClick(ctx.checkOneClickSession && oneClickRoute(params, ctx.getDeviceCapabilities?.()),
@@ -1013,74 +1184,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
 
   // ── UTXO chains: send to vault, memo in OP_RETURN ──
   } else if (fromChain.chainFamily === 'utxo') {
-    let xpub: string | undefined
-    let scriptTypeOverride: string | undefined
-    let accountPath: number[] | undefined
-    let allXpubs: Array<{ xpub: string; scriptType: string; accountPath: number[] }> | undefined
-
-    if (isBitcoin(fromChain)) {
-      // BTC: aggregate UTXOs from every device-supported account type.
-      try {
-        allXpubs = getAllBtcXpubs()
-        if (allXpubs.length > 0) {
-          swapLog(`${TAG} BTC multi-xpub: ${allXpubs.length} funded xpubs`)
-          // Primary xpub for change address = selected, or first funded
-          const btcInfo = getBtcXpub()
-          xpub = btcInfo?.xpub || allXpubs[0].xpub
-          scriptTypeOverride = btcInfo?.scriptType || allXpubs[0].scriptType
-          accountPath = btcInfo?.accountPath || allXpubs[0].accountPath
-        }
-      } catch { /* BTC account manager not ready */ }
-      if (!xpub) {
-        // Fallback: single selected xpub
-        try {
-          const btcInfo = getBtcXpub()
-          if (btcInfo) { xpub = btcInfo.xpub; scriptTypeOverride = btcInfo.scriptType; accountPath = btcInfo.accountPath }
-        } catch {}
-      }
-      if (!xpub) {
-        // Lazy-init: btcAccountManager hasn't been hydrated (user opened swap
-        // without visiting BTC dashboard first). Derive every supported account
-        // type; P2TR is included only when firmware advertises the capability.
-        // Without this we'd fall through to the chain.scriptType fallback below
-        // which is `p2pkh` (Legacy) and miss every modern wallet.
-        const btcScriptTypes = await supportedBtcScriptTypes(wallet)
-        const paths = btcScriptTypes.map(st => ({
-          addressNList: btcAccountPath(st.purpose, 0),
-          coin: 'Bitcoin',
-          scriptType: st.scriptType,
-          curve: 'secp256k1',
-        }))
-        const results = await wallet.getPublicKeys(paths)
-        const derived: Array<{ xpub: string; scriptType: string; accountPath: number[] }> = []
-        for (let i = 0; i < btcScriptTypes.length; i++) {
-          const xp = results?.[i]?.xpub
-          if (xp) derived.push({ xpub: xp, scriptType: btcScriptTypes[i].scriptType, accountPath: paths[i].addressNList })
-        }
-        if (derived.length > 0) {
-          const native = derived.find(d => d.scriptType === 'p2wpkh') || derived[0]
-          xpub = native.xpub
-          scriptTypeOverride = native.scriptType
-          accountPath = native.accountPath
-          allXpubs = derived
-          swapLog(`${TAG} BTC lazy-derive: ${derived.length} scriptTypes from device (primary=${native.scriptType})`)
-        }
-      }
-    }
-    if (!xpub) {
-      try {
-        const result = await wallet.getPublicKeys([{
-          addressNList: fromChain.defaultPath.slice(0, 3),
-          coin: fromChain.coin,
-          scriptType: fromChain.scriptType,
-          curve: 'secp256k1',
-        }])
-        xpub = result?.[0]?.xpub
-      } catch (e: any) {
-        throw new Error(`Failed to get xpub for ${fromChain.coin}: ${e.message}`)
-      }
-    }
-
+    const { xpub, allXpubs, scriptTypeOverride, accountPath } = await swapUtxoFunding(fromChain, ctx)
     const buildResult = await txb.buildTx(pioneer, fromChain, {
       chainId: fromChain.id,
       to: params.inboundAddress,
@@ -1439,6 +1543,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     throw toDeviceError(e)
   }
   hold.signed = true
+  operation?.assertCurrent()
   swapLog(`${TAG} Sign complete, serialized=${!!signedTx?.serialized || !!signedTx?.serializedTx}`)
 
   // 5. Broadcast — built-in EVM chains use Pioneer; custom chains use the
@@ -1446,7 +1551,6 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   if (oneClick) checkOneClickSession()
   // An order can be funded or expire while the user reviews the device.
   if (nearOrder) await nearOrder.refresh()
-  stage('swap-broadcasting')
   let txid: string
   const swapRpcUrl = fromChain.chainFamily === 'evm' ? (getEvmRpcSource(fromChain) || fromChain.networkId) : undefined
   if (swapRpcUrl && fromChain.chainFamily === 'evm') {
@@ -1456,6 +1560,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     if (!serializedHex) {
       throw new Error(`Cannot extract serialized tx from signed result: ${JSON.stringify(signedTx).slice(0, 200)}`)
     }
+    stage('swap-broadcasting')
     try {
       txid = await broadcastEvmTx(swapRpcUrl, serializedHex, fromAddress)
       swapLog(`${TAG} Broadcast via ${isPioneerEvmSource(swapRpcUrl) ? 'Pioneer' : 'custom RPC'}: ${txid}`)
@@ -1477,6 +1582,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       // do NOT swallow the original message — log it and fall through to
       // Pioneer, which may reach a better-synced node.
       console.warn(`${TAG} Direct RPC broadcast failed (${directErr.message}), falling back to Pioneer...`)
+      operation?.assertCurrent()
       try {
         const result = await txb.broadcastTx(pioneer, fromChain, signedTx)
         const { ethers } = await import('ethers')
@@ -1498,6 +1604,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
     } else {
       ctx.solanaSwapReview?.checkRestSession?.()
     }
+    stage('swap-broadcasting')
     try {
       const result = await txb.broadcastTx(pioneer, fromChain, signedTx)
       if (review && result.txid !== bs58.encode(signedTx.signature)) {
@@ -1764,7 +1871,7 @@ export async function previewSwapBuild(
   params: ExecuteSwapParams,
   ctx: SwapContext,
 ): Promise<{ resetApproveTx?: any; approveTx?: any; unsignedTx: any; solanaNonce?: SolanaNonceInfo; runtimeProvider?: RuntimeProviderNamed; nearDepositIdentity?: SwapQuote['nearDepositIdentity']; allowance?: { current: string; required: string; sufficient: boolean; spender: string; tokenContract: string }; balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string } }> {
-  const { wallet, getAllChains, getEvmRpcSource, getBtcXpub, getAllBtcXpubs } = ctx
+  const { wallet, getAllChains, getEvmRpcSource } = ctx
 
   const allChains = getAllChains()
   const fromChain = allChains.find(c => c.id === params.fromChainId)
@@ -1795,7 +1902,7 @@ export async function previewSwapBuild(
   if (!fromAddress) throw new Error('Could not derive sender address')
 
   const oneClick = oneClickRoute(params, ctx.getDeviceCapabilities?.())
-  const nearEth = nearEthZecPlan(params, fromAddress, params.toAddressOverride, ctx)
+  const nearEth = nearEthPlan(params, fromAddress, params.toAddressOverride, ctx)
   if (oneClick) requireOneClick(fromChain.networkId === 'eip155:1' && toChain.networkId === 'eip155:1',
     '1Click requires Ethereum mainnet')
   const hasPrebuiltTx = !!params.relayTx
@@ -1853,64 +1960,7 @@ export async function previewSwapBuild(
     return { unsignedTx: result.unsignedTx, resetApproveTx: result.resetApproveTx, approveTx: result.approveTx, allowance: result.allowance, balance: result.balance }
   }
   if (fromChain.chainFamily === 'utxo') {
-    let xpub: string | undefined
-    let scriptTypeOverride: string | undefined
-    let accountPath: number[] | undefined
-    let allXpubs: Array<{ xpub: string; scriptType: string; accountPath: number[] }> | undefined
-    if (isBitcoin(fromChain)) {
-      try {
-        allXpubs = getAllBtcXpubs()
-        if (allXpubs.length > 0) {
-          const btcInfo = getBtcXpub()
-          xpub = btcInfo?.xpub || allXpubs[0].xpub
-          scriptTypeOverride = btcInfo?.scriptType || allXpubs[0].scriptType
-          accountPath = btcInfo?.accountPath || allXpubs[0].accountPath
-        }
-      } catch { /* BTC account manager not ready */ }
-      // The cached btc-account-manager fallback ONLY applies to BTC. Without
-      // this gate the preview path picked up the user's BTC zpub
-      // (m/84'/0'/0', p2wpkh) and queried Pioneer for ZEC unspents under the
-      // Bitcoin native-segwit account — Pioneer naturally returned 0 UTXOs.
-      // Symptom: "Build preview failed: No UTXOs found for Zcash" while
-      // standalone ZEC sends worked because they take a different code path.
-      if (!xpub) {
-        const btcInfo = (() => { try { return getBtcXpub() } catch { return undefined } })()
-        if (btcInfo) { xpub = btcInfo.xpub; scriptTypeOverride = btcInfo.scriptType; accountPath = btcInfo.accountPath }
-      }
-    }
-    if (!xpub && isBitcoin(fromChain)) {
-      // Lazy-init: same as executeSwap — derive all supported BTC scriptTypes when
-      // btcAccountManager is empty. See executeSwap path for rationale.
-      const btcScriptTypes = await supportedBtcScriptTypes(wallet)
-      const paths = btcScriptTypes.map(st => ({
-        addressNList: btcAccountPath(st.purpose, 0),
-        coin: 'Bitcoin',
-        scriptType: st.scriptType,
-        curve: 'secp256k1',
-      }))
-      const results = await wallet.getPublicKeys(paths)
-      const derived: Array<{ xpub: string; scriptType: string; accountPath: number[] }> = []
-      for (let i = 0; i < btcScriptTypes.length; i++) {
-        const xp = results?.[i]?.xpub
-        if (xp) derived.push({ xpub: xp, scriptType: btcScriptTypes[i].scriptType, accountPath: paths[i].addressNList })
-      }
-      if (derived.length > 0) {
-        const native = derived.find(d => d.scriptType === 'p2wpkh') || derived[0]
-        xpub = native.xpub
-        scriptTypeOverride = native.scriptType
-        accountPath = native.accountPath
-        allXpubs = derived
-      }
-    }
-    if (!xpub) {
-      const result = await wallet.getPublicKeys([{
-        addressNList: fromChain.defaultPath.slice(0, 3),
-        coin: fromChain.coin,
-        scriptType: fromChain.scriptType,
-        curve: 'secp256k1',
-      }])
-      xpub = result?.[0]?.xpub
-    }
+    const { xpub, allXpubs, scriptTypeOverride, accountPath } = await swapUtxoFunding(fromChain, ctx)
     const buildResult = await txb.buildTx(pioneer, fromChain, {
       chainId: fromChain.id, to: params.inboundAddress, amount: params.amount, memo: params.memo,
       feeLevel: params.feeLevel, isMax: params.isMax, isSwapDeposit: true, fromAddress, xpub, allXpubs, scriptTypeOverride, accountPath,

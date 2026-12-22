@@ -14,6 +14,8 @@ import {
 import type { NearSwapOrderProof } from '../near-swap-order-wire'
 import { deviceOperationContext } from '../device-operation'
 import { decodeTexAddress, isTexAddress, p2pkhScript } from './zcash-tex'
+import { pendingUtxos } from './pending-utxos'
+import { CHAINS } from '../../shared/chains'
 
 const H = 0x80000000
 const MAX_MONEY = 21_000_000 * 100_000_000
@@ -276,6 +278,8 @@ export async function signZcashTransparentTx(wallet: any, unsignedTx: any, depen
 /** Explicit routing protects every caller from accidentally sending the modern
  * plan to the generic legacy Bitcoin/Zcash serializer. */
 export async function signUtxoTx(wallet: any, params: any, dependencies?: ZcashTransparentDependencies): Promise<any> {
+  const chain = CHAINS.find(c => c.chainFamily === 'utxo' && c.coin === (params?.coin || 'Bitcoin'))
+  if (chain) pendingUtxos.assertAvailable(chain.networkId, params?.inputs)
   return params?.coin === 'Zcash'
     ? signZcashTransparentTx(wallet, params, dependencies)
     : wallet.btcSignTx(params)

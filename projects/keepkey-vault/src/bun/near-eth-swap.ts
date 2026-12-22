@@ -1,10 +1,10 @@
 import { utils } from 'ethers'
 import { evmAddressPath, zcashTransparentReceivePath } from '../shared/chains'
-import { isNearEthZecPair, supportsNearEthZecOrder } from '../shared/near-swap-order'
+import { nearEthOrderDestination, supportsNearEthOrder } from '../shared/near-swap-order'
 import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
 import type { ExecuteSwapParams, SwapQuote, SwapQuoteParams } from '../shared/types'
 import { address, requireOneClick } from './near-oneclick'
-import { fetchNearSwapOrder, nearOrderSession } from './near-swap-order'
+import { fetchNearSwapOrder, nearOrderSession, type NearUtxoPayout } from './near-swap-order'
 import type { SwapContext, SwapWallet } from './swap'
 
 const identity = (deposit: string) => ({ address: deposit, network: 'eip155:1', verdict: 'verified' as const })
@@ -18,9 +18,9 @@ function payment(tx: { chainId?: number; to?: string; data?: string; value?: str
     utils.parseUnits(amount, 18).eq(tx.value) && BigInt(tx.value) > 0n, 'Payment differs from the signed ETH deposit')
 }
 
-export async function bindNearEthZecOrder(params: SwapQuoteParams, quote: SwapQuote, slippageBps: number) {
+export async function bindNearEthOrder(params: SwapQuoteParams, quote: SwapQuote, slippageBps: number) {
   const tx = quote.relayTx
-  requireOneClick(isNearEthZecPair(params.fromCaip, params.toCaip) && isNearIntentsRoute(quote) &&
+  requireOneClick(nearEthOrderDestination(params.fromCaip, params.toCaip) && isNearIntentsRoute(quote) &&
     tx?.isDepositChannel && !tx.serializedTx &&
     !quote.oneClickReview && !quote.router && !quote.memo, 'Expected a direct 1Click ETH payment')
   const deposit = tx.to
@@ -52,16 +52,17 @@ export async function bindNearEthZecOrder(params: SwapQuoteParams, quote: SwapQu
   quote.relayTx = { chainId: 1, to: deposit, value: tx.value, data: '0x', isDepositChannel: true, gasLimit: '21000' }
 }
 
-export function nearEthZecPlan(params: ExecuteSwapParams, from: string, recipient: string | undefined, ctx: SwapContext) {
-  const capable = () => supportsNearEthZecOrder(params.fromCaip, params.toCaip, ctx.getDeviceCapabilities?.())
+export function nearEthPlan(params: ExecuteSwapParams, from: string, recipient: string | undefined, ctx: SwapContext,
+  verifiedPayout?: NearUtxoPayout) {
+  const capable = () => supportsNearEthOrder(params.fromCaip, params.toCaip, ctx.getDeviceCapabilities?.())
   const pinned = params.nearOrderReview
   const near = isNearIntentsRoute(params)
   if (params.fromChainId === 'zcash') return
   if (!pinned && !(near && capable())) return
   requireOneClick(near && capable() && pinned && recipient && !params.oneClickReview &&
-    params.fromChainId === 'ethereum' && params.toChainId === 'zcash' &&
+    params.fromChainId === 'ethereum' && params.toChainId === nearEthOrderDestination(params.fromCaip, params.toCaip) &&
     params.relayTx?.isDepositChannel && !params.relayTx.serializedTx && !params.router && !params.memo &&
-    !params.runtimeProvider && params.expectedOutput === pinned.amountOut, 'A signed ETH to ZEC order and compatible KeepKey are required')
+    !params.runtimeProvider && params.expectedOutput === pinned.amountOut, 'A signed ETH order and compatible KeepKey are required')
   const deposit = params.inboundAddress
   payment(params.relayTx, deposit, params.amount)
   const expected = { fromCaip: params.fromCaip, toCaip: params.toCaip, from, recipient, deposit,
@@ -70,8 +71,8 @@ export function nearEthZecPlan(params: ExecuteSwapParams, from: string, recipien
   const refundAddressN = evmAddressPath(params.fromEvmAddressIndex ?? 0)
   // Firmware independently derives both supplied paths. Omit unknown or
   // external payouts so the device displays its external recipient warning.
-  const payoutAddressN = recipient.startsWith('t1') && ctx.nearPayoutZecAccount === recipient
-    ? zcashTransparentReceivePath(0) : undefined
+  const payout = params.toChainId === 'zcash' && recipient.startsWith('t1') && ctx.nearPayoutZecAccount === recipient
+    ? { payoutAddressN: zcashTransparentReceivePath(0), payoutScriptType: 0 } : verifiedPayout
 
   function checkTx(tx: any) {
     payment(tx, deposit, expected.amount)
@@ -93,7 +94,7 @@ export function nearEthZecPlan(params: ExecuteSwapParams, from: string, recipien
       const proof = await session.prepare(sent)
       checkTx(tx)
       const signed = await withNearSwapOrder(wallet as unknown as Parameters<typeof withNearSwapOrder>[0], {
-        ...proof, signingMessage: 58, refundAddressN, payoutAddressN, payoutScriptType: payoutAddressN ? 0 : undefined,
+        ...proof, signingMessage: 58, refundAddressN, ...payout,
       }, signer => signer.ethSignTx(tx))
       // Verify the returned envelope before the final status check and broadcast.
       requireOneClick(signed?.serialized, 'No signed ETH payment returned')

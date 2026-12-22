@@ -3,10 +3,56 @@
 import { describe, expect, test } from 'bun:test'
 import { CHAINS } from '../src/shared/chains'
 import { pathToBip32, utxoAccountScriptPaths } from '../src/bun/chain-scan'
-import { accountKeyCoversAddress, assertAuditFind, auditAddressCovered, deriveUtxoKeys } from '../src/bun/audit-utxo'
+import { accountKeyCoversAddress, assertAuditFind, auditAddressCovered, auditUtxoAccount, deriveUtxoKeys, verifiedBitcoinAddressBalance } from '../src/bun/audit-utxo'
 
 const H = 0x80000000
 const ltc = CHAINS.find(c => c.id === 'litecoin')!
+
+describe('Bitcoin Audit on the second Native SegWit account', () => {
+  const btc = CHAINS.find(c => c.id === 'bitcoin')!
+  const address = 'synthetic-receive-1'
+  const row = { caip: btc.caip, pubkey: address, balance: '0' }
+  const check = (entries: unknown[], meta = {}) => verifiedBitcoinAddressBalance(btc, address, { entries, meta })
+
+  test('the second receive address belongs to the account 1 branch, even when every other branch is empty', async () => {
+    const paths = utxoAccountScriptPaths(btc, 1, true)
+    const receive = [H + 84, H, H + 1, 0, 1]
+    const branch = paths.find(p => p.scriptType === 'p2wpkh')!
+    expect([...branch.path, 0, 1]).toEqual(receive)
+    expect(pathToBip32(receive)).toBe("m/84'/0'/1'/0/1")
+    const account = await auditUtxoAccount(btc, 1, paths,
+      async requests => requests.map(p => ({ xpub: 'fixture-' + p.scriptType })),
+      async owners => ({ entries: owners.map(owner => ({ ...owner, balance: owner.pubkey === 'fixture-p2wpkh' ? '1e-8' : '0' })) }))
+    expect(account).toMatchObject({ level: 1, native: '0.00000001', hasBalance: true, balanceError: false })
+    expect(check([{ ...row, balance: '1e-8' }])).toEqual({ native: account.native, hasBalance: true })
+  })
+
+  test('only an explicit zero from the queried owner is empty', () => {
+    expect(check([row])).toEqual({ native: '0', hasBalance: false })
+    expect(check([{ ...row, pubkey: undefined, address }])).toEqual({ native: '0', hasBalance: false })
+    expect(check([row, row])).toEqual({ native: '0', hasBalance: false })
+    expect(check([])).toBeNull()
+    expect(check([{ ...row, pubkey: 'other', address }])).toBeNull()
+    expect(check([{ ...row, caip: ltc.caip }])).toBeNull()
+    expect(check([{ ...row, type: 'token' }])).toBeNull()
+    expect(check([row, { ...row, balance: '0.00001' }])).toBeNull()
+    for (const balance of [undefined, null, '', '-1', '0.000000001', '0oops']) {
+      expect(check([{ ...row, balance }])).toBeNull()
+    }
+  })
+
+  test('a stale, degraded or failed response never confirms an address balance', () => {
+    for (const balance of ['0', '0.01']) {
+      const entry = { ...row, balance }
+      for (const meta of [{ degraded: true }, { failures: [{ caip: btc.caip }] }, { staleChains: [{ caip: btc.caip }] }]) {
+        expect(check([entry], meta)).toBeNull()
+      }
+      for (const flag of [{ isStale: true }, { verified: false }, { degraded: true }, { syncState: 'stale' }]) {
+        expect(check([{ ...entry, ...flag }])).toBeNull()
+      }
+    }
+  })
+})
 
 async function keysFor(account: number) {
   return deriveUtxoKeys(ltc, utxoAccountScriptPaths(ltc, account),

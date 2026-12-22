@@ -2,19 +2,23 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import { CHAINS } from '../src/shared/chains'
+import { isBroadcastTimeout, pendingUtxos } from '../src/bun/txbuilder/pending-utxos'
 import { broadcastHttpRejectionReason, broadcastRejectionReason } from '../src/bun/txbuilder/broadcast-error'
 
 // Execute the actual dispatcher without importing its DB, device or sidecars.
 const path = '../src/bun/txbuilder/index.ts'
 const source = ts.createSourceFile(path, readFileSync(new URL(path, import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true)
-const declaration = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'broadcastTx')
-if (!declaration) throw new Error('Missing production broadcastTx')
-const js = ts.transpileModule(declaration.getText(source).replace(/^export\s+/, ''), {
+const dispatch = ['broadcastTx', 'broadcastSerialized'].map(name => {
+  const declaration = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name)
+  if (!declaration) throw new Error('Missing production ' + name)
+  return declaration.getText(source).replace(/^export\s+/, '')
+}).join('\n')
+const js = ts.transpileModule(dispatch, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
 }).outputText
 const forbidden = () => { throw new Error('Network, device and alternate broadcast backends are forbidden') }
 const bindings = {
-  broadcastHttpRejectionReason, broadcastRejectionReason,
+  broadcastHttpRejectionReason, broadcastRejectionReason, isBroadcastTimeout, pendingUtxos,
   confirmAccountTx: async (chain: { chainFamily: string }) => { if (chain.chainFamily !== 'utxo') forbidden() },
   BTC_NETWORK_ID: CHAINS.find(c => c.id === 'bitcoin')!.networkId,
   getBtcBackend: forbidden, fetch: forbidden, broadcastTonBoc: forbidden,

@@ -37,6 +37,13 @@ const pioneer: Record<string, unknown> = {
   LookupTx: async ({ txid }: { txid: string }) => ({ data: { data: { receipt: { transactionHash: txid, from: signer.address, status: 1, gasUsed: 46000, blockNumber: 1 } } } }),
 }
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => pioneer, getPioneerApiBase: () => 'https://fixture.invalid', getQueryKey: () => 'fixture' }))
+// V10-1 exercises the amount check on a verified synthetic Dogecoin order.
+// Invalid and missing signatures are covered separately in near-refund-safety.
+mock.module('../src/bun/one-click-signature', () => ({
+  signedOneClickDeposit: (response: any) => response?.quote?.depositAddress === DOGE_DEPOSIT
+    ? { address: DOGE_DEPOSIT, originAsset: 'nep141:doge.omft.near' } : undefined,
+  signedOneClickProof: () => { throw new Error('Unexpected device order proof') },
+}))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/private/tmp/vault-audit10-swaps-test' } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/private/tmp/vault-audit10-swaps-test' } }))
 const { executeSwap } = await import('../src/bun/swap')

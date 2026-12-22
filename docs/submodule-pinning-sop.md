@@ -21,9 +21,9 @@ never authorizes changing the firmware gitlink. See
 
 | Module | Repo | Expected Branch | Purpose |
 |--------|------|-----------------|---------|
-| **hdwallet** | `keepkey/hdwallet` | `master` | HD wallet core + KeepKey adapter with certified signing metadata |
+| **hdwallet** | `keepkey/hdwallet` | `master` or `fix/vault-witness-parents-717` for Desktop 1.7.8 | HD wallet core and KeepKey adapter |
 | **proto-tx-builder** | `BitHighlander/proto-tx-builder` | `main` | Cosmos/Thorchain/Maya TX builder (`@keepkey/proto-tx-builder`) |
-| **device-protocol** | `keepkey/device-protocol` | `master` | Canonical protocol; hdwallet gets it from npm as `@bithighlander/device-protocol` |
+| **device-protocol** | `keepkey/device-protocol` | `up/release-protocol` for 7.17 until upstream release | Vault and standalone HDWallet pin the same upstream Git commit |
 | **electrobun** | `BitHighlander/electrobun` | `keepkey/launcher-env-uaf-fix` | Desktop framework (v1.18.1 + KeepKey launcher fixes). macOS launchers come from prebuilt cores, see below |
 
 Ignored for Vault releases:
@@ -59,11 +59,11 @@ done
 release branch. Do not include `modules/keepkey-firmware` in this check.**
 
 ```bash
-# 4. Verify CI is green on every pinned commit
+# 3. Verify CI is green on every pinned commit
 echo ""
 echo "=== CI Status on Pinned Commits ==="
 declare -A REPOS=(
-  ["modules/hdwallet"]="BitHighlander/hdwallet"
+  ["modules/hdwallet"]="keepkey/hdwallet"
   ["modules/proto-tx-builder"]="BitHighlander/proto-tx-builder"
   ["modules/device-protocol"]="keepkey/device-protocol"
   ["modules/electrobun"]="BitHighlander/electrobun"
@@ -93,19 +93,21 @@ done
 
 | Repo | Workflows | Notes |
 |------|-----------|-------|
-| keepkey/hdwallet | CI (build matrix) | Must pass; the Vault contract suite is also blocking |
+| keepkey/hdwallet | CI on PRs and pushes to `master` | Vault's Linux test job also builds and runs the pinned standalone HDWallet suite before installing Vault. Verify that job and the Vault host contracts. A preview check alone provides no build or test coverage. |
 | BitHighlander/proto-tx-builder | none on the pin | Accepted (`PREFLIGHT_NO_CI_OK` in the Makefile). Vault CI builds it |
-| keepkey/device-protocol | Protocol CI | Must pass; the exact pinned commit must be published |
+| keepkey/device-protocol | Protocol CI | Require green checks on the exact commit available from the canonical upstream branch. |
 | BitHighlander/electrobun | none on the pin | Accepted (`PREFLIGHT_NO_CI_OK`). Vault CI's Intel smoke test boots the packaged app |
 
 ## Per-Module Rules
 
-### hdwallet (`keepkey/hdwallet` `master`)
+### hdwallet (`keepkey/hdwallet`)
 
-- Pin to `keepkey/hdwallet` `master`, not the BitHighlander fork
-- Must have the lodash/rxjs removal commit (`179c5668`)
-- The exact pin must pass the Vault host/submodule contract suite
-- Verify: `cd modules/hdwallet && git merge-base --is-ancestor HEAD origin/master`
+- Pin to `keepkey/hdwallet` on `master`. For Desktop 1.7.8 use the reviewed
+  [integration branch](./qa/desktop-1.7.8.md#reproduce-the-candidate) on the
+  same upstream repository. Check for fixes on `master` in either case.
+- Retain the lodash/rxjs removal commit (`179c5668`).
+- Verify the exact HDWallet gitlink with a clean standalone install and the Vault
+  host/submodule contract suite.
 
 ### proto-tx-builder (`BitHighlander/proto-tx-builder` `main`)
 
@@ -117,20 +119,53 @@ done
   app. Moving upstream needs that fallback upstream first.
 - Verify: `cd modules/proto-tx-builder && git log --oneline origin/main -1`
 
-### device-protocol (`master`)
+### device-protocol (`keepkey/device-protocol`)
 
-- **Must come from `keepkey/device-protocol` `master`**
-- hdwallet depends on `npm:@bithighlander/device-protocol@<version>`, published
-  from the pinned master commit with only the package name and version changed
-- The generated protocol library must satisfy the Vault runtime contract
-- Required protocol changes must be merged to `master` first
-- The npm package must be built from the exact pinned commit (name and version changes only)
-- The `lib/` directory is gitignored — it is built from the submodule (`make modules-build`) before vault builds
-- Verify the remote first: `git submodule sync -- modules/device-protocol && git -C modules/device-protocol remote get-url origin`
-- The remote must be `https://github.com/keepkey/device-protocol`
-- Verify the branch: `cd modules/device-protocol && git fetch origin master && git log --oneline origin/master..HEAD` (should be empty)
-- Verify publication: the npm package's `lib/` and protos must equal a build of
-  the pinned commit; only `name` and `version` in `package.json` may differ.
+While firmware 7.17 awaits upstream release, use the head of
+[`up/release-protocol`](https://github.com/keepkey/device-protocol/tree/up/release-protocol).
+[PR #127](https://github.com/keepkey/device-protocol/pull/127) stays open for
+firmware upstreaming. Desktop can pin the upstream commit now.
+
+1. Resolve the branch head with
+   `git ls-remote --exit-code https://github.com/keepkey/device-protocol refs/heads/up/release-protocol`.
+   Pin that full 40-character SHA in Vault's `modules/device-protocol` gitlink.
+   Keep the same upstream URL and branch in `.gitmodules`.
+2. In `keepkey/hdwallet`, set `@keepkey/device-protocol` in
+   `packages/hdwallet-keepkey/package.json` and the root `yarn.lock` to
+   `https://github.com/keepkey/device-protocol.git#<full SHA>`. Use that same SHA
+   for the resolved Git dependency. Avoid floating branch references and
+   npm aliases to a fork.
+3. Pin Vault's `modules/hdwallet` to the reviewed HDWallet commit. In `bun.lock`,
+   the three KeepKey adapter records declare the Git source from step 2.
+   Vault's direct dependency, override and resolved nested protocol entries
+   must all use `file:../../modules/device-protocol`. Check them after lockfile
+   regeneration with a fresh `bun install --frozen-lockfile`.
+4. Run `make preflight` from Vault. It verifies the live protocol head and the
+   HDWallet manifest and lock. If the branch advances before release, review
+   the changes, update both pins together and rerun the checks. Reproduce a
+   prior build with its recorded gitlinks.
+
+**Verify generated bindings** in a clean checkout. On macOS or Linux, build
+`modules/device-protocol/lib` with `make device-protocol-build`. Install standalone
+HDWallet with `yarn install --frozen-lockfile`. Compare the generated protocol
+files resolved by the KeepKey adapter with the submodule build. Check both
+consumers with the [candidate tests](./qa/desktop-1.7.8.md) and verify the
+same capability and message IDs in the packaged backend. Compiled HDWallet
+JavaScript can be identical with different runtime bindings.
+
+**Windows** uses `lib/` generated on Linux from the same protocol gitlink.
+Stage those files before compiling HDWallet and bundling Vault, as in the
+[build workflow](../.github/workflows/build.yml). The Windows production script
+calls [the HDWallet installer](../scripts/install-windows-hdwallet.mjs) to
+provide the generated package to Yarn and compare its installed files byte
+for byte. An earlier plain Yarn install would invoke the Git dependency's
+`prepare` step, whose protoc plugins require a Unix build environment.
+
+After the firmware release and upstream merge, move the canonical branch
+back to `master` in the next candidate. Update the checks and pins together.
+If switching to a published package, compare its generated bindings and
+protocol definitions with a build of the exact upstream commit. Only the
+package name and version may differ.
 
 ### keepkey-firmware (ignored for Vault releases)
 
@@ -171,7 +206,7 @@ echo "=== Commits behind canonical branches ==="
 for pair in \
   "modules/hdwallet|master" \
   "modules/proto-tx-builder|main" \
-  "modules/device-protocol|master" \
+  "modules/device-protocol|up/release-protocol" \
   "modules/electrobun|keepkey/launcher-env-uaf-fix"; do
   mod=${pair%%|*}
   branch=${pair##*|}
@@ -213,7 +248,7 @@ git commit -m "chore: pin <name> to <branch> HEAD (<short-hash>)"
 
 ```bash
 git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
-git submodule status
+git submodule status modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
 # No '+' prefix = pinned commit matches checkout
 # '+' prefix = DRIFT — submodule is on a different commit than pinned
 ```
@@ -230,9 +265,9 @@ Before `git checkout -b release/X.Y.Z develop`:
 
 1. Run the pinning checklist (all OK, all clean)
 2. **Run the canonical-branch-behind check** — review and pull any bug fixes
-3. Verify `device-protocol` is on `keepkey/device-protocol` master and that hdwallet's `@bithighlander/device-protocol` version was built from it
+3. Verify Vault and standalone HDWallet pin the same canonical protocol head and resolve matching generated bindings.
 4. Verify `electrobun` is on the configured BitHighlander release branch HEAD
-5. Verify `hdwallet` is on the configured BitHighlander release branch HEAD
+5. Verify the HDWallet gitlink is available from the reviewed branch on `keepkey/hdwallet`.
 6. Do not inspect or modify `modules/keepkey-firmware`.
 7. Run the bundled emulator artifact gate in `docs/emulator-release-sop.md`.
 8. Run `make build-stable` to confirm build succeeds with current runtime pins.
@@ -244,7 +279,9 @@ After release is published:
 - Feature-branch submodule updates go to `develop` only
 - If a hotfix requires a submodule change, document it in the release notes
 
-## Current State (2026-10-28, v1.6.7)
+## Historical pins (2026-10-28, v1.6.7)
+
+For the 7.17 protocol and Desktop 1.7.8, see the [candidate pins](./qa/desktop-1.7.8.md#reproduce-the-candidate).
 
 | Module | Pinned To | Branch | Status |
 |--------|-----------|--------|--------|
@@ -253,8 +290,8 @@ After release is published:
 | device-protocol | `bd340910` | keepkey `master` | head of master, CI 10/10; npm `@bithighlander/device-protocol@7.20.0` byte-identical except name/version |
 | electrobun | `7a9bc757` | BitHighlander `keepkey/launcher-env-uaf-fix` | no CI; Intel core v7 separate |
 
-`make preflight` runs every check in this document; it must end with
-"ALL GATES PASSED".
+Require `make preflight` to end with "ALL GATES PASSED" and record the
+standalone and packaged verification results separately.
 
 `modules/keepkey-firmware` is intentionally omitted. Its pin is not inventory
 for a Vault release and must not be changed by this SOP.

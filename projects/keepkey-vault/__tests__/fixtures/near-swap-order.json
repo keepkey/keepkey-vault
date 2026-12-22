@@ -30,6 +30,37 @@
       "withdrawFee": "560000000000"
     }
   },
+  "eth-ltc": {
+    "signature": "b6ce90376a5ad3efe48fb044583068075f6da0325320158e3a88905e9d845213906910bda96ec890c6e0f5b1a58b1368ce721ea613dda2246f9e3e80e9461b05",
+    "terms": {
+      "amount": "10000000000000000",
+      "amountIn": "10000000000000000",
+      "amountInFormatted": "0.01",
+      "amountInUsd": "14.690800000000",
+      "amountOut": "35119154",
+      "amountOutFormatted": "0.35119154",
+      "amountOutUsd": "14.630639556400",
+      "deadline": "2026-12-20T17:01:33.429Z",
+      "depositAddress": "0x9C2BfA9B2F2D2B670B68666f71Ac7DEDFd0E22C8",
+      "depositType": "ORIGIN_CHAIN",
+      "destinationAsset": "nep141:ltc.omft.near",
+      "dry": false,
+      "minAmountIn": "10000000000000000",
+      "minAmountOut": "34767962",
+      "originAsset": "nep141:eth.omft.near",
+      "recipient": "ltc1qkzyarpkhdecu5rzeuj78pwpr5sfm798afny4n6",
+      "recipientType": "DESTINATION_CHAIN",
+      "refundFee": "35000000000000",
+      "refundTo": "0x73d0385F4d8E00C5e6504C6030F47BF6212736A8",
+      "refundType": "ORIGIN_CHAIN",
+      "slippageTolerance": 100,
+      "swapType": "EXACT_INPUT",
+      "timeEstimate": 187,
+      "timeWhenInactive": "2026-12-20T17:01:33.429Z",
+      "timestamp": "2026-12-17T16:46:33.588Z",
+      "withdrawFee": "500"
+    }
+  },
   "eth-ua": {
     "signature": "fa6b802006cb161ffd59ce75ee69bb319e8b09e191a036b0a83d35ea66431c781d9a5183b41deec65924e8016befc3ba31f7f78277664d91b2e8bbfb6e1e0305",
     "terms": {

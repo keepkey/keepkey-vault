@@ -51,6 +51,7 @@ export async function handleSwapRoute(
     const command = path.slice('/api/v2/swap/'.length)
     if (method === 'POST' && blocksSwapUiCommand(callbacks?.getSwapUiState?.().state.phase, command)) {
       auth.requireAuth(req)
+      if (command === 'close') return json({ error: 'Cancel the pending signing request in KeepKey Desktop before closing this swap.' }, 409)
       return json({ error: 'Swap inputs are locked while signing or showing a submitted transaction. Close the receipt before opening another swap.' }, 409)
     }
     if (path === '/api/v2/swap/state' && method === 'GET') {

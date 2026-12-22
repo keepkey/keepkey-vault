@@ -70,7 +70,10 @@ export function gateDeviceRpc<T extends Record<string, any>>(handlers: T, deps: 
             if (!same(current, deps.scope())) throw changed()
             dispatched = true
             return handler(...args)
-          }, { unlock: !publicRead || display })
+          }, {
+            unlock: !publicRead || display,
+            ...(name === 'executeSwap' ? { swapQuoteId: (args[0] as { quoteId?: string })?.quoteId } : {}),
+          })
         } catch (error) {
           if (!same(current, deps.scope())) throw changed()
           const failure = error as { status?: number; message?: string }

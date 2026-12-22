@@ -87,6 +87,12 @@ describe('waiting out a KeepKey held by another request', () => {
 
 describe('a locked KeepKey opens the PIN dialog instead of an error', () => {
   const locked = () => Promise.reject(new Error('Unlock KeepKey to load this account'))
+  test('a cancelled request cannot start signing after an unlock', async () => {
+    let current = true, calls = 0
+    const run = () => (++calls === 1 ? locked() : Promise.resolve('signed'))
+    await expect(withUnlockRetry(run, async () => { current = false }, () => current)).rejects.toThrow('KeepKey request cancelled')
+    expect(calls).toBe(1)
+  })
   test('unlocks once, then the request runs again and its answer is returned', async () => {
     let unlocks = 0, calls = 0
     const unlock = async () => { unlocks++ }

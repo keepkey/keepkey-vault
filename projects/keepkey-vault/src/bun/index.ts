@@ -329,11 +329,12 @@ import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-
 import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage, type BtcFlowContinuationJob } from "./activity-history"
 import { btcFlowMissingSummary, continueBtcFlows, createBtcFlowContinuations, walletOwnershipXpubs } from "./btc-history-flow"
 import { isHistoryScanChain } from "./history-scan-eligibility"
-import { AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, assertAuditFind, auditAddressCovered, auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys } from './audit-utxo'
+import { AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, assertAuditFind, auditAddressCovered, auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys, verifiedBitcoinAddressBalance } from './audit-utxo'
 import { assertPioneerSuccess } from './btc-backend/normalize'
 import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, utxoNetworkFault, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
 import { createTxWatch, MAX_WATCH_MS, UNSEEN_GIVE_UP_MS } from "./tx-watch"
+import { pendingUtxos } from "./txbuilder/pending-utxos"
 import { createTokenChangeRescan } from "./token-change-rescan"
 import { activityBalanceTarget, createPostTxBalanceRefresh, sameBalanceRefreshScope, type BalanceRefreshScope } from "./post-tx-balance"
 import { getRequiredConfs } from "../shared/confirmations"
@@ -592,7 +593,7 @@ async function auditPatientFetch<T>(label: string, fn: () => Promise<T>): Promis
 }
 
 async function auditNativeBalance(
-  chain: { caip: string; id: string },
+  chain: ChainDef,
   address: string,
 ): Promise<{ native: string; hasBalance: boolean; balanceError: boolean }> {
   try {
@@ -603,6 +604,11 @@ async function auditNativeBalance(
     const { native, hasBalance } = await auditPatientFetch(`audit balance ${chain.id}`, async () => {
       const resp = await pioneer.GetPortfolioBalances({ pubkeys: [{ caip: chain.caip, pubkey: address }] }, { forceRefresh: true })
       const { entries, meta } = unwrapPortfolioResponse(resp)
+      if (chain.id === 'bitcoin') {
+        const verified = verifiedBitcoinAddressBalance(chain, address, { entries, meta })
+        if (!verified) throw new Error('Bitcoin address balance unverified')
+        return verified
+      }
       const parsed = parseNativeScanResult(entries, chain.caip)
       if (!parsed.hasBalance && meta?.degraded) throw new Error('balance API degraded')
       return parsed
@@ -610,7 +616,7 @@ async function auditNativeBalance(
     return { native, hasBalance, balanceError: false }
   } catch (e: any) {
     console.warn(`[audit] balance ${chain.id} failed: ${e?.message}`)
-    return { native: '0', hasBalance: false, balanceError: true }
+    return { native: chain.id === 'bitcoin' ? '' : '0', hasBalance: false, balanceError: true }
   }
 }
 
@@ -621,7 +627,7 @@ async function auditNativeBalance(
 // address scan (levels, known-paths grid, custom-path search) so they can't
 // disagree the way the native-only path silently dropped token-only EVM funds.
 async function auditBalanceForAddress(
-  chain: { caip: string; id: string; chainFamily?: string },
+  chain: ChainDef,
   address: string,
 ): Promise<{ native: string; hasBalance: boolean; balanceError: boolean; tokens?: AuditToken[] }> {
   if (chain.chainFamily !== 'evm') return await auditNativeBalance(chain, address)
@@ -2417,9 +2423,9 @@ function flushPendingScopedApiLogs() {
 // list minus any chain whose minFirmware the device doesn't meet (e.g. ZEC on
 // firmware < 7.17.0). Nu7 signing qualification is checked separately. Single source shared by the RPC handler and the REST
 // callback so both surfaces gate identically.
-async function deviceSwapAssets() {
+async function deviceSwapAssets(retry = false) {
 	const { getSwapAssets } = await import('./swap')
-	const assets = await getSwapAssets()
+	const assets = await getSwapAssets(retry)
 	const fw = engine.getDeviceState().firmwareVersion
 	const chainMap = new Map(getAllChains().map(c => [c.id, c]))
 	return assets.filter(a => {
@@ -3953,6 +3959,8 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 		notifyActivityChanged()
 		throw new Error(partialHistoryMessage(chainId))
 	}
+	const scanned = getAllChains().find(chain => chain.id === chainId)
+	if (scanned?.chainFamily === 'utxo') pendingUtxos.observe(scanned.networkId, rows)
 	const added = hidden ? addSessionActivity(rows) : (chainResult?.inserted || 0)
 	notifyActivityChanged()
 	return { rows, added, txs: chainResult?.txs || 0, updated: chainResult?.updated || 0 }
@@ -4330,6 +4338,14 @@ function schedulePostZcashTxRescans(): void {
 	}, 290_000)
 }
 
+// Cached rows only nominate tracked account numbers. Derive all scripts
+// again on the current wallet, even when an older cache lost a 44' row.
+function getTrackedUtxoPaths(chain: ChainDef) {
+	const deviceId = engine.getDeviceState().deviceId
+	const saved = deviceId && !engine.isPassphraseWallet ? getCachedPubkeys(deviceId) : []
+	return trackedUtxoScriptPaths(chain, saved)
+}
+
 // ── Shared swap engine entrypoints ───────────────────────────────────
 // Lifted out of the RPC handlers so the headless REST routes (BEX swap epic)
 // call the exact same logic — getSwapQuote + reserve/net-amount re-quote, and
@@ -4359,7 +4375,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 		}
 		btcAccounts.assertReadyForMax()
 	}
-	const { getSwapQuote } = await import('./swap')
+	const { getSwapQuote, litecoinSwapFunding } = await import('./swap')
 
 	// Firmware gate (see buildTx): selling a THORChain/Maya bank token (TCY,
 	// RUJI) requires firmware 7.15+. Refuse the quote on older firmware — the
@@ -4427,7 +4443,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	}
 
 	// Device context comes from the engine, never from GUI/REST caller claims.
-	const quoteDevice = engine.getDeviceState()
+	const quoteDevice = { ...engine.getDeviceState(), getTrackedUtxoPaths }
 	let quoteParams = params
 	if (params.isMax && fromAsset.chainId === 'ripple' && !fromAsset.contractAddress) {
 		const { getXrpMaxAmount } = await import('./txbuilder/xrp')
@@ -4457,6 +4473,11 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 			let estAccountPath: number[] | undefined
 			if (fromChain?.id === 'bitcoin') {
 				estXpubs = btcAccounts.isInitialized ? btcAccounts.getSpendableXpubs() : []
+			} else if (fromChain?.id === 'litecoin') {
+				const funding = await litecoinSwapFunding(fromChain, wallet, getTrackedUtxoPaths(fromChain))
+				estXpubs = funding.allXpubs
+				estXpub = funding.xpub
+				estAccountPath = funding.accountPath
 			} else if (fromChain) {
 				const results = await (engine.wallet as any).getPublicKeys([{
 					addressNList: fromChain.defaultPath.slice(0, 3),
@@ -4494,9 +4515,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 					amount: params.amount,
 					isMax: true,
 					feeLevel: params.feeLevel,
-					...(estXpubs && estXpubs.length > 0
-						? { allXpubs: estXpubs }
-						: { xpub: estXpub, accountPath: estAccountPath }),
+					xpub: estXpub, accountPath: estAccountPath, allXpubs: estXpubs,
 				})
 				if (!est || est.feeSat <= 0 || est.netSat <= 0) throw new Error('Cannot verify the MAX deposit amount')
 				if ((est.netSat / 10 ** fromChain.decimals) < Number(params.amount)) {
@@ -4589,6 +4608,7 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 	const execParams = lease.params
 	// The step names the prompt: an approval carries no rate, the swap needs a fresh quote.
 	const beforeSign = (step: string, phase?: NearZcashReviewPhase) => {
+		deviceOperationContext.getStore()?.assertCurrent()
 		checkRestSession?.()
 		lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step, phase)
 	}
@@ -4641,6 +4661,7 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 		wallet,
 		getAllChains,
 		getEvmRpcSource,
+		getTrackedUtxoPaths,
 		getBtcXpub: () => {
 			if (btcAccounts.isInitialized) {
 				const selected = btcAccounts.getSelectedXpub()
@@ -5962,7 +5983,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				}
 				return { ok: true as const }
 			},
-			cancelForegroundDeviceOperation: async () => ({ ok: engine.cancelDesktopDeviceOperation() }),
+			cancelForegroundDeviceOperation: async (params) => ({ ok: engine.cancelDesktopDeviceOperation(params?.swapQuoteId) }),
 			cancelDeviceSigning: async () => {
 				// User backed out of an in-flight confirm/PIN/passphrase prompt.
 				// Sends a Cancel message to the device, which dismisses the on-
@@ -6407,7 +6428,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (params.backend !== backendKind || params.backendId !== backendId) {
 						throw new Error('The broadcast backend or its settings changed since the review. Drop the transaction again to review it.')
 					}
-					const { txid } = await backend.broadcast({ network, rawTxHex: parsed.txHex })
+					const { txid } = await pendingUtxos.submit(network, parsed.txHex,
+						() => backend.broadcast({ network, rawTxHex: parsed.txHex }), { allowReplacement: true })
 					if (txid !== parsed.txid) {
 						throw new Error(`The broadcast returned txid ${txid}, not ${parsed.txid}. Check both on a block explorer before doing anything else.`)
 					}
@@ -8838,6 +8860,15 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const bitcoinOnly = isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant) || watchOnlyViewBtcOnly
 				return vaultAddressEntries().map(e => e.vault!).filter(v => !bitcoinOnly || v.type === 'bitcoin-multisig')
 			},
+			recheckNearSwapDeposit: async ({ quoteId }) => {
+				requireOnline('NEAR Intents deposit review')
+				const { assertNearIntentsPlainDeposit } = await import('./near-intents-deposit')
+				const expected = swapQuoteLeases.nearDepositForRecheck(quoteId, activitySessionEpoch)
+				const identity = await assertNearIntentsPlainDeposit(expected)
+				// A wallet change or expiry while fetching invalidates this reply.
+				swapQuoteLeases.nearDepositForRecheck(quoteId, activitySessionEpoch)
+				return identity
+			},
 			checkNearDepositAddress: async ({ chainId, address }) => {
 				requireOnline('NEAR Intents address check')
 				const { checkNearDepositAddress } = await import('./near-deposit-identity')
@@ -10594,9 +10625,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				)
 				return [...chainIds]
 			},
-			getSwapAssets: async () => {
+			getSwapAssets: async (params) => {
 				requireOnline('swap asset discovery')
-				return deviceSwapAssets()
+				return deviceSwapAssets(params?.retry === true)
 			},
 			searchSwapAssets: async (params) => {
 				requireOnline('swap asset search')
@@ -10704,7 +10735,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				? engine.withDeviceOperation(() => headlessSwapQuote(params), { unlock: true, rejectIfBusy: true, origin: 'desktop' })
 				: restRequest.run({ whileLocked: false, cachedOnly: true }, () => headlessSwapQuote(params)),
 			executeSwap: (params) => headlessExecuteSwap(params, (stage, tx) => {
-				try { rpc.send["swap-substage"]({ stage, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
+				try { rpc.send["swap-substage"]({ stage, quoteId: params.quoteId, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
 			}, true),
 			// One-time durable-nonce account for opaque Solana swaps. The UI shows
 			// the rent and gets consent first; the device still signs (blind).
@@ -10750,6 +10781,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					wallet: engine.wallet,
 					getAllChains,
 					getEvmRpcSource,
+					getTrackedUtxoPaths,
 					getBtcXpub: () => {
 						if (btcAccounts.isInitialized) {
 							const selected = btcAccounts.getSelectedXpub()
@@ -11643,10 +11675,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!serializedTx) throw new Error('Device signing failed')
 
 				const { getBtcBackend } = await import('./btc-backend')
-				const { txid } = await getBtcBackend().broadcast({
-					network: 'bip122:000000000019d6689c085ae165831e93',
-					rawTxHex: serializedTx,
-				})
+				const network = 'bip122:000000000019d6689c085ae165831e93'
+				const { txid } = await pendingUtxos.submit(network, serializedTx,
+					() => getBtcBackend().broadcast({ network, rawTxHex: serializedTx }))
 
 				return { txid, destination, inputCount: sweepResult.inputCount, totalSweptSats: sweepResult.totalInputSats, fee: sweepResult.fee, outputSats: sweepResult.totalInputSats - sweepResult.fee }
 			},

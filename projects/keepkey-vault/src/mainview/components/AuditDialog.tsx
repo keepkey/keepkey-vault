@@ -1,5 +1,6 @@
 import { getNumberLocale } from "../lib/number-locale"
 import { useUiTranslation } from "../i18n/ui"
+import { useTranslation } from "react-i18next"
 /**
  * AuditDialog — the "where's my money" recovery wizard.
  *
@@ -31,9 +32,9 @@ import { AuditBtcDeep } from "./AuditBtcDeep"
 import { AuditInspector } from "./AuditInspector"
 import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, watch } from "../../shared/docs-links"
-import { auditTrackLevel } from "../../shared/audit-recovery"
+import { auditTrackLevel, bitcoinAuditMatchesPortfolio, bitcoinAuditParent } from "../../shared/audit-recovery"
 import type { ChainDef } from "../../shared/chains"
-import type { AuditReport, AuditPortfolioSnapshot, AuditMode, AuditChainFinding, AuditDerivedAddress } from "../../shared/types"
+import type { AuditReport, AuditPortfolioSnapshot, AuditMode, AuditChainFinding, AuditDerivedAddress, BtcAccountSet, ChainBalance } from "../../shared/types"
 
 const SUPPORT_URL = "https://support.keepkey.com"
 
@@ -229,6 +230,7 @@ interface AuditDialogProps {
 
 export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAddresses, onRecovered }: AuditDialogProps) {
   const uiText = useUiTranslation()
+  const { t: addressText } = useTranslation("addressbook")
 
   const [report, setReport] = useState<AuditReport | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -290,7 +292,13 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     setLadders(prev => ({ ...prev, [chainId]: { ...(prev[chainId] || EMPTY_LADDER), ...patch } }))
   }, [])
   const pushCustom = useCallback((chainId: string, r: AuditDerivedAddress) => {
-    setLadders(prev => { const cur = prev[chainId] || EMPTY_LADDER; return { ...prev, [chainId]: { ...cur, customResults: [...cur.customResults, r] } } })
+    setLadders(prev => {
+      const cur = prev[chainId] || EMPTY_LADDER
+      // Rechecking the same path after a retry or deposit replaces its old
+      // result in both the list and the support report. Keep other scripts.
+      const other = cur.customResults.filter(row => row.pathStr !== r.pathStr || row.scriptType !== r.scriptType)
+      return { ...prev, [chainId]: { ...cur, customResults: [...other, r] } }
+    })
   }, [])
   const pushExtra = useCallback((chainId: string, r: AuditDerivedAddress) => {
     setLadders(prev => { const cur = prev[chainId] || EMPTY_LADDER; return { ...prev, [chainId]: { ...cur, extraFound: [...cur.extraFound, r] } } })
@@ -393,9 +401,23 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     patchLadder(chain.chainId, { recovering: true, recovered: null, recoverErr: null })
     try {
       if (chain.chainId === 'bitcoin') {
-        let set = await rpcRequest<any>('getBtcAccounts')
-        let cur = set.accounts.length ? Math.max(...set.accounts.map((a: any) => a.accountIndex)) : 0
-        while (cur < level) { set = await rpcRequest<any>('addBtcAccount', undefined, 60000); cur = set.accounts.length ? Math.max(...set.accounts.map((a: any) => a.accountIndex)) : cur + 1 }
+        const unverified = uiText("Couldn’t verify this account in the portfolio. Refresh and try again.")
+        let set = await rpcRequest<BtcAccountSet>('getBtcAccounts')
+        if (set.restoreIncomplete || !set.accounts.length) throw new Error(unverified)
+        while (set.accounts.length <= level) {
+          const previous = set.accounts.length
+          set = await rpcRequest<BtcAccountSet>('addBtcAccount', undefined, 60000)
+          if (set.restoreIncomplete || set.accounts.length <= previous) throw new Error(unverified)
+        }
+        // Track is a user action. The automatic Dashboard refresh is cache-only
+        // and can be skipped. getBalance publishes both the chain and its accounts.
+        const row = await rpcRequest<ChainBalance>('getBalance', { chainId: 'bitcoin', forceRefresh: true }, 90000)
+        const current = await rpcRequest<BtcAccountSet>('getBtcAccounts')
+        if (!bitcoinAuditMatchesPortfolio(finding, row, current)) throw new Error(unverified)
+        const recovered = isHidden ? 'Tracking for this session.'
+          : uiText("Portfolio refreshed for account #{{level}}. Branches checked: {{count}}.", { level, count: finding.xpubs!.length })
+        patchLadder(chain.chainId, { recovering: false, recovered })
+        return
       } else if (chain.family === 'evm') {
         await rpcRequest('addEvmAddressIndex', { index: level }, 60000)
       } else if (chain.family === 'utxo') {
@@ -431,8 +453,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
         patchLadder(chain.chainId, { recovering: false, recovered: uiText("Portfolio refreshed for account #{{level}}. Branches checked: {{count}}.", { level, count: refreshed.length }) })
         return
       }
-      // Hidden-wallet tracking only lasts for the current session. A standard wallet's
-      // Bitcoin accounts are saved and come back after a restart (KEEPKEY-276).
+      // Hidden-wallet tracking only lasts for the current session.
       const recovered = isHidden
         ? `Tracking for this session.`
         : `Added — it’ll show in your portfolio from now on.`
@@ -529,6 +550,14 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
   const fundedFinds = finds.filter(a => a.hasBalance && a.level !== 0)
   const errFinds = finds.filter(a => a.balanceError && a.level !== 0)
   const emptyFinds = finds.filter(a => !a.hasBalance && !a.balanceError && a.level !== 0)
+  // A custom path may belong to an account already in the list. Count the
+  // individual address checks separately from whole-account scans.
+  const emptyAccounts = emptyFinds.filter(a => a.level != null && current?.family !== 'evm').length
+  const emptyAddresses = emptyFinds.length - emptyAccounts
+  const emptySummary = [
+    emptyAccounts && `${emptyAccounts} ${emptyAccounts === 1 ? uiText("account") : uiText("accounts")}`,
+    emptyAddresses && `${emptyAddresses} ${emptyAddresses === 1 ? uiText("address") : addressText("addressesLabel")}`,
+  ].filter(Boolean).join(' · ')
   const checkedPrimary = finds.some(a => a.level === 0)
   const currentDef0 = currentDef
   const currentCaip = currentDef0?.caip
@@ -577,7 +606,8 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
 
     // UTXO altcoins persist via the device-scoped pubkey cache, which deliberately
     // never holds hidden-wallet xpubs — so they're only trackable on the standard wallet.
-    const trackAccount = auditTrackLevel(chain, a, isHidden)
+    const target = (chain.chainId === 'bitcoin' && bitcoinAuditParent(a, ladder.scanned)) || a
+    const trackAccount = auditTrackLevel(chain, target, isHidden)
     const canTrack = trackAccount != null
     const displayLevel = a.level ?? trackAccount
     const fundedNoTrack = a.hasBalance && !canTrack
@@ -596,7 +626,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             : <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)" truncate title={`${a.pathStr} · ${a.address}`}>{a.pathStr} · {a.address}</Text>}
           <HStack gap="3" flexShrink={0}>
             {a.explorerUrl && <Box as="button" fontSize="11px" color="var(--teal)" onClick={() => openUrl(a.explorerUrl!)}>{uiText("explorer ↗")}</Box>}
-            {a.hasBalance && canTrack && <Box as="button" fontSize="11px" color="var(--gold)" fontWeight="700" onClick={() => !ladder.recovering && trackLevel(chain, trackAccount!, a)}>{a.level == null ? uiText("track account") : uiText("track")}</Box>}
+            {a.hasBalance && canTrack && <Box as="button" fontSize="11px" color="var(--gold)" fontWeight="700" onClick={() => !ladder.recovering && trackLevel(chain, trackAccount!, target)}>{a.level == null ? uiText("track account") : uiText("track")}</Box>}
           </HStack>
         </Flex>
         {hasXpubs && <XpubRows symbol={a.symbol} xpubs={a.xpubs!} gold={gold} />}
@@ -836,7 +866,10 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                 {emptyFinds.length > 0 && (
                   <Box mb="4">
                     <Flex align="flex-start" gap="2.5"><svg width="15" height="15" style={{ flexShrink: 0, marginTop: 2 }} viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                      <Text fontSize="sm" color="var(--text-2)">{uiText("Checked")}{" "}{emptyFinds.length}{" "}{uiText("more")}{" "}{emptyFinds.length === 1 ? uiText("account") : uiText("accounts")} — {emptyFinds.length === 1 ? uiText("it’s") : uiText("they’re")}{" "}{uiText("empty.")}{" "}<Box as="button" color="var(--text-3)" textDecoration="underline" onClick={() => patchLadder(current.chainId, { showEmpties: !ladder.showEmpties })}>{ladder.showEmpties ? uiText("hide") : uiText("show")}</Box></Text>
+                      <Text fontSize="sm" color="var(--text-2)">
+                        {uiText("Empty")} · {emptySummary}{" "}
+                        <Box as="button" color="var(--text-3)" textDecoration="underline" onClick={() => patchLadder(current.chainId, { showEmpties: !ladder.showEmpties })}>{ladder.showEmpties ? uiText("hide") : uiText("show")}</Box>
+                      </Text>
                     </Flex>
                     {ladder.showEmpties && <VStack gap="2" align="stretch" mt="2.5" maxH="220px" overflow="auto">{emptyFinds.map((a, i) => <Box key={`s${i}`} css={{ animation: "auditRise 0.45s cubic-bezier(0.16,1,0.3,1) both", animationDelay: `${Math.min(i, 6) * 0.09}s` }}><AddrRow chain={current} a={a} /></Box>)}</VStack>}
                   </Box>

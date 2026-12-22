@@ -1,18 +1,22 @@
 # KeepKey Desktop 1.7.8 · final QA
 
-This candidate is for testing on `develop`. Publishing a tag, signing installers and release approval are separate steps. Use disposable profiles and public fixtures. Never enter a customer's recovery words, PIN or passphrase. Keep broadcasting disabled. Do not flash unsigned firmware over a populated device.
+This candidate is for testing on `release/1.7.8`. Publishing a tag, signing installers and release approval are separate steps. Use disposable profiles and public fixtures. Never enter a customer's recovery words, PIN or passphrase. Keep broadcasting disabled. Do not flash unsigned firmware over a populated device.
 
 ## Reproduce the candidate
 
 Record the complete Vault commit, host OS and CPU, device transport, firmware, bootloader and exact binary digest for every run. Record the observed screen order and the first divergence. Distinguish simulator evidence, packaged app tests and physical tests.
 
-- Both dependency changes live on `feat/vault-1.7.8-solana-review`. The gitlinks pin [hdwallet](https://github.com/keepkey/hdwallet/commit/743bf09472ed13d2946ff74a7cf3e6bc08d05bd4) and [device-protocol](https://github.com/keepkey/device-protocol/commit/da8255a63df9ca574f18cd95f54ec419ad04d291).
+- Vault pins [HDWallet `914e7cc2ccf4031e662b09e9806df331a2e788e2`](https://github.com/keepkey/hdwallet/commit/914e7cc2ccf4031e662b09e9806df331a2e788e2) on `fix/vault-witness-parents-717`. Vault and standalone HDWallet both pin [device-protocol `339fb9cf49374f5ce138b0cde9faa13f4224ca5a`](https://github.com/keepkey/device-protocol/commit/339fb9cf49374f5ce138b0cde9faa13f4224ca5a), the 7.17 head of `keepkey/device-protocol:up/release-protocol`. Follow the [pinning SOP](../submodule-pinning-sop.md#device-protocol-keepkeydevice-protocol) while [PR #127](https://github.com/keepkey/device-protocol/pull/127) remains open.
+- Verify the pins from a fresh checkout. Run `yarn install --frozen-lockfile` in `modules/hdwallet` on macOS or Linux. On Windows, stage the same protocol bindings built on Linux.
+- Check standalone HDWallet, Vault and the packaged backend for capability 33 (unverified transaction confirmation), 36 (Solana two-step signing), 38 and 39 (NEAR order review), Solana messages 758–760 and NEAR order message 1714. Verify the new upstream capabilities 40 and 41 and confirm ordinary `GetAddress` requests omit optional field 6. In Desktop, capability 33 alone must leave the Solana lookup limit at eight accounts.
 - Use the repository's [test workflow](../../.github/workflows/test.yml) for toolchain versions and the Electrobun devkit. Follow the [build workflow](../../.github/workflows/build.yml) for pinned sidecars and reviewed native helpers. Use the certified emulator selected by the checked-out manifest.
 - After normal dependency installation and staging, run the commands below from the root. The SDK has its own lockfile and ethers version. Run its build and contracts in an isolated checkout because the build regenerates OpenAPI files.
 
 ```sh
 git rev-parse HEAD
-git submodule status
+git submodule status modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+make preflight
+(cd projects/keepkey-vault && bun test __tests__/device-protocol-install.test.ts __tests__/preflight-ci-status.test.ts)
 node scripts/verify-certified-emulator.mjs
 make test-unit
 make test-solana
@@ -20,6 +24,7 @@ make test-zcash-cli
 (cd projects/keepkey-vault && bun run typecheck && bun run i18n:check)
 (cd projects/keepkey-sdk && npm ci --ignore-scripts && npm test && npm run test:solana-clearsign:offline && npm run test:near-clearsign:offline)
 (cd projects/keepkey-vault && bun test __tests__/uniswap-runtime-envelope.test.ts)
+(cd projects/keepkey-vault && bun test __tests__/swap-litecoin-funding.test.ts)
 ```
 
 For the additional Apple Silicon development build, obtain the [pinned alpha library](https://github.com/BitHighlander/keepkey-firmware/actions/runs/49829860286/artifacts/17015282089) from firmware revision `007881311631db017218a6d706edf28bb30fb8d6`. Its SHA-256 must be `3d00049450e8f9d86cfc6e70cc55e74bc22f99c01209288264f44b11e76bd256`. Put it in `projects/keepkey-vault/emulator-bundle/alpha/libkkemu-macos-arm64.dylib`. Keep the normal emulator in place. From the app directory with the pinned devkit configured, run the following checks.
@@ -52,9 +57,11 @@ Pair the test extension, choose the account and unlock before requesting a quote
 | Area | Acceptance checks |
 |---|---|
 | NEAR 1Click | Keep the capability 37 ETH ↔ USDT Ethereum fixture. Compare the signed quote, network, asset, amount, deposit, recipient and deadline to all four screens. Reject wrong network, identity, amount, recipient, expired or altered evidence. |
-| NEAR matched orders | Use a separate full alpha advertising capabilities 38 and 39 for ETH ↔ ZEC. Check that NEAR 1CLICK and the verified deposit appear first on the device. Check payout network, recipient, refund and fee. For ETH → ZEC the order review (1714) must precede the payment (58). Match one payment to one order. Reject a plain Send first, silent downgrade or repeated order. The older ZEC preview assumes two output prompts. Verify screen content independently. |
+| NEAR matched orders | Use a full alpha advertising capabilities 38 and 39 for ETH ↔ ZEC and ETH → LTC. For native ETH deposits, verify that NEAR 1CLICK (1714) appears before payment (58). Check the deposit, minimum payout, recipient, refund and gas. Reject a plain Send first, silent downgrade or repeated order. A device with only 38 should show Desktop-only review for these ETH deposits. The older ZEC preview assumes two output prompts. Verify screen content independently. |
+| Swap receive address | Quote an LTC payout with a cached legacy address. Start on Native SegWit, then switch through Legacy, SegWit and Native SegWit. Check the L, M and ltc1q addresses, fresh quotes and matching BIP-44, 49 and 84 paths in review. Switch while derivation is pending and reject stale replies. For BTC, keep the selected account and offer Taproot only on supported accounts. A custom payout has no wallet path. An empty custom address must block quoting. |
 | Opolis | Inspect each payroll, stake and approval fixture for USDC, DAI and USDT. Expect certified payroll only where supported. Preserve unverified stake warnings. A spender address and amount alone do not establish the spender's name. Keep test-root evidence separate. |
 | History | Select a disposable profile. Every request must be counted by method and outcome. Only public fixtures get a complete screen replay. Decline historical prompts immediately. Record missing requests and incompatible signers as gaps. Stop on session change. Exclude account data and raw requests from reports. |
+| LTC funding | Use a fixture where Native SegWit alone is short. Include Legacy, nested SegWit, Native SegWit and historical SegWit on the 44' branch. Compare the exact deposit, fee and 84' change in preview and on a full 7.17 emulator with broadcasting disabled. Check MAX with a tracked account. Reject duplicates, missing input paths and mismatched previous transactions before signing. |
 | BTC and swaps | Pair each output with its exact amount. Check equal amounts, verified and uncertain change, multiple memos, unreadable memo and no memo. Distinguish router and recipient. Check explicit approval, cancel and retry on both ERC-20 paths. Enter must never approve. |
 | Receive and amounts | Cold start, warm cache, late stale reply, verified zero, timeout, partial refresh, account switch and restart. Test asset, USD, 25%, 50% and MAX with unavailable price and fee reserves. Compare the reviewed, built and recorded base units. |
 | Token ownership | Test TRC-20 USDT without native fallback, two BSC and Base owners, SPL account validation and failed USDC settlement. Reject a mismatched receipt or sender. Verify token identity and activity after restart. |

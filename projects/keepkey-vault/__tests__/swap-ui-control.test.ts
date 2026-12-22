@@ -16,7 +16,16 @@ for (const phase of ['approving', 'signing', 'broadcasting', 'submitted']) {
       expect(blocksSwapUiCommand(phase, command)).toBe(true)
     })
   }
-  test(`${phase}: closing remains available`, () => {
+  if (phase === 'approving' || phase === 'signing') test(`${phase}: REST cannot hide or cancel a local prompt`, async () => {
+    const sent: unknown[] = []
+    const response = await handleSwapRoute('/api/v2/swap/close', 'POST',
+      new Request('http://localhost/api/v2/swap/close', { method: 'POST' }), { requireAuth: () => ({}) } as any, json,
+      { getSwapUiState: () => ({ state: { phase }, updatedAt: 1 }), sendSwapCmd: (cmd: unknown) => sent.push(cmd) } as any)
+    expect(response?.status).toBe(409)
+    expect(await response?.json()).toMatchObject({ error: expect.stringContaining('KeepKey Desktop') })
+    expect(sent).toEqual([])
+  })
+  else test(`${phase}: closing remains available`, () => {
     expect(blocksSwapUiCommand(phase, 'close')).toBe(false)
   })
 }

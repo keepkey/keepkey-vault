@@ -116,7 +116,7 @@ export type VaultRPCSchema = {
       // passphrase prompt is on screen and frees the transport lock so the
       // user can back out of an in-flight signing flow without unplugging.
       cancelDeviceSigning: { params: void; response: { ok: boolean } }
-      cancelForegroundDeviceOperation: { params: void; response: { ok: boolean } }
+      cancelForegroundDeviceOperation: { params: void | { swapQuoteId: string }; response: { ok: boolean } }
       // Types defined in types.ts: GetPublicKeysParams, BtcGetAddressParams, EthGetAddressParams, EthSignTxParams, BtcSignTxParams
       getPublicKeys: { params: any; response: any }
 
@@ -265,6 +265,7 @@ export type VaultRPCSchema = {
       vaultAddPreview: { params: VaultAddParams; response: VaultAddReview }
       vaultAddConfirm: { params: { reviewId: string }; response: VaultIdentity }
       checkNearDepositAddress: { params: { chainId: string; address: string }; response: NearDepositIdentity }
+      recheckNearSwapDeposit: { params: { quoteId: string }; response: NearDepositIdentity }
       checkVaultDestination: { params: { networkId: string; address: string; assetCaip: string }; response: { allowed: boolean } }
       safePrepareCreate: { params: SafeCreateParams; response: SafeTxReview }
       safeSaveSetup: { params: { reviewId: string }; response: SafeAccount }
@@ -464,7 +465,7 @@ export type VaultRPCSchema = {
 
       // ── Swap ──────────────────────────────────────────────────────────
       getSwappableChainIds: { params: void; response: string[] }
-      getSwapAssets: { params: void; response: SwapAsset[] }
+      getSwapAssets: { params: { retry?: boolean } | void; response: SwapAsset[] }
       /** Search Pioneer's full asset discovery DB — includes tokens not in swap pools.
        *  Frontend uses this as a fallback when the in-chain list returns no results. */
       searchSwapAssets: { params: { query: string }; response: SwapAsset[] }
@@ -773,6 +774,7 @@ export type VaultRPCSchema = {
        *  1/2 Waiting on KeepKey" for the entire flow including the swap step.
        *  Stages match the SwapSubStage type in src/bun/swap.ts. */
       'swap-substage': { stage: 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-signing-nonce' | 'swap-broadcasting'
+        quoteId?: string
         /** At approve-signing / swap-signing: the EVM transaction the device signs now. */
         tx?: { chainId: number; to?: string; value?: string; data?: string; gasLimit?: string; gasPrice?: string; maxFeePerGas?: string; clearSign: boolean } }
       /** REST → SwapDialog command. Lets external clients drive the dialog

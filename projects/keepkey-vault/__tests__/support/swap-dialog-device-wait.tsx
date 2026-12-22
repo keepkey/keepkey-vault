@@ -3,7 +3,7 @@ import { JSDOM } from 'jsdom'
 import { mock } from 'bun:test'
 import { retryWhileDeviceBusy } from '../../src/shared/device-access-error'
 const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'http://localhost/', pretendToBeVisual: true })
-for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'MouseEvent', 'getComputedStyle', 'localStorage', 'requestAnimationFrame', 'cancelAnimationFrame']) {
+for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Node', 'Event', 'CustomEvent', 'MouseEvent', 'getComputedStyle', 'localStorage', 'requestAnimationFrame', 'cancelAnimationFrame']) {
   ;(globalThis as any)[key] = key === 'window' ? dom.window : (dom.window as any)[key]
 }
 ;(window as any).matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} })
@@ -38,6 +38,7 @@ const calls: { method: string; params: any; at: number }[] = []
 let previewBusy = 0
 let previewGate: Promise<void> | undefined
 let execute: Array<() => Promise<unknown>> = []
+let acceptCancel = true
 let state: any = null
 const listeners: Record<string, ((message: any) => void) | undefined> = {}
 // The real rpcRequest waits out a busy KeepKey until the caller's isCurrent() is false.
@@ -54,12 +55,13 @@ const reply = async (method: string, params: any) => {
         if (previewGate) await previewGate
         return preview(params)
       case 'executeSwap': { const next = execute.shift(); if (!next) throw new Error('unexpected executeSwap'); return next() }
+      case 'cancelForegroundDeviceOperation': return { ok: acceptCancel }
       default: return {}
     }
 }
 mock.module('../../src/mainview/lib/rpc', () => ({
-  rpcRequest: (method: string, params: any, _timeoutMs?: number, isCurrent: () => boolean = () => true) =>
-    retryWhileDeviceBusy(() => reply(method, params), isCurrent),
+  rpcRequest: (method: string, params: any, _timeoutMs?: number, isCurrent: () => boolean = () => true, onBusy?: () => void) =>
+    retryWhileDeviceBusy(() => reply(method, params), isCurrent, 500, onBusy),
   rpcFire(method: string, payload: any) { if (method === 'publishSwapUiState') state = payload },
   onRpcMessage: (name: string, handler: (message: any) => void) => { listeners[name] = handler; return () => { if (listeners[name] === handler) listeners[name] = undefined } },
 }))
@@ -111,8 +113,9 @@ const toReview = async () => {
   await until(() => state?.phase === 'review' && !!state?.previewBuild?.unsignedTx, 'a built payload')
 }
 const result: Record<string, unknown> = {}
+let closed = 0
 try {
-  await act(async () => { root.render(<ChakraProvider value={defaultSystem}><SwapDialog open onClose={() => {}} /></ChakraProvider>) })
+  await act(async () => { root.render(<ChakraProvider value={defaultSystem}><SwapDialog open onClose={() => { closed++ }} /></ChakraProvider>) })
   await until(() => !!listeners['swap-cmd'], 'the swap command listener')
 
   // 1. The reported failure: the payload build meets a KeepKey still held by another request.
@@ -158,6 +161,7 @@ try {
   const afterCancel = count('executeSwap')
   await settle(1_200)
   result.cancelEndsDeviceWait = !!cancel && count('executeSwap') === afterCancel
+  result.busyOwnerUntouched = count('cancelForegroundDeviceOperation') === 0
   result.cancelMessageKept = /Swap cancelled/.test(String(state.error)) && !shown(/busy with another request/)
 
   // 4. Cancel aged the quote. The replacement pays less and needs its own preview and click.
@@ -195,6 +199,73 @@ try {
   await until(() => state?.phase === 'review' && !!state?.error, 'held confirmation timed out')
   result.heldReviewRequiresHistoryCheck = /KeepKey review timed out.*check History/i.test(state.error)
     && !/network error|no transaction was sent/i.test(state.error) && count('executeSwap') === beforeHold + 1
+
+  // 7. Sending a Cancel is not proof that a signing request has finished.
+  const holdExecution = async () => {
+    const previous = state.quote.quoteId
+    await until(() => !!state?.previewBuild?.unsignedTx, 'payload before another device wait')
+    await confirmLocally()
+    await until(() => state?.quote?.quoteId !== previous && updatedQuoteReady(), 'refreshed order before signing')
+    let reject!: (reason: Error) => void
+    let resolve!: (receipt: { txid: string }) => void
+    execute = [() => new Promise((ok, fail) => { resolve = ok; reject = fail })]
+    await confirmLocally()
+    await until(() => state?.phase === 'approving', 'an admitted signing request')
+    return { resolve, reject, id: state.quote.quoteId }
+  }
+  const cancelButton = () => container.querySelector<HTMLButtonElement>('button[aria-label="Cancel"]')
+  const held = await holdExecution()
+  await act(async () => { cancelButton()?.click() })
+  const sent = calls.filter(c => c.method === 'cancelForegroundDeviceOperation')
+  result.scopedToSigningQuote = sent.length === 1 && sent[0]?.params?.swapQuoteId === held.id
+  result.waitsForDevice = state.phase === 'approving' && /Cancelling/.test(text()) && /do not confirm/i.test(text())
+    && !/Swap cancelled/i.test(text()) && !cancelButton()
+  await act(async () => { held.reject(new Error('Action cancelled')) })
+  await until(() => state.phase === 'review', 'device acknowledged Cancel')
+  result.acknowledgedCancel = /Swap cancelled/.test(state.error)
+
+  // 8. A token approval is already on the network. Keep the next prompt
+  // visible, then let Escape cancel that prompt and wait for acknowledgement.
+  const closeButton = () => container.querySelector<HTMLButtonElement>('[data-swap-close]')!
+  const escape = async () => act(async () => {
+    container.querySelector('[data-swap-panel]')!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  })
+  const closing = await holdExecution()
+  await command({ kind: 'close' })
+  for (const stage of ['approve-broadcasting', 'approve-waiting-receipt']) {
+    await act(async () => { listeners['swap-substage']?.({ stage, quoteId: closing.id }) })
+    if (!closeButton().disabled) throw Error('Approval could leave an unattended signing request')
+    await act(async () => { closeButton().click() })
+    await escape()
+  }
+  result.approvalKeepsOwner = closed === 0 && count('cancelForegroundDeviceOperation') === sent.length
+  await act(async () => { listeners['swap-substage']?.({ stage: 'swap-signing', quoteId: closing.id }) })
+  await escape()
+  await escape()
+  const cancelled = calls.filter(c => c.method === 'cancelForegroundDeviceOperation')
+  result.escapeAwaitsCancellation = closed === 0 && closeButton().disabled && !!container.querySelector('[data-swap-cancelling]') &&
+    cancelled.length === sent.length + 1 && cancelled.at(-1)?.params?.swapQuoteId === closing.id
+  await act(async () => { closing.reject(new Error('KeepKey request cancelled')) })
+  await until(() => closed === 1 && state.phase === 'input' && !state.quote, 'close after confirmed cancellation')
+  await toReview()
+
+  // 9. Do not claim cancellation if the backend no longer owns this request.
+  // A receipt that beats a close request must still appear.
+  execute = [async () => { throw Error('Insufficient funds for gas') }]
+  await confirmLocally()
+  await until(() => state.phase === 'review' && !!state.error, 'fresh review after closing')
+  const racing = await holdExecution()
+  acceptCancel = false
+  await act(async () => { closeButton().click() })
+  result.refusalVisible = closed === 1 && state.phase === 'approving' && /could not confirm cancellation/i.test(text()) && !/Swap cancelled/i.test(text())
+  await act(async () => { listeners['swap-substage']?.({ stage: 'swap-broadcasting', quoteId: racing.id }) })
+  result.broadcastCannotCancel = !cancelButton() && /Broadcasting/i.test(text())
+  await act(async () => { racing.resolve({ txid: 'f'.repeat(64) }) })
+  await until(() => state.phase === 'submitted', 'receipt won a race with Cancel')
+  result.receiptWins = closed === 1 && state.txid === 'f'.repeat(64) && !/Swap cancelled/i.test(text())
+  const beforeReceiptClose = count('cancelForegroundDeviceOperation')
+  await act(async () => { closeButton().click() })
+  result.receiptCloseLeavesDeviceAlone = closed === 2 && count('cancelForegroundDeviceOperation') === beforeReceiptClose
 } catch (error: any) {
   result.error = error?.message || String(error)
 } finally {

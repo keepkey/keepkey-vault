@@ -59,12 +59,13 @@ let unlockInFlight: Promise<void> | null = null
 
 /** Never show "Unlock KeepKey to load this account": open the PIN dialog right
  * away (one dialog for every request that hit the lock), then run the request again. */
-export async function withUnlockRetry<T>(run: () => Promise<T>, unlock: () => Promise<void>): Promise<T> {
+export async function withUnlockRetry<T>(run: () => Promise<T>, unlock: () => Promise<void>, isCurrent: () => boolean = () => true): Promise<T> {
   try { return await run() } catch (error) {
     const message = typeof error === 'string' ? error : (error as { message?: unknown } | null)?.message
     if (typeof message !== 'string' || !UNLOCK_NEEDED.test(message.trim())) throw error
     unlockInFlight ??= unlock().finally(() => { unlockInFlight = null })
     await unlockInFlight
+    if (!isCurrent()) throw new Error('KeepKey request cancelled')
     return run()
   }
 }

@@ -8,6 +8,10 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 export const deviceOperationContext = new AsyncLocalStorage<{
   assertCurrent: () => void
   admitted?: boolean
+  /** A fresh prompt can receive Cancel without racing an automatic ButtonAck. */
+  onPromptReady?: () => void
+  /** Once submission begins a late Cancel can no longer recall the transaction. */
+  setBroadcasting?: (active: boolean) => void
 }>()
 
 /** Reads nobody asked for (wallet watch, post-tx refresh, passive views). One that finds
@@ -30,6 +34,8 @@ export interface DeviceOperationOptions {
   /** Interactive Desktop actions must not turn into invisible delayed jobs. */
   rejectIfBusy?: boolean
   origin?: 'desktop' | 'paired-app'
+  /** A queued swap's Cancel must not dismiss a different foreground action. */
+  swapQuoteId?: string
 }
 
 /** hdwallet throws a device Failure as the raw event ({ message: { code, message } }).

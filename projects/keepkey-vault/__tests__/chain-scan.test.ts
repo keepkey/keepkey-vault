@@ -11,7 +11,8 @@ import {
   explorerAddressUrl, pathToBip32, parseBip32Path, chainSupportsDeepScan, chainSupportsLevelScan,
 } from '../src/bun/chain-scan'
 import { EVM_KNOWN_SCHEMES } from '../src/shared/evm-paths'
-import { auditTrackLevel } from '../src/shared/audit-recovery'
+import { auditTrackLevel, bitcoinAuditMatchesPortfolio, bitcoinAuditParent } from '../src/shared/audit-recovery'
+import type { AuditDerivedAddress, BtcAccountSet, ChainBalance } from '../src/shared/types'
 import type { ChainDef } from '../src/shared/chains'
 
 // Minimal ChainDef fixtures (only the fields the helpers read).
@@ -22,6 +23,52 @@ const TON = { id: 'ton', symbol: 'TON', coin: 'Ton', chainFamily: 'ton', rpcMeth
 const BTC = { id: 'bitcoin', symbol: 'BTC', coin: 'Bitcoin', chainFamily: 'utxo', rpcMethod: 'btcGetAddress', networkId: 'bip122:x', defaultPath: [0x80000054, 0x80000000, 0x80000000, 0, 0], scriptType: 'p2wpkh' } as ChainDef
 const ZEC_SHIELDED = { id: 'zcash-shielded', symbol: 'ZEC', coin: 'Zcash', chainFamily: 'zcash-shielded', rpcMethod: 'zcashGetOrchardFvk', networkId: 'x', defaultPath: [] } as ChainDef
 const HIVE = { id: 'hive', symbol: 'HIVE', coin: 'Hive', chainFamily: 'hive', rpcMethod: 'hiveGetPublicKey', networkId: 'x', defaultPath: [0x8000002C, 0x800004FB, 0x80000000, 0, 0] } as ChainDef
+
+describe('Bitcoin Audit account tracking', () => {
+  const pathStr = "m/84'/0'/1'"
+  const branch = { xpub: 'synthetic-owner', scriptType: 'p2wpkh' as const, pathStr, balance: '0.00001234' }
+  const address: AuditDerivedAddress = { address: 'synthetic-address', symbol: 'BTC', native: branch.balance,
+    pathStr: pathStr + '/0/1', addressNList: parseBip32Path(pathStr + '/0/1')!, scriptType: branch.scriptType,
+    hasBalance: true, explorerUrl: null }
+  const account: AuditDerivedAddress = { address: '', symbol: 'BTC', native: branch.balance,
+    level: 1, xpubs: [branch], pathStr: 'Account #1 combined total', hasBalance: true, explorerUrl: null }
+
+  test('the custom address links only to the already scanned and funded account branch', () => {
+    expect(bitcoinAuditParent(address, [account])).toBe(account)
+    expect(bitcoinAuditParent(address, [])).toBeUndefined()
+    expect(bitcoinAuditParent(address, [{ ...account, balanceError: true }])).toBeUndefined()
+    expect(bitcoinAuditParent(address, [{ ...account, level: 0 }])).toBeUndefined()
+    expect(bitcoinAuditParent(address, [{ ...account, xpubs: [{ ...branch, balance: '0' }] }])).toBeUndefined()
+    expect(bitcoinAuditParent({ ...address, scriptType: 'p2pkh' }, [account])).toBeUndefined()
+    for (const path of ["m/84'/0'/1'/0/20", "m/84'/0'/1'/2/1", "m/84'/0'/9999999'/0/1", "m/84'/2'/1'/0/1"]) {
+      expect(bitcoinAuditParent({ ...address, pathStr: path, addressNList: parseBip32Path(path)! }, [account])).toBeUndefined()
+    }
+  })
+
+  test('a refresh must confirm the correct account keys and their balances', () => {
+    const xpub = { ...branch, purpose: 84, path: parseBip32Path(pathStr)!, xpubPrefix: 'zpub' as const, balanceUsd: 0 }
+    const set: BtcAccountSet = { accounts: [{ accountIndex: 1, xpubs: [xpub], totalBalanceUsd: 0 }],
+      totalBalance: branch.balance, totalBalanceUsd: 0 }
+    const row: ChainBalance = { chainId: 'bitcoin', symbol: 'BTC', balance: branch.balance, balanceUsd: 0, address: '', syncState: 'confirmed' }
+    expect(bitcoinAuditMatchesPortfolio(account, row, set)).toBe(true)
+    // A successful RPC with a zero Dashboard total is still a failed recovery.
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '0' }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '' }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, row, { ...set, totalBalance: '0' })).toBe(false)
+    const other = { ...set.accounts[0], accountIndex: 0, xpubs: [{ ...xpub, xpub: 'first', balance: '1' }] }
+    const combined = { ...set, accounts: [other, ...set.accounts], totalBalance: '1.00001234' }
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '1.00001234' }, combined)).toBe(true)
+    expect(bitcoinAuditMatchesPortfolio(account, row, combined)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '0' }, { ...set, totalBalance: '0' })).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, row, { ...set, restoreIncomplete: true })).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, syncState: 'stale' }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, txPending: true }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, row, { ...set, accounts: [] })).toBe(false)
+    for (const mismatch of [{ balance: '0' }, { xpub: 'other' }, { scriptType: 'p2pkh' }]) {
+      expect(bitcoinAuditMatchesPortfolio({ ...account, xpubs: [{ ...branch, ...mismatch }] }, row, set)).toBe(false)
+    }
+  })
+})
 
 describe('Litecoin address-level Audit recovery', () => {
   const chain = { chainId: 'litecoin', family: 'utxo' as const }

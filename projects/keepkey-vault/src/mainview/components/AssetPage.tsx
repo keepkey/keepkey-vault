@@ -16,10 +16,10 @@ import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevr
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { useAppSettingsLoader } from "../hooks/useAppSettingsLoader"
 import type { ChainDef } from "../../shared/chains"
-import { CHAINS, btcScriptTypeConfig, btcAccountPath, evmAddressPath, isChainSupported } from "../../shared/chains"
+import { CHAINS, LTC_SCRIPT_TYPES, btcScriptTypeConfig, btcAccountPath, evmAddressPath, isChainSupported } from "../../shared/chains"
 import { hardenedAccount, isAccountIndex } from "../../shared/bip32-account"
 import type { ChainBalance, TokenBalance, TokenVisibilityStatus, AppSettings, SwapAsset, BtcWatchOnlyReceive } from "../../shared/types"
-import { VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
+import { SWAP_ASSET_RPC_TIMEOUT_MS, VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
 import { getAssetIcon } from "../../shared/assetLookup"
 import { AnimatedUsd } from "./AnimatedUsd"
 import { AssetIcon } from "./AssetIcon"
@@ -82,13 +82,6 @@ type BtcAddressIndexResult = {
 	source: 'pioneer' | 'blockbook' | 'core' | 'electrum' | 'esplora' | 'device-only'
 	warning?: string
 }
-
-// Litecoin script types — same trio as Bitcoin, standard purpose per type.
-const LTC_SCRIPT_TYPES = [
-	{ scriptType: 'p2pkh', purpose: 44, label: 'Legacy', prefix: 'L' },
-	{ scriptType: 'p2sh-p2wpkh', purpose: 49, label: 'SegWit', prefix: 'M' },
-	{ scriptType: 'p2wpkh', purpose: 84, label: 'Native SegWit', prefix: 'ltc1' },
-]
 
 class SwapErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
 	state = { error: null as Error | null }
@@ -256,7 +249,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	}, 30000)
 	const refreshFeatureFlags = useCallback(() => {
 		loadSettings()
-		rpcRequest<string[]>("getSwappableChainIds", undefined, 20000)
+		rpcRequest<string[]>("getSwappableChainIds", undefined, SWAP_ASSET_RPC_TIMEOUT_MS)
 			.then(ids => setSwappableChainIds(new Set(ids)))
 			.catch(() => {})
 	}, [loadSettings])
