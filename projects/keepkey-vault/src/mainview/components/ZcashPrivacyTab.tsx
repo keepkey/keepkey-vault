@@ -1492,7 +1492,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, priceUsd, embedde
 												<button
 													className="explorer-link"
 													onClick={() => {
-														rpcRequest("openExternal", { url: `https://blockchair.com/zcash/transaction/${tx.txid}` }, 5000).catch(() => {})
+														rpcRequest("openExternal", { url: `https://zecblock.com/tx/${tx.txid}` }, 5000).catch(() => {})
 													}}
 													title={tx.txid}
 												>{uiText("View ↗")}</button>
@@ -1728,7 +1728,7 @@ function ResultBox({ kind, title, txid, message }: { kind: "ok" | "err"; title: 
 
 	// Blockchair indexes Zcash transactions reliably; mainnet.zcashexplorer.app
 	// has been hit-or-miss with newly-broadcast txs.
-	const explorerUrl = txid ? `https://blockchair.com/zcash/transaction/${txid}` : null
+	const explorerUrl = txid ? `https://zecblock.com/tx/${txid}` : null
 	const [copied, setCopied] = useState(false)
 	const openExplorer = useCallback(async () => {
 		if (!explorerUrl) return
