@@ -13,6 +13,7 @@ const DEFAULT_STATE: DeviceStateInfo = {
   needsInit: false, // L8 fix: default false prevents brief wizard flash before features arrive
   initialized: false,
   passphraseProtection: false,
+  isHiddenWallet: false,
   isOob: false,
   isEmulator: false,
 }

@@ -1,3 +1,4 @@
+import { ed25519 } from '@noble/curves/ed25519'
 import { describe, expect, test } from 'bun:test'
 import bs58 from 'bs58'
 import { signSolanaWireTransaction } from '../src/bun/solana-signing'
@@ -13,7 +14,8 @@ import { requiresSolanaBlindSigningConsent } from '../src/bun/solana-consent'
 
 const PATH = [0x8000002c, 0x800001f5, 0x80000000, 0x80000000]
 const SPONSOR = Buffer.alloc(32, 0x10)
-const SIGNER = Buffer.alloc(32, 0x20)
+const KEY = new Uint8Array(32).fill(0x20)
+const SIGNER = Buffer.from(ed25519.getPublicKey(KEY))
 const SOURCE = Buffer.alloc(32, 0x30)
 const PAY_TO = Buffer.from([
   0xea, 0x4a, 0x6c, 0x63, 0xe2, 0x9c, 0x52, 0x0a,
@@ -153,13 +155,13 @@ describe('x402 Solana hardware-verification boundary', () => {
       x402: requirements(),
     }, async (request) => {
       deviceRequest = request
-      return { signature: Buffer.alloc(64, 0x5a) }
+      return { signature: Buffer.from(ed25519.sign(Uint8Array.from(message), KEY)) }
     }, async () => bs58.encode(SIGNER))
 
     expect(deviceRequest.tokenInfo[0].symbol).toBe('USDC')
     expect(Buffer.from(deviceRequest.tokenRecipientOwners[0])).toEqual(PAY_TO)
     const signed = Buffer.from(result.serializedTx, 'base64')
     expect(signed.subarray(1, 65)).toEqual(Buffer.alloc(64))
-    expect(signed.subarray(65, 129)).toEqual(Buffer.alloc(64, 0x5a))
+    expect(signed.subarray(65, 129)).toEqual(Buffer.from(ed25519.sign(Uint8Array.from(message), KEY)))
   })
 })

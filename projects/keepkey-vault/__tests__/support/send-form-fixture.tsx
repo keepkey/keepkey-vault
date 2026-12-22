@@ -10,16 +10,18 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 const translate = (key: string) => key
 const clickHandlers = new WeakMap<Element, (event: any) => unknown>()
-const element = (tag: string) => (props: any) => {
+const element = (tag: string) => React.forwardRef<HTMLElement, any>((props, ref) => {
   const attrs = Object.fromEntries(Object.entries(props).filter(([key]) => /^(on[A-Z]|aria-|data-)/.test(key)
     || ['value', 'disabled', 'placeholder', 'title', 'role', 'type', 'checked', 'className'].includes(key)))
   return React.createElement(tag, { ...attrs, ref: tag === 'button' ? (node: Element | null) => {
     if (node && props.onClick) clickHandlers.set(node, props.onClick)
-  } : undefined }, props.children)
-}
+  } : ref }, props.children)
+})
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'),
   VStack: element('div'), Button: element('button'), Input: element('input'), Spinner: element('span') }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
+// SendForm formats dates with getDateLocale(), which reads the UI language from the i18n instance.
+mock.module('../../src/mainview/i18n', () => ({ default: { resolvedLanguage: 'en', language: 'en' } }))
 mock.module('../../src/mainview/i18n/ui', () => ({ useUiTranslation: () => translate }))
 mock.module('../../src/mainview/lib/fiat-context', () => ({ useFiat: () => ({ locale: 'en-US', fmt: String, fmtCompact: String }) }))
 mock.module('../../src/mainview/lib/formatting', () => ({ formatBalance: String }))
@@ -56,7 +58,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({ onRpcMessage: () => () => {},
   if (method === 'isEvmContract') return false
   // Zcash: the host says this session can send (a 7.17 signer), as it does on a real one.
   if (method === 'getZcashNu7Support') return { available: true, requiredFirmware: '7.17.0', emulatorOnly: false, alphaOnly: true, signerKind: 'physical-alpha', sessionId: 'fixture-session' }
-  if (!['buildTx', 'ethSignTx', 'broadcastTx'].includes(method)) throw new Error(`Unexpected RPC: ${method}`)
+  if (!['buildTx', 'ethSignTx', 'solanaSignTx', 'broadcastTx'].includes(method)) throw new Error(`Unexpected RPC: ${method}`)
   const pending = deferred(); calls.push({ method, params, pending }); return pending.promise
 } }))
 globalThis.fetch = (() => { throw new Error('Network forbidden in SendForm fixture') }) as typeof fetch

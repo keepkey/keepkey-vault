@@ -133,5 +133,6 @@
   "multisig": "Мультиподпись",
   "cached": "Из кэша",
   "defiManagePosition": "Управлять на {{protocol}}",
-  "defiFindPool": "Найти этот пул на {{protocol}}"
+  "defiFindPool": "Найти этот пул на {{protocol}}",
+  "zcashEnablePrivacy": "Для синхронизации защищённых транзакций нужна версия KeepKey Desktop с модулем Zcash."
 }

@@ -1330,7 +1330,7 @@ describe('N4: a tx is archived as sent only when it was sent, and an accepted br
    const b = streamBridge(true, { ...failingSave(store), save: records => { written.push(...records); store.save(records) } })
    const review = await prepareStream(b)
    b.setRelayError(new Error('The daemon rejected the transaction: fee too low'))
-   const logged = await warnings(() => expect(b.api.send({ prepareId: review.prepareId })).rejects.toThrow('fee too low'))
+   const logged = await warnings(async () => { await expect(b.api.send({ prepareId: review.prepareId })).rejects.toThrow('fee too low') })
    expect(b.api.pendingCount()).toBe(0)
    expect(store.load()).toEqual([])
    expect(logged.some(line => line.includes('can never land without archiving its keys'))).toBe(true)

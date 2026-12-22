@@ -1,7 +1,28 @@
 import { describe, expect, test } from 'bun:test'
-import { sendZcashByRoute, zcashPrivateSendRoute, zcashScanStatus, zcashShieldedAmounts } from '../src/shared/zcash-privacy'
+import { cachedShieldedAmounts, reconcileShieldedBalance, sendZcashByRoute, zcashPrivateSendRoute, zcashScanStatus, zcashShieldedAmounts } from '../src/shared/zcash-privacy'
 
 describe('Zcash balance presentation', () => {
+  test('a failed or incomplete rescan cannot replace the last scanned balance with zero', () => {
+    const saved = { confirmed: 120, pending: 10, expected: null, syncedTo: 200 }
+    expect(cachedShieldedAmounts(null, 0)).toBeNull()
+    expect(cachedShieldedAmounts(saved, 0)).toEqual({ available: 120, pending: 10 })
+    expect(cachedShieldedAmounts({ ...saved, confirmed: -1 }, 0)).toBeNull()
+    for (const synced_to of [undefined, null, 0, NaN, 199]) {
+      expect(reconcileShieldedBalance({ confirmed: 0, pending: 0, synced_to }, saved, 0)).toBeNull()
+    }
+    expect(reconcileShieldedBalance({ confirmed: 0, pending: 1, synced_to: 201 }, saved, 0)).toBeNull()
+    const fresh = reconcileShieldedBalance({ confirmed: 0, pending: 0, synced_to: 201 }, saved, 0)!
+    expect(cachedShieldedAmounts(fresh.memory, 0)).toEqual({ available: 0, pending: 0 })
+  })
+  test('pending plus in-flight value survives reopening and clears once mined', () => {
+    const saved = { confirmed: 10, pending: 0, expected: { total: 50, at: 1 } }
+    const fresh = reconcileShieldedBalance({ confirmed: 40, pending: 8, max_send: 29, synced_to: 100 }, saved, 2)!
+    expect(fresh.balance).toMatchObject({ max_send: 29, in_flight: 10 })
+    expect(cachedShieldedAmounts(fresh.memory, 3)).toEqual({ available: 32, pending: 18 })
+    const mined = reconcileShieldedBalance({ confirmed: 50, pending: 0, synced_to: 101 }, fresh.memory, 4)!
+    expect(mined.memory.expected).toBeNull()
+    expect(cachedShieldedAmounts(mined.memory, 5)).toEqual({ available: 50, pending: 0 })
+  })
   test('preserves incoming value not yet scanned without counting immature notes twice', () => {
     const snapshot = { confirmed: 100_000_000, pending: 20_000_000, in_flight: 5_000_000, max_send: 79_990_000, max_deshield: 79_985_000 }
     expect(zcashShieldedAmounts(snapshot)).toEqual({ available: 80_000_000, pending: 25_000_000, total: 105_000_000 })

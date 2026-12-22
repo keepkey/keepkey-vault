@@ -38,6 +38,7 @@
 	"signingFailed": "Ký thất bại",
 	"broadcastFailed": "Phát sóng thất bại",
 	"switchInput": "Chuyển đổi giữa nhập tiền mã hóa và USD",
+	"addressEmpty": "Nhập địa chỉ người nhận.",
 	"invalidAddress": "Địa chỉ không hợp lệ cho mạng này",
 	"invalidBtcAddress": "Địa chỉ Bitcoin không hợp lệ — phải bắt đầu bằng 1, 3 hoặc bc1",
 	"invalidLtcAddress": "Địa chỉ Litecoin không hợp lệ — phải bắt đầu bằng L, M, 3 hoặc ltc1",

@@ -13,6 +13,7 @@ import { auditUnknownClearSignShape } from './clearsign-live-auditor'
 import { authenticateClearSignObservation, finalizeClearSignObservation, insertClearSignObservation } from './db'
 import { buildSolanaDecodedInfo } from './solana-clearsign'
 import { ethMessagePreview } from './eth-message-preview'
+import { supportsSolanaV1 } from './solana-certified-policy'
 import { requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode } from './solana-consent'
 
 /** A plain transfer, or a call the firmware decodes itself (a THORChain or
@@ -31,9 +32,12 @@ export async function solanaShownNatively(
   rawTxBase64: string, firmwareVersion: string | undefined, schema?: unknown,
 ): Promise<boolean> {
   try {
+    if (supportsSolanaV1(firmwareVersion)) {
+      return !schema && !requiresSolanaBlindSigningConsent(undefined, false, firmwareVersion, rawTxBase64)
+    }
     if (solanaFirmwareRequiresAdvancedMode(rawTxBase64, firmwareVersion, schema ? { schema } : {})) return false
-    const decoded = await buildSolanaDecodedInfo(rawTxBase64, async (keys) => keys.map(() => null))
-    return !requiresSolanaBlindSigningConsent(decoded, false)
+    const decoded = await buildSolanaDecodedInfo(rawTxBase64)
+    return !requiresSolanaBlindSigningConsent(decoded, false, firmwareVersion)
   } catch {
     return false
   }

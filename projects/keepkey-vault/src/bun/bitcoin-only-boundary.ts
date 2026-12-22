@@ -16,7 +16,7 @@ const NON_BITCOIN_RPC_PREFIXES = [
 
 const NON_BITCOIN_REST_PREFIXES = [
   '/eth/', '/cosmos/', '/thorchain/', '/mayachain/', '/osmosis/',
-  '/xrp/', '/solana/', '/tron/', '/ton/', '/hive/', '/bnb/', '/api/zcash/',
+  '/xrp/', '/solana/', '/tron/', '/ton/', '/hive/', '/bnb/', '/api/zcash/', '/monero/',
 ]
 
 const BITCOIN_ONLY_DISABLED_REST_PREFIXES = [

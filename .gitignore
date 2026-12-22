@@ -47,6 +47,7 @@ modules/keepkey-firmware/build-emu-*/
 
 # Release-staged emulator libraries (rebuilt from the pinned firmware gitlink)
 projects/keepkey-vault/emulator-bundle/*.dylib
+projects/keepkey-vault/emulator-bundle/alpha/*.dylib
 projects/keepkey-vault/emulator-bundle/*.dll
 
 # Release artifacts (belong in GitHub Releases, not the repo)

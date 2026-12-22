@@ -106,6 +106,12 @@ export async function ensurePioneerQueryKeyRegistered(): Promise<boolean> {
   return attempt
 }
 
+/** Only report capability for an initialized client. Listing saved Safes
+ * must not start an SDK download or wait for a configured provider. */
+export function cachedPioneerEvmReadSupport(): boolean | undefined {
+  return offline || !pioneerInstance ? undefined : typeof pioneerInstance.EvmReadRpc === 'function'
+}
+
 export async function getPioneer(): Promise<any> {
   if (offline) throw new Error('OFFLINE: Pioneer is disabled in offline (airplane) mode')
   if (pioneerInstance) return pioneerInstance

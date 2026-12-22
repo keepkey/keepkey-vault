@@ -7,6 +7,7 @@ import { Address as TonAddress } from '@ton/core'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
 import { decodeTronTransfer } from './tron-preview'
 import { decodeTexAddress, p2pkhScript } from './txbuilder/zcash-tex'
+import { isTransportTimeout } from './pin-unlock'
 import { ALL_CHAIN_CONTACT_CAPABILITY, buildContactProof, canonicalContactAddress, CONTACT_DESTINATION, type AddressBookCertification } from './addressbook-clearsign'
 
 const starts = new Set([
@@ -174,12 +175,23 @@ export function nativeContactProof(cert: AddressBookCertification | undefined, p
   }
 }
 
+/** Advisory, like the EVM path: a proof the device refuses (another KeepKey, a
+ * stale certificate) only means no certified label. The send goes on and the
+ * device shows its normal address screen. A transport timeout still ends it. */
 async function loadProof(call: (...args: any[]) => Promise<any>, proof: string) {
   const metadata = new EthereumTxMetadata()
   metadata.setSignedPayload(Buffer.from(proof, 'hex'))
-  const ack = await call(Messages.MessageType.MESSAGETYPE_ETHEREUMTXMETADATA, metadata, { omitLock: true })
+  let ack: any
+  try {
+    ack = await call(Messages.MessageType.MESSAGETYPE_ETHEREUMTXMETADATA, metadata, { omitLock: true })
+  } catch (error) {
+    if (isTransportTimeout(error)) throw error
+    ack = undefined
+  }
   if (ack?.message_enum !== Messages.MessageType.MESSAGETYPE_ETHEREUMMETADATAACK ||
-      ack?.message?.classification !== 1 || ack?.message?.displaySummary !== 'Contact verified') throw new Error('Device rejected the certified contact proof; certify the address book again')
+      ack?.message?.classification !== 1 || ack?.message?.displaySummary !== 'Contact verified') {
+    console.warn('[contacts] The KeepKey did not accept the certified contact proof; sending without the certified label. Certify the address book again.')
+  }
 }
 
 /** For the Monero delegate stream, which already holds the transport lock and

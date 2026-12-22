@@ -23,6 +23,29 @@ function setup(overrides: Partial<SwapQuote> = {}, riskOverrides = {}, requestOv
   return { leases, issued, execution, tick: (ms: number) => { time += ms }, risk }
 }
 
+test('rechecking a NEAR deposit reads only the original unspent order in this wallet session', () => {
+  const fromCaip = 'bip122:12a765e31ffd4059bada1e25190f6e98/slip44:2'
+  const { leases, issued, execution, tick } = setup({}, {}, { fromCaip })
+  const id = issued.quoteId!
+  issued.inboundAddress = 'changed-in-ui'
+  const expected = { fromCaip, toCaip: request.toCaip, amount: request.amount, expectedOutput: quote.expectedOutput,
+    minimumOutput: quote.minimumOutput, depositAddress: 'deposit', from: 'sender', recipient: 'recipient' }
+  expect(leases.nearDepositForRecheck(id, 7)).toEqual(expected)
+  expect(() => leases.nearDepositForRecheck('unknown', 7)).toThrow()
+  expect(() => leases.nearDepositForRecheck(id, 8)).toThrow()
+  const held = leases.claim(execution, 7)
+  expect(() => leases.nearDepositForRecheck(id, 7)).toThrow()
+  held.finish(false)
+  expect(leases.nearDepositForRecheck(id, 7)).toEqual(expected)
+  tick(issued.risk!.quoteMaxAgeMs)
+  expect(() => leases.nearDepositForRecheck(id, 7)).toThrow()
+  const other = setup({ swapper: 'Chainflip', integration: 'chainflip' }, {}, { fromCaip })
+  expect(() => other.leases.nearDepositForRecheck(other.issued.quoteId!, 7)).toThrow()
+  const used = setup({}, {}, { fromCaip })
+  used.leases.claim(used.execution, 7).finish(true)
+  expect(() => used.leases.nearDepositForRecheck(used.issued.quoteId!, 7)).toThrow()
+})
+
 test('unquoted execution and forged IDs cannot reach execution', () => {
   const { leases, execution } = setup()
   for (const quoteId of [undefined, 'provider-id']) expect(() => leases.claim({ ...execution, quoteId }, 7)).toThrow(/quoteId/)
@@ -31,13 +54,29 @@ for (const [key, value] of Object.entries({ fromCaip: 'eip155:10/slip44:60', toC
   fromChainId: 'polygon', toChainId: 'tron', amount: '1', memo: 'changed', inboundAddress: 'attacker',
   expectedOutput: '999', router: 'attacker', expiry: 9999999, integration: 'relay', swapper: 'Relay',
   relayTx: { to: 'attacker', data: '0x' }, isMax: true, feeLevel: 1, fromAddressOverride: 'attacker',
-  toAddressOverride: 'attacker', tokenDecimals: 6, fromEvmAddressIndex: 1 })) {
+  toAddressOverride: 'attacker', receiveAccount: { accountIndex: 0, scriptType: 'p2wpkh' }, tokenDecimals: 6, fromEvmAddressIndex: 1 })) {
   test(`tampered ${key} is rejected before device access`, () => {
     const { leases, execution } = setup()
     expect(() => leases.claim({ ...execution, [key]: value }, 7)).toThrow(/mismatch/)
     leases.claim(execution, 7).finish(false) // a rejected attempt never poisons the valid quote
   })
 }
+test('the quoted receive script and account cannot be changed or stripped during execution', () => {
+  const { leases, risk } = setup()
+  const receiveAccount = { accountIndex: 2, scriptType: 'p2wpkh' as const }
+  const params = { ...request, toCaip: 'bip122:000000000019d6689c085ae165831e93/slip44:0', receiveAccount }
+  const btc = { chainId: 'bitcoin', decimals: 8 } as SwapAsset
+  const issued = leases.issue(params, quote, from, btc, 7, risk)
+  const execution = { ...issued, quoteId: issued.quoteId, amount: params.amount, fromCaip: params.fromCaip,
+    toCaip: params.toCaip, fromChainId: from.chainId, toChainId: btc.chainId }
+  for (const changed of [{ ...receiveAccount, accountIndex: 0 }, { ...receiveAccount, scriptType: 'p2pkh' as const }]) {
+    expect(() => leases.claim({ ...execution, receiveAccount: changed }, 7)).toThrow(/receive account/)
+  }
+  receiveAccount.accountIndex = 0
+  const claim = leases.claim(execution, 7)
+  expect(claim.params.receiveAccount).toEqual({ accountIndex: 2, scriptType: 'p2wpkh' })
+  claim.finish(false)
+})
 test('quote data is immutable and relay bytes are compared independent of object property order', () => {
   const { leases, execution, issued } = setup({ relayTx: { to: 'router', data: '0x1234', value: '1', chainId: 1 } as any })
   issued.inboundAddress = 'mutated'
@@ -152,4 +191,60 @@ test('a tolerance above 5% needs an explicit slippage acknowledgment, from the d
   // Exactly 5% and below need nothing extra.
   const edge = setup({}, {}, { slippageBps: 500 })
   edge.leases.claim(edge.execution, 7).finish(false)
+})
+
+function pinnedZcash() {
+  let time = 1_000_000
+  const leases = createSwapQuoteLeases(() => time)
+  const params = { ...request, fromCaip: 'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133', toCaip: 'eip155:1/slip44:60' }
+  const risk = setup().risk
+  const issued = leases.issue(params, { ...quote, expiry: 1100,
+    nearOrderReview: { proofHash: 'ab'.repeat(32), expiresAt: time + 150_000, minimum: '5.9', amountOut: '6', slippageBps: 100 },
+  }, { chainId: 'zcash', decimals: 8 } as SwapAsset, from, 7, risk)
+  const input = { ...issued, ...params, fromChainId: 'zcash', toChainId: 'ethereum' } as ExecuteSwapParams
+  return { leases, input, tick: (ms: number) => { time += ms } }
+}
+
+test('only one active NEAR Zcash review can continue on the same session', () => {
+  const { leases, input, tick } = pinnedZcash()
+  const lease = leases.claim(input, 7)
+  lease.beforeSign(7)
+  expect(() => lease.beforeSign(7, 'swap', 'continue')).toThrow(/not started/)
+  lease.beforeSign(7, 'swap', 'start')
+  expect(() => lease.beforeSign(7, 'swap', 'start')).toThrow(/already started/)
+  expect(() => lease.beforeSign(7, 'approval', 'continue')).toThrow(/verified NEAR/)
+  expect(() => lease.beforeSign(8, 'swap', 'continue')).toThrow(/session changed/)
+  tick(60_000)
+  expect(() => lease.beforeSign(7)).toThrow(/expired/)
+  lease.beforeSign(7, 'swap', 'continue')
+  lease.finish(false)
+  expect(() => lease.beforeSign(7, 'swap', 'continue')).toThrow(/no longer active/)
+})
+
+test('an attempted NEAR order consumes its quote even on cancellation', () => {
+  const { leases, input } = pinnedZcash()
+  const lease = leases.claim(input, 7)
+  lease.beforeSign(7, 'swap', 'start')
+  lease.finish(false)
+  expect(() => leases.claim(input, 7)).toThrow(/already used/)
+})
+
+test('the caller cannot grant a regular quote the NEAR continuation window', () => {
+  const { leases, execution } = setup()
+  const claim = leases.claim({ ...execution, nearOrderReview: pinnedZcash().input.nearOrderReview }, 7)
+  expect(claim.params.nearOrderReview).toBeUndefined()
+  expect(() => claim.beforeSign(7, 'swap', 'start')).toThrow(/verified NEAR/)
+  expect(() => claim.beforeSign(7, 'swap', 'continue')).toThrow(/verified NEAR/)
+})
+
+test('a finished claim cannot release or use a later claim of the same unattempted quote', () => {
+  const { leases, input } = pinnedZcash()
+  const old = leases.claim(input, 7)
+  old.finish(false)
+  const current = leases.claim(input, 7)
+  old.finish(true)
+  expect(() => old.beforeSign(7, 'swap', 'start')).toThrow(/no longer active/)
+  expect(() => leases.claim(input, 7)).toThrow(/in progress/)
+  current.beforeSign(7, 'swap', 'start')
+  current.beforeSign(7, 'swap', 'continue')
 })

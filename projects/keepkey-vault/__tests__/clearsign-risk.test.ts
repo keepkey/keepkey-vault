@@ -87,7 +87,7 @@ describe('assessSigningRisk — live session payloads', () => {
   test('SetReady (fee only) is MEDIUM and says so', async () => {
     const r = assessSigningRisk(await txRequest(READY_B64))!
     expect(r.level).toBe('medium')
-    expect(r.reasons[0].text).toContain('You only pay the network fee')
+    expect(r.reasons[0].text).toContain('nobody can say what it does')
   })
 
   test('tx message bytes submitted as a "message" are CRITICAL', () => {
@@ -249,7 +249,7 @@ describe('assessSigningRisk — EVM', () => {
   test('approve with a dirty address word is HIGH blind, not a clean fallback', () => {
     const r = tx('0x095ea7b3' + 'ff' + SPENDER.slice(2) + word(1n), { deviceClearSigns: true })
     expect(r.level).toBe('high')
-    expect(r.reasons[0].text).toContain('signing blind')
+    expect(r.reasons[0].text).toContain('Nobody can check it for you')
   })
 
   test('opaque contract call is HIGH blind', () => {
@@ -342,7 +342,7 @@ describe('assessSigningRisk — EVM', () => {
 })
 
 // Real Base Uniswap swap (fixtures/uniswap). The card said "Known Pattern"
-// beside a red "You would be signing blind" for the same request.
+// beside a red "Nobody can check it for you" for the same request.
 describe('assessSigningRisk — reviewed Uniswap Universal Router swap', () => {
 
   async function swapRequest(to = swap.to): Promise<SigningRequestInfo> {
@@ -369,7 +369,7 @@ describe('assessSigningRisk — reviewed Uniswap Universal Router swap', () => {
     expect(r.level).toBe('medium')
     expect(r.reasons[0].text).toContain('Swaps 300 USDC')
     expect(r.reasons[0].text).toContain('cannot show this swap on the device yet')
-    expect(r.reasons.map((x) => x.text).join('\n')).not.toContain('signing blind')
+    expect(r.reasons.map((x) => x.text).join('\n')).not.toContain('Nobody can check it for you')
     expect(r.tier).toBe('yellow')
   })
 
@@ -378,7 +378,7 @@ describe('assessSigningRisk — reviewed Uniswap Universal Router swap', () => {
     s.calldataDecoded!.signedInsightBlob = 'AQID'
     const r = assessSigningRisk(s)!
     expect(r.level).toBe('high')
-    expect(r.reasons[0].text).toContain('You would be signing blind')
+    expect(r.reasons[0].text).toContain('Nobody can check it for you')
   })
 })
 
@@ -485,7 +485,7 @@ describe('EVM verdict regressions', () => {
     const r = assessSigningRisk(req())!
     expect(r.tier).toBe('green')
     expect(r.reasons[0].text).toContain('from a KeepKey-certified description')
-    expect(r.reasons.map((x) => x.text).join('\n')).not.toContain('signing blind')
+    expect(r.reasons.map((x) => x.text).join('\n')).not.toContain('Nobody can check it for you')
     // The device cannot show it on older firmware, or for another contract.
     expect(assessSigningRisk(req({ firmwareVersion: '7.15.0' }))!.tier).toBe('red')
     expect(assessSigningRisk(req({ to: STRANGER }))!.tier).toBe('red')
@@ -916,7 +916,7 @@ describe('blind call to a contract this account has used before', () => {
     const r = assessSigningRisk(venice())!
     expect(r.tier).toBe('red')
     expect(r.level).toBe('high')
-    expect(texts(r)).toEqual(['Your KeepKey cannot show what this call to 0x321b7ff75154472b18edb199033ff4d116f340ff does. You would be signing blind.'])
+    expect(texts(r)).toEqual(['Your KeepKey cannot show what this call to 0x321b7ff75154472b18edb199033ff4d116f340ff does. Nobody can check it for you.'])
   })
 
   test('the contract\'s own name is shown, labelled, and never calms the card', () => {
@@ -932,7 +932,7 @@ describe('blind call to a contract this account has used before', () => {
     expect(r.level).toBe('medium')
     expect(r.headline).toBe('Used before, but your KeepKey cannot show this call')
     expect(texts(r)).toEqual([
-      'Your KeepKey cannot show what this call to 0x321b7ff75154472b18edb199033ff4d116f340ff does. You would be signing blind.',
+      'Your KeepKey cannot show what this call to 0x321b7ff75154472b18edb199033ff4d116f340ff does. Nobody can check it for you.',
       'This contract\'s token is named "Staked Venice Token" (sVVV). Not verified: any contract can use any name.',
       'You have used this contract from this account at least 2 times before, since Jan 2025.',
     ])

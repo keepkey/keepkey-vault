@@ -552,7 +552,7 @@ impl WalletDb {
                 &ak_hash,
             ],
         ).context("Failed to save FVK")?;
-        info!("FVK saved to database (ak_hash={})", ak_hash);
+        info!("FVK saved to database");
         Ok(())
     }
 

@@ -82,9 +82,9 @@ export async function buildXrpTx(
     } else if (/^\d+$/.test(trimmed) && BigInt(trimmed) <= 4294967295n) {
       destinationTag = BigInt(trimmed).toString()
     } else if (/^\d+$/.test(trimmed)) {
-      throw new Error(`XRP destination tag must be 0-4294967295, got: ${trimmed}`)
+      throw new Error(balanceErrorMessage('xrpTagRange', { tag: trimmed }))
     } else {
-      throw new Error('XRP destination tag must be a whole number (0-4294967295). Remove any text, then try again.')
+      throw new Error(balanceErrorMessage('xrpTagNotNumber'))
     }
   }
 
@@ -93,12 +93,12 @@ export async function buildXrpTx(
   if (isMax) {
     drops = await maxDrops(accountInfo)
   } else {
-    if (!/^\d+(?:\.\d{1,6})?$/.test(params.amount)) throw new Error('Invalid XRP amount: use at most six decimals')
+    if (!/^\d+(?:\.\d{1,6})?$/.test(params.amount)) throw new Error(balanceErrorMessage('xrpAmountDecimals'))
     const [whole, fraction = ''] = params.amount.split('.')
     drops = BigInt(whole + fraction.padEnd(6, '0'))
   }
 
-  if (drops <= 0n) throw new Error('Amount must be greater than zero')
+  if (drops <= 0n) throw new Error(balanceErrorMessage('amountNotPositive'))
   // Ordinary payments must preserve reserves just like MAX. Missing account
   // balance/owner data fails closed in maxDrops instead of skipping the guard.
   if (!isMax && drops > await maxDrops(accountInfo)) throw new Error(balanceErrorMessage('xrpReserve'))

@@ -5,6 +5,8 @@ export interface IncomingTx {
   /** Human chain name (e.g. "Base"), resolved from the event networkId. */
   chainName?: string
   activityOnly?: boolean
+  /** KEEPKEY-233: one of the user's txs failed on chain after broadcast. */
+  failed?: boolean
 }
 
 interface Props {
@@ -21,7 +23,9 @@ export function IncomingTxToast({ tx, onDismiss }: Props) {
 
   if (!tx) return null
 
-  const subtitle = tx.activityOnly
+  const subtitle = tx.failed
+    ? (tx.chainName ? t("incomingTx.failedOnChain", { chain: tx.chainName, defaultValue: "{{chain}} · see Activity for details" }) : t("incomingTx.failedSeeActivity", { defaultValue: "See Activity for details" }))
+    : tx.activityOnly
     ? (tx.chainName ? t("incomingTx.activityOnChain", { chain: tx.chainName, defaultValue: "{{chain}} · balance refreshed" }) : t("incomingTx.activityRefreshed", { defaultValue: "Balance refreshed" }))
     : tx.chainName
     ? t("incomingTx.onChain", { chain: tx.chainName, defaultValue: "{{chain}} · refreshing balance" })
@@ -39,21 +43,21 @@ export function IncomingTxToast({ tx, onDismiss }: Props) {
     >
       <Flex
         align="center"
-        bg="rgba(139,227,196,0.10)"
+        bg={tx.failed ? "rgba(244,114,138,0.10)" : "rgba(139,227,196,0.10)"}
         border="1px solid"
-        borderColor="rgba(139,227,196,0.25)"
+        borderColor={tx.failed ? "rgba(244,114,138,0.30)" : "rgba(139,227,196,0.25)"}
         borderRadius="999px"
         px="3.5"
         py="2"
         gap="2.5"
         backdropFilter="blur(12px)"
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
-          {tx.activityOnly ? <polyline points="2 12 6 12 9 5 15 19 18 12 22 12" /> : <><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></>}
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke={tx.failed ? "var(--rose)" : "var(--teal)"} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
+          {tx.failed ? <><circle cx="12" cy="12" r="9" /><line x1="12" y1="7" x2="12" y2="13" /><line x1="12" y1="16.5" x2="12" y2="16.5" /></> : tx.activityOnly ? <polyline points="2 12 6 12 9 5 15 19 18 12 22 12" /> : <><line x1="12" y1="5" x2="12" y2="19" /><polyline points="19 12 12 19 5 12" /></>}
         </svg>
         <Box flex="1" minW="0">
           <Text fontSize="12px" color="var(--text-0)" fontWeight="500" lineHeight="1.3" truncate letterSpacing="-0.005em">
-            {tx.activityOnly ? t("incomingTx.activityTitle", { defaultValue: "Wallet activity" }) : t("incomingTx.title", { defaultValue: "Incoming payment" })}
+            {tx.failed ? t("incomingTx.failedTitle", { defaultValue: "Transaction failed" }) : tx.activityOnly ? t("incomingTx.activityTitle", { defaultValue: "Wallet activity" }) : t("incomingTx.title", { defaultValue: "Incoming payment" })}
           </Text>
           <Text fontSize="11px" color="var(--text-3)" lineHeight="1.3" truncate>
             {subtitle}

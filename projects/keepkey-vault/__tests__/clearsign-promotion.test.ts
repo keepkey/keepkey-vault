@@ -106,6 +106,18 @@ describe('ClearSign promotion gate', () => {
     expect(compiled.includes(Buffer.from('Native amount'))).toBe(true)
     expect(ClearSignPromotionBundleRequest.parse(erc7730Bundle).candidate.erc7730Display?.intent).toBe('Deposit ETH')
     expect(() => compileUnsignedEvmV2Body(erc7730Bundle, { ...shape, calldataLength: 68 })).toThrow('complete observed calldata')
+    // The registry provides the template text. Preserve it for the audit, and
+    // never compile a static call description that would erase the interpolation.
+    const withIntent = (interpolatedIntent: string | boolean) => ClearSignPromotionBundleRequest.parse({
+      ...erc7730Bundle, candidate: {
+        ...erc7730Bundle.candidate, erc7730Display: { ...erc7730Bundle.candidate.erc7730Display, interpolatedIntent },
+      },
+    })
+    const dynamic = withIntent('Deposit {amount}')
+    expect(dynamic.candidate.erc7730Display?.interpolatedIntent).toBe('Deposit {amount}')
+    expect(() => compileUnsignedEvmV2Body(dynamic, shape)).toThrow('interpolation')
+    expect(() => withIntent(true)).toThrow()
+    expect(withIntent(false).candidate.erc7730Display?.interpolatedIntent).toBeUndefined()
     const tokenAmount = {
       ...erc7730Bundle,
       candidate: { ...erc7730Bundle.candidate, erc7730Display: {

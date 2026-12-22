@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { EventEmitter2 } from 'eventemitter2'
-import { buildCertificationRequest, contactProofAllowed, buildContactProof, CONTACT_DESTINATION, evmRecipient, isAddressBookCertifyUnsupported, signWithContactProofAck, type AddressBookCertification } from '../src/bun/addressbook-clearsign'
+import { buildCertificationRequest, certificateNeedsRecertify, contactProofAllowed, buildContactProof, CONTACT_DESTINATION, evmRecipient, isAddressBookCertifyUnsupported, signWithContactProofAck, type AddressBookCertification } from '../src/bun/addressbook-clearsign'
 
 const contacts = [
   { network: 'eip155:1', destinationType: CONTACT_DESTINATION.EVM_ADDRESS, destination: '11'.repeat(20), label: 'Alice' },
@@ -20,6 +20,17 @@ describe('address-book ClearSign', () => {
     const proof = buildContactProof(cert, contacts[1].network, contacts[1].destinationType, contacts[1].destination)!
     expect(Buffer.from(proof, 'hex').subarray(0, 8).toString()).toBe('KKABPRF1')
     expect(buildContactProof(cert, 'eip155:1', CONTACT_DESTINATION.EVM_ADDRESS, '99'.repeat(20))).toBeUndefined()
+  })
+
+  test('a certificate saved by 1.7.4 (no deviceId) asks for re-certification instead of going quiet (Audit v10 V10-8)', () => {
+    const built = buildCertificationRequest(contacts, 1)
+    const legacy: AddressBookCertification = {
+      version: 1, revision: 1, contacts, root: built.root.toString('hex'),
+      publicKey: `02${'44'.repeat(32)}`, signature: '55'.repeat(64), certifiedAt: 1,
+    }
+    expect(certificateNeedsRecertify(legacy)).toBe(true)
+    expect(certificateNeedsRecertify({ ...legacy, deviceId: 'device-a' })).toBe(false)
+    expect(certificateNeedsRecertify(undefined)).toBe(false)
   })
 
   test('extracts native and canonical ERC-20 recipients', () => {

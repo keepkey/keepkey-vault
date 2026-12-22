@@ -1,16 +1,9 @@
 /**
- * Recovery for a half-open WebUSB device.
- *
- * node-usb's WebUSBDevice.close() throws "Can't close device with a pending
- * request" while a transferIn is still outstanding (e.g. the old wallet was
- * dropped while the device sat on a PIN prompt). `opened` then stays true, and
- * because node-usb caches WebUSBDevice objects, every pairing retry gets the
- * same half-open device and hdwallet's connect() throws "cannot connect an
- * already-connected connection" forever — only a replug recovered.
- *
- * libusb_reset_device (WebUSBDevice.reset()) aborts the pending transfers, so
- * after a reset the close can go through.
+ * A timed-out wallet request can leave a native transfer outstanding. Cancel
+ * and drain that connection's transfers before releasing its USB interface.
+ * Keep the legacy reset fallback only for untracked, already-open handles.
  */
+import { createSession, usbHandle, type UsbTransferStats } from './webusb-session'
 
 export interface ReleasableWebUsbDevice {
   readonly opened: boolean
@@ -20,13 +13,15 @@ export interface ReleasableWebUsbDevice {
 
 const errMsg = (err: any) => err?.message || String(err)
 
+class Deadline extends Error {}
+
 function bounded<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout>
   p.catch(() => {})
   return Promise.race([
     p,
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+      timer = setTimeout(() => reject(new Deadline(`${label} timed out after ${ms}ms`)), ms)
     }),
   ]).finally(() => clearTimeout(timer!))
 }
@@ -39,54 +34,88 @@ const unreleasable = new WeakSet<object>()
 
 /** True when an earlier release of this device failed: only a replug recovers it. */
 export function isUnreleasable(dev: object): boolean {
-  return unreleasable.has(dev)
+  return unreleasable.has(usbHandle(dev))
 }
 
-/**
- * Close the device; if it stays open, reset it (aborting pending transfers)
- * and keep retrying close until `timeoutMs`. Never throws.
- * Returns true when the device ends up closed.
- */
-export async function forceReleaseWebUsb(
+const owners = new WeakMap<object, { drain(): Promise<void> }>()
+const releasing = new WeakMap<object, Promise<boolean>>()
+
+/** One view per pairing or resync. A late disconnect from a retired
+ * hdwallet transport must never close its successor on the same device. */
+export function webUsbSession<T extends ReleasableWebUsbDevice>(dev: T, stats?: UsbTransferStats): T {
+  const key = usbHandle(dev)
+  if (unreleasable.has(key) || releasing.has(key) || owners.has(key)) {
+    throw new Error('WebUSB device is not available for a new session')
+  }
+  // Only the Node WebUSB adapter exposes the native endpoint API.
+  if (!('getEndpoint' in dev)) return dev
+  const owner = createSession(dev, async () => {
+    if (owners.get(key) !== owner) return
+    if (!await forceReleaseWebUsb(dev)) throw new Error('WebUSB session could not be released')
+  }, stats)
+  owners.set(key, owner)
+  return owner.view
+}
+
+/** hdwallet, the retry timer and the engine may all try to close at once.
+ * They must wait for the same release, even if opened changes meanwhile. */
+export function forceReleaseWebUsb(
   dev: ReleasableWebUsbDevice,
   timeoutMs = 3000,
   retryDelayMs = 100,
 ): Promise<boolean> {
-  if (unreleasable.has(dev)) return false
-  if (!dev.opened) return true
+  const key = usbHandle(dev)
+  const inProgress = releasing.get(key)
+  if (inProgress) return inProgress
+  if (unreleasable.has(key)) return Promise.resolve(false)
+  const owner = owners.get(key)
+  const release = releaseDevice(dev, owner, timeoutMs, retryDelayMs)
+    .catch(err => {
+      console.warn('[Engine] WebUSB release failed:', errMsg(err))
+      return false
+    })
+    .then(ok => {
+      if (!ok) unreleasable.add(key)
+      owners.delete(key)
+      releasing.delete(key)
+      return ok
+    })
+  releasing.set(key, release)
+  return release
+}
+
+async function releaseDevice(
+  dev: ReleasableWebUsbDevice,
+  owner: { drain(): Promise<void> } | undefined,
+  timeoutMs: number,
+  retryDelayMs: number,
+): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
   const remaining = () => Math.max(1, deadline - Date.now())
+  // A timeout does not stop a native operation. Never overlap a hung
+  // cancellation, close or reset with a second operation on the same handle.
+  if (owner) await bounded(owner.drain(), remaining(), 'WebUSB cancellation')
+  if (!dev.opened) return true
 
   try {
     await bounded(dev.close(), remaining(), 'WebUSB close')
   } catch (err) {
+    if (err instanceof Deadline || owner) throw err
     console.warn('[Engine] WebUSB close failed:', errMsg(err))
   }
   if (!dev.opened) return true
+  if (owner || Date.now() >= deadline) return false
 
-  console.warn('[Engine] WebUSB device still open (pending transfer?) — resetting to abort it')
-  try {
-    await bounded(dev.reset(), remaining(), 'WebUSB reset')
-  } catch (err) {
-    console.warn('[Engine] WebUSB reset failed:', errMsg(err))
-  }
+  console.warn('[Engine] Untracked WebUSB device still open — trying a reset')
+  await bounded(dev.reset(), remaining(), 'WebUSB reset')
 
-  // Aborted transfers complete asynchronously; retry close until they drain.
-  let lastErr: unknown = null
   while (dev.opened && Date.now() < deadline) {
     try {
       await bounded(dev.close(), remaining(), 'WebUSB close')
     } catch (err) {
-      lastErr = err
+      if (err instanceof Deadline) throw err
     }
-    if (dev.opened) await new Promise(r => setTimeout(r, retryDelayMs))
+    if (dev.opened) await new Promise(r => setTimeout(r, Math.min(retryDelayMs, remaining())))
   }
-
-  if (dev.opened) {
-    console.warn('[Engine] WebUSB device could not be released:', lastErr ? errMsg(lastErr) : 'still open')
-    unreleasable.add(dev)
-    return false
-  }
-  console.log('[Engine] WebUSB device released after reset')
-  return true
+  return !dev.opened
 }

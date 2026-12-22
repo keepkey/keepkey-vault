@@ -9,6 +9,7 @@
 import { Subprocess } from "bun"
 import { join, dirname, resolve } from "path"
 import { existsSync } from "fs"
+import type { ZcashScanProgress } from '../shared/zcash-privacy'
 import { requireZcashNu7Builder, ZCASH_NU7_BUILDER_CAPABILITY } from './zcash-nu7-binary'
 
 interface IpcResponse {
@@ -23,6 +24,12 @@ type PendingRequest = {
 	timeout: ReturnType<typeof setTimeout>
 }
 
+// The Rust command loop is serial. Its stderr progress lines carry no request
+// ID, so only one scan may own them, even across UI, REST and scheduled scans.
+let activeScan: { reqId: number; lastTime: number; progress: ZcashScanProgress | null } | null = null
+
+// Keep a failed scan distinct from idle with a previously saved height.
+let lastScanFailed = false
 let sidecarProc: Subprocess<"pipe", "pipe", "pipe"> | null = null
 let pendingRequests = new Map<number, PendingRequest>()
 let nextReqId = 1
@@ -33,11 +40,9 @@ let qualifiedBuilderAtLaunch: { path: string; sha256: string } | null = null
 function qualifiedBuilder(path: string): { path: string; sha256: string } {
 	return { path, sha256: requireZcashNu7Builder(path) }
 }
-let buffer = ""
 let initPromise: Promise<void> | null = null
-let scanProgressCallback: ((progress: { percent: number; scannedHeight: number; tipHeight: number; blocksPerSec: number; etaSeconds: number }) => void) | null = null
-let lastProgressTime = 0
-let lastProgressHeight = 0
+let scanProgressCallback: ((progress: ZcashScanProgress) => void) | null = null
+let scanFinishedCallback: ((result: { syncedTo: number; notesFound: number } | { error: string }) => void) | null = null
 
 /** Cached FVK + address from auto-load or set_fvk */
 let cachedAddress: string | null = null
@@ -129,11 +134,11 @@ function getBinaryPath(): string {
 export async function startSidecar(options?: { transparentOnly?: boolean }): Promise<void> {
 	if (sidecarProc && ready) {
 		if (options?.transparentOnly && transparentCapability !== ZCASH_NU7_BUILDER_CAPABILITY) {
-			throw new Error('The running Zcash builder does not support the required transparent mode. Restart the updated Vault before sending ZEC.')
+			throw new Error('The running Zcash builder does not support the required transparent mode. Restart the updated KeepKey Desktop before sending ZEC.')
 		}
 		if (options?.transparentOnly) {
 			if (!qualifiedBuilderAtLaunch || qualifiedBuilder(qualifiedBuilderAtLaunch.path).sha256 !== qualifiedBuilderAtLaunch.sha256) {
-				throw new Error('The running Zcash builder has not been qualified for Nu7 transparent sends. Restart the updated Vault before sending ZEC.')
+				throw new Error('The running Zcash builder has not been qualified for NU8 transparent sends. Restart the updated KeepKey Desktop before sending ZEC.')
 			}
 		}
 		return
@@ -167,23 +172,24 @@ export async function startSidecar(options?: { transparentOnly?: boolean }): Pro
 			})
 			qualifiedBuilderAtLaunch = qualified
 
-			// Read stderr for logs (Rust logs go to stderr)
+			// Parse progress without forwarding private wallet diagnostics.
 			readStderr(sidecarProc)
 
 			// Read the first stdout line synchronously — the ready signal.
 			// We do this BEFORE starting the background reader to avoid
 			// event-loop scheduling issues with Electrobun's top-level await.
-			const firstLine = await readFirstLine(sidecarProc)
-			console.log(`[zcash-sidecar] First stdout line: ${firstLine.slice(0, 120)}...`)
+			const launched = sidecarProc
+			const { firstLine, remainder } = await readFirstLine(launched)
+			if (launched !== sidecarProc) throw new Error("Sidecar stopped during startup")
 			const readyResponse: IpcResponse = JSON.parse(firstLine)
 
 			if (!readyResponse.ok || !readyResponse.ready) {
-				throw new Error("Sidecar failed to start: " + JSON.stringify(readyResponse))
+				throw new Error("Zcash helper did not report ready")
 			}
 			transparentCapability = readyResponse.transparent_capability ?? null
 			if (options?.transparentOnly && (transparentCapability !== ZCASH_NU7_BUILDER_CAPABILITY || readyResponse.transparent_only !== true)) {
 				stopSidecar()
-				throw new Error('This Zcash builder does not support Nu7 transparent sends. Update Vault before sending ZEC.')
+				throw new Error('This Zcash builder does not support NU8 transparent sends. Update KeepKey Desktop before sending ZEC.')
 			}
 
 			ready = true
@@ -196,13 +202,17 @@ export async function startSidecar(options?: { transparentOnly?: boolean }): Pro
 			if (readyResponse.fvk_loaded && readyResponse.address) {
 				cachedAddress = readyResponse.address
 				cachedFvk = readyResponse.fvk || null
-				console.log(`[zcash-sidecar] Ready (version ${readyResponse.version}) — FVK auto-loaded, UA: ${cachedAddress?.slice(0, 20)}...`)
+				console.log(`[zcash-sidecar] Ready (version ${readyResponse.version}) — FVK auto-loaded`)
 			} else {
 				console.log(`[zcash-sidecar] Ready (version ${readyResponse.version}) — no saved FVK`)
 			}
 
 			// Now start the background stdout reader for subsequent IPC
-			readStdout(sidecarProc)
+			readStdout(sidecarProc, remainder)
+		} catch (error) {
+			// A bad or missing ready message must not keep the wallet DB open.
+			if (sidecarProc && !ready) stopSidecar()
+			throw error
 		} finally {
 			initPromise = null
 		}
@@ -219,26 +229,62 @@ export async function sendCommand(cmd: string, params: Record<string, any> = {},
 	if (!sidecarProc || !ready) {
 		throw new Error("Sidecar not running — call startSidecar() first")
 	}
+	if (cmd === "scan" && activeScan) {
+		throw new Error("A Zcash scan is already running. Wait for it to finish before starting another.")
+	}
 
 	const reqId = nextReqId++
 	const request = JSON.stringify({ cmd, _req_id: reqId, ...params }) + "\n"
 
 	return new Promise<any>((resolve, reject) => {
+		// A first scan can take many minutes. For scans this timer measures
+		// inactivity between completed block ranges, not total wall time.
 		const timeout = setTimeout(() => {
-			pendingRequests.delete(reqId)
-			reject(new Error(`Sidecar command '${cmd}' timed out after ${timeoutMs}ms`))
+			const pending = pendingRequests.get(reqId)
+			if (!pending) return
+			if (cmd === "scan") {
+				pending.reject(new Error("Zcash scan stopped making progress. Check your connection and refresh to resume from the last saved block."))
+				// An idle scanner still owns the native command loop. Retire it
+				// so retry can reopen the persisted cursor. Never tear down a send.
+				if (!isZcashSendInFlight() && !pendingRequests.size) stopSidecar()
+			} else {
+				pending.reject(new Error(`Sidecar command '${cmd}' timed out after ${timeoutMs}ms`))
+			}
 		}, timeoutMs)
 
+		if (cmd === "scan") activeScan = { reqId, lastTime: 0, progress: null }
+		const finish = (response?: IpcResponse, error?: Error) => {
+			clearTimeout(timeout)
+			pendingRequests.delete(reqId)
+			if (activeScan?.reqId !== reqId) return
+			activeScan = null
+			// A 100% log line only marks the last block range. The response
+			// confirms the wallet query succeeded, including zero-block scans.
+			if (response?.ok && response.synced_to != null) {
+				lastScanFailed = false
+				cachedSyncedTo = response.synced_to
+				scanFinishedCallback?.({ syncedTo: response.synced_to, notesFound: response.notes_found ?? 0 })
+			} else {
+				lastScanFailed = true
+				scanFinishedCallback?.({ error: error?.message || response?.error || "Zcash scan failed" })
+			}
+		}
 		pendingRequests.set(reqId, {
 			resolve: (response) => {
-				clearTimeout(timeout)
+				if (cmd === "scan" && response.ok && (!Number.isSafeInteger(response.synced_to) || response.synced_to <= 0)) {
+					const error = new Error("Zcash scan returned no valid block height")
+					finish(undefined, error)
+					reject(error)
+					return
+				}
+				finish(response)
 				if (response.ok) {
 					resolve(response)
 				} else {
 					reject(new Error(response.error || "Sidecar command failed"))
 				}
 			},
-			reject: (e) => { clearTimeout(timeout); reject(e) },
+			reject: (e) => { finish(undefined, e); reject(e) },
 			timeout,
 		})
 
@@ -246,9 +292,7 @@ export async function sendCommand(cmd: string, params: Record<string, any> = {},
 			sidecarProc!.stdin.write(request)
 			sidecarProc!.stdin.flush()
 		} catch (e: any) {
-			clearTimeout(timeout)
-			pendingRequests.delete(reqId)
-			reject(new Error(`Failed to write to sidecar stdin: ${e.message}`))
+			pendingRequests.get(reqId)?.reject(new Error(`Failed to write to sidecar stdin: ${e.message}`))
 		}
 	})
 }
@@ -276,7 +320,6 @@ export function stopSidecar(): void {
 		// map and isn't aware of these req_ids, so leaving them in place would
 		// hang callers until their per-request timeout fires.
 		for (const [, pending] of pendingRequests) {
-			clearTimeout(pending.timeout)
 			pending.reject(new Error("Sidecar stopped"))
 		}
 		pendingRequests.clear()
@@ -297,6 +340,7 @@ export function stopSidecar(): void {
 		console.log("[zcash-sidecar] Stopping")
 	}
 	// Always clear cached state, even if the process was already gone.
+	lastScanFailed = false
 	cachedAddress = null
 	cachedFvk = null
 	cachedSyncedTo = null
@@ -363,23 +407,21 @@ export function getCachedFvk(): { address: string; fvk: { ak: string; nk: string
 }
 
 /**
- * Get the scan state captured from the sidecar ready signal.
+ * The last completed scan height (initially from the ready signal) and live scan state.
  */
-export function getScanState(): { syncedTo: number | null; releaseBlock: number | null } {
-	return { syncedTo: cachedSyncedTo, releaseBlock: cachedReleaseBlock }
-}
-
-/**
- * Update cached syncedTo (called after a scan completes).
- */
-export function updateSyncedTo(height: number): void {
-	cachedSyncedTo = height
+export function getScanState() {
+	return {
+		syncedTo: cachedSyncedTo, releaseBlock: cachedReleaseBlock,
+		scanning: activeScan !== null, scanProgress: activeScan?.progress ?? null,
+		scanFailed: !activeScan && lastScanFailed,
+	}
 }
 
 /**
  * Update the cached FVK (called after set_fvk succeeds).
  */
 export function setCachedFvk(address: string, fvk: { ak: string; nk: string; rivk: string }): void {
+	if (cachedAddress !== address) lastScanFailed = false
 	cachedAddress = address
 	cachedFvk = fvk
 }
@@ -388,6 +430,7 @@ export function setCachedFvk(address: string, fvk: { ak: string; nk: string; riv
  * Clear the cached FVK (call on device disconnect to prevent stale state).
  */
 export function clearCachedFvk(): void {
+	lastScanFailed = false
 	cachedAddress = null
 	cachedFvk = null
 }
@@ -403,12 +446,11 @@ export function endZcashSend(): void { sendInFlight = Math.max(0, sendInFlight -
 export function isZcashSendInFlight(): boolean { return sendInFlight > 0 }
 
 /**
- * Register a callback for scan progress events parsed from sidecar stderr.
+ * Observe all scans, including those started outside the current webview.
  */
-export function onScanProgress(cb: typeof scanProgressCallback): void {
+export function onScanProgress(cb: typeof scanProgressCallback, finished: typeof scanFinishedCallback = null): void {
 	scanProgressCallback = cb
-	lastProgressTime = 0
-	lastProgressHeight = 0
+	scanFinishedCallback = finished
 }
 
 // ── Transaction history & memo helpers ───────────────────────────────────
@@ -465,52 +507,54 @@ export async function finalizeShield(params: {
 // ── Internal I/O ────────────────────────────────────────────────────────
 
 /** Read the first complete NDJSON line from stdout. Used for startup ready signal. */
-async function readFirstLine(proc: Subprocess<"pipe", "pipe", "pipe">): Promise<string> {
+async function readFirstLine(proc: Subprocess<"pipe", "pipe", "pipe">): Promise<{ firstLine: string; remainder: string }> {
 	const reader = proc.stdout.getReader()
 	const decoder = new TextDecoder()
 	let buf = ""
-	const deadline = Date.now() + 10000 // 10s timeout
+	// Race the read itself: a silent process may never produce even one byte.
+	let timer: ReturnType<typeof setTimeout> | undefined
+	const deadline = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error("Zcash helper did not start within 10 seconds")), 10_000)
+	})
 	try {
-		while (Date.now() < deadline) {
-			const { done, value } = await reader.read()
+		while (true) {
+			const { done, value } = await Promise.race([reader.read(), deadline])
 			if (done) throw new Error("Sidecar stdout closed before sending ready signal")
 			buf += decoder.decode(value, { stream: true })
 			const nlIdx = buf.indexOf("\n")
-			if (nlIdx >= 0) {
-				const line = buf.slice(0, nlIdx).trim()
-				// Push remainder back into the shared buffer for the background reader
-				buffer = buf.slice(nlIdx + 1)
-				reader.releaseLock()
-				return line
-			}
+			if (nlIdx >= 0) return { firstLine: buf.slice(0, nlIdx).trim(), remainder: buf.slice(nlIdx + 1) }
+			if (buf.length > MAX_RESPONSE_LENGTH) throw new Error("Invalid Zcash helper startup message")
 		}
+	} finally {
+		clearTimeout(timer)
 		reader.releaseLock()
-		throw new Error("Sidecar startup timeout — no newline in stdout within 10s")
-	} catch (e) {
-		try { reader.releaseLock() } catch { /* already released */ }
-		throw e
 	}
 }
 
-function readStdout(proc: Subprocess<"pipe", "pipe", "pipe">): void {
+const MAX_RESPONSE_LENGTH = 65_536
+
+function readStdout(proc: Subprocess<"pipe", "pipe", "pipe">, buffer: string): void {
 	;(async () => {
 		const reader = proc.stdout.getReader()
 		const decoder = new TextDecoder()
+		let discardingLine = false
 		try {
 			while (true) {
 				const { done, value } = await reader.read()
 				if (done) break
+				if (sidecarProc !== proc) continue
 				buffer += decoder.decode(value, { stream: true })
 
-				// Guard against unbounded buffer growth (malformed response without newline)
-				if (buffer.length > 65536) {
-					console.error("[zcash-sidecar] stdout buffer exceeded 64KB — likely malformed response, clearing")
-					buffer = ""
-				}
-
-				// Parse complete NDJSON lines
+				// A scan can unblock many queued reads at once. Bound each NDJSON
+				// record, not the entire pipe read (which may contain many replies).
 				let nlIdx: number
 				while ((nlIdx = buffer.indexOf("\n")) !== -1) {
+					if (discardingLine || nlIdx > MAX_RESPONSE_LENGTH) {
+						console.error("[zcash-sidecar] Oversized response, skipping line")
+						buffer = buffer.slice(nlIdx + 1)
+						discardingLine = false
+						continue
+					}
 					const line = buffer.slice(0, nlIdx).trim()
 					buffer = buffer.slice(nlIdx + 1)
 
@@ -518,23 +562,16 @@ function readStdout(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 
 					try {
 						const response: IpcResponse = JSON.parse(line)
-						// Match by request ID if present, otherwise use FIFO for startup
-						const reqId = response._req_id
-						if (reqId !== undefined && pendingRequests.has(reqId)) {
-							const pending = pendingRequests.get(reqId)!
-							pendingRequests.delete(reqId)
-							pending.resolve(response)
-						} else if (reqId === undefined && pendingRequests.has(0)) {
-							// Startup ready signal (no req_id) — matched to id 0
-							const pending = pendingRequests.get(0)!
-							pendingRequests.delete(0)
-							pending.resolve(response)
-						} else {
-							console.warn("[zcash-sidecar] Unexpected response (req_id:", reqId, "):", line.slice(0, 200))
-						}
+						const pending = pendingRequests.get(response._req_id ?? 0)
+						if (pending) pending.resolve(response)
+						else console.warn("[zcash-sidecar] Unexpected response (req_id:", response._req_id, ")")
 					} catch (e) {
-						console.error("[zcash-sidecar] Invalid JSON from sidecar:", line.slice(0, 200))
+						console.error("[zcash-sidecar] Invalid JSON from sidecar")
 					}
+				}
+				if (discardingLine || buffer.length > MAX_RESPONSE_LENGTH) {
+					discardingLine = true
+					buffer = ""
 				}
 			}
 		} catch (e) {
@@ -550,7 +587,6 @@ function readStdout(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 		// and silently mark it not-ready.
 		if (sidecarProc === proc) {
 			for (const [, pending] of pendingRequests) {
-				clearTimeout(pending.timeout)
 				pending.reject(new Error("Sidecar process exited"))
 			}
 			pendingRequests.clear()
@@ -558,6 +594,9 @@ function readStdout(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 			transparentCapability = null
 			qualifiedBuilderAtLaunch = null
 			sidecarProc = null
+			clearCachedFvk()
+			cachedSyncedTo = null
+			cachedReleaseBlock = null
 			console.log("[zcash-sidecar] Process exited")
 		} else {
 			console.log("[zcash-sidecar] Old process exited (already detached)")
@@ -566,7 +605,7 @@ function readStdout(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 }
 
 // Regex to parse: "Scan progress: 0.6% (1697103/3266985)"
-const PROGRESS_RE = /Scan progress:\s+([\d.]+)%\s+\((\d+)\/(\d+)\)/
+const PROGRESS_RE = /Scan progress:\s+(\d+(?:\.\d+)?)%\s+\((\d+)\/(\d+)\)/
 
 function readStderr(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 	;(async () => {
@@ -577,30 +616,37 @@ function readStderr(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 			while (true) {
 				const { done, value } = await reader.read()
 				if (done) break
+				if (sidecarProc !== proc) continue
 				stderrBuf += decoder.decode(value, { stream: true })
 
-				// Forward complete lines as log messages
+				// Older helpers write notes, amounts and viewing-key material to stderr.
+				// Only validated numeric progress belongs in the desktop log.
 				let nlIdx: number
 				while ((nlIdx = stderrBuf.indexOf("\n")) !== -1) {
 					const line = stderrBuf.slice(0, nlIdx).trim()
 					stderrBuf = stderrBuf.slice(nlIdx + 1)
 					if (line) {
-						console.log(`[zcash-sidecar] ${line}`)
-
-						// Parse scan progress for UI updates
+						// Progress keeps only the native scan alive. This also applies
+						// to headless scans with no UI listener.
 						const match = line.match(PROGRESS_RE)
-						if (match && scanProgressCallback) {
+						if (match && activeScan) {
 							const percent = parseFloat(match[1])
 							const scannedHeight = parseInt(match[2], 10)
 							const tipHeight = parseInt(match[3], 10)
+							const previous = activeScan.progress
+							if (!Number.isFinite(percent) || percent < 0 || percent > 100 ||
+								!Number.isSafeInteger(scannedHeight) || !Number.isSafeInteger(tipHeight) ||
+								scannedHeight <= (previous?.scannedHeight ?? 0) || scannedHeight > tipHeight) continue
+							pendingRequests.get(activeScan.reqId)?.timeout.refresh()
+							console.log(`[zcash-sidecar] Scan progress: ${percent}% (${scannedHeight}/${tipHeight})`)
 
 							const now = Date.now()
 							let blocksPerSec = 0
 							let etaSeconds = 0
 
-							if (lastProgressTime > 0 && lastProgressHeight > 0) {
-								const elapsed = (now - lastProgressTime) / 1000
-								const blocksDone = scannedHeight - lastProgressHeight
+							if (previous) {
+								const elapsed = (now - activeScan.lastTime) / 1000
+								const blocksDone = scannedHeight - previous.scannedHeight
 								if (elapsed > 0 && blocksDone > 0) {
 									blocksPerSec = Math.round(blocksDone / elapsed)
 									const remaining = tipHeight - scannedHeight
@@ -608,10 +654,9 @@ function readStderr(proc: Subprocess<"pipe", "pipe", "pipe">): void {
 								}
 							}
 
-							lastProgressTime = now
-							lastProgressHeight = scannedHeight
-
-							scanProgressCallback({ percent, scannedHeight, tipHeight, blocksPerSec, etaSeconds })
+							activeScan.lastTime = now
+							activeScan.progress = { percent, scannedHeight, tipHeight, blocksPerSec, etaSeconds }
+							scanProgressCallback?.(activeScan.progress)
 						}
 					}
 				}

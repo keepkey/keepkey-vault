@@ -23,7 +23,30 @@ test('a named token shows the name on cached and live reads until the name is cl
   db.setTokenName(CAIP, 'DQS')
   expect(symbols()).toEqual(['DQS'])
   // Live reads go through withTokenName with the stored names; case of the CAIP does not matter.
-  expect(db.withTokenName({ caip: CAIP.toUpperCase(), symbol: '2kma6V' }).symbol).toBe('DQS')
+  expect(db.withTokenName({ caip: CAIP.toUpperCase(), symbol: '2kma6V', name: 'Solana token' }).symbol).toBe('DQS')
   db.setTokenName(CAIP, '')
   expect(symbols()).toEqual(['2kma6V'])
+})
+
+test('a user-named token is flagged, so the asset page keeps its rename pencil', () => {
+  db.setTokenName(CAIP, 'DQS')
+  expect(db.withTokenName({ caip: CAIP, symbol: '2kma6V', name: 'Solana token' }).customName).toBe(true)
+  db.setTokenName(CAIP, '')
+  expect((db.withTokenName({ caip: CAIP, symbol: '2kma6V', name: 'Solana token' }) as any).customName).toBeUndefined()
+})
+
+test('clearing a name survives an intervening live balance refresh', () => {
+  const raw = { caip: CAIP, name: 'USD Coin', symbol: 'USDC', balance: '1', balanceUsd: 1 }
+  db.setTokenName(CAIP, 'My USD')
+  const live = db.withTokenName(raw)
+  expect(live.symbol).toBe('My USD')
+  db.setCachedBalances('rename-refresh-fixture', [{
+    chainId: 'solana', symbol: 'SOL', balance: '1', balanceUsd: 200,
+    address: 'fixture-owner', tokens: [live],
+  } as any], undefined, Date.now())
+  db.setTokenName(CAIP, '')
+  db.closeDb()
+  db.initDb()
+  const reloaded = db.getCachedBalances('rename-refresh-fixture')!.balances[0].tokens![0]
+  expect({ symbol: reloaded.symbol, named: !!reloaded.customName }).toEqual({ symbol: 'USDC', named: false })
 })

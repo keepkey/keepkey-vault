@@ -26,7 +26,7 @@ export function evmCallRequiresAdvancedMode(
 ): boolean {
   const m = metadata as { signedPayload?: unknown; keyId?: unknown } | null | undefined
   return typeof data === 'string' && data.length > 2 &&
-    !firmwareClearSigns(to, data, chainId, firmwareVersion, value) &&
+    !firmwareClearSigns(to, data, chainId, firmwareVersion, value, capabilities) &&
     !certifiedEnvelopeShown(metadataPayloadBytes(m?.signedPayload), m?.keyId, firmwareVersion, { chainId, to, data }) &&
     // One description per transaction: kind-1 metadata wins, so a catalog
     // beside it is never sent. A refused definition falls back to this same

@@ -273,24 +273,25 @@ export class SafeMultisigService {
   private assert(s: SafeSession) {
     if (this.deps.currentKey() !== s.key) throw new Error('Wallet changed. Reopen Multisig and review again.')
   }
+  private readStore(s: SafeSession): SafeStore {
+    const raw = s.sessionOnly ? null : this.deps.read(s.scope)
+    if (!raw) return { accounts: [], proposals: [] }
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed.accounts) || !Array.isArray(parsed.proposals)) throw new Error('Invalid saved Safe data')
+    return { accounts: parsed.accounts, proposals: parsed.proposals }
+  }
   private async open() {
     const s = await this.deps.session()
     this.assert(s)
     if (this.state?.session.key !== s.key) {
       this.reviews.clear()
-      let store: SafeStore = { accounts: [], proposals: [] }
-      if (!s.sessionOnly) {
-        const raw = this.deps.read(s.scope)
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          if (!Array.isArray(parsed.accounts) || !Array.isArray(parsed.proposals))
-            throw new Error('Invalid saved Safe data')
-          store = { accounts: parsed.accounts, proposals: parsed.proposals }
-        }
-      }
-      this.state = { session: s, store }
+      this.state = { session: s, store: this.readStore(s) }
     }
-    const store = this.state!.store
+    const store = this.state.store
+    if (this.mergeRegistered(s, store)) this.save(s, store)
+    return { s, store }
+  }
+  private mergeRegistered(s: SafeSession, store: SafeStore) {
     let restored = false
     for (const saved of this.deps.registeredAccounts?.() || []) {
       const old = store.accounts.find(a => same(a.address, saved.address))
@@ -303,8 +304,7 @@ export class SafeMultisigService {
       } : clone(saved)
       if (JSON.stringify(old) !== JSON.stringify(next)) { this.upsert(store, next); restored = true }
     }
-    if (restored) this.save(s, store)
-    return { s, store }
+    return restored
   }
   private save(s: SafeSession, store: SafeStore) {
     this.assert(s)
@@ -348,8 +348,23 @@ export class SafeMultisigService {
       store.accounts.push(a)
     }
   }
+  /** Display a verified current owner's local data without opening a signing
+   * session, changing the live store, restoring accounts to disk or doing I/O
+   * on the device. Actions and pre-sign checks always go through open(). */
+  listSaved(s: SafeSession): SafeContext {
+    this.assert(s)
+    const current = this.state?.session
+    const store = current?.key === s.key && current.scope === s.scope && current.sessionOnly === s.sessionOnly && same(current.owner, s.owner)
+      ? clone(this.state!.store) : this.readStore(s)
+    this.mergeRegistered(s, store)
+    this.assert(s)
+    return this.context(s, store)
+  }
   async list(): Promise<SafeContext> {
     const { s, store } = await this.open()
+    return this.context(s, store)
+  }
+  private context(s: SafeSession, store: SafeStore): SafeContext {
     const accounts = store.accounts.filter(account => account.owners.some(owner => same(owner, s.owner)))
     const owned = new Set(accounts.map(account => account.address.toLowerCase()))
     return clone({

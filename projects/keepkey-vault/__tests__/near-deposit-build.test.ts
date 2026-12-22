@@ -4,6 +4,7 @@ import { parseQuoteResponse } from '../src/bun/swap-parsing'
 import type { ExecuteSwapParams } from '../src/shared/types'
 import { fakeTronGrid } from './fixtures/fake-trongrid'
 import { decodeTronTransfer } from '../src/bun/tron-preview'
+import spl from './fixtures/solana/spl-token-transfers.json'
 const originalFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = originalFetch })
 
@@ -13,12 +14,20 @@ const builds: Array<{ kind: string; params: any }> = []
 const pioneer = {
   GetAvailableAssets: async () => ({ data: [] }),
   BuildSolanaTransfer: async (params: any) => { builds.push({ kind: 'sol', params }); return { data: { serialized: 'fixture-native-sol' } } },
-  BuildSolanaTransferToken: async (params: any) => { builds.push({ kind: 'spl', params }); return { data: { serialized: 'fixture-spl' } } },
+  BuildSolanaTransferToken: async (params: any) => { builds.push({ kind: 'spl', params }); return { data: { serialized: spl.usdtClassicTransfer.rawTxBase64 } } },
   GetAccountInfo: async (params: any) => { builds.push({ kind: 'xrp', params }); return { data: { Sequence: 42, ledger_index_current: 100, Balance: '100000000', OwnerCount: 0 } } },
 }
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => pioneer, getPioneerApiBase: () => 'https://fixture.invalid', getQueryKey: () => 'fixture' }))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/private/tmp/vault-near-build-test' } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/private/tmp/vault-near-build-test' } }))
+// These synthetic orders exercise the transfer builders after verification.
+// near-deposit-identity tests the production verifier, and near-refund-safety
+// checks the unsigned/invalid orders are rejected before any builder runs.
+let verifiedFixture: { address: string; originAsset: string } | undefined
+mock.module('../src/bun/one-click-signature', () => ({
+  signedOneClickDeposit: (response: any) => response?.quote?.depositAddress === verifiedFixture?.address ? verifiedFixture : undefined,
+  signedOneClickProof: () => { throw new Error('Unexpected device order proof') },
+}))
 const { previewSwapBuild, executeSwap } = await import('../src/bun/swap')
 
 test('an expired EVM router deadline is refused instead of silently extended', async () => {
@@ -42,6 +51,8 @@ const sources = [
 ]
 
 for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches its own transfer builder in preview and execution`, async () => {
+  const network = source.chain === 'solana' ? 'sol' : source.chain === 'ripple' ? 'xrp' : 'tron'
+  verifiedFixture = { address: source.deposit, originAsset: `nep141:${network}.omft.near` }
   const quote = parseQuoteResponse({ data: [{ integration: 'nearIntents', quote: {
     swapper: 'NEAR Intents', buyAmount: '0.01', amountOutMin: '0.0099', meta: { depositAddress: source.deposit },
     txs: [{ txParams: { to: source.deposit, recipientAddress: source.deposit, senderAddress: 'source-wallet', amount: source.amount } }],
@@ -59,7 +70,7 @@ for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches it
   }
   builds.length = 0
   const grid = fakeTronGrid()
-  let statusReads = 0
+  let statusReads = 0, mintReads = 0
   globalThis.fetch = (async (input: any, init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input.url)
     if (source.chain === 'ripple' && ['s1.ripple.com', 's2.ripple.com'].includes(url.hostname)) {
@@ -76,6 +87,12 @@ for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches it
       } })
     }
     if (source.chain === 'tron') return grid.handler(input, init)
+    // The SPL build is checked against the mint's token program on mainnet RPC.
+    const rpc = url.origin === 'https://api.mainnet-beta.solana.com' && init?.body ? JSON.parse(String(init.body)) : undefined
+    if (source.kind === 'spl' && rpc?.method === 'getAccountInfo' && rpc.params?.[0] === 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB') {
+      mintReads++
+      return Response.json(spl.mintAccountInfo.Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB)
+    }
     throw new Error(`unexpected fixture fetch: ${url.pathname}`)
   }) as typeof fetch
   const preview = await previewSwapBuild(params, ctx)
@@ -89,10 +106,11 @@ for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches it
     expect(transfer.to).toBe(source.deposit)
   } else {
     expect(builds[0]).toMatchObject({ kind: source.kind, params: { to: source.deposit, amount: source.base } })
-    expect(preview.unsignedTx.rawTx).toContain('fixture-')
+    expect(preview.unsignedTx.rawTx).toBe(source.kind === 'spl' ? spl.usdtClassicTransfer.rawTxBase64 : 'fixture-native-sol')
   }
   await expect(executeSwap(params, ctx)).rejects.toThrow('TEST_STOP_BEFORE_DEVICE')
   expect(statusReads).toBe(1)
+  expect(mintReads).toBe(source.kind === 'spl' ? 2 : 0)
   expect(signingBoundary).toBe(true)
   if (source.chain === 'tron') expect(grid.requests[source.kind === 'trc20' ? 'triggersmartcontract' : 'createtransaction']).toHaveLength(2)
   else expect(builds).toHaveLength(2)

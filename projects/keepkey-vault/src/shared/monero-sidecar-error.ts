@@ -6,3 +6,15 @@ export const MONERO_SIDECAR_UNAVAILABLE = 'Monero is not available in this build
 /** The sidecar exists but could not be started (an unsafe MONERO_CLI_BIN, a spawn error): never reported as missing.
  *  The cause stays in the log. */
 export const MONERO_SIDECAR_START_FAILED = 'Monero sidecar could not start.'
+
+/** Failures after the sidecar was spawned (KEEPKEY-256). The bun side keeps these English texts for the logs and for
+ *  requests made while it runs; the switch and the Monero settings only meet them while starting it, so they show
+ *  MONERO_SIDECAR_START_FAILED translated there. */
+export const MONERO_SIDECAR_RUNTIME_ERRORS = {
+  stopped: 'The Monero sidecar stopped',
+  invalidData: 'The Monero sidecar returned invalid data',
+  notReady: 'The Monero sidecar did not become ready',
+  exited: 'The Monero sidecar exited',
+  wasStopped: 'The Monero sidecar was stopped',
+} as const
+

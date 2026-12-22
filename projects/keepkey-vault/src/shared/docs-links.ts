@@ -75,3 +75,32 @@ export const DOCS_LINKS = {
 } as const
 
 export type DocsLink = (typeof DOCS_LINKS)[keyof typeof DOCS_LINKS]
+
+// Heading IDs on the Swap guide. Never interpolate an upstream provider
+// string, address or quote ID into an external URL.
+const swapSections = {
+	'0x': '0x',
+	'1inch': '1inch',
+	across: 'across',
+	balancer: 'balancer',
+	chainflip: 'chainflip',
+	cow: 'cow-swap',
+	curve: 'curve',
+	lifi: 'lifi',
+	mayachain: 'maya-protocol',
+	near: 'near-intents',
+	relay: 'relay',
+	shapeshift: 'shapeshift',
+	squid: 'squid',
+	sushi: 'sushi',
+	thorchain: 'thorchain',
+	uniswap: 'uniswap',
+} as const
+
+export type SwapProviderKey = keyof typeof swapSections
+
+export function swapProviderDocs(key: string): string {
+	return Object.prototype.hasOwnProperty.call(swapSections, key)
+		? DOCS_LINKS.swap + '#' + swapSections[key as SwapProviderKey]
+		: DOCS_LINKS.swap
+}

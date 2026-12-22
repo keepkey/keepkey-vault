@@ -26,6 +26,15 @@ test('unknown EVM tokens require verified decimal metadata; malformed tokens nev
   expect(calls).toBe(1)
   expect(await resolveSwapAsset(token, { assets: [] })).toBeNull()
 })
+test('an unlisted Solana token resolves with the decimals of its own mint, and without them does not', async () => {
+  const mint = 'F2wxssLqsvoEDPk9RG7gds2UQn8jbjLHAZwe9vySxrBn'
+  const caip = `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:${mint}`
+  const seen: string[] = []
+  const options = { assets: [], firmwareVersion: '7.17.0', tokenDecimals: async (network: string, contract: string) => { seen.push(`${network}|${contract}`); return 6 } }
+  expect(await resolveSwapAsset(caip, options)).toMatchObject({ caip, chainId: 'solana', decimals: 6, contractAddress: mint })
+  expect(seen).toEqual([`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp|${mint}`])
+  expect(await resolveSwapAsset(caip, { ...options, tokenDecimals: async () => undefined })).toBeNull()
+})
 test('base58 token identifiers remain case sensitive', () => {
   const caip = 'tron:0x2b6653dc/token:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'
   expect(swapAssetKey(caip)).toBe(caip)

@@ -1,4 +1,7 @@
+import type { TFunction } from 'i18next'
 import { useUiTranslation } from "../../i18n/ui"
+import { ApprovalCard } from './ApprovalCard'
+import { approvalSummary } from '../../../shared/approval-summary'
 import { useEffect, useRef, useState, useCallback } from "react"
 import { Box, Text, VStack, Flex, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
@@ -12,7 +15,7 @@ import { evmMaxFee, evmNativeValue } from "../../../shared/evmFeePreview"
 import { CHAINS, evmChainLabel } from "../../../shared/chains"
 import { isRelayBridgeDeposit } from "../../../shared/relayBridgePreview"
 import { decodeAcrossDepositV3 } from "../../../shared/acrossDeposit"
-import { utxoPreview } from "../../../shared/utxoPreview"
+import { utxoPreview, UNREADABLE_MEMO } from "../../../shared/utxoPreview"
 import { cosmosDepositPreview } from "../../../shared/cosmosDepositPreview"
 import { cosmosTxPreview } from "../../../shared/cosmosTxPreview"
 import { typedDataRows } from "../../../shared/typedDataRows"
@@ -28,6 +31,8 @@ import { useSigningReviewPreferences } from "../../lib/signing-review-preference
 import { namedProviderLine } from "../../../shared/clearsign-report"
 
 interface SigningApprovalProps {
+	/** Open the full review at once (tests). */
+	startExpanded?: boolean
 	request: SigningRequestInfo
 	phase: 'approve' | 'sending-payload' | 'device-confirm'
 	devicePrompts?: number
@@ -36,7 +41,8 @@ interface SigningApprovalProps {
 	onCancel: () => void
 }
 
-const METHOD_LABEL_KEYS: Record<string, string> = {
+const METHOD_LABEL_KEYS = {
+	"/hive/posting-authority": "signing.methodHivePosting",
 	"/eth/sign-transaction": "signing.methodEthSignTx",
 	"/eth/sign-typed-data": "signing.methodEthSignTypedData",
 	"/eth/sign": "signing.methodEthSignMessage",
@@ -49,6 +55,7 @@ const METHOD_LABEL_KEYS: Record<string, string> = {
 	"/mayachain/sign-amino-deposit": "signing.methodMayaDeposit",
 	"/osmosis/sign-amino": "signing.methodOsmosisSign",
 	"/solana/sign-transaction": "signing.methodSolanaSignTx",
+	"/solana/sign-transfer-two-step": "signing.methodSolanaSignTx",
 	"/solana/sign-transaction-blind": "signing.methodSolanaSignTx",
 	"/solana/sign-and-send": "signing.methodSolanaSignTx",
 	"/solana/sign-and-send-blind": "signing.methodSolanaSignTx",
@@ -60,7 +67,8 @@ const METHOD_LABEL_KEYS: Record<string, string> = {
 	"/ton/sign-message": "signing.methodTonSignMessage",
 	"/solana/sign-offchain-message": "signing.methodSolanaSignOffchainMessage",
 	"/api/v2/swap/execute": "signing.methodSwapExecute",
-}
+	"/api/v2/swap/execute-solana-two-step": "signing.methodSwapExecute",
+} as const
 
 const SIGNING_ANIMATIONS = `
   @media (prefers-reduced-motion: reduce) { [data-signing-overlay] *, [data-signing-overlay] { animation: none !important; } }
@@ -98,7 +106,7 @@ function Row({ label, value, mono = true }: { label: string; value?: string; mon
 
 // ── Trust badge (inline) ──────────────────────────────────────────────
 
-function TrustBadge({ level, hasSigned, schemaOnly, label, t }: { level: 'verified' | 'known' | 'unknown'; hasSigned?: boolean; schemaOnly?: boolean; label?: string; t: (k: string, f?: string) => string }) {
+function TrustBadge({ level, hasSigned, schemaOnly, label, t }: { level: 'verified' | 'known' | 'unknown'; hasSigned?: boolean; schemaOnly?: boolean; label?: string; t: TFunction<'device'> }) {
 	const cfg = level === 'verified'
 		? { bg: "rgba(34,197,94,0.12)", border: "rgba(34,197,94,0.3)", color: "var(--teal)", label: schemaOnly ? "Call schema verified" : hasSigned ? t("signing.signedVerified", "Signed & Verified") : t("signing.verified", "Verified Contract") }
 		: level === 'known'
@@ -121,7 +129,7 @@ function TrustBadge({ level, hasSigned, schemaOnly, label, t }: { level: 'verifi
 // ── Blind signing warning ─────────────────────────────────────────────
 
 function BlindSigningBanner({ enabled, confirming, onEnable, onCancel, t, title, description, confirmDescription, enableLabel, error, explainOnly = false }: {
-	enabled: boolean; confirming: boolean; onEnable: () => void; onCancel: () => void; t: (k: string, f?: string) => string
+	enabled: boolean; confirming: boolean; onEnable: () => void; onCancel: () => void; t: TFunction<'device'>
 	title?: string; description?: string; confirmDescription?: string; enableLabel?: string; error?: string | null
 	/** The card's bottom button turns Advanced Mode on; the banner only explains why. */
 	explainOnly?: boolean
@@ -194,7 +202,7 @@ function BlindSigningBanner({ enabled, confirming, onEnable, onCancel, t, title,
 // clear-signing failed and is knowingly approving an opaque payload.
 function SolanaDecodeFailureBanner({
 	error, t,
-}: { error?: string; t: (k: string, f?: string) => string }) {
+}: { error?: string; t: TFunction<'device'> }) {
 	return (
 		<Flex
 			direction="column" gap="1" w="100%"
@@ -207,7 +215,7 @@ function SolanaDecodeFailureBanner({
 			<Text fontSize="2xs" color="kk.textSecondary">
 				{t(
 					"signing.solanaDecodeFailedDescription",
-					"The Vault could not decode this Solana transaction for preview. Approving will sign an opaque message — verify the details on your KeepKey screen before confirming.",
+					"KeepKey Desktop could not decode this Solana transaction for preview. Approving will sign an opaque message — verify the details on your KeepKey screen before confirming.",
 				)}
 			</Text>
 			{error && (
@@ -223,7 +231,7 @@ function SolanaDecodeFailureBanner({
 // which shows raw bytes — not per-instruction details. The user genuinely
 // cannot verify what they are signing on either side. Stronger warning than
 // the decode-failure banner, which still tells users to "verify on screen."
-function SolanaBlindSignBanner({ t }: { t: (k: string, f?: string) => string }) {
+function SolanaBlindSignBanner({ t }: { t: TFunction<'device'> }) {
 	return (
 		<Flex
 			direction="column" gap="1" w="100%"
@@ -250,7 +258,7 @@ function SolanaBlindSigningConsent({
 }: {
 	granted: boolean
 	onGrant: () => void
-	t: (k: string, f?: string) => string
+	t: TFunction<'device'>
 }) {
 	return (
 		<Flex
@@ -270,7 +278,7 @@ function SolanaBlindSigningConsent({
 					<Text fontSize="2xs" color="kk.textSecondary">
 						{t(
 							"signing.solanaBlindSignConsentDescription",
-							"The Vault and device cannot fully verify this transaction. Only continue if you trust the requesting app and independently verified the payload. This permission applies once.",
+							"KeepKey Desktop and the device cannot fully verify this transaction. Only continue if you trust the requesting app and independently verified the payload. This permission applies once.",
 						)}
 					</Text>
 				</Box>
@@ -335,12 +343,12 @@ function RequestClearSignReview({ request }: { request: SigningRequestInfo }) {
 						<Box w="16px" h="16px" borderRadius="3px" overflow="hidden" flexShrink={0} border="1px solid rgba(233,196,106,0.6)"><KeepKeyUILogo /></Box>
 						{t("signing.requestReview", "Submit to KeepKey for review")}
 					</Button>
-					<Box data-tip id="clearsign-review-tip" role="tooltip" position="absolute" bottom="calc(100% + 6px)" left="0" w="260px"
+					{!request.unverifiedOnDevice && <Box data-tip id="clearsign-review-tip" role="tooltip" position="absolute" bottom="calc(100% + 6px)" left="0" w="260px"
 						bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="md" px="2.5" py="2"
 						fontSize="2xs" color="kk.textPrimary" lineHeight="1.4" boxShadow="0 4px 16px rgba(0,0,0,0.5)"
 						opacity={0} pointerEvents="none" transition="opacity 0.15s" zIndex={1}>
 						{t("signing.requestReviewTip", "KeepKey reviews ClearSign submissions for third-party contracts. Once a contract is reviewed, your KeepKey shows what each call does instead of signing blind.")}
-					</Box>
+					</Box>}
 				</Box>
 			)}
 		</Flex>
@@ -361,7 +369,7 @@ const TIER_STYLE: Record<SigningTier, { color: string; filled: number }> = {
 	red: { color: "var(--rose)", filled: 3 },
 }
 
-function RiskBar({ request, t }: { request: SigningRequestInfo; t: (k: string, f?: string) => string }) {
+function RiskBar({ request, t }: { request: SigningRequestInfo; t: TFunction<'device'> }) {
 	const risk = assessSigningRisk(request)
 	if (!risk) return null
 	const style = TIER_STYLE[risk.tier]
@@ -392,7 +400,7 @@ function RiskBar({ request, t }: { request: SigningRequestInfo; t: (k: string, f
 }
 
 function SolanaUnsafeMessageBanner({ classification, t }: {
-	classification?: SolanaMessageDecodedInfo['classification']; t: (k: string, f?: string) => string
+	classification?: SolanaMessageDecodedInfo['classification']; t: TFunction<'device'>
 }) {
 	const looksLikeTx = classification === 'solana-transaction' || classification === 'solana-transaction-message'
 	return (
@@ -490,7 +498,7 @@ function Erc7730Section({ d }: { d: Erc7730Description }) {
 
 // ── Calldata decoded section ──────────────────────────────────────────
 
-function CalldataSection({ decoded, request, t }: { decoded: CalldataDecodedInfo; request: SigningRequestInfo; t: (k: string, f?: string) => string }) {
+function CalldataSection({ decoded, request, t }: { decoded: CalldataDecodedInfo; request: SigningRequestInfo; t: TFunction<'device'> }) {
   const uiText = useUiTranslation()
 
 	const erc20 = erc20Preview(request.to, request.chainId, request.data, request.recognizedSpender)
@@ -594,7 +602,7 @@ function decodeRawCalldata(data: string): { selector: string; words: CalldataWor
 	return { selector, words, trailing: rest.length ? "0x" + rest : undefined }
 }
 
-function CalldataInspector({ data, t }: { data: string; t: (k: string, f?: string) => string }) {
+function CalldataInspector({ data, t }: { data: string; t: TFunction<'device'> }) {
 	const [view, setView] = useState<"hex" | "decoded">("hex")
 	const parsed = view === "decoded" ? decodeRawCalldata(data) : null
 
@@ -737,7 +745,7 @@ function CertifiedVouch({ certified, appName }: {
 
 function SolanaDecodedSection({ decoded, t, certified }: {
 	decoded: SolanaTxDecodedInfo
-	t: (k: string, f?: string) => string
+	t: TFunction<'device'>
 	/** Present when the device clear-signs this call from a KeepKey-certified schema. */
 	certified?: SigningRequestInfo['solanaCertified']
 }) {
@@ -763,7 +771,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 				</Text>
 			) : (
 				<Text fontSize="2xs" color="orange.300" bg="rgba(255,140,0,0.1)" px="2" py="1" borderRadius="md">
-					⚠ {t("signing.solanaUnknownProgram", "Contains instructions from programs the Vault can't clear-sign.")}
+					⚠ {t("signing.solanaUnknownProgram", "Contains instructions from programs KeepKey Desktop can't clear-sign.")}
 				</Text>
 			))}
 			{decoded.altResolutionIncomplete && (
@@ -823,7 +831,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 	)
 }
 
-function solanaClassificationLabel(classification: SolanaMessageDecodedInfo['classification'], t: (k: string, f?: string) => string): string {
+function solanaClassificationLabel(classification: SolanaMessageDecodedInfo['classification'], t: TFunction<'device'>): string {
 	switch (classification) {
 		case 'text-message': return t("signing.solanaMessageText", "Text message")
 		case 'binary-message': return t("signing.solanaMessageBinary", "Binary message")
@@ -833,7 +841,7 @@ function solanaClassificationLabel(classification: SolanaMessageDecodedInfo['cla
 }
 
 function SolanaMessageSection({ decoded, t }: {
-	decoded: SolanaMessageDecodedInfo; t: (k: string, f?: string) => string
+	decoded: SolanaMessageDecodedInfo; t: TFunction<'device'>
 }) {
   const uiText = useUiTranslation()
 
@@ -901,7 +909,7 @@ function SolanaMessageSection({ decoded, t }: {
 // (it's almost always a SIWE login challenge or similar text) and keeps
 // the raw hex as a collapsed fallback for hash verification.
 function EthMessageSection({ decoded, t }: {
-	decoded: EthMessageDecodedInfo; t: (k: string, f?: string) => string
+	decoded: EthMessageDecodedInfo; t: TFunction<'device'>
 }) {
   const uiText = useUiTranslation()
 
@@ -956,7 +964,7 @@ function EthMessageSection({ decoded, t }: {
 
 // ── Typed data section ────────────────────────────────────────────────
 
-function TypedDataSection({ decoded, t }: { decoded: EIP712DecodedInfo; t: (k: string, f?: string) => string }) {
+function TypedDataSection({ decoded, t }: { decoded: EIP712DecodedInfo; t: TFunction<'device'> }) {
   const uiText = useUiTranslation()
 
 	const chainId = Number(decoded.domain.chainId || 0)
@@ -993,19 +1001,18 @@ function SigningReference({ request }: { request: SigningRequestInfo }) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation('device')
-	const translate = (key: string, fallback?: string): string => t(key, fallback ?? key)
 	return <VStack w="100%" gap="3" maxH="42vh" overflowY="auto" textAlign="left" flexShrink={1} minH="0">
 		<Row label={uiText("Account")} value={request.from} />
-		<Row label={uiText("Recipient")} value={request.to} />
+		<Row label={request.swapOutput ? uiText("Router") : uiText("Recipient")} value={request.to} />
 		<SelfTransferNote from={request.from} to={request.to} />
 		<Row label={uiText("Value")} value={request.chain === 'eth' ? evmNativeValue(request.value, request.chainId) ?? request.value : request.value} />
 		{request.method === '/eth/sign-transaction' && <Row label={uiText("Max network fee")} value={evmMaxFee(request.rawRequestBody, request.chainId) ?? undefined} />}
 		{request.erc7730 && request.erc7730Description && <Erc7730Section d={request.erc7730Description} />}
-		{request.typedDataDecoded && <TypedDataSection decoded={request.typedDataDecoded} t={translate} />}
-		{request.calldataDecoded && <CalldataSection decoded={request.calldataDecoded} request={request} t={translate} />}
-		{request.ethMessageDecoded && <EthMessageSection decoded={request.ethMessageDecoded} t={translate} />}
-		{request.solanaMessageDecoded && <SolanaMessageSection decoded={request.solanaMessageDecoded} t={translate} />}
-		{request.solanaDecoded && <SolanaDecodedSection decoded={request.solanaDecoded} t={translate} certified={request.solanaCertified} />}
+		{request.typedDataDecoded && <TypedDataSection decoded={request.typedDataDecoded} t={t} />}
+		{request.calldataDecoded && <CalldataSection decoded={request.calldataDecoded} request={request} t={t} />}
+		{request.ethMessageDecoded && <EthMessageSection decoded={request.ethMessageDecoded} t={t} />}
+		{request.solanaMessageDecoded && <SolanaMessageSection decoded={request.solanaMessageDecoded} t={t} />}
+		{request.solanaDecoded && <SolanaDecodedSection decoded={request.solanaDecoded} t={t} certified={request.solanaCertified} />}
 	</VStack>
 }
 
@@ -1024,7 +1031,7 @@ function SelfTransferNote({ from, to }: { from?: string; to?: string }) {
 	)
 }
 
-export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, onReject, onCancel }: SigningApprovalProps) {
+export function SigningApproval({ request, phase, devicePrompts = 0, startExpanded = false, onApprove, onReject, onCancel }: SigningApprovalProps) {
   const uiText = useUiTranslation()
   const [reviewPreferences] = useSigningReviewPreferences()
   // The KeepKey sits large in the left column in both phases, for every
@@ -1114,6 +1121,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	// safe off-chain Solana domain separator supported by the firmware.
 	const isSolanaSignTx =
 		request.method === '/solana/sign-transaction' ||
+		request.method === '/solana/sign-transfer-two-step' ||
 		request.method === '/solana/sign-transaction-blind' ||
 		request.method === '/solana/sign-and-send' ||
 		request.method === '/solana/sign-and-send-blind'
@@ -1124,18 +1132,23 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		request.chain === 'solana'
 	const isSimpleTransfer =
 		!hasCalldata && !request.typedDataDecoded && !request.ethMessageDecoded && !request.solanaMessageDecoded && !isSolanaRequest
-	const blindSigningConsentRequired = !!request.requiresBlindSigningConsent
+	const blindSigningConsentRequired = !!request.requiresBlindSigningConsent && !request.unverifiedOnDevice
 	const solanaPlainText = isSolanaSignMessage && request.solanaMessageDecoded?.plainText === true
 	// A request this firmware refuses outright: AdvancedMode would not help,
 	// so it is never offered, and Approve stays off (the risk bar says why).
 	const firmwareCannotSign = !!request.firmwareCannotSign
-	const advancedModeRequired = !firmwareCannotSign && (
+	const solanaRefused = firmwareCannotSign && !!request.firmwareVersion &&
+		versionCompare(request.firmwareVersion, '7.17.0') >= 0
+	const advancedModeRequired = !firmwareCannotSign && !request.unverifiedOnDevice && (
 		(isSolanaSignMessage && !solanaPlainText)
 		|| !!request.requiresAdvancedMode
 		|| (fwSupportsBlindSignGate && !!request.needsBlindSigning && !blindSigningConsentRequired))
 	const advancedModeBlocked = advancedModeRequired && !advancedModeEnabled
 	const blindSigningConsentBlocked = blindSigningConsentRequired && !blindSigningConsentGranted
-	const approveDisabled = enablingPolicy || firmwareCannotSign || advancedModeBlocked || blindSigningConsentBlocked
+	const order = request.solanaDecoded?.jupiterZ
+	const orderDeadline = order?.expiresAt
+	const expired = orderDeadline !== undefined && Date.now() >= orderDeadline
+	const approveDisabled = expired || enablingPolicy || firmwareCannotSign || advancedModeBlocked || blindSigningConsentBlocked
 
 	const [showAdvancedConfirm, setShowAdvancedConfirm] = useState(false)
 
@@ -1161,13 +1174,20 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	}, [enablingPolicy, t])
 
 	const cardRef = useRef<HTMLDivElement>(null)
+	// The three-row card is the default; Expand opens the full review below.
+	const summary = approvalSummary(request)
+	const [expandedRequestId, setExpandedRequestId] = useState<string | null>(startExpanded ? request.id : null)
+	const expanded = !summary || expandedRequestId === request.id
+	// Enter never approves a dangerous or unknown request.
+	const enterApproves = !!summary && !summary.enterBlocked
 	const submitApproval = useCallback(() => {
-		if (approveDisabled) return
+		if (approveDisabled || (orderDeadline !== undefined && Date.now() >= orderDeadline)) return
 		onApprove({
 			allowBlindSigning: blindSigningConsentRequired && blindSigningConsentGranted,
 		})
 	}, [
 		approveDisabled,
+		orderDeadline,
 		blindSigningConsentGranted,
 		blindSigningConsentRequired,
 		onApprove,
@@ -1191,22 +1211,24 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		const handler = (e: KeyboardEvent) => {
 			if (e.key === "Enter" && phase === 'approve') {
 				e.preventDefault()
-				submitApproval()
+				if (enterApproves) submitApproval()
 			}
 			if (e.key === "Escape" && phase === 'approve') { e.preventDefault(); onReject() }
 		}
 		document.addEventListener("keydown", handler)
 		return () => document.removeEventListener("keydown", handler)
-	}, [onReject, phase, submitApproval])
+	}, [onReject, phase, submitApproval, enterApproves])
 
 	useEffect(() => {
-		if (phase !== 'approve') return
-		const iv = setInterval(() => setElapsed((s) => s + 1), 1000)
+		if (phase !== 'approve' && !orderDeadline) return
+		const iv = setInterval(() => setElapsed((s) => s + 1), orderDeadline ? 250 : 1000)
 		return () => clearInterval(iv)
-	}, [phase])
+	}, [phase, orderDeadline])
 
 	const safeAppName = (request.appName || 'Unknown').replace(/[^\w\s\-.:()]/g, '').slice(0, 50)
-	const labelKey = METHOD_LABEL_KEYS[request.method]
+	const labelKey = Object.prototype.hasOwnProperty.call(METHOD_LABEL_KEYS, request.method)
+		? METHOD_LABEL_KEYS[request.method as keyof typeof METHOD_LABEL_KEYS]
+		: undefined
 	const evmChainName = request.method === '/eth/sign-transaction'
 		? evmChainLabel(request.chainId)?.name
 		: undefined
@@ -1214,7 +1236,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		? uiText("{{chain}} Sign Transaction", { chain: utxo.coin })
 		: evmChainName ? uiText("{{chain}} Sign Transaction", { chain: evmChainName })
 		: labelKey ? t(labelKey) : cosmosTx?.title ?? request.method
-	const remaining = Math.max(0, 120 - elapsed)
+	const remaining = Math.max(0, orderDeadline ? Math.ceil((orderDeadline - Date.now()) / 1000) : 120 - elapsed)
 	const timeStr = `${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, "0")}`
 
 	const guide = signingReviewGuide(request)
@@ -1227,6 +1249,23 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		: CHAINS.find(c => c.id === chainKey || c.symbol.toLowerCase() === chainKey || c.coin.toLowerCase() === chainKey)
 			?? (utxo ? CHAINS.find(c => c.symbol.toUpperCase() === utxo.coin.toUpperCase() || c.coin === utxo.coin) : undefined)
 	const consoleBox = { width: 'min(1080px, 95vw)', maxHeight: '92vh', animation: 'signingCardIn 0.18s ease-out' }
+	const solanaReviewNote = order
+		? <Box borderLeft="2px solid" borderColor={expired || remaining <= 10 ? "var(--rose)" : "var(--gold)"} pl="3">
+			<Text fontWeight="600" color={expired || remaining <= 10 ? "var(--rose)" : "var(--text-0)"} fontSize="13px">
+				{expired ? uiText("Order expired. Decline and request a new quote.") :
+					uiText("Expires {{deadline}} UTC", { deadline: new Date(order.expiresAt).toISOString().slice(0, 19).replace('T', ' ') })}
+				{!expired && phase !== 'approve' && ' · ' + timeStr}
+			</Text>
+			{!expired && <Text fontSize="13px" color="var(--text-1)">
+				{request.jupiterZBuildMatched
+					? uiText("Check both amounts and costs, then tap and release. Check the maker and expiry before holding once. Decline if the details are missing.")
+					: uiText("Check the amounts, costs, maker and expiry on KeepKey. Decline if you see only a hash or cannot verify every term.")}
+			</Text>}
+		</Box>
+		: request.method === "/solana/sign-transfer-two-step"
+		? <p className="kk-pf-lede">{uiText("Review the SOL transfer on KeepKey. Desktop refreshes the blockhash before your final hold. The recipient, amount and fee must stay the same.")}</p>
+		: request.method === "/api/v2/swap/execute-solana-two-step" &&
+		<p className="kk-pf-lede">{uiText("For eligible Solana deposits, KeepKey Desktop refreshes only the blockhash after you review the transaction on KeepKey. Confirm on the device to sign. Other deposits use standard review.")}</p>
 	const whoLine = (
 		<div className="kk-pf-vers kk-pf-who" aria-label={uiText("From {{from}} to {{to}}", { from: safeAppName, to: account || networkName || '' })}>
 			<span className="kk-pf-app"><span className="kk-pf-appic">{safeAppName.slice(0, 2).toUpperCase()}</span>{safeAppName}</span>
@@ -1267,9 +1306,16 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 							<p className="kk-pf-lede" style={{ marginTop: 6 }}>
 								{sending
 									? t("signing.sendingPayloadDescription", "Keep your KeepKey connected. The confirmation prompt will appear when the device is ready.")
-									: t("signing.confirmOnDeviceDescription", "Check your KeepKey screen and press the button to approve the transaction.")}
+									: order
+										? uiText("Compare the swap with your quote. Decline a blind or hash-only prompt.")
+										: t("signing.confirmOnDeviceDescription", "Check your KeepKey screen and press the button to approve the transaction.")}
 							</p>
 						</Box>
+						{solanaReviewNote}
+						{summary && <Box>
+							<Text fontSize="13px" fontWeight="600" color="var(--text-1)">{uiText("Check these on your KeepKey")}</Text>
+							<ApprovalCard summary={summary} />
+						</Box>}
 						{deviceOnLeft
 							? <SigningDevicePanel request={request} devicePrompts={devicePrompts} following={!sending} scale={mirrorScale} />
 							: <Flex gap="2" align="center" aria-hidden="true">
@@ -1297,6 +1343,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 	const preflight: PreflightRow[] = []
 	if (firmwareCannotSign) preflight.push({ key: 'fw', status: 'block', tag: uiText("blocks"), title: t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this") })
 	if (advancedModeBlocked) preflight.push({ key: 'adv', status: 'block', tag: uiText("blocks"), title: t("signing.turnOnAdvancedMode", "Turn on Advanced Mode"), detail: t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") })
+	if (request.unverifiedOnDevice) preflight.push({ key: 'unverified', status: 'warn', title: uiText("Not verified: check your KeepKey screen") })
 	if (blindSigningConsentBlocked) preflight.push({ key: 'consent', status: 'block', tag: uiText("blocks"), title: t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve") })
 	guide.warnings.forEach((w, i) => preflight.push({ key: `w${i}`, status: 'warn', title: uiText(w.text, w.values), attrs: { 'data-review-warning': '' } }))
 	if (guide.noFundsMove) preflight.push({ key: 'funds', status: 'ok', title: uiText("No funds move now"), detail: uiText("A message signature, not a transaction.") })
@@ -1306,6 +1353,75 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 		: request.appOrigin
 			? uiText("Calls itself {{app}}, paired from {{origin}}.", { app: safeAppName, origin: request.appOrigin })
 			: uiText("Calls itself {{app}}, paired from a local app (no web origin).", { app: safeAppName }) })
+
+	// On the short card, one-time consent is the main button itself.
+	const allowOnce = !expanded && blindSigningConsentBlocked && !firmwareCannotSign && !advancedModeBlocked
+	const decision = (
+					<div className="kk-pf-foot">
+					<div className="kk-pf-actions">
+						<button type="button" className="kk-pf-cancel" onClick={onReject}>{t("signing.reject")}</button>
+						<button
+							type="button"
+							className="kk-pf-go"
+							onClick={() => {
+								if (orderDeadline !== undefined && Date.now() >= orderDeadline) return
+								if (advancedModeBlocked) return handleEnableAdvancedMode()
+								if (allowOnce) return onApprove({ allowBlindSigning: true })
+								submitApproval()
+							}}
+							disabled={expired || enablingPolicy || (!advancedModeBlocked && !allowOnce && approveDisabled)}
+						>
+							{expired ? uiText("Order expired") : enablingPolicy
+								? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN")
+								: firmwareCannotSign
+								? t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this")
+								: advancedModeBlocked
+								? t("signing.turnOnAdvancedMode", "Turn on Advanced Mode")
+								: allowOnce
+									? uiText("Allow once and continue")
+								: blindSigningConsentBlocked
+									? t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve")
+									: uiText("Continue on KeepKey")}
+						</button>
+					</div>
+					<div className="kk-pf-hint">
+						{advancedModeBlocked ? t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") : enterApproves ? t("signing.keyboardHint") : uiText("Esc to reject")}
+					</div>
+					</div>
+	)
+
+	if (summary && !expanded) {
+		return (
+			<Box
+				ref={cardRef}
+				data-signing-overlay position="fixed" inset="0" zIndex={Z.overlay + 1}
+				bg="rgba(0,0,0,0.85)" backdropFilter="blur(8px)"
+				display="flex" alignItems="center" justifyContent="center"
+				css={{ animation: "signingOverlayIn 0.25s ease-out" }}
+			>
+				<style>{SIGNING_ANIMATIONS}</style>
+				<PreflightStyles />
+				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={uiText("Signature request")} style={{ ...consoleBox, width: 'min(620px, 95vw)', gridTemplateColumns: 'minmax(0, 1fr)' }}>
+					<div className="kk-pf-left kk-pf-split">
+						<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
+							<Flex align="center" gap="2" flexWrap="wrap" fontSize="12px" color="var(--text-2)">
+								<Text as="span" fontWeight="600" color="var(--text-0)">{safeAppName}</Text>
+								<Text as="span">{methodLabel}</Text>
+								{networkName && <Text as="span">{networkName}</Text>}
+								<Text as="span" ml="auto" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"}>{timeStr}</Text>
+							</Flex>
+							{account && <Text fontSize="11px" fontFamily="var(--font-mono)" color="var(--text-2)" wordBreak="break-all">{account}</Text>}
+							<ApprovalCard summary={summary} />
+							{solanaReviewNote}
+							{advancedModeError && <Text fontSize="12px" color="var(--rose)">{advancedModeError}</Text>}
+							<Button size="xs" variant="ghost" alignSelf="flex-start" color="kk.gold" data-approval-expand onClick={() => setExpandedRequestId(request.id)}>{uiText("Expand")}</Button>
+						</div>
+						{decision}
+					</div>
+				</div>
+			</Box>
+		)
+	}
 
 	return (
 		<Box
@@ -1323,6 +1439,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
 					<div className="kk-pf-top">
 						<div className="kk-pf-kicker">{uiText("Signature request")}</div>
+						{summary && <Button size="xs" variant="ghost" color="kk.gold" data-approval-collapse onClick={() => setExpandedRequestId(null)}>{uiText("Collapse")}</Button>}
 						<SigningReviewModes />
 					</div>
 					<Flex align="center" gap="2" flexWrap="wrap" fontSize="11px" color="var(--text-2)" mt="-2">
@@ -1338,7 +1455,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 						  EVM verified-contract trust signal, so hide it there too.
 						*/}
 						{/* An unknown contract is said once, by the risk bar's verdict. */}
-						{!isSimpleTransfer && !request.ethMessageDecoded && !isSolanaRequest && !(trustLevel === 'unknown' && assessSigningRisk(request)) && (
+						{!request.hivePostingReview && !isSimpleTransfer && !request.ethMessageDecoded && !isSolanaRequest && !(trustLevel === 'unknown' && assessSigningRisk(request)) && (
 							<TrustBadge level={trustLevel} hasSigned={hasSignedBlob} schemaOnly={relayBridgeDeposit}
 								label={acrossDeposit ? t("signing.acrossKnownContract", "Across SpokePool · known contract") : undefined} t={t} />
 						)}
@@ -1348,6 +1465,15 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					</Flex>
 					{whoLine}
 					<p className="kk-pf-lede">{uiText(guide.purpose)}</p>
+					{solanaReviewNote}
+					{request.swapOutput && <section aria-label={uiText("You receive")}>
+						<b>{uiText("You receive")}</b>
+						{request.swapOutput.expectedOutput && <Row label={uiText("Expected receive")} value={request.swapOutput.expectedOutput + " " + request.swapOutput.asset} />}
+						<Row label={uiText("Asset")} value={request.swapOutput.asset} />
+						<Row label={uiText("Network")} value={request.swapOutput.network} />
+						<Row label={uiText("Recipient")} value={request.swapOutput.recipient} />
+					</section>}
+					{request.hivePostingReview && summary && <ApprovalCard summary={summary} />}
 					{/* The KeepKey, large, as in the confirm phase: its first screen when exact. */}
 					{deviceOnLeft && <SigningDevicePanel request={request} scale={mirrorScale} />}
 					<PreflightList rows={preflight} />
@@ -1396,7 +1522,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 						)}
 
 						{/* ── Solana clear-sign failure / blind-sign warning ── */}
-						{isSolanaSignTx && !request.solanaDecoded && (
+						{isSolanaSignTx && !request.solanaDecoded && !request.unverifiedOnDevice && !solanaRefused && (
 							(request.method === '/solana/sign-transaction-blind' || request.method === '/solana/sign-and-send-blind')
 								? <SolanaBlindSignBanner t={t} />
 								: <SolanaDecodeFailureBanner error={request.solanaDecodeError} t={t} />
@@ -1414,30 +1540,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					</div>
 
 					{/* ── Decision (pinned at the bottom of the column, outside the scroll) ── */}
-					<div className="kk-pf-foot">
-					<div className="kk-pf-actions">
-						<button type="button" className="kk-pf-cancel" onClick={onReject}>{t("signing.reject")}</button>
-						<button
-							type="button"
-							className="kk-pf-go"
-							onClick={advancedModeBlocked ? handleEnableAdvancedMode : submitApproval}
-							disabled={enablingPolicy || (!advancedModeBlocked && approveDisabled)}
-						>
-							{enablingPolicy
-								? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN")
-								: firmwareCannotSign
-								? t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this")
-								: advancedModeBlocked
-								? t("signing.turnOnAdvancedMode", "Turn on Advanced Mode")
-								: blindSigningConsentBlocked
-									? t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve")
-									: uiText("Continue on KeepKey")}
-						</button>
-					</div>
-					<div className="kk-pf-hint">
-						{advancedModeBlocked ? t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") : t("signing.keyboardHint")}
-					</div>
-					</div>
+					{decision}
 				</div>
 
 				{/* ── Right: device sketch, steps, every decoded detail ── */}
@@ -1491,7 +1594,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 					{request.method === '/tron/sign-transaction' && !request.tronDecoded && !request.tronCallShown && (
 						<Box w="100%" bg="rgba(239,68,68,0.15)" border="1px solid rgba(239,68,68,0.6)" borderRadius="lg" px="3" py="2">
 							<Text fontSize="xs" fontWeight="700" color="var(--rose)">{uiText("TRON transaction cannot be verified from signed bytes")}</Text>
-							<Text fontSize="2xs" color="kk.textSecondary">{uiText("Amount and destination in the request are untrusted. The device requires Advanced Mode for unsupported TRON payloads.")}</Text>
+							{!request.unverifiedOnDevice && <Text fontSize="2xs" color="kk.textSecondary">{uiText("Amount and destination in the request are untrusted. The device requires Advanced Mode for unsupported TRON payloads.")}</Text>}
 						</Box>
 					)}
 					{utxo && (
@@ -1501,8 +1604,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 							{utxo.change.map((amount, index) => <Row key={index} label={uiText("Change {{n}}", { n: index + 1 })} value={amount} />)}
 							<Row label={uiText("Network fee")} value={utxo.fee} />
 							{utxo.swap && <><Row label={uiText("Memo output asset")} value={utxo.swap.asset} /><Row label={uiText("Memo destination")} value={utxo.swap.destination} /><Row label={uiText("Memo minimum")} value={utxo.swap.minimum} /><Row label={uiText("Memo affiliate fee")} value={utxo.swap.affiliate} /></>}
-							<Row label={uiText("OP_RETURN memo")} value={utxo.memo} />
-							{utxo.warnings.map((w, i) => <Text key={i} fontSize="2xs" color="var(--rose)">{uiText(w.text, w.values)}</Text>)}
+							{utxo.memos.map(memo => <div key={memo.output} data-approval-memo={memo.output}>
+								<Row label={uiText("OP_RETURN memo") + " · " + uiText("Output") + " " + memo.output} value={memo.text || uiText("OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.")} />
+							</div>)}
+							{utxo.warnings.filter(w => w.text !== UNREADABLE_MEMO).map((w, i) => <Text key={i} fontSize="2xs" color="var(--rose)">{uiText(w.text, w.values)}</Text>)}
 						</VStack>
 					)}
 					{relayBridgeDeposit && (
@@ -1537,7 +1642,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, onApprove, 
 									<Text fontSize="2xs" fontWeight="600" color="kk.textSecondary" alignSelf="flex-start">{uiText("Transaction")}</Text>
 									<Row label={uiText("Chain")} value={evmChainName ?? networkName} />
 									<Row label={uiText("From")} value={request.from} />
-									<Row label={uiText("To")} value={request.to} />
+									<Row label={request.swapOutput ? uiText("Router") : uiText("To")} value={request.to} />
 									<SelfTransferNote from={request.from} to={request.to} />
 									<Row label={uiText("Value")} value={request.method === '/eth/sign-transaction'
 										? (evmNativeValue(request.value, request.chainId) ?? request.value) : request.value} />

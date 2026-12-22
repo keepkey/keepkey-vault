@@ -1,8 +1,11 @@
 name: Build KeepKey Vault
 
+# Platform builds run only for a release (owner 2026-12-07). Pull requests and
+# develop run test.yml. For a build of another branch (e.g. a Windows test
+# build), start this workflow by hand.
 on:
   push:
-    branches: [master, develop, 'release/*']
+    branches: [master, 'release/*']
     # NOTE: deliberately NOT triggering on tag push. action-gh-release creates
     # the v* tag when it creates the draft release, which used to trigger a
     # SECOND CI run on the tag ref. That rerun rebuilt the unsigned macOS x64
@@ -11,7 +14,7 @@ on:
     # placed. v1.2.16 release hit this and had to be manually repaired.
     # If you ever need to re-run CI on a tag, use workflow_dispatch.
   pull_request:
-    branches: [master, develop, 'release/*']
+    branches: [master, 'release/*']
   workflow_dispatch:
 
 concurrency:
@@ -28,8 +31,6 @@ env:
   PACKAGED_BUN_VERSION: '1.4.4'
   NODE_VERSION: '20'
   MACOS_DEPLOYMENT_TARGET: '13.0'
-  EMU_RELEASE_VERSION: '7.17.0'
-  EMU_ARTIFACT_REPOSITORY: 'BitHighlander/keepkey-vault'
   MONERO_NATIVE_RELEASE_TAG: 'monero-native-20261117'
 
 jobs:
@@ -308,10 +309,13 @@ jobs:
           hutch electrobun sync
         shell: bash
 
-      - name: Refresh the default emulator from current fork alpha
+      - name: Test emulator artifact selection
+        run: node --test scripts/stage-pinned-emulator.test.mjs
+
+      - name: Stage the emulator pinned by Vault
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/refresh-alpha-emulator.mjs
+        run: node scripts/stage-pinned-emulator.mjs
         shell: bash
 
       - name: Prepare pinned Monero wallet tools
@@ -1265,10 +1269,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "hutch install failed" }
           "$HOME\.hutch\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
 
-      - name: Refresh the default emulator from current fork alpha
+      - name: Stage the emulator pinned by Vault
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/refresh-alpha-emulator.mjs
+        run: node scripts/stage-pinned-emulator.mjs
         shell: pwsh
 
       - name: Download device-protocol lib/
@@ -1277,13 +1281,16 @@ jobs:
           name: device-protocol-lib
           path: modules/device-protocol/lib
 
-      - name: Build modules (hdwallet, proto-tx-builder)
+      # Production PowerShell owns the one frozen HDWallet install. Running
+      # Yarn first here would try to regenerate the protocol on Windows.
+      - name: Test prebuilt HDWallet protocol installation
+        run: node --test scripts/install-windows-hdwallet.test.mjs
+
+      - name: Build proto-tx-builder
         shell: bash
         run: |
           set -euo pipefail
-          (cd modules/hdwallet && yarn install --frozen-lockfile && yarn tsc --build)
           (cd modules/proto-tx-builder && git submodule update --init osmosis-frontend && yarn install --frozen-lockfile && npx tsc -p . && test -f dist/index.js)
-          # Same as the Makefile's device-protocol stamp: force protobufjs's pbjs.
 
       - name: Install Zig 0.15.1 (wrapper EXE, as on the Windows box)
         shell: pwsh

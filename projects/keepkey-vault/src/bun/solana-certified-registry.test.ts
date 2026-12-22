@@ -1,3 +1,4 @@
+import { fetchStub } from '../../__tests__/support/fetch-stub'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from './solana-certified-schema'
 import { afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -61,7 +62,7 @@ describe('findCertifiedSolanaProof', () => {
 
   test('accepts a schema-only certified response for a self-contained transaction', async () => {
     process.env.CLEARSIGN_SERVICE_URL = 'http://127.0.0.1:1647/'
-    globalThis.fetch = (async () => verifiedResponse()) as typeof fetch
+    globalThis.fetch = fetchStub(async () => verifiedResponse())
 
     const result = await findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative')
     expect(result?.lutProof).toBeUndefined()
@@ -72,11 +73,11 @@ describe('findCertifiedSolanaProof', () => {
 
   test('preserves a nonempty LUT proof for an ALT-backed transaction', async () => {
     process.env.CLEARSIGN_SERVICE_URL = 'http://127.0.0.1:1647'
-    globalThis.fetch = (async () => verifiedResponse({
+    globalThis.fetch = fetchStub(async () => verifiedResponse({
       accounts: [Buffer.alloc(32, 0x11).toString('base64')],
       signature: `0x${'44'.repeat(64)}`,
       signerKeyId: 0x80,
-    })) as typeof fetch
+    }))
 
     const result = await findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative')
     expect(result?.lutProof?.accounts).toHaveLength(1)
@@ -85,11 +86,11 @@ describe('findCertifiedSolanaProof', () => {
 
   test('rejects an empty or partial LUT proof instead of treating it as schema-only', async () => {
     process.env.CLEARSIGN_SERVICE_URL = 'http://127.0.0.1:1647'
-    globalThis.fetch = (async () => verifiedResponse({
+    globalThis.fetch = fetchStub(async () => verifiedResponse({
       accounts: [],
       signature: `0x${'44'.repeat(64)}`,
       signerKeyId: 0x80,
-    })) as typeof fetch
+    }))
 
     await expect(findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative'))
       .rejects.toThrow(/partial LUT proof/)
@@ -97,20 +98,20 @@ describe('findCertifiedSolanaProof', () => {
 
   test('rejects malformed service material before it reaches hdwallet', async () => {
     process.env.CLEARSIGN_SERVICE_URL = 'http://127.0.0.1:1647'
-    globalThis.fetch = (async () => {
+    globalThis.fetch = fetchStub(async () => {
       const response = verifiedResponse()
       const body = await response.json() as any
       body.schema.signerKeyId = 3
       return new Response(JSON.stringify(body), { status: 200 })
-    }) as typeof fetch
+    })
     await expect(findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative'))
       .rejects.toThrow(/non-certified signer id/)
 
-    globalThis.fetch = (async () => verifiedResponse({
+    globalThis.fetch = fetchStub(async () => verifiedResponse({
       accounts: [Buffer.alloc(31).toString('base64')],
       signature: `0x${'44'.repeat(64)}`,
       signerKeyId: 0x80,
-    })) as typeof fetch
+    }))
     await expect(findCertifiedSolanaProof('unsigned-fixture', 'relayDepositNative'))
       .rejects.toThrow(/invalid LUT account/)
   })
@@ -248,7 +249,9 @@ describe('certified envelope reaches the device request', () => {
     const schema = { payload: '4b4b534f4c534331', signature: '22'.repeat(64), signerKeyId: 0x80 }
     const tokenInfo = [{ mint: joinFixture.expected.mint, symbol: 'SDICE', decimals: 6, signature: '55'.repeat(64), signerKeyId: 0x80 }]
     let deviceRequest: any
-    const result = await signSolanaWireTransaction({
+    // An unchanged historical request has no test signing key. Its
+    // transport still encodes the proof, but placeholder signatures fail.
+    await expect(signSolanaWireTransaction({
       addressNList: [0x8000002c, 0x800001f5, 0x80000000, 0x80000000],
       rawTx: joinFixture.rawTxBase64,
       schema,
@@ -257,14 +260,13 @@ describe('certified envelope reaches the device request', () => {
     }, async (request) => {
       deviceRequest = request
       return { signature: Buffer.alloc(64, 0x7f) }
-    }, async () => joinFixture.expected.instructionAccounts[0])
+    }, async () => joinFixture.expected.instructionAccounts[0])).rejects.toThrow('Invalid Solana signature')
     // The device gets the exact message bytes (no signature wrapper).
     expect(Buffer.from(deviceRequest.rawTx, 'base64')).toEqual(full.subarray(65))
     expect(deviceRequest.schema).toEqual(schema)
     expect(deviceRequest.certificate).toBe('33'.repeat(139))
     expect(deviceRequest.tokenInfo).toEqual(tokenInfo)
     expect(deviceRequest.lutProof).toBeUndefined()
-    expect(Buffer.from(result.serializedTx, 'base64').subarray(1, 65)).toEqual(Buffer.alloc(64, 0x7f))
 
     // The installed hdwallet build encodes it as SolanaSignTx.token_info (4)
     // with mint (1), symbol (2), decimals (3), signature (4), signer id (5).
@@ -319,8 +321,8 @@ describe('the production Worker envelope for the real join, encoded to the wire'
         return { message_enum: 753, proto: { getSignature_asU8: () => new Uint8Array(64) } }
       },
     }
-    await signSolanaWireTransaction(request, (deviceRequest) => solanaSignTx(transport, deviceRequest),
-      async () => joinFixture.expected.instructionAccounts[0])
+    await expect(signSolanaWireTransaction(request, (deviceRequest) => solanaSignTx(transport, deviceRequest),
+      async () => joinFixture.expected.instructionAccounts[0])).rejects.toThrow('Invalid Solana signature')
 
     const proto = await Bun.file(new URL('../../../../modules/device-protocol/messages-solana.proto', import.meta.url)).text()
     const SolanaSignTx = protobuf.parse(proto, { keepCase: true }).root.lookupType('SolanaSignTx')

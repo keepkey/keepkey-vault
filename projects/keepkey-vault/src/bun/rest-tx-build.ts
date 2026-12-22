@@ -21,6 +21,7 @@ export const TX_BUILD_CAIPS = {
   'bip122:12a765e31ffd4059bada1e25190f6e98/slip44:2': 'litecoin',
   'bip122:00000000001a91e3dace36e2be3bf030/slip44:3': 'dogecoin',
   'bip122:000007d91d1254d60e2dd1ae58038307/slip44:5': 'dash',
+  'bip122:00040fe8ec8471911baa1db1266ea15d/slip44:133': 'zcash',
   'cosmos:cosmoshub-4/slip44:118': 'cosmos',
   'cosmos:osmosis-1/slip44:118': 'osmosis',
   'cosmos:thorchain-mainnet-v1/slip44:931': 'thorchain',
@@ -33,6 +34,7 @@ export type TxBuildSignRoute =
   | '/cosmos/sign-amino' | '/osmosis/sign-amino'
   | '/thorchain/sign-amino-transfer' | '/mayachain/sign-amino-transfer'
   | '/xrp/sign-transaction'
+  | '/solana/sign-transaction'
 
 export type TxBuildScriptType = 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
 const PURPOSE: Record<TxBuildScriptType, number> = { p2pkh: 44, 'p2sh-p2wpkh': 49, p2wpkh: 84, p2tr: 86 }
@@ -48,6 +50,8 @@ export interface TxBuildHeadlessRequest {
   memo: string | undefined
   accountIndex: number
   scriptType?: TxBuildScriptType
+  /** Solana or THORChain token send: its CAIP-19. Absent = the chain's native asset. */
+  tokenCaip?: string
 }
 
 export interface TxBuildResponse {
@@ -84,7 +88,13 @@ export function validateTxBuildRequest(
   chains: ChainDef[],
 ): { chain: ChainDef; request: TxBuildHeadlessRequest } {
   const chainId = (TX_BUILD_CAIPS as Record<string, string>)[body.caip]
-  const chain = chainId ? chains.find(c => c.id === chainId && c.caip === body.caip) : undefined
+  // Solana tokens cannot be listed by CAIP: any mint, built like the in-app token send.
+  const solana = chains.find(c => c.chainFamily === 'solana' && body.caip.startsWith(`${c.networkId}/token:`))
+  const tokenCaip = solana && /\/token:[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(body.caip) ? body.caip : undefined
+  // THORChain bank tokens are all 8-decimal, like RUNE (Maya's are not, so they stay unlisted).
+  const thor = chains.find(c => c.id === 'thorchain' && body.caip.startsWith(`${c.networkId}/denom:`))
+  const denomCaip = thor && /\/denom:[a-z0-9./-]+$/.test(body.caip) ? body.caip : undefined
+  const chain = denomCaip ? thor : tokenCaip ? solana : chainId ? chains.find(c => c.id === chainId && c.caip === body.caip) : undefined
   if (!chain) throw refuse('UNSUPPORTED_ASSET', `${body.caip} cannot be sent from the extension yet`)
 
   const to = body.to.trim()
@@ -92,11 +102,12 @@ export function validateTxBuildRequest(
   if (isBurnAddress(to)) throw refuse('INVALID_ADDRESS', `${to} is a burn address: ${chain.symbol} sent there can never be spent`)
 
   const isMax = body.isMax === true
+  if (tokenCaip && isMax) throw refuse('INVALID_AMOUNT', 'Enter the token amount to send')
   let amount: string | undefined
   if (!isMax) {
     if (body.amount === undefined) throw refuse('INVALID_AMOUNT', 'Enter an amount, or send the maximum')
     const m = /^(\d+)(?:\.(\d+))?$/.exec(body.amount)
-    if (!m || (m[2]?.length ?? 0) > chain.decimals) {
+    if (!m || (!tokenCaip && (m[2]?.length ?? 0) > chain.decimals)) {
       throw refuse('INVALID_AMOUNT', `Invalid ${chain.symbol} amount: use a plain number with at most ${chain.decimals} decimals`)
     }
     if (/^0*$/.test(m[1] + (m[2] ?? ''))) throw refuse('INVALID_AMOUNT', 'Amount must be greater than zero')
@@ -122,6 +133,7 @@ export function validateTxBuildRequest(
 
   const request: TxBuildHeadlessRequest = { chainId: chain.id, to, amount, isMax, memo, accountIndex }
   if (scriptType !== undefined) request.scriptType = scriptType as TxBuildScriptType
+  if (tokenCaip || denomCaip) request.tokenCaip = tokenCaip ?? denomCaip
   return { chain, request }
 }
 
@@ -161,7 +173,13 @@ export function toTxBuildResponse(
     }
     return {
       signRoute: '/utxo/sign-transaction',
-      signBody: { coin: u.coin, inputs: u.inputs, outputs: u.outputs, version: u.version, locktime: u.locktime },
+      signBody: {
+        coin: u.coin, inputs: u.inputs, outputs: u.outputs, version: u.version, locktime: u.locktime,
+        // Zcash: the Nu7 transparent plan fields the sign route hands to Desktop's validated signer.
+        ...(u.zcashTransparent ? {
+          zcashTransparent: true, expiry: u.expiry, versionGroupId: u.versionGroupId, branchId: u.branchId,
+        } : {}),
+      },
       summary: {
         to: spends[0].address, amount: display(spends[0].amount), ...base,
         ...(account ? { scriptType: account.scriptType, accountIndex: account.path[2] - 0x80000000 } : {}),
@@ -177,7 +195,19 @@ export function toTxBuildResponse(
         signerAddress: u.signerAddress,
         signDoc: { account_number: u.account_number, chain_id: u.chain_id, fee: u.tx.fee, memo: u.tx.memo, msgs: u.tx.msg, sequence: u.sequence },
       },
-      summary: { to: send.to_address, amount: display(send.amount[0].amount), ...base, ...(u.tx.memo ? { memo: u.tx.memo } : {}) },
+      summary: { to: send.to_address, amount: display(send.amount[0].amount), ...base,
+        ...(send.amount[0].denom !== (chain.denom || chain.symbol.toLowerCase()) ? { symbol: send.amount[0].denom.toUpperCase() } : {}),
+        ...(u.tx.memo ? { memo: u.tx.memo } : {}) },
+    }
+  }
+
+  if (chain.chainFamily === 'solana') {
+    const token = (built as BuildTxResult & { token?: { to: string; amount: string; symbol: string } }).token
+    if (!token) throw new HttpError(422, 'Unexpected Solana build', { code: 'BUILD_FAILED' })
+    return {
+      signRoute: '/solana/sign-transaction',
+      signBody: { addressNList: u.addressNList, raw_tx: u.rawTx },
+      summary: { ...base, to: token.to, amount: token.amount, symbol: token.symbol, fee: `${built.fee} ${chain.symbol}` },
     }
   }
 
@@ -201,6 +231,7 @@ export function toTxBuildResponse(
  *  one, Bitcoin spends the xpub Desktop holds for that account. */
 export function txBuildParams(r: TxBuildHeadlessRequest, chain: ChainDef, btcAccounts: BtcAccountSet): BuildTxParams {
   const p: BuildTxParams = { chainId: r.chainId, to: r.to, amount: r.isMax ? '0' : r.amount!, isMax: r.isMax, memo: r.memo, feeLevel: 3 }
+  if (r.tokenCaip) p.caip = r.tokenCaip
   if (r.scriptType) {
     const accountPath = txBuildAccountPath(chain, r.scriptType, r.accountIndex)
     if (!accountPath) throw refuse('SCRIPT_TYPE_UNSUPPORTED', `${r.chainId} cannot be sent from a ${r.scriptType} account`)

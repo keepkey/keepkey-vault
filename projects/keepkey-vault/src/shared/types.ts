@@ -5,6 +5,21 @@
 // instead of a generic error.
 export const SOLANA_BLIND_SIGNING_REQUIRED = 'SOLANA_BLIND_SIGNING_REQUIRED'
 
+// Thrown by executeSwap BEFORE anything is signed when an opaque Solana swap
+// could use the durable nonce but the wallet has no nonce account yet. The
+// message carries JSON (address, rentLamports, feeLamports) after the token.
+// The UI shows the one-time setup consent card; setup never runs silently.
+export const SOLANA_NONCE_SETUP_REQUIRED = 'SOLANA_NONCE_SETUP_REQUIRED'
+
+/** How the Solana swap tx was prepared: nonce active, or the provider tx with a plain reason. */
+export interface SolanaNonceInfo {
+  active: boolean
+  /** Plain-language reason the provider's original tx was kept (inactive only). */
+  reason?: string
+  /** Inactive only because the one-time setup has not been done yet (the consent card follows). */
+  setupRequired?: boolean
+}
+
 // EVM sibling of the above. The device will not blind-sign a contract call it
 // cannot decode unless AdvancedMode is on, and relay/aggregator routes are not
 // in its clear-sign allowlist.
@@ -77,6 +92,17 @@ export interface DeviceStateInfo {
   /** The device is showing its PIN grid and waiting for the PIN; false while it counts down after wrong PINs. */
   pinPromptOpen?: boolean
   pinUnlockWaiting?: boolean
+  lastPinRequestAt?: number
+  lastFailure?: { code?: number; message?: string; at: number }
+  desktopPinFailures?: number
+  lastWrongPinAt?: number
+  /** A retry of the current unlock after the device rejected the last PIN. */
+  retryAfterWrongPin?: boolean
+  erasedAfterPinFailure?: boolean
+  unlockRequestedAt?: number
+  unlockRequester?: 'desktop' | 'paired-app'
+  /** A cancelled countdown whose existing request Unlock can resume. */
+  pinUnlockPaused?: boolean
   /** Why installing each official build may wipe or lock this device's wallet
    *  (see flashWipeReason); undefined = it does not. The install must carry an
    *  explicit acknowledgement when set. */
@@ -90,6 +116,8 @@ export interface DeviceStateInfo {
   needsFirmwareUpdate: boolean
   needsInit: boolean
   initialized: boolean
+  /** Device setting, independent of the currently unlocked wallet. */
+  passphraseProtection?: boolean
   isOob: boolean
   /** Firmware variant from device Features. "KeepKeyBTC"/"EmulatorBTC" = bitcoin-only
    *  firmware; "bitcoin-only-locked" = multi-chain firmware refusing a btc-only seed.
@@ -98,6 +126,11 @@ export interface DeviceStateInfo {
   /** Features.capabilities as the device reports them (7.15+); absent before. */
   capabilities?: number[]
   resolvedFwVersion?: string  // firmware version resolved from on-device hash (bootloader mode only)
+  /** Version (no 'v') of the firmware installed on the device: in bootloader mode
+   *  from the release table, else a firmware-mode snapshot with the same hash;
+   *  undefined when unknown. Never the bootloader's version, which is what
+   *  firmwareVersion holds in bootloader mode. */
+  installedFirmwareVersion?: string
   firmwareHash?: string
   bootloaderHash?: string
   /** true = on-device hash matches an official release; false = hash not
@@ -126,6 +159,11 @@ export interface DeviceStateInfo {
    *  WebUSB nor HID could open it. Almost always means /etc/udev/rules.d
    *  is missing the 51-keepkey.rules entry. The UI surfaces an auto-fix flow
    *  (writes the rule via pkexec, reloads udev). */
+  connectionRetries?: number
+  /** The old WebUSB handle could not be closed. Only a fresh device can pair. */
+  usbNeedsReplug?: boolean
+  usbDeviceCount?: number
+  lastFirmwareModeIdentity?: { label: string; disconnectedAt: number }
   linuxUdevPermissionDenied?: boolean
 }
 
@@ -227,7 +265,7 @@ export type ClearSignObservationOutcome = 'pending' | 'signed' | 'rejected' | 't
  *  chain, non-EVM/Solana transactions): counted for coverage, never audited. */
 export type ClearSignObservationKind = 'evm-call' | 'evm-typed-data' | 'solana-transaction' | 'message' | 'transaction'
 export type ClearSignObservationChain = 'Ethereum' | 'Solana' | 'UTXO' | 'Zcash' | 'Cosmos' | 'Osmosis' | 'THORChain'
-  | 'Mayachain' | 'XRP' | 'Tron' | 'TON' | 'Hive'
+  | 'Mayachain' | 'XRP' | 'Tron' | 'TON' | 'Hive' | 'Monero'
 export type ClearSignSimulationStatus = 'not-requested' | 'success' | 'revert' | 'incomplete' | 'unavailable'
 export type ClearSignDefinitionResolution = 'not-checked' | 'selected' | 'invalid-request' | 'no-artifact' | 'shape-mismatch'
   | 'revoked' | 'expired' | 'identity-unavailable' | 'identity-stale' | 'identity-changed' | 'identity-mismatch' | 'unsupported-alt'
@@ -746,7 +784,27 @@ export interface TokenBalance {
   illiquid?: boolean
   indicativePriceUsd?: number
   indicativeValueUsd?: number
+  /** The symbol is the user's own name for this token (setTokenName), not the provider's. */
+  customName?: boolean
+  /** Provider identity before the user's local display override. */
+  providerSymbol?: string
+  /** A custom token the user added: its balance is kept locally and survives the gateway omitting it. */
+  local?: boolean
+  /** When the gateway last confirmed this local balance (unix ms). */
+  localUpdatedAt?: number
+  /** Gateway price state. Absent = legacy row (bucketed by balanceUsd as before). */
+  priceState?: PriceState
+  /** Gateway price source; 'pioneer-legacy' when the server sent no priceState. */
+  priceSource?: string
+  priceReason?: string
+  liquidityUsd?: number
+  /** Token-2022 display extensions: the on-chain integer amount and the UI multiplier. */
+  rawAmount?: string
+  scaledUiMultiplier?: number
 }
+
+/** Only 'priced' is counted in totals; 'failed' may carry a stale priced value. */
+export type PriceState = 'priced' | 'indicative' | 'unpriced' | 'failed'
 
 export interface ChainBalance {
   chainId: string
@@ -777,6 +835,8 @@ export interface ChainBalance {
    * during post-transaction reconciliation.
    */
   syncState?: 'confirmed' | 'stale' | 'degraded'
+  /** Native balance succeeded, but token discovery was incomplete for this owner. */
+  tokensIncomplete?: boolean
   /** Stale only because the read started before this chain's last tx could land (H3). */
   txPending?: boolean
   /** Assets verified directly against a chain RPC during this refresh. */
@@ -933,6 +993,10 @@ export interface ZcashTransaction {
 
 // ── Bitcoin multi-account types ─────────────────────────────────────────
 export type BtcScriptType = 'p2pkh' | 'p2sh-p2wpkh' | 'p2wpkh' | 'p2tr'
+export interface SwapReceiveAccount {
+  accountIndex: number
+  scriptType: BtcScriptType
+}
 
 export interface BtcXpub {
   scriptType: BtcScriptType
@@ -951,6 +1015,8 @@ export interface BtcAccount {
 }
 
 export interface BtcAccountSet {
+  /** At least one saved account could not be restored. Totals cover the loaded subset only. */
+  restoreIncomplete?: boolean
   accounts: BtcAccount[]
   totalBalanceUsd: number
   totalBalance: string
@@ -986,6 +1052,9 @@ export interface EvmAddressSet {
 }
 
 export interface BuildTxResult {
+  /** Exact human-readable transfer quantity derived from built base units,
+   * without display rounding. Fixed for the lifetime of a signed retry. */
+  sentAmount?: string
   unsignedTx: any
   fee: string
 }
@@ -1310,6 +1379,14 @@ export interface CalldataDecodedInfo {
 
 export interface SigningRequestInfo {
   id: string
+  /** Computed from the gateway and the device before the local approval. */
+  hivePostingReview?: {
+    account: string
+    droppedApps: string[]
+    droppedKeys: string[]
+    postingKey: string
+    previousThreshold: number
+  }
   /** Backend snapshot for pairing the current emulator's actual captured OLED.
    * Physical hardware has no screen-readback claim. */
   deviceReview?: { emulator: boolean; deviceId?: string }
@@ -1325,6 +1402,8 @@ export interface SigningRequestInfo {
   value?: string
   data?: string
   chainId?: number
+  /** Swap payout bound to the validated quote, separate from the inbound transaction. */
+  swapOutput?: { asset: string; network: string; recipient: string; expectedOutput?: string }
   typedDataDecoded?: EIP712DecodedInfo
   calldataDecoded?: CalldataDecodedInfo   // Clear-signing: decoded contract calldata
   /** Clear-signing: decoded EIP-191 personal_sign message. Always set for /eth/sign requests. */
@@ -1333,12 +1412,16 @@ export interface SigningRequestInfo {
   solanaMessageDecoded?: SolanaMessageDecodedInfo
   /** Clear-signing: decoded Solana tx — per-instruction rows + resolved ALT accounts */
   solanaDecoded?: SolanaTxDecodedInfo
+  /** The connected firmware can verify the signed message with its own decoders. */
+  solanaFirmwareNative?: boolean
   /** The certified ClearSign description the device will decode this Solana
    *  transaction from. Present only alongside deviceClearSigns. */
   solanaCertified?: SolanaCertifiedDescription
   /** Post-transaction holdings from a simulation on this computer. An
    *  estimate: it never relaxes a gate below and never sets deviceClearSigns. */
   simulatedOutflow?: SimulatedHoldings
+  /** The connected Full firmware matches a tested JupiterZ build. Advisory only. */
+  jupiterZBuildMatched?: boolean
   /** Parsed only from the exact TRON raw_data protobuf bytes being signed. */
   tronDecoded?: TronTxPreview
   /** A TRON call the firmware does not decode (TRC-20 approve, staking,
@@ -1421,18 +1504,28 @@ export interface SigningRequestInfo {
   erc7730?: Erc7730Catalog
   /** What that definition makes the KeepKey show, read here from its bytes. */
   erc7730Description?: Erc7730Description
+  /** Approval card only: addresses this request treats as a Safe that are not,
+   *  or could not be checked, as a standard Safe (bun/safe-proxy-check). */
+  safeProxyWarnings?: string[]
+  /** Approvals the attached definitions' embedded calls make (bun/erc7730-describe). */
+  innerApprovals?: InnerApproval[]
   /** true when the UI must enable AdvancedMode before allowing approval */
   requiresAdvancedMode?: boolean
   /** true when the connected firmware refuses this request whether
    *  AdvancedMode is on or off. The card says so, never offers AdvancedMode
    *  and keeps Approve disabled. */
   firmwareCannotSign?: boolean
+  /** Device refusal independent of the connected firmware version. */
+  firmwareCannotSignReason?: string
   /** With firmwareCannotSign: true when the newest firmware Desktop mirrors
    *  clear-signs it, so the card may say a firmware update fixes it. */
   firmwareUpdateClearSigns?: boolean
   /** true when this request needs a separate, explicit one-shot opaque-signing
    * consent in the Vault UI. External callers cannot set the device flag. */
   requiresBlindSigningConsent?: boolean
+  /** Capability-33 firmware signs this unrecognised transaction after its own
+   *  "NOT VERIFIED" warning: no AdvancedMode, no one-shot consent. */
+  unverifiedOnDevice?: boolean
   /** true when device AdvancedMode policy is currently enabled */
   advancedModeEnabled?: boolean
   /** Device firmware version string e.g. "7.14.0" — used to gate blind-signing UI */
@@ -1515,12 +1608,30 @@ export interface SolanaTxDecodedInstruction {
   accounts: SolanaTxDecodedInstructionAccount[]
   note?: string
 }
+export interface SolanaV1Config<Fee extends bigint | string = string> {
+  mask: number
+  priorityFeeLamports: Fee
+  computeUnitLimit: number
+  loadedAccountsDataSizeLimit: number
+  heapSize: number
+  /** Unassigned mask bits and their corresponding words. */
+  additionalValues: Record<number, number>
+}
+
 export interface SolanaTxDecodedInfo {
-  version: 'legacy' | 'v0'
-  /** Static accounts embedded in the message (firmware currently reviews at most 32). */
+  version: 'legacy' | 'v0' | 'v1'
+  /** Present when the serialized message exceeds the device limit. */
+  deviceMessageSizeError?: string
+  /** v1 configuration from the signed message. Lamports are decimal for JSON. */
+  config?: SolanaV1Config
+  /** Network fee payer. Can differ from the device account. */
+  feePayer?: string
+  /** Only when the complete two-signer layout matches the reviewed Fill. */
+  jupiterZ?: import('./solana-jupiterz').JupiterZOrder
+  /** Static accounts embedded in the message. */
   staticAccountCount: number
   instructions: SolanaTxDecodedInstruction[]
-  /** base58 ALT pubkeys referenced by the tx. Empty for legacy. */
+  /** base58 ALT pubkeys referenced by the tx. Empty for legacy and v1. */
   altPubkeys: string[]
   /** True when at least one ALT couldn't be resolved — UI should warn. */
   altResolutionIncomplete?: boolean
@@ -1537,7 +1648,7 @@ export interface SolanaTxDecodedInfo {
   fundedKeysGivenToUnknownProgram?: string[]
   /** Most the network can charge for this transaction, in lamports (decimal
    *  string): the per-signature base fee plus the priority fee its own
-   *  ComputeBudget instructions ask for. Read from the signed bytes. */
+   *  message requests. Read from the signed bytes. */
   maxNetworkFeeLamports?: string
   /** Token accounts this transaction names, by address: the mint they hold
    *  and the wallet that owns them. Read from an ATA create in the same
@@ -1604,8 +1715,7 @@ export interface SimulatedHoldings {
   /** Fixed provenance label. The UI must show this wording, or its own
    *  translation of it, next to every number below. */
   label: 'checked on this computer'
-  /** The account these holdings belong to (base58) — the transaction's fee
-   *  payer. Absent when the transaction could not even be read. */
+  /** Device-derived, uniquely matched signer. Absent for unbound previews. */
   owner?: string
   /** Lamports `owner` holds afterwards, decimal string. */
   solLamportsAfter?: string
@@ -1707,6 +1817,8 @@ export interface AppSettings {
   addressBookClearsignEnabled: boolean // experimental device-certified contact labels (default OFF)
   /** This device's current firmware image answered a certification the way a build without certified contacts does. */
   addressBookCertifyUnsupported?: boolean
+  /** The stored certificate names no KeepKey (saved by 1.7.4), so it is not used: certify again. */
+  addressBookCertificationStale?: boolean
   privateModeEnabled: boolean    // hide portfolio totals from the UI (default OFF)
   passphraseIntroShown: boolean  // one-time passphrase/hidden-wallet intro dialog seen (default false)
   /** Explicit user-configured JSON-RPC endpoints used for pre-sign EVM simulation, keyed by decimal chain id. */
@@ -1907,7 +2019,7 @@ export interface BtcWatchOnlyAccounts {
   fingerprintKnown: boolean
   /** Who answers chain data: 'pioneer', or the user's own node ('blockbook' / 'core') */
   backend: string
-  accounts: Array<{ scriptType: BtcScriptType; accountIndex: number; path: string }>
+  accounts: Array<{ scriptType: BtcScriptType; accountIndex: number; path: string; balance?: string }>
 }
 
 /** btcWatchOnlyImport result (preview, or saved). fingerprint null = unknown (Electrum-style origins in PSBTs). */
@@ -1976,7 +2088,8 @@ export interface UpdateInfo {
   hash: string
   updateAvailable: boolean
   updateReady: boolean
-  error: string
+  error?: string
+  preRelease?: boolean
 }
 
 export interface UpdateStatus {
@@ -2124,10 +2237,9 @@ export interface AuditDerivedAddress {
   explorerUrl: string | null
   /** Tokens (ERC-20 etc.) found at this address — EVM level scans only. */
   tokens?: AuditToken[]
-  /** UTXO per-account xpubs, one per supported script type (legacy/segwit/
-   *  native-segwit). Shown as derivation proof; `address`/`pathStr` mirror the
-   *  first entry for back-compat. */
-  xpubs?: Array<{ scriptType: string; xpub: string; pathStr: string }>
+  /** A combined UTXO account has no single address. Each script carries
+   * its own path and a subtotal only when the entire account is verified. */
+  xpubs?: Array<{ scriptType: string; xpub: string; pathStr: string; balance?: string }>
   /** True when the balance lookup THREW — the address was derived but its balance
    *  is unknown. Must never be shown as a confident "0" (honesty rule). */
   balanceError?: boolean
@@ -2172,7 +2284,7 @@ export interface SwapAsset {
 
 /** A Solana deposit step from Relay's /quote body, as Relay ships it. */
 export interface RelaySolanaDeposit {
-  instructions: Array<{ programId: string; keys: Array<{ pubkey: string }>; data: string }>
+  instructions: Array<{ programId: string; keys: Array<{ pubkey: string; isSigner?: boolean; isWritable?: boolean }>; data: string }>
   addressLookupTableAddresses: string[]
 }
 
@@ -2189,7 +2301,7 @@ export interface RelayTxParams {
    *  `data` is intentionally empty — the swap destination was registered off-chain
    *  when the quote/channel was created. Skips the empty-calldata cross-chain guard. */
   isDepositChannel?: boolean
-  /** Base64-encoded Solana v0 VersionedTransaction (Relay SOL→EVM bridge).
+  /** Base64-encoded Solana wire transaction (Relay SOL→EVM bridge).
    *  When present, swap.ts uses rawTx path instead of EVM calldata path. */
   serializedTx?: string
   /** Optional transaction-bound Solana ClearSign attestation supplied by the
@@ -2207,6 +2319,20 @@ export interface RelayTxParams {
 /** What a KeepKey ClearSign ERC-7730 definition makes the KeepKey show for one
  *  call (bun/erc7730-describe). `protocol` is Desktop's own name for the
  *  contract, not part of the signed definition. */
+/** An approve()/increaseAllowance() inside an embedded call, for the risk verdict. */
+export interface InnerApproval {
+  chainId: number
+  token: string
+  data: string
+  value: string
+  /** Whose allowance it is: the account making that call. */
+  from: string
+  /** 0: a call of the signed transaction or message itself; more: nested below one. */
+  depth: number
+  recognizedSpender?: string
+  deviceClearSigns?: boolean
+}
+
 export interface Erc7730Description {
   /** The certificate alias: this computer checked the envelope's signature up
    *  to KeepKey's production root (no description otherwise). */
@@ -2263,6 +2389,10 @@ export interface SwapQuoteFeeItem {
 
 /** Quote response from Pioneer (aggregated across DEXes) */
 export interface SwapQuote {
+  oneClickReview?: import('./near-oneclick').OneClickReview
+  nearOrderReview?: import('./near-swap-order').NearSwapOrderReview
+  /** Plain transfers only. EVM deposits are identified from the built transaction. */
+  nearDepositIdentity?: import('./near-deposit').NearDepositIdentity
   /** Vault-issued, single-execution identity; never a provider's quote ID. */
   quoteId?: string
   quoteCreatedAt?: number
@@ -2338,6 +2468,10 @@ export interface SwapQuote {
  *  THORChain-style asset names are display concerns — derived from CAIP
  *  by the tracker, not passed as parameters. */
 export interface SwapQuoteParams {
+  /** Local BTC/LTC receive selection. Omitted for custom addresses. */
+  receiveAccount?: SwapReceiveAccount
+  /** Explicitly request a signed 1Click order for the connected device. */
+  preferNearOneClick?: boolean
   fromEvmAddressIndex?: number
   fromCaip: string         // CAIP-19 of the sell asset
   toCaip: string           // CAIP-19 of the buy asset
@@ -2353,6 +2487,13 @@ export interface SwapQuoteParams {
  *  resolves symbol/name/asset-string for display from the CAIP via
  *  pioneer-discovery. Caller never specifies a token via symbol. */
 export interface ExecuteSwapParams {
+  /** Supplied by the quote lease when checking a plain 1Click deposit. */
+  minimumOutput?: string
+  /** Taken from the quote lease and checked on the connected wallet. */
+  receiveAccount?: SwapReceiveAccount
+  /** Set by the claimed quote in Bun. Ignore any caller-supplied value. */
+  oneClickReview?: import('./near-oneclick').OneClickReview
+  nearOrderReview?: import('./near-swap-order').NearSwapOrderReview
   quoteId?: string
   riskAcknowledged?: boolean
   /** Required when the effective slippage exceeds CONFIRM_SLIPPAGE_BPS. */
@@ -2382,6 +2523,9 @@ export interface ExecuteSwapParams {
    *  fallback. It does not change the device's AdvancedMode policy, which is
    *  session state on 7.15+ (disarmed on lock or unplug). */
   allowSolanaBlindSigning?: boolean
+  /** Opaque Solana swaps use the wallet's durable nonce by default ('auto').
+   *  'off' is the user's "use normal mode instead": the provider tx is kept. */
+  solanaNonceMode?: 'auto' | 'off'
   /** The ClearSign provider the swap preview card named (null: it named
    *  none). A description is attached only from that provider, key and slot.
    *  Absent for callers with no card. */
@@ -2430,6 +2574,16 @@ export interface SwapResult {
   fromAmountBaseUnits?: string
   fromAddress?: string
   toAddress?: string
+  /** Solana swaps only: whether the durable nonce was used. */
+  solanaNonce?: SolanaNonceInfo
+}
+
+/** Result of the one-time Solana durable-nonce account setup. */
+export interface SolanaNonceSetupResult {
+  address: string
+  /** Absent when the account already existed and no transaction was needed. */
+  txid?: string
+  rentLamports?: string
 }
 
 /** Exact execution context retained for receipt matching and retry/resume. */
@@ -2709,16 +2863,12 @@ export interface SwapUiState {
   refundReason?: string | null
 }
 
-/** Bun → WebView commands: nudge the SwapDialog the same way a user click
- *  would. The physical KeepKey button press still requires the user — REST
- *  can drive every UI button up to the device prompt, then the user must
- *  confirm on hardware. */
+/** REST clients may prepare the swap and open its local review. */
 export type SwapUiCommand =
   | { kind: 'open'; fromAsset?: string; toAsset?: string; fromAssetDefinition?: SwapAsset; toAssetDefinition?: SwapAsset; amount?: string; slippageBps?: number; useCustomAddress?: boolean; customToAddress?: string }
   | { kind: 'set'; fromAsset?: string; toAsset?: string; fromAssetDefinition?: SwapAsset; toAssetDefinition?: SwapAsset; amount?: string; slippageBps?: number; inputMode?: 'crypto' | 'fiat'; isMax?: boolean; useCustomAddress?: boolean; customToAddress?: string }
   | { kind: 'requote' }
   | { kind: 'advance' }   // input → review (UI navigation only)
-  | { kind: 'confirm' }   // click "Confirm Swap" → kicks off executeSwap
   | { kind: 'close' }
 
 // ── Recent Activity types ──────────────────────────────────────────────
@@ -2741,6 +2891,13 @@ export interface RecentActivity {
   from?: string             // counterparty/sender (from Pioneer history; esp. for received txs)
   amount?: string
   asset?: string             // token symbol if different from chain native
+  /** KEEPKEY-305: the asset a scanned row moved, when it is a token (CAIP-19); `amount` is then in `assetDecimals`. */
+  assetCaip?: string
+  assetDecimals?: number
+  /** The provider's tx kind (e.g. "token_transfer"): a token row with no token info is never shown as the chain coin. */
+  /** ERC-20 movements accompanying this transaction. Amounts are token base units. */
+  tokenTransfers?: Array<{ amount: string; assetCaip: string; asset?: string; assetDecimals?: number; direction: 'send' | 'receive' }>
+  txKind?: string
   appName?: string           // for API-originating activities
   /** not_sent: a signed tx Desktop never saw broadcast within a day (it can be discarded). */
   status: 'signed' | 'not_sent' | 'broadcast' | 'completed' | 'refunded' | 'failed'
@@ -2770,15 +2927,22 @@ export interface RecentActivity {
 // data, device serial, labels, xpubs, or addresses.
 export type UsbDiagnosticCause = "A" | "B" | "C" | "detected" | "not-present" | "unknown" | "non-windows"
 
+export type UsbDiscoveryResult = "unavailable" | "list-error" | "no-match" | "listed-only" | "access-denied" | "pair-failed" | "paired"
+
 export interface UsbDiagnosticReport {
   timestamp: number
   appVersion: string
   platform: string
   osVersion: string
-  /** A 2B24 device is visible to libusb right now (the app can open it). */
-  libusbDetected: boolean
+  /** Enumeration only. Null means the query failed. */
+  libusbDetected: boolean | null
   windows?: {
-    pnpPresent: boolean
+    firstLibusbSample: boolean | null
+    pnpPresent: boolean | null
+    walletInterfaces: number | null
+    legacyPresent: boolean | null
+    usbProblemCount: number | null
+    lastDiscovery: UsbDiscoveryResult
     status: string | null
     boundService: string | null
     osvc: string | null

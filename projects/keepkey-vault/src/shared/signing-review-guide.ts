@@ -73,7 +73,7 @@ export function signingReviewGuide(request: SigningRequestInfo): SigningReviewGu
     if (message?.messageText === undefined) warn('Readable message text is unavailable. Compare the full bytes or digest shown by your KeepKey.')
   } else {
     let recipient = request.to
-    let destinationLabel = contract ? 'Contract' : 'Recipient'
+    let destinationLabel = request.swapOutput ? 'Router' : contract ? 'Contract' : 'Recipient'
     // Canonical ERC-20 address words: never label the token contract as the
     // transfer recipient or allowance spender, including unknown tokens.
     if (contract && /^0x(?:a9059cbb|095ea7b3)0{24}[a-f0-9]{40}[a-f0-9]{64}$/i.test(data)) {

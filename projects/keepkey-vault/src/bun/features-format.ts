@@ -1,4 +1,15 @@
 /**
+ * The device's model number, or undefined when none is set. Firmware answers the
+ * literal "Unknown" when no model number was written to OTP
+ * (keepkey-firmware lib/firmware/fsm_msg_common.h): that is "not set", not a fault.
+ */
+export function deviceModel(model: unknown): string | undefined {
+  if (typeof model !== 'string') return undefined
+  const m = model.trim()
+  return m && m.toLowerCase() !== 'unknown' ? model : undefined
+}
+
+/**
  * Convert raw hdwallet features (camelCase) to keepkey-desktop REST format (snake_case).
  * Matches the types.Features schema from keepkey-sdk-server swagger spec.
  */
@@ -43,7 +54,7 @@ export function formatFeatures(f: any): any {
       policy_name: p.policyName ?? p.policy_name,
       enabled: p.enabled,
     })) : f.policies,
-    model: f.model,
+    model: deviceModel(f.model),
     firmware_variant: f.firmwareVariant,
     firmware_hash: decodeB64(f.firmwareHash),
     supports_taproot: f.supportsTaproot === true,

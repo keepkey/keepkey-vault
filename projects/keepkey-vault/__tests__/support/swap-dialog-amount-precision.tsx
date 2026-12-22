@@ -13,6 +13,10 @@ let networkAttempts = 0
 
 const { CHAINS } = await import('../../src/shared/chains')
 const chain = CHAINS.find(row => row.id === 'zcash')!
+const btcChain = CHAINS.find(row => row.id === 'bitcoin')!
+const btc = { asset: 'BTC.BTC', chainId: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', chainFamily: 'utxo', decimals: 8, caip: btcChain.caip }
+let bitcoinRestore = false
+const btcRow = { chainId: 'bitcoin', symbol: 'BTC', balance: '0.01', address: 'test-btc', nativeBalanceUsd: 1000, balanceUsd: 1000, tokens: [], syncState: 'confirmed', updatedAt: Date.now() }
 const owner = '0x1111111111111111111111111111111111111111'
 // Deliberately wrong provider precision: native ZEC must still use its chain's 8.
 const zec = { asset: 'ZEC.ZEC', chainId: 'zcash', symbol: 'ZEC', name: 'Zcash', chainFamily: 'utxo', decimals: 18, caip: chain.caip }
@@ -27,14 +31,20 @@ const listeners: Record<string, ((message: any) => void) | undefined> = {}
 mock.module('../../src/mainview/lib/rpc', () => ({
   rpcRequest: async (method: string, params: any) => {
     switch (method) {
-      case 'getSwapAssets': return [zec, eth]
-      case 'getCachedBalances': return { balances: [balanceRow()], updatedAt: Date.now() }
+      case 'getSwapAssets': return bitcoinRestore ? [btc, eth] : [zec, eth]
+      case 'getCachedBalances': return bitcoinRestore
+        ? { balances: [btcRow], updatedAt: Date.now(), staleReasons: ['btc_accounts_incomplete'] }
+        : { balances: [balanceRow()], updatedAt: Date.now() }
+      case 'getBalances':
+        if (bitcoinRestore) return [{ ...btcRow, balance: '0', syncState: 'degraded' }]
+        forbiddenRpcCalls++
+        throw new Error('Unexpected portfolio call')
       case 'getCustomTokens': return []
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
       case 'getSwapQuote':
         quotes.push(params)
         return { quoteId: `synthetic-${quotes.length}`, expectedOutput: '0.00001', minimumOutput: '0.000009', inboundAddress: 'public-synthetic-vault', memo: '', fees: { affiliate: '0', outbound: '0', totalBps: 0 }, estimatedTime: 30, slippageBps: 100, integration: 'mayachain', swapper: 'mayachain' }
-      case 'executeSwap': case 'previewSwapBuild': case 'getBalances': case 'btcGetAddress':
+      case 'executeSwap': case 'previewSwapBuild': case 'btcGetAddress':
         forbiddenRpcCalls++
         throw new Error(`Unexpected RPC in amount-only fixture: ${method}`)
       default: return {}
@@ -69,8 +79,12 @@ const mount = async () => {
   state = null
   container = document.createElement('div'); document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => { root!.render(<ChakraProvider value={defaultSystem}><SwapDialog open chain={chain} onClose={() => {}} /></ChakraProvider>) })
-  await until(() => state?.fromAsset === zec.asset && state?.toAsset === eth.asset && !!state.amount, 'the automatic amount')
+  await act(async () => { root!.render(<ChakraProvider value={defaultSystem}><SwapDialog open chain={bitcoinRestore ? btcChain : chain} onClose={() => {}} /></ChakraProvider>) })
+  if (bitcoinRestore) {
+    await until(() => state?.fromAsset === btc.asset && !!container!.querySelector('[data-amount-max]'), 'Bitcoin source controls')
+    return
+  }
+  await until(() => state?.fromAsset === zec.asset && state?.toAsset === eth.asset && (!!state.amount || state.isMax), 'the automatic amount')
 }
 const unmount = async () => {
   if (!root) return
@@ -107,7 +121,7 @@ try {
   price = 1234.56789
   const beforeUsd = quotes.length
   await mount()
-  await clickLabel('$')
+  await clickLabel('USD')
   await typeAmount('1')
   await until(() => quotes.length > beforeUsd, 'the actual USD-input quote')
   result.usdQuote = payload()
@@ -131,6 +145,39 @@ try {
   await typeAmount('0.1234567800')
   await until(() => quotes.length > beforeTrailingZero, 'the redundant-zero quote')
   result.trailingZeroQuote = payload()
+  await unmount()
+
+  price = 40
+  balance = '1.00000003'
+  await mount()
+  result.autoMax = state.isMax
+  await clickLabel('USD')
+  result.editingUsd = state.inputMode === 'fiat' && !state.isMax && document.activeElement === container!.querySelector('input[inputmode="decimal"]')
+  await typeAmount('12.5')
+  result.smallWallet = state.amount
+  await clickLabel('25%')
+  result.quarter = { amount: state.amount, mode: state.inputMode, usd: state.fiatAmount, max: state.isMax }
+  await clickLabel('50%')
+  result.half = state.amount
+  await clickLabel('ZEC')
+  result.exactRoundTrip = state.amount
+  await clickLabel('MAX')
+  result.backToMax = state.isMax && state.inputMode === 'crypto'
+  await unmount()
+
+  // An old verified total is useful for display but cannot authorize wallet-wide MAX.
+  bitcoinRestore = true
+  await mount()
+  const disabled = () => ['25%', '50%', 'MAX'].map(label =>
+    [...container!.querySelectorAll('button')].find(b => b.textContent?.trim() === label)?.disabled)
+  await until(() => !!container!.textContent?.includes('Some Bitcoin accounts'), 'incomplete account notice')
+  result.partialBitcoin = disabled()
+  await act(async () => listeners['btc-accounts-update']?.({ accounts: [{ accountIndex: 0 }, { accountIndex: 1 }] }))
+  await settle()
+  result.completeBitcoin = disabled()
+  await act(async () => listeners['btc-accounts-update']?.({ accounts: [{ accountIndex: 0 }], restoreIncomplete: true }))
+  await settle()
+  result.partialAgain = disabled()
   result.noSigningDeviceOrNetwork = forbiddenRpcCalls === 0 && networkAttempts === 0
 } finally {
   await unmount()

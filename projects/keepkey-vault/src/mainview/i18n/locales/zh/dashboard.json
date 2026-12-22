@@ -11,7 +11,7 @@
 	"tokensCount_one": "+{{count}} 个代币",
 	"tokensCount_other": "+{{count}} 个代币",
 	"watchOnlyBanner": "仅查看 — 连接设备以获得完整访问权限",
-	"welcomeTitle": "欢迎使用 KeepKey Vault",
+	"welcomeTitle": "欢迎使用 KeepKey Desktop",
 	"welcomeSubtitle": "您的钱包已准备就绪。以下是入门指南：",
 	"welcomeTip1": "点击下方任意链，然后按「接收」获取您的存款地址",
 	"welcomeTip2": "将加密货币发送到您的地址 — 余额将自动显示在此处",

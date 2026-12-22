@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "Aktualizacja oprogramowania",
 		"oobDescription": "Twoje urządzenie ma fabryczne oprogramowanie. Wymagana jest krytyczna aktualizacja.",
+		"noFirmwareDescription": "Nie zainstalowano oprogramowania. Instalacja usuwa każdy portfel, który nadal jest na tym KeepKey, więc przygotuj swoją frazę odzyskiwania.",
 		"description": "Dostępna jest aktualizacja oprogramowania dla twojego urządzenia.",
 		"firmwareLabel": "Oprogramowanie",
 		"notInstalled": "Nie zainstalowano",

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createMoneroSidecarManager } from './monero-sidecar'
-import { MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from '../shared/monero-sidecar-error'
+import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from '../shared/monero-sidecar-error'
 import { MAX_IPC_LINE, MONERO_VERSION, SIDECAR_VERSION, atomic, parseExactJson, validateConfiguration, validateWalletStatus } from '../../monero-cli/src/protocol'
 import { DigestWalletRpc, parseDigest } from '../../monero-cli/src/digest'
 
@@ -276,6 +276,17 @@ describe('Monero worker lookup (Audit v9 V9-5)', () => {
     await expect(broken.start()).rejects.toThrow(MONERO_SIDECAR_START_FAILED)
     expect(broken.status().error).toBe(MONERO_SIDECAR_START_FAILED)
     broken.stop()
+  })
+
+  test('a sidecar that exits before it is ready rejects the start with the shared runtime message', async () => {
+    const worker = fakeWorker({ ready: false })
+    const sidecar = manager(worker)
+    const starting = sidecar.start()
+    worker.exit()
+    // Closing the pipes reads as "stopped", the exit as "exited": either way one of the shared runtime messages.
+    const error = await starting.then(() => null, (e: Error) => e.message)
+    expect(Object.values(MONERO_SIDECAR_RUNTIME_ERRORS) as string[]).toContain(error!)
+    expect(sidecar.status().error).toBe(error!)
   })
 
   test('a MONERO_CLI_BIN refused as unsafe is reported as could not start, not as missing', async () => {

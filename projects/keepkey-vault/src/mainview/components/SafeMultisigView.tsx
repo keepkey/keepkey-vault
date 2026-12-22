@@ -1,3 +1,5 @@
+import { AmountField } from "./AmountControls";
+import { useMarketPrice } from "../hooks/useMarketPrice";
 import { useUiTranslation } from "../i18n/ui"
 import { useEffect, useRef, useState } from "react";
 import { utils } from "ethers";
@@ -38,7 +40,7 @@ function transfer(p: SafeProposal): SafeTransfer {
   );
   return { asset: "USDC", recipient, amount: utils.formatUnits(amount, 6) };
 }
-function Shield({ large = false }: { large?: boolean }) {
+export function Shield({ large = false }: { large?: boolean }) {
   return (
     <svg
       width={large ? 42 : 20}
@@ -185,6 +187,8 @@ export function SafeMultisigView({
   const proposalFile = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
   const session = useRef("");
+  const readRevision = useRef(0);
+  const [loadError, setLoadError] = useState("");
   const initialRouteHandled = useRef(false);
   const safe = context?.accounts.find((a) =>
     eq(a.address, embedded ? initialAddress : selected)
@@ -198,11 +202,19 @@ export function SafeMultisigView({
         (!assetOnly || transfer(p).asset === assetOnly)
     ) || [];
   const proposal = proposals.find((p) => p.hash === selectedHash);
+  const priceUsd = useMarketPrice(compose && safe ? (asset === "ETH" ? BASE_ETH_CAIP : BASE_USDC_CAIP) : undefined);
   const isOwner = !!safe?.owners.some((o) => context && eq(o, context.owner));
 
   const load = async () => {
-    const next = await rpcRequest<SafeContext>("safeList", undefined, 0);
-    if (!alive.current) return next;
+    const revision = ++readRevision.current;
+    const current = () => alive.current && readRevision.current === revision;
+    const next = await rpcRequest<SafeContext>("safeList", { saved: true }, 10000, () => false)
+      .catch((e) => {
+        if (!current()) return undefined;
+        throw e;
+      });
+    if (!current() || !next) return;
+    setLoadError("");
     if (embedded && !next.accounts.some((a) => eq(a.address, initialAddress)))
       throw new Error(
         "Selected Safe account is unavailable in this wallet session. Re-select and verify the vault account."
@@ -245,7 +257,7 @@ export function SafeMultisigView({
     setDiscovering(true);
     const work = (async () => {
       try {
-        const found = await rpcRequest<SafeDiscoveryResult>("safeDiscover", { force }, 0);
+        const found = await rpcRequest<SafeDiscoveryResult>("safeDiscover", { force }, 45000, () => false);
         if (!alive.current || expectedSession !== session.current || found.session !== expectedSession) return;
         await load();
         if (alive.current && expectedSession === session.current) setDiscovery(found);
@@ -265,7 +277,7 @@ export function SafeMultisigView({
   useEffect(() => {
     alive.current = true;
     void load().catch((e) => {
-      if (alive.current) setError(e.message);
+      if (alive.current) setLoadError(e.message);
     });
     void rpcRequest<{ evmSimulationRpcUrls: Record<string, string> }>(
       "getAppSettings"
@@ -277,6 +289,7 @@ export function SafeMultisigView({
       .catch(() => {});
     return () => {
       alive.current = false;
+      ++readRevision.current;
     };
   }, []);
   useEffect(() => {
@@ -289,11 +302,14 @@ export function SafeMultisigView({
       if (busyRef.current) return;
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!busyRef.current) void load().catch(e => { if (alive.current) setError(e.message); });
+        if (!busyRef.current) void load().catch(e => { if (alive.current) setLoadError(e.message); });
       }, 150);
     };
     const reset = () => {
+      ++readRevision.current;
+      syncTarget.current = "";
       session.current = "";
+      setLoadError("");
       setContext(undefined); setReview(undefined); setImportReview(undefined);
       setMode("home"); setSelected("");
       setSelectedHash(""); setCompose(false); setOwners([""]); setSaltNonce("");
@@ -303,7 +319,12 @@ export function SafeMultisigView({
       onRpcMessage("vaults-changed", reload),
       onRpcMessage("wallet-data-purged", () => { reset(); reload(); }),
       onRpcMessage("device-state", (state: { state: string }) => {
-        if (state.state === "ready") reload(); else reset();
+        if (state.state === "ready") reload();
+        else {
+          clearTimeout(timer);
+          reset();
+          setLoadError("Connect and unlock your KeepKey to load your Safes.");
+        }
       }),
     ];
     const visible = () => { if (!document.hidden) { reload(); void findSafes(); } };
@@ -338,8 +359,9 @@ export function SafeMultisigView({
     setSyncing(true);
     const work = (async () => {
       try {
-        const result = await rpcRequest<SafeSyncResult>("safeSync", { address: safe.address }, 0);
-        const next = await rpcRequest<SafeContext>("safeList", undefined, 0);
+        const result = await rpcRequest<SafeSyncResult>("safeSync", { address: safe.address }, 45000, () => false);
+        if (!alive.current || target !== syncTarget.current || session.current !== expectedSession) return;
+        const next = await rpcRequest<SafeContext>("safeList", { saved: true }, 10000, () => false);
         if (!alive.current || target !== syncTarget.current || next.session !== expectedSession) return;
         setSyncResult(result);
         setContext(next);
@@ -371,7 +393,8 @@ export function SafeMultisigView({
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); syncTarget.current = ""; };
   }, [context?.session, safe?.address]);
   const verifySession = async () => {
-    const current = await rpcRequest<SafeContext>("safeList", undefined, 0);
+    // Never use the browsing snapshot to authorize a signing action.
+    const current = await rpcRequest<SafeContext>("safeList", undefined, 30000, () => false);
     if (!alive.current || current.session !== session.current)
       throw new Error("Wallet changed. Reopen Multisig and review again.");
   };
@@ -550,7 +573,7 @@ export function SafeMultisigView({
               </span>
             </>
           ) : (
-            <span className="safe-muted">{uiText("Connecting to your wallet…")}</span>
+            <span className="safe-muted">{loadError || error ? uiText("Wallet unavailable") : uiText("Connecting to your wallet…")}</span>
           )}
         </div>
       </header>
@@ -642,11 +665,13 @@ export function SafeMultisigView({
           {busy}
         </div>
       )}
-      {!context && !busy && error && (
+      {loadError && <div className="safe-muted" role="alert">{loadError}</div>}
+      {!busy && (loadError || (!context && error)) && (
         <button
           className="safe-button"
           onClick={() =>
             void run("Connecting…", async () => {
+              setLoadError("");
               await load();
             })
           }
@@ -688,7 +713,10 @@ export function SafeMultisigView({
               </button>
             ))}
             {!context.accounts.length && (
-              <p className="safe-muted safe-sidebar-empty">{uiText("Your shared accounts will appear here.")}</p>
+              <p className="safe-muted safe-sidebar-empty">{discovering
+                ? uiText("Checking for Base Safes owned by account 0…")
+                : discovery?.serviceError ? uiText("No saved Base Safes for account 0. Retry discovery when the wallet is available.")
+                : uiText("No Base Safes found for account 0. Check the owner address above or import a Safe.")}</p>
             )}
             <button
               className={`safe-button ${mode === "create" ? "selected" : ""}`}
@@ -1173,23 +1201,23 @@ export function SafeMultisigView({
                       <label>{uiText("Asset")}<select
                           value={asset}
                           disabled={!!assetOnly}
-                          onChange={(e) =>
-                            setAsset(e.target.value as "ETH" | "USDC")
-                          }
+                          onChange={(e) => {
+                            setAsset(e.target.value as "ETH" | "USDC");
+                            setAmount("");
+                          }}
                         >
                           <option value="ETH">{uiText("ETH · Base")}</option>
                           <option value="USDC">{uiText("USDC · Base native")}</option>
                         </select>
                       </label>
-                      <label>{uiText("Amount")}<input
-                          value={amount}
-                          required
-                          inputMode="decimal"
-                          placeholder="0.00"
-                          onChange={(e) => setAmount(e.target.value)}
-                        />
-                      </label>
                     </div>
+                    <AmountField
+                      key={asset} label={uiText("Amount")} symbol={asset}
+                      decimals={asset === "ETH" ? 18 : 6} priceUsd={priceUsd}
+                      amount={amount} onAmountChange={setAmount} disabled={!!busy}
+                      maxAmount={asset === "ETH" ? safe.balanceEth : safe.balanceUsdc}
+                      maxLabel={uiText("Max")} inputProps={{ required: true }}
+                    />
                     <label>{uiText("Recipient address")}<input
                         value={recipient}
                         required
@@ -1199,7 +1227,7 @@ export function SafeMultisigView({
                       />
                     </label>
                     <p className="safe-muted">{uiText("Creating a proposal does not move funds.")}{" "}{safe.threshold}{" "}{uiText("owners must approve it before execution.")}</p>
-                    <button type="submit" className="safe-button safe-primary">{uiText("Review proposal →")}</button>
+                    <button type="submit" disabled={!amount} className="safe-button safe-primary">{uiText("Review proposal →")}</button>
                   </form>
                 )}
                 {proposal && (

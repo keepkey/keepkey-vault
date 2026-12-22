@@ -19,6 +19,14 @@ const tx = {
 }
 
 describe('transaction-bound Uniswap runtime envelope', () => {
+  test('binds the nonce without rounding or accepting negative values', () => {
+    expect(runtimeEvmSighash(tx)).toEqual(runtimeEvmSighash({ ...tx, nonce: 7 }))
+    expect(runtimeEvmSighash(tx)).not.toEqual(runtimeEvmSighash({ ...tx, nonce: 8n }))
+    for (const nonce of [-1, '0x20000000000001', 9007199254740992n]) {
+      expect(() => runtimeEvmSighash({ ...tx, nonce })).toThrow('nonce')
+    }
+  })
+
   test('renders the live Arbitrum Permit2 + V3 USDT-to-native route', () => {
     const iface = new ethersUtils.Interface(['function execute(bytes commands,bytes[] inputs,uint256 deadline)'])
     const usdt = '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9'

@@ -65,7 +65,14 @@ export async function refreshWatchedChain(hint: Hint, deps: {
       if (balance.syncState !== 'confirmed') throw new Error('Wallet watch balance could not be freshly verified')
     }
     assertCurrent()
-    const history = await deps.scanHistory(hint.chainId, isCurrent)
+    let history: Awaited<ReturnType<typeof deps.scanHistory>>
+    try { history = await deps.scanHistory(hint.chainId, isCurrent) } catch (error) {
+      // The balance above is already fresh. A pushed transaction must not stay invisible because history
+      // (cache-only for automatic reads) failed: tell the UI now. The failure still propagates, so the event
+      // stays unacknowledged and the chain retries; no receive notice is sent (that needs verified history).
+      if (!hint.catchup && isCurrent()) deps.onActivity?.(hint.chainId, hint.txids.at(-1))
+      throw error
+    }
     assertCurrent()
     if (history.error || !Array.isArray(history.rows)) throw new Error('Wallet watch history could not be freshly verified')
     // Partial history (KEEPKEY-207) is kept by the scan but never trusted here: no receive notice, no newer-activity

@@ -4,7 +4,7 @@ import { useUiTranslation } from "../i18n/ui"
  * Describes the download hash check separately from independent reproduction,
  * publisher authentication and checking the installed image.
  */
-import { Box, Text, VStack, HStack } from '@chakra-ui/react'
+import { chakra, Box, Text, VStack, HStack } from '@chakra-ui/react'
 import { rpcRequest } from '../lib/rpc'
 
 const REPRO_DOC_URL = 'https://github.com/keepkey/keepkey-firmware#verifying-published-binaries'
@@ -39,15 +39,14 @@ export function ReproducibleBuildNotice({ version, payloadHash }: Props) {
         </Box>
         <VStack gap={1} align="start" flex={1} minW={0}>
           <Text fontSize="xs" fontWeight="700" color="green.300">{uiText("Download integrity checked before install")}</Text>
-          <Text fontSize="2xs" color="whiteAlpha.600" lineHeight="1.5">{uiText("Vault compares the downloaded firmware's payload SHA256 (the signed file minus its 256-byte signature header) with the pinned release hash before flashing. This checks download integrity; it does not rebuild the source.")}</Text>
+          <Text fontSize="2xs" color="whiteAlpha.600" lineHeight="1.5">{uiText("KeepKey Desktop compares the downloaded firmware's payload SHA256 (the signed file minus its 256-byte signature header) with the pinned release hash before flashing. This checks download integrity; it does not rebuild the source.")}</Text>
           <Text fontSize="2xs" color="whiteAlpha.600" lineHeight="1.5">{uiText("Reproduction compares locally built application code with the published payload. Publisher signatures authenticate the release. A device-reported hash cross-checks the installed image. A matching hash does not prove the source is bug-free.")}</Text>
           {payloadHash && (
             <Text fontSize="2xs" color="whiteAlpha.500" fontFamily="mono" wordBreak="break-all">{uiText("payload sha256")}{" "}{payloadHash}
             </Text>
           )}
           <HStack gap={3} pt={0.5}>
-            <Box
-              as="a"
+            <chakra.a
               href={releaseUrl}
               onClick={(e) => {
                 e.preventDefault()
@@ -57,9 +56,8 @@ export function ReproducibleBuildNotice({ version, payloadHash }: Props) {
               color="green.400"
               textDecoration="underline"
               _hover={{ color: 'green.300' }}
-            >{uiText("Release hashes")}</Box>
-            <Box
-              as="a"
+            >{uiText("Release hashes")}</chakra.a>
+            <chakra.a
               href={REPRO_DOC_URL}
               onClick={(e) => {
                 e.preventDefault()
@@ -69,7 +67,7 @@ export function ReproducibleBuildNotice({ version, payloadHash }: Props) {
               color="green.400"
               textDecoration="underline"
               _hover={{ color: 'green.300' }}
-            >{uiText("Verify it yourself")}</Box>
+            >{uiText("Verify it yourself")}</chakra.a>
           </HStack>
         </VStack>
       </HStack>

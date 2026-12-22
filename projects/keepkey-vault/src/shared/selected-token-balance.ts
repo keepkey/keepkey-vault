@@ -51,6 +51,7 @@ export function reconcileSelectedToken(
     if (normalizeAssetCaip(proof.caip) !== normalizeAssetCaip(token.caip)) return null
     if (proof.verifiedAt > now || now - proof.verifiedAt > DIRECT_TOKEN_PROOF_MAX_AGE_MS) return null
     const amount = Number(proof.balance)
+    if (!/^\d+(?:\.\d+)?$/.test(proof.balance) || !Number.isFinite(amount)) return null
     const price = token.priceUsd ?? 0
     const balanceUsd = price > 0 && Number.isFinite(amount) ? amount * price : 0
     if (matchesOwner(selected.ownerAddress) && token.balance === proof.balance && token.balanceUsd === balanceUsd) {
@@ -71,8 +72,23 @@ export function reconcileSelectedToken(
   if (!live && balance.syncState !== 'confirmed' && !directlyConfirmed) {
     return proven() ?? { selection: selected, unverified: true }
   }
+  // Rehydrate incomplete placeholders only from the same owner and contract.
+  // Keep user labels and never copy decimals from an unrelated holding.
+  const identifier = wanted.slice(wanted.indexOf('/') + 1).split(':')[1]
+  const badContract = (value?: string) => !!value && !!identifier &&
+    ownerKey(value, wanted) !== ownerKey(identifier, wanted)
+  if (live && (/^(?:eip155|tron|solana):/.test(wanted) && (badContract(live.contractAddress) || badContract(token.contractAddress))
+    || !/^\d+(?:\.\d+)?$/.test(live.balance) || !Number.isFinite(Number(live.balance))
+    || (live.decimals != null && (!Number.isInteger(live.decimals) || live.decimals < 0 || live.decimals > 255)))) {
+    return { selection: selected, unverified: true }
+  }
   const nextToken: TokenBalance = {
     ...token,
+    ...(live?.decimals != null ? { decimals: live.decimals } : {}),
+    ...(!token.contractAddress && live?.contractAddress ? { contractAddress: live.contractAddress } : {}),
+    ...(!token.icon && live?.icon ? { icon: live.icon } : {}),
+    ...(!token.customName && (!token.symbol || token.symbol === '???') && live?.symbol ? { symbol: live.symbol } : {}),
+    ...(!token.customName && (!token.name || token.name === 'Unknown Token' || token.name === '???') && live?.name ? { name: live.name } : {}),
     balance: live?.balance ?? '0',
     balanceUsd: live?.balanceUsd ?? 0,
     priceUsd: live?.priceUsd ?? token.priceUsd,
@@ -82,7 +98,9 @@ export function reconcileSelectedToken(
   const unchanged = matchesOwner(selected.ownerAddress)
     && nextToken.balance === token.balance && nextToken.balanceUsd === token.balanceUsd
     && nextToken.priceUsd === token.priceUsd && nextToken.pendingBalance === token.pendingBalance
-    && nextToken.dataSource === token.dataSource
+    && nextToken.dataSource === token.dataSource && nextToken.decimals === token.decimals
+    && nextToken.contractAddress === token.contractAddress && nextToken.symbol === token.symbol
+    && nextToken.name === token.name && nextToken.icon === token.icon
   return {
     selection: unchanged ? selected : { ...selected, ownerAddress: owner, token: nextToken },
     unverified: false,

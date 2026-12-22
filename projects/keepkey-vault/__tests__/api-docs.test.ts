@@ -12,6 +12,50 @@ const { getSwagger, getSwaggerUiHtml, SWAGGER_UI_CSS, SWAGGER_UI_JS, SWAGGER_UI_
 
 const src = (path: string) => readFileSync(join(import.meta.dir, '..', path), 'utf8')
 
+/** The route conditions in rest-api.ts: each `if (...)` that tests `path`, with its exact paths, its path prefixes
+ *  (`path.startsWith('/x/')`) and its methods.
+ *  Only rest-api.ts is read: a route served elsewhere (e.g. rest-pioneer.ts) needs its `path === '...'` check here, or
+ *  this test fails for it, which is the safe direction.
+ *  A condition with no method check is not a handler (sub-branches of the signing flow, prefix gates), except for the
+ *  routes listed below, which branch on the method inside. */
+const METHODLESS_ROUTES = { exact: ['/mcp', '/bex-bridge', '/auth/pair', '/api/v1/passwords'], prefixes: ['/oauth/'] }
+type Handler = { exact: string[]; prefixes: string[]; methods: string[] | null }
+function restHandlers(source: string): Handler[] {
+  const handlers: Handler[] = []
+  for (let at = source.indexOf('if ('); at !== -1; at = source.indexOf('if (', at + 4)) {
+    let depth = 0, end = at + 3
+    for (; end < source.length; end++) {
+      if (source[end] === '(') depth++
+      else if (source[end] === ')' && --depth === 0) break
+    }
+    const condition = source.slice(at + 3, end + 1)
+    const exact = [...condition.matchAll(/\bpath\s*===\s*'([^']+)'/g)].map(m => m[1])
+    const prefixes = [...condition.matchAll(/\bpath\.startsWith\('([^']+)'\)/g)].map(m => m[1])
+    if (!exact.length && !prefixes.length) continue
+    const methods = [...condition.matchAll(/\bmethod\s*===\s*'([A-Z]+)'/g)].map(m => m[1])
+    if (methods.length) { handlers.push({ exact, prefixes, methods }); continue }
+    const allowed = exact.every(path => METHODLESS_ROUTES.exact.includes(path)) && prefixes.every(prefix => METHODLESS_ROUTES.prefixes.includes(prefix))
+    if (allowed) handlers.push({ exact, prefixes, methods: null })
+  }
+  return handlers
+}
+/** "METHOD /path" for each documented operation no handler answers. Only a path with a {parameter} may be served by
+ *  a prefix handler; any other path needs an exact one. */
+function undocumentedHandlerless(paths: Record<string, Record<string, unknown>>, handlers: Handler[]): string[] {
+  const verbs = new Set(['get', 'post', 'put', 'patch', 'delete'])
+  const missing: string[] = []
+  for (const [path, operations] of Object.entries(paths)) {
+    const sample = path.replace(/\{[^}]+\}/g, 'x')
+    for (const verb of Object.keys(operations).filter(key => verbs.has(key))) {
+      const method = verb.toUpperCase()
+      const served = handlers.some(h => (h.methods === null || h.methods.includes(method))
+        && (h.exact.includes(path) || (path.includes('{') && h.prefixes.some(prefix => sample.startsWith(prefix)))))
+      if (!served) missing.push(`${method} ${path}`)
+    }
+  }
+  return missing
+}
+
 describe('/spec/swagger.json', () => {
   test('serves the real spec, not a "not found" placeholder', () => {
     const served = JSON.parse(getSwagger())
@@ -20,10 +64,21 @@ describe('/spec/swagger.json', () => {
     expect(Object.keys(served.paths).length).toBeGreaterThan(50)
     expect(served.paths['/api/v2/tx/build']).toBeDefined()
   })
-  test('every documented /admin route has a handler (Audit v9 V9-16)', () => {
-    const routes = src('src/bun/rest-api.ts')
-    const admin = Object.keys(JSON.parse(getSwagger()).paths).filter(path => path.startsWith('/admin/'))
-    expect(admin.filter(path => !routes.includes(`'${path}'`))).toEqual([])
+  test('every documented operation has a handler for its path and method (Audit v9 V9-16)', () => {
+    const handlers = restHandlers(src('src/bun/rest-api.ts'))
+    expect(handlers.length).toBeGreaterThan(80) // the extraction still finds the routes
+    expect(undocumentedHandlerless(JSON.parse(getSwagger()).paths, handlers)).toEqual([])
+  })
+  test('the route check catches a missing route, a wrong method, a method-less sub-branch and a prefix-only path', () => {
+    const handlers = restHandlers(src('src/bun/rest-api.ts'))
+    expect(undocumentedHandlerless({
+      '/api/shutdown': { post: {} },                      // no handler at all
+      '/api/pioneer/url': { get: {}, post: {} },          // the server only answers POST
+      '/api/portfolio/{deviceId}': { get: {}, delete: {} }, // prefix route, GET only
+      '/eth/sign': { get: {}, post: {} },                 // signing sub-branches test the path without a method
+      '/api/portfolio/all': { get: {} },                  // no {param}: a prefix handler does not count
+      '/mcp': { post: {} },                               // listed: branches on the method inside
+    }, handlers)).toEqual(['POST /api/shutdown', 'GET /api/pioneer/url', 'DELETE /api/portfolio/{deviceId}', 'GET /eth/sign', 'GET /api/portfolio/all'])
   })
   test('the spec survives bundling: the built module still serves it once its source folder is gone', async () => {
     // The packaged backend is one bundled index.js. Bun bakes the build machine's source folder into __dirname, so a

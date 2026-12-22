@@ -1,10 +1,13 @@
+import type { TFunction } from 'i18next'
 import { SettingsLayout, useSettingsCategory, type SettingsCategory } from "./SettingsLayout"
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
+import { AlphaReviewPanel } from './AlphaReviewPanel'
 import { supportsMoneroSigning } from "../../shared/monero-capability"
 import { useState, useEffect, useCallback, useRef } from "react"
 import type { SetStateAction } from 'react'
 import { useFiat } from "../lib/fiat-context"
-import { Box, Flex, Text, VStack, Button, Input, IconButton, StackSeparator } from "@chakra-ui/react"
+import { chakra, Box, Flex, Text, VStack, Button, Input, IconButton, StackSeparator } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { LanguageSelector } from "../i18n/LanguageSelector"
 import { CurrencySelector } from "./CurrencySelector"
@@ -16,7 +19,7 @@ import type { DeviceStateInfo, AppSettings, EmulatorWalletInfo, EmulatorBuildInf
 import { isBitcoinOnlyVariant } from "../../shared/flags"
 import { SelfHostNodePanel } from "./SelfHostNodePanel"
 import { MoneroNodePanel } from './MoneroNodePanel'
-import { moneroToggleError } from "../lib/monero-toggle-error"
+import { moneroNodeError, moneroToggleError } from "../lib/monero-toggle-error"
 import { EmulatorBuildOptions, useEmulatorNames } from "./EmulatorIdentity"
 import { SigningReviewOverview } from "./device/SigningReviewOverview"
 import { ClearSignStudio } from "./ClearSignStudio"
@@ -138,7 +141,7 @@ function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onCh
 
 // ── Verification Badge ──────────────────────────────────────────────
 
-function VerificationBadge({ verified, t }: { verified?: boolean; t: (key: string) => string }) {
+function VerificationBadge({ verified, t }: { verified?: boolean; t: TFunction<'settings'> }) {
 	if (verified === undefined) return null
 	if (verified) {
 		return (
@@ -164,7 +167,7 @@ function VerificationBadge({ verified, t }: { verified?: boolean; t: (key: strin
 
 // ── Main Component ──────────────────────────────────────────────────
 
-export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpdate, onDownloadUpdate, onApplyUpdate, updatePhase, updateVersion, appVersion, onOpenAuditLog, onOpenPairedApps, onOpenMobilePairing, onChooseNetworks, onRestApiChanged, onNodeConnected, onWordCountChange }: DeviceSettingsDrawerProps) {
+export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpdate, onDownloadUpdate, onApplyUpdate, updatePhase, appVersion, onOpenAuditLog, onOpenPairedApps, onOpenMobilePairing, onChooseNetworks, onRestApiChanged, onNodeConnected, onWordCountChange }: DeviceSettingsDrawerProps) {
   const uiText = useUiTranslation()
 
 	const [settingsCategory, setSettingsCategory] = useState<SettingsCategory>("general")
@@ -736,10 +739,6 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 		setSwitchingServer("")
 	}, [])
 
-	const securityValue = (val: boolean | undefined): string => {
-		if (featuresError || features === null) return "—"
-		return val ? t("enabled", { ns: "common" }) : t("disabled", { ns: "common" })
-	}
 
 	return (
 		<>
@@ -825,6 +824,9 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 				<SettingsLayout category={settingsCategory} onChange={category => { setSettingsCategory(category); setWipeConfirm(false); setResetConfirm(false); setRemovePinConfirm(false) }}>
 
 					{/* ── Language & Currency ─────────────────────────── */}
+					<Section title={t("supportReport.title",{ns:"common",defaultValue:"Get help"})} category="general">
+						<Button size="sm" variant="outline" onClick={openSupportDialog}>{t("supportReport.preview",{ns:"common",defaultValue:"Report preview"})}</Button>
+					</Section>
 					<Section title={t("language")} category="general">
 						<LanguageSelector />
 						<Box mt="2">
@@ -969,23 +971,24 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 									{installingEmu ? uiText("Installing…") : uiText("Change Version…")}
 								</Button>
 								{(emuBuilds.length > 0 || !!emuNextBuild?.id) && (
-									<Box as="select" aria-label={uiText("Emulator build")} value={selectedEmuBuild || ""}
+									<chakra.select aria-label={uiText("Emulator build")} value={selectedEmuBuild || ""}
 										disabled={installingEmu || emuBusy}
 										onChange={(e: React.ChangeEvent<HTMLSelectElement>) => activateEmuBuild(e.target.value || null)}
 										fontSize="xs" color="kk.textPrimary" bg="kk.bgSecondary" border="1px solid" borderColor="kk.border" borderRadius="md" p="2">
 										{/* Bundled and unavailable-selected builds are listed too: the select never shows a build that isn't selected. */}
 										<EmulatorBuildOptions builds={emuBuilds} next={emuNextBuild} showId />
-									</Box>
+									</chakra.select>
 								)}
 								{emuInstallMsg && <Text fontSize="xs" color="kk.textSecondary">{emuInstallMsg}</Text>}
 							</Flex>
+
+							<AlphaReviewPanel />
 
 							{/* ── Wallet (seed) switcher — pick a different saved seed ── */}
 							{emuWallets.length > 0 && (
 								<Flex align="center" gap="2" mt="3" wrap="wrap">
 									<Text fontSize="xs" color="kk.textMuted">{uiText("Wallet:")}</Text>
-									<Box
-										as="select"
+									<chakra.select
 										value={activeEmuWalletName}
 										onChange={(e: React.ChangeEvent<HTMLSelectElement>) => switchEmuWallet(e.target.value)}
 										disabled={emuBusy}
@@ -995,7 +998,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										{emuWallets.map((w) => (
 											<option key={w.name} value={w.name}>{walletTitle(w)}{walletTitle(w) !== w.name ? ` · ${w.name}` : ""}{w.firmwareVersion ? ` (fw ${w.firmwareVersion})` : ""}</option>
 										))}
-									</Box>
+									</chakra.select>
 								</Flex>
 							)}
 
@@ -1031,8 +1034,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 
 										{/* Import a custom seed */}
 										<VStack align="stretch" gap="1">
-											<Box
-												as="textarea"
+											<chakra.textarea
 												value={importMnemonic}
 												onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setImportMnemonic(e.target.value)}
 												placeholder={uiText("Paste a 12/18/24-word mnemonic to load onto the active wallet")}
@@ -1644,7 +1646,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
                                         <Button size="xs" variant="outline" disabled={moneroBusy} onClick={async () => {
                                             setMoneroBusy(true); setMoneroError(null)
                                             try { const suggested = await rpcRequest<{ restoreHeight: number }>("moneroSuggestRestoreHeight", {}, 20000); setAppSettings(previous => ({ ...previous, moneroRestoreHeight: suggested.restoreHeight })) }
-                                            catch (error) { setMoneroError(error instanceof Error ? error.message : "Unable to read the node height") }
+                                            catch (error) { setMoneroError(moneroNodeError(error, uiText, uiText("Unable to read the node height"))) }
                                             finally { setMoneroBusy(false) }
                                         }}>{uiText("New wallet: a week back")}</Button>
                                     </Flex>
@@ -1652,7 +1654,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
                                     <Button size="xs" disabled={moneroBusy} onClick={async () => {
                                         setMoneroBusy(true); setMoneroError(null)
                                         try { const current = await rpcRequest<AppSettings>('getAppSettings'); setAppSettings(await rpcRequest<AppSettings>("setMoneroNode", { daemonUrl: current.moneroDaemonUrl, mode: current.moneroNodeMode, restoreHeight: appSettings.moneroRestoreHeight })); window.dispatchEvent(new Event("keepkey-settings-changed")) }
-                                        catch (error) { setMoneroError(error instanceof Error ? error.message : "Unable to save Monero daemon") }
+                                        catch (error) { setMoneroError(moneroNodeError(error, uiText)) }
                                         finally { setMoneroBusy(false) }
                                     }}>{uiText("Save Monero settings")}</Button>
                                     </details>
@@ -1706,14 +1708,14 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 					{!isBitcoinOnlyVariant(deviceState.firmwareVariant) && isPolicyEnabled("AdvancedMode") && (
 						<Section title={uiText("ClearSign simulation")} category="advanced">
 							<VStack gap="3" align="stretch">
-								<Text fontSize="sm" color="kk.textSecondary">{uiText("Use an explicit JSON-RPC provider for pre-sign execution, logs, and call traces. Vault verifies the chain ID before saving. Providers can observe transaction data.")}</Text>
+								<Text fontSize="sm" color="kk.textSecondary">{uiText("Use an explicit JSON-RPC provider for pre-sign execution, logs, and call traces. KeepKey Desktop verifies the chain ID before saving. Providers can observe transaction data.")}</Text>
 								<Flex gap="2">
 									<Input value={simulationChainId} onChange={(e) => setSimulationChainId(e.target.value.replace(/\D/g, ''))} placeholder={uiText("Chain ID")} w="110px" />
 									<Input value={simulationRpcUrl} onChange={(e) => setSimulationRpcUrl(e.target.value)} placeholder="https://your-rpc.example" fontFamily="mono" />
 									<Button onClick={saveSimulationRpc} loading={savingSimulationRpc} disabled={!simulationChainId}>{simulationRpcUrl.trim() ? uiText("Verify & save") : uiText("Remove")}</Button>
 								</Flex>
 								{simulationRpcMessage && <Text fontSize="xs" color={simulationRpcMessage.ok ? 'green.300' : 'kk.error'}>{simulationRpcMessage.text}</Text>}
-								<Text fontSize="xs" color="kk.textMuted">{uiText("Without a configured endpoint, Vault keeps the Pioneer fallback and explicitly marks unavailable or incomplete simulation evidence.")}</Text>
+								<Text fontSize="xs" color="kk.textMuted">{uiText("Without a configured endpoint, KeepKey Desktop keeps the Pioneer fallback and explicitly marks unavailable or incomplete simulation evidence.")}</Text>
 							</VStack>
 						</Section>
 					)}

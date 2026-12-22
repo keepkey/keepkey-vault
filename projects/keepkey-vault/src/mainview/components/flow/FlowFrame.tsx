@@ -8,13 +8,15 @@
  * 600×400 minimum: one column below 760px wide, compact below 820px tall,
  * minimal below 540px tall — the body scrolls, the decision row stays.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { useUiTranslation } from "../../i18n/ui"
 import { NAV_HEIGHT } from "../../layout"
 import { Z } from "../../lib/z-index"
-import { IS_MAC } from "../../lib/platform"
+import { IS_MAC, IS_WINDOWS } from "../../lib/platform"
+import { useWindowDrag } from "../../hooks/useWindowDrag"
+import { rpcRequest } from "../../lib/rpc"
 import { PreflightStyles, usePreflightShort } from "../preflight/PreflightConsole"
-import { SpinningDevice } from "../v3"
+import { SpinningDevice } from "../v3/SpinningDevice"
 import { CONNECT_STEPS, stepStates, type ConnectStep } from "../../../shared/connect-flow"
 
 const CSS = `
@@ -117,6 +119,12 @@ export interface FlowFrameProps {
 	status?: { text: ReactNode; color?: string; pulse?: boolean }
 	/** Where the user is on Plug in → Detected → Unlock → Ready. Omitted outside the connect flow. */
 	track?: FlowTrack
+	/** Use the surrounding startup screen or modal for focus and placement. */
+	embedded?: boolean
+	/** The startup bar has its own drag handler and a help button. */
+	allowHeader?: boolean
+	/** Device details and help, independent of the active credential form. */
+	aside?: ReactNode
 	children?: ReactNode
 	/** Decision row (and a hint line), pinned under the body. */
 	foot?: ReactNode
@@ -128,8 +136,9 @@ export interface FlowFrameProps {
 	testId?: string
 }
 
-export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel, unplugged, status, track, children, foot, onClose, closeLabel, zIndex = Z.dialog, testId }: FlowFrameProps) {
+export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel, unplugged, status, track, embedded, allowHeader, aside, children, foot, onClose, closeLabel, zIndex = Z.dialog, testId }: FlowFrameProps) {
 	const uiText = useUiTranslation()
+	const windowDrag = useWindowDrag()
 	const short = usePreflightShort()
 	const tiny = useMedia("(max-height: 540px), (max-width: 760px)")
 	const stepLabel: Record<ConnectStep, string> = {
@@ -138,9 +147,12 @@ export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel
 	const states = track ? stepStates(track.step, track.problem) : null
 	const at = track ? CONNECT_STEPS.indexOf(track.step) : -1
 
+	const titleId = useId()
 	const dialogRef = useRef<HTMLDivElement>(null)
 	// Take focus on open (it was on the dock button that just unmounted), unless something inside already has it.
-	useEffect(() => { if (!dialogRef.current?.contains(document.activeElement)) dialogRef.current?.focus() }, [])
+	useEffect(() => {
+		if (!embedded && !dialogRef.current?.contains(document.activeElement)) dialogRef.current?.focus()
+	}, [embedded])
 
 	useEffect(() => {
 		if (!onClose) return
@@ -148,22 +160,19 @@ export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel
 			if (e.key !== "Escape" || e.defaultPrevented) return
 			// Escape meant for a dialog opened above this one (pairing, PSBT, …) is not ours.
 			const at = document.activeElement
-			if (at?.closest('[role="dialog"]') && !dialogRef.current?.contains(at)) return
+			if (at?.closest('dialog[open], [role="dialog"], [role="alertdialog"]') && !dialogRef.current?.contains(at)) return
 			onClose()
 		}
 		window.addEventListener("keydown", onKey)
 		return () => window.removeEventListener("keydown", onKey)
 	}, [onClose])
 
-	return (
+	const panel = (
 		<>
-		{/* Covers the top bar so the app behind stays out of reach, but the window can still be dragged by it. */}
-		<div className={IS_MAC ? "electrobun-webkit-app-region-drag" : undefined} aria-hidden="true"
-			style={{ position: "fixed", top: 0, left: 0, right: 0, height: NAV_HEIGHT, zIndex }} />
-		<div className="kk-flow-overlay" style={{ zIndex }} data-flow={testId}>
 			<PreflightStyles />
 			<style>{CSS}</style>
-			<div ref={dialogRef} tabIndex={-1} style={{ outline: "none" }} className="kk-pf kk-pf-fit kk-flow" role="dialog" aria-modal="true" aria-labelledby="kk-flow-title">
+			<div ref={dialogRef} tabIndex={embedded ? undefined : -1} style={{ outline: "none" }} className="kk-pf kk-pf-fit kk-flow"
+				data-flow={embedded ? testId : undefined} role={embedded ? "group" : "dialog"} aria-modal={embedded || allowHeader ? undefined : true} aria-labelledby={titleId}>
 				<div className="kk-pf-left kk-pf-scroll">
 					<div className="kk-pf-kicker" data-keep={keepKicker ? "" : undefined}>{kicker}</div>
 					<div className="kk-flow-stage">
@@ -193,12 +202,13 @@ export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel
 							))}
 						</ol>
 					)}
+					{aside}
 				</div>
 				<div className="kk-pf-right kk-pf-split">
 					<div className="kk-pf-body kk-pf-scroll">
 						<div className="kk-flow-body">
 							<div style={{ paddingRight: onClose ? 36 : 0 }}>
-								<h2 className="kk-pf-title" id="kk-flow-title">{title}</h2>
+								<h2 className="kk-pf-title" id={titleId}>{title}</h2>
 								{lede && <p className="kk-pf-lede" style={{ marginTop: 8 }}>{lede}</p>}
 							</div>
 							{children}
@@ -212,6 +222,19 @@ export function FlowFrame({ kicker, keepKicker, title, lede, screen, screenLabel
 					</button>
 				)}
 			</div>
+		</>
+	)
+	if (embedded) return panel
+
+	return (
+		<>
+		{/* Covers the top bar so the app behind stays out of reach, but the window can still be dragged by it. */}
+		{!allowHeader && <div className={IS_MAC ? "electrobun-webkit-app-region-drag" : undefined} aria-hidden="true"
+			onMouseDown={windowDrag?.onMouseDown}
+			onDoubleClick={IS_WINDOWS ? () => { void rpcRequest("windowMaximize").catch(() => {}) } : undefined}
+			style={{ position: "fixed", top: 0, left: 0, right: 0, height: NAV_HEIGHT, zIndex }} />}
+		<div className="kk-flow-overlay" style={{ zIndex }} data-flow={testId}>
+			{panel}
 		</div>
 		</>
 	)

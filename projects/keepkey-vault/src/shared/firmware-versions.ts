@@ -57,7 +57,7 @@ export const FIRMWARE_VERSION_MAP: FirmwareVersionInfo[] = [
       {
         title: 'Zcash Support',
         short: { title: 'Zcash NU7', description: 'Send and receive transparent ZEC. Shielded sends come later.' },
-        description: 'Zcash Nu7 transparent signing on the reviewed 7.17 alpha emulator and supported physical alpha firmware. Private-pool sends remain unqualified in Vault.',
+        description: 'Zcash Nu7 transparent signing on the reviewed 7.17 alpha emulator and supported physical alpha firmware. Private-pool sends remain unqualified in KeepKey Desktop.',
         chains: ['zcash'],
         color: '#ECB244',
         icon: 'chain',

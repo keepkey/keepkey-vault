@@ -2,7 +2,7 @@ import { getNumberLocale } from "../lib/number-locale"
 import { useUiTranslation } from "../i18n/ui"
 import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Box, Flex, Text, Image } from "@chakra-ui/react"
+import { chakra, Box, Flex, Text, Image } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { rpcRequest } from "../lib/rpc"
 import kkIcon from "../assets/icon.png"
@@ -156,11 +156,11 @@ export function WalletSelector({
 				borderBottom="1px solid rgba(255,255,255,0.07)"
 			>
 				<Flex align="center" gap="2">
-					<Box as="svg" width="11px" height="11px" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" color="var(--gold)">
+					<chakra.svg width="11px" height="11px" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" color="var(--gold)">
 						<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4" />
 						<path d="M3 5v14a2 2 0 0 0 2 2h16v-5" />
 						<path d="M18 12a2 2 0 0 0 0 4h4v-4Z" />
-					</Box>
+					</chakra.svg>
 					<Text fontSize="11px" fontWeight="600" color="var(--text-1)" letterSpacing="0.22em" textTransform="uppercase">
 						{t("walletSelectorTitle", { defaultValue: "Wallets" })}
 					</Text>

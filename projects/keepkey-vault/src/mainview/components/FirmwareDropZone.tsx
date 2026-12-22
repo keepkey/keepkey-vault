@@ -4,7 +4,8 @@ import { Fragment, useState, useEffect, useCallback, useRef } from "react"
 import { Box, Flex, Text, Button, Spinner } from "@chakra-ui/react"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { Z } from "../lib/z-index"
-import { IS_MAC, IS_WINDOWS } from "../lib/platform"
+import { IS_LINUX, IS_MAC, IS_WINDOWS } from "../lib/platform"
+import { DROP_CATCHER_ATTR, dragMayCarryFiles, dropHasHiddenFiles, isDropCatcher } from "../lib/file-drop"
 import type { FirmwareAnalysis, FirmwareProgress } from "../../shared/types"
 import { BTC_ONLY_FEATURE } from "./FirmwareUpgradePreview"
 import { getUpgradeVersions, type FirmwareFeature, type FirmwareVersionInfo } from "../../shared/firmware-versions"
@@ -33,6 +34,8 @@ import { BTC_BROADCAST_EVENT } from "./BroadcastSignedDialog"
  *             (it hands a fully signed one on to BroadcastSignedDialog).
  *   - a signed raw transaction as hex text (Electrum's complete .txn) → BroadcastSignedDialog.
  *   - an Electrum wallet file or an extended public key → WatchOnlyImportDialog.
+ *
+ * On Linux the drop lands on an invisible file input (see lib/file-drop.ts).
  *
  * Warning levels for firmware:
  * - Signed firmware: green badge, standard confirmation
@@ -72,6 +75,7 @@ export function FirmwareDropZone() {
 	const [wipeAcknowledged, setWipeAcknowledged] = useState(false)
 	const [backupConfirmed, setBackupConfirmed] = useState(false)
 	const dragCounter = useRef(0)
+	const routeFilesRef = useRef<(files: File[]) => Promise<void>>(async () => {})
 	const phaseRef = useRef(phase)
 	phaseRef.current = phase
 
@@ -196,7 +200,7 @@ export function FirmwareDropZone() {
 			e.preventDefault()
 			e.stopPropagation()
 			dragCounter.current++
-			if (e.dataTransfer?.types.includes("Files")) {
+			if (dragMayCarryFiles(e.dataTransfer?.types, IS_LINUX)) {
 				setIsDragging(true)
 			}
 		}
@@ -210,22 +214,30 @@ export function FirmwareDropZone() {
 			}
 		}
 		const handleDragOver = (e: DragEvent) => {
+			// Cancelling dragover on the Linux catcher would stop WebKitGTK from giving it the file.
+			if (isDropCatcher(e.target)) return
 			e.preventDefault()
 			e.stopPropagation()
 		}
 		const handleDrop = async (e: DragEvent) => {
-			e.preventDefault()
-			e.stopPropagation()
 			dragCounter.current = 0
 			setIsDragging(false)
+			// The Linux catcher's native drop delivers the files through its change event.
+			// Anything else (a link or image) is cancelled so the webview never loads it.
+			if (isDropCatcher(e.target) && dropHasHiddenFiles(e.dataTransfer)) return
+			e.preventDefault()
+			e.stopPropagation()
 
 			const files = e.dataTransfer?.files
 			if (!files?.length) return
-
+			await routeFiles(Array.from(files))
+		}
+		const routeFiles = async (files: File[]) => {
+			if (!files.length) return
 			const file = files[0]
 			const lower = file.name.toLowerCase()
 			if (/\.(png|jpe?g|webp|bmp)$/.test(lower)) {
-				window.dispatchEvent(new CustomEvent(BITCOIN_QR_SCAN_EVENT, { detail: Array.from(files) }))
+				window.dispatchEvent(new CustomEvent(BITCOIN_QR_SCAN_EVENT, { detail: files }))
 				return
 			}
 			if (lower.endsWith(".bin")) {
@@ -274,6 +286,7 @@ export function FirmwareDropZone() {
 			setPhase("error")
 		}
 
+		routeFilesRef.current = routeFiles
 		document.addEventListener("dragenter", handleDragEnter)
 		document.addEventListener("dragleave", handleDragLeave)
 		document.addEventListener("dragover", handleDragOver)
@@ -378,12 +391,39 @@ export function FirmwareDropZone() {
 		setBlUpdate("idle"); setBlProgress(null); setBlError(null)
 	}, [])
 
-	// Don't render anything when idle and not dragging
-	if (phase === "idle" && !isDragging) return null
+	// Linux only: an invisible file input that takes the drop while a drag is
+	// over the window. It stays mounted so its change event is never lost.
+	const dropCatcher = IS_LINUX ? (
+		<input
+			type="file"
+			multiple
+			{...{ [DROP_CATCHER_ATTR]: "" }}
+			aria-hidden="true"
+			tabIndex={-1}
+			// Never open the file chooser if a stray click reaches it.
+			onClick={e => e.preventDefault()}
+			onChange={e => {
+				const input = e.currentTarget
+				const files = Array.from(input.files ?? [])
+				input.value = ""
+				void routeFilesRef.current(files)
+			}}
+			style={{
+				position: "fixed", inset: 0, width: "100%", height: "100%", opacity: 0, margin: 0,
+				pointerEvents: isDragging ? "auto" : "none",
+				zIndex: isDragging ? Z.overlay + 101 : -1,
+			}}
+		/>
+	) : null
+
+	// Don't render anything when idle and not dragging. Every branch keeps the
+	// catcher as the fragment's first child so React never remounts it.
+	if (phase === "idle" && !isDragging) return <>{dropCatcher}</>
 
 	// ── Drag overlay ──────────────────────────────────────────
 	if (isDragging && phase === "idle") {
-		return (
+		return (<>
+			{dropCatcher}
 			<Box
 				position="fixed"
 				inset="0"
@@ -417,12 +457,13 @@ export function FirmwareDropZone() {
 					</Text>
 				</Flex>
 			</Box>
-		)
+		</>)
 	}
 
 	// ── Modal overlay for all other phases ─────────────────────
 	return (
 		<>
+			{dropCatcher}
 			<Box
 				position="fixed"
 				inset="0"
@@ -596,7 +637,7 @@ export function FirmwareDropZone() {
 						detail: <>
 							<p>{uiText("This is not firmware. It runs once and replaces the device's bootloader")}{analysis.embeddedBootloader?.version ? ` with v${analysis.embeddedBootloader.version}` : ""}{uiText(", then asks you to reconnect so you can install firmware.")}{analysis.embeddedBootloader?.official
 								? uiText(" The bootloader is an official KeepKey release.")
-								: uiText(" This bootloader is not an official KeepKey release: afterwards the device trusts only its signing keys, so official firmware will show as unofficial. Vault cannot restore the official bootloader. Use only on a test device.")}</p>
+								: uiText(" This bootloader is not an official KeepKey release: afterwards the device trusts only its signing keys, so official firmware will show as unofficial. KeepKey Desktop cannot restore the official bootloader. Use only on a test device.")}</p>
 							<PreflightCheck checked={warningAcknowledged} onChange={setWarningAcknowledged}>
 								{uiText("I understand this permanently replaces the bootloader")}
 							</PreflightCheck>
@@ -790,9 +831,8 @@ export function FirmwareDropZone() {
 							<polyline points="22 4 12 14.01 9 11.01" />
 						</svg>
 						<Text fontSize="lg" fontWeight="700" color="var(--teal)" mb="2">{uiText("Firmware Flash Complete")}</Text>
-						<Text fontSize="sm" color="kk.gold" fontWeight="600" mb="2">{uiText("Unplug your KeepKey and plug it back in to finish.")}</Text>
-						<Text fontSize="sm" color="kk.textSecondary" mb="2">{uiText("The device does not reboot on its own — it stays in this state until you physically reconnect the USB cable.")}</Text>
-						<Text fontSize="xs" color="kk.textSecondary" mb="4">{uiText("Do not hold the button while reconnecting — just plug it in normally, or it will re-enter bootloader mode.")}</Text>
+						<Text fontSize="sm" color="kk.gold" fontWeight="600" mb="2">{tSetup('status.waitToReplug', { ns: 'nav', defaultValue: 'Keep your KeepKey connected until its screen asks you to unplug it.' })}</Text>
+						<Text fontSize="sm" color="kk.textSecondary" mb="2">{tSetup('status.replugWhenAsked', { ns: 'nav', defaultValue: 'When prompted, unplug it and plug it back in without holding the button.' })}</Text>
 						<Button
 							size="sm"
 							bg="kk.gold"

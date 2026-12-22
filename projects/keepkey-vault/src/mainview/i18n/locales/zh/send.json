@@ -38,6 +38,7 @@
 	"signingFailed": "签名失败",
 	"broadcastFailed": "广播失败",
 	"switchInput": "切换加密货币和美元输入",
+	"addressEmpty": "请输入收款地址。",
 	"invalidAddress": "此网络的地址无效",
 	"invalidBtcAddress": "无效的Bitcoin地址 — 必须以1、3或bc1开头",
 	"invalidLtcAddress": "无效的Litecoin地址 — 必须以L、M、3或ltc1开头",

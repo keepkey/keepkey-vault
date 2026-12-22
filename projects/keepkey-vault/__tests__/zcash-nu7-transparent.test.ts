@@ -6,7 +6,7 @@ import { HDKey } from '@scure/bip32'
 // @ts-ignore CJS
 import bs58check from 'bs58check'
 import { configureZcashNu7WalletAuthorizer, signUtxoTx, signZcashTransparentTx, validateZcashTransparentPlan } from '../src/bun/txbuilder/zcash-transparent'
-import { ZCASH_NU7_BRANCH_ID, ZCASH_NU7_UNSUPPORTED_MESSAGE, ZCASH_V6_VERSION_GROUP_ID, zcashNu7SupportError } from '../src/shared/zcash-nu7'
+import { ZCASH_NU7_BRANCH_ID, ZCASH_NU8_BRANCH_ID, ZCASH_NU7_UNSUPPORTED_MESSAGE, ZCASH_V6_VERSION_GROUP_ID, zcashNu7SupportError } from '../src/shared/zcash-nu7'
 import { isAdmittedNu7PhysicalAlpha, type Nu7PhysicalSnapshot } from '../src/bun/zcash-nu7-physical'
 import { deviceOperationContext } from '../src/bun/device-operation'
 import { buildUtxoTx } from '../src/bun/txbuilder/utxo'
@@ -21,11 +21,14 @@ const scriptAt = (change: number, index: number) => {
   return `76a914${createHash('ripemd160').update(createHash('sha256').update(pub).digest()).digest('hex')}88ac`
 }
 const address = bs58check.encode(Buffer.from(`1cb8${'55'.repeat(20)}`, 'hex'))
-const raw = `0600008098b684d8d90a1977${'00'.repeat(50)}`
+const nu7Raw = `0600008098b684d8d90a1977${'00'.repeat(50)}`
+const raw = `0600008098b684d89230e142${'00'.repeat(50)}`
+// Independently calculated via Python hashlib.blake2b over the 20-byte NU8 header.
+const nu8HeaderDigest = '4bae10a8ba851b0e5ae5e7e8519955432427a1068ad1358af210de4b328e8790'
 function plan() {
   return {
     coin: 'Zcash', version: 6, zcashTransparent: true, versionGroupId: ZCASH_V6_VERSION_GROUP_ID,
-    branchId: ZCASH_NU7_BRANCH_ID, locktime: 0, expiry: 0,
+    branchId: ZCASH_NU8_BRANCH_ID, locktime: 0, expiry: 0,
     inputs: [
       { txid: `${'00'.repeat(31)}01`, vout: 2, amount: '60000', addressNList: [...accountPath, 0, 3], scriptType: 'p2pkh', scriptPubkey: scriptAt(0, 3) },
       { txid: `${'ab'.repeat(31)}cd`, vout: 7, amount: '40000', addressNList: [...accountPath, 1, 5], scriptType: 'p2pkh', scriptPubkey: scriptAt(1, 5) },
@@ -36,7 +39,7 @@ function plan() {
     ],
   }
 }
-function fixture() {
+function fixture(finalRaw = raw) {
   const calls: string[] = []
   let authorized = true
   let buildParams: any
@@ -62,14 +65,14 @@ function fixture() {
     start: async () => { calls.push('start') },
     command: async (name: string, params: any) => {
       calls.push(name)
-      if (name === 'finalize_transparent') { finalParams = params; return { raw_tx: raw, txid: 'ab'.repeat(32) } }
+      if (name === 'finalize_transparent') { finalParams = params; return { raw_tx: finalRaw, txid: 'ab'.repeat(32) } }
       buildParams = params
       const response = {
-        request_id: 'aa'.repeat(16), account: 0, n_actions: 0, actions: [], target_height: 3_559_308,
+        request_id: 'aa'.repeat(16), account: 0, n_actions: 0, actions: [], target_height: 3_687_352,
         bundle_meta: { flags: 0, value_balance: 0, anchor: '00'.repeat(32) },
-        branch_id: ZCASH_NU7_BRANCH_ID,
+        branch_id: ZCASH_NU8_BRANCH_ID,
         header_fields: { expiry_height: 0, lock_time: 0, tx_version: 6, version_group_id: ZCASH_V6_VERSION_GROUP_ID },
-        digests: { header: '11'.repeat(32), transparent: '22'.repeat(32), orchard: '33'.repeat(32), ironwood: '44'.repeat(32) },
+        digests: { header: nu8HeaderDigest, transparent: '22'.repeat(32), orchard: '33'.repeat(32), ironwood: '44'.repeat(32) },
         transparent_inputs: params.transparent_inputs.map((input: any, index: number) => ({
           index, address_path: input.address_path, amount: input.value,
           prevout_txid: Buffer.from(input.txid, 'hex').reverse().toString('hex'), prevout_index: input.vout,
@@ -91,6 +94,8 @@ test('modern send preserves per-input ownership, outpoint byte order, change, fe
   const result = await signZcashTransparentTx(f.wallet, plan(), f.dependencies)
   expect(result.serializedTx).toBe(raw)
   const { buildParams, signRequest, finalParams } = f.values()
+  expect(signRequest.branch_id).toBe(0x42e13092)
+  expect(signRequest.digests.header).toBe(nu8HeaderDigest)
   expect(buildParams.transparent_inputs.map((i: any) => i.address_path)).toEqual(plan().inputs.map(i => i.addressNList))
   expect(signRequest.transparent_inputs[0].prevoutTxid).toBe(`01${'00'.repeat(31)}`)
   expect(signRequest.transparent_inputs[1].prevoutIndex).toBe(7)
@@ -101,6 +106,74 @@ test('modern send preserves per-input ownership, outpoint byte order, change, fe
     Buffer.from(account.deriveChild(1).deriveChild(5).publicKey!).toString('hex'),
   ])
   expect(f.calls).toEqual(['firmware', 'begin', 'start', 'keys', 'build_transparent_pczt', 'sign', 'finalize_transparent', 'end'])
+})
+
+for (const mismatch of ['amount', 'deposit', 'second spend', 'refund'] as const) {
+  test(`NEAR Zcash refuses an incorrect ${mismatch} before sending the order to the device`, async () => {
+    const f = fixture()
+    const tx = plan()
+    if (mismatch === 'second spend') tx.outputs[1] = { address, amount: '40000', addressType: 'spend' }
+    const other = bs58check.encode(Buffer.from(`1cb8${'66'.repeat(20)}`, 'hex'))
+    const nearOrder = {
+      deposit: mismatch === 'deposit' ? other : address,
+      zatoshis: mismatch === 'amount' ? 50001n : 50000n,
+      refund: other,
+      prepare: async () => { f.calls.push('prepare'); throw new Error('unexpected NEAR order') },
+    }
+    await expect(signZcashTransparentTx(f.wallet, tx, { ...f.dependencies, nearOrder }))
+      .rejects.toThrow(mismatch === 'refund' ? /refund address does not match/ : /deposit differs from the signed order/)
+    for (const step of ['prepare', 'sign', 'legacy', 'finalize_transparent']) expect(f.calls).not.toContain(step)
+    expect(f.calls.at(-1)).toBe('end')
+  })
+}
+
+for (const [height, branchId, wire, digest] of [
+  [3_684_999, ZCASH_NU7_BRANCH_ID, nu7Raw, rustRequest.digests.header],
+  [3_685_000, ZCASH_NU8_BRANCH_ID, raw, nu8HeaderDigest],
+] as const) test(`a v6 send commits to the correct branch at target ${height}`, async () => {
+  const f = fixture(wire)
+  f.alter(r => { r.target_height = height; r.branch_id = branchId; r.digests.header = digest })
+  const signed = await signZcashTransparentTx(f.wallet, { ...plan(), branchId }, f.dependencies)
+  expect(f.values().signRequest.branch_id).toBe(branchId)
+  expect(signed.serializedTx).toBe(wire)
+})
+
+test('a reviewed NU7 plan cannot silently switch to NU8 at signing', async () => {
+  const f = fixture()
+  f.alter(r => { r.target_height = 3_685_000 })
+  await expect(signZcashTransparentTx(f.wallet, { ...plan(), branchId: ZCASH_NU7_BRANCH_ID }, f.dependencies)).rejects.toThrow('Rebuild')
+  expect(f.calls).not.toContain('sign')
+  expect(f.calls.at(-1)).toBe('end')
+})
+
+for (const [field, wire] of Object.entries({
+  branch: nu7Raw,
+  group: raw.replace('98b684d8', '98b684d9'),
+  locktime: raw.slice(0, 24) + '01' + raw.slice(26),
+  expiry: raw.slice(0, 32) + '01' + raw.slice(34),
+})) test(`finalized NU8 bytes cannot change the reviewed ${field}`, async () => {
+  const f = fixture(wire)
+  await expect(signZcashTransparentTx(f.wallet, plan(), f.dependencies)).rejects.toThrow('invalid serialized transaction')
+  expect(f.calls).toContain('sign')
+  expect(f.calls.at(-1)).toBe('end')
+})
+
+for (const failure of [new Error('Unknown consensus branch'), { message: { message: 'Unknown consensus branch' } }]) {
+  test('an explicit NU8 firmware rejection explains the required update without fallback', async () => {
+    const f = fixture()
+    f.afterSign(() => { throw failure })
+    await expect(signZcashTransparentTx(f.wallet, plan(), f.dependencies)).rejects.toThrow('firmware does not support Zcash NU8')
+    expect(f.calls).not.toContain('legacy')
+    expect(f.calls).not.toContain('finalize_transparent')
+    expect(f.calls.at(-1)).toBe('end')
+  })
+}
+
+test('unrelated signing errors remain distinct from missing firmware support', async () => {
+  const f = fixture()
+  f.afterSign(() => { throw new Error('Cancelled') })
+  await expect(signZcashTransparentTx(f.wallet, plan(), f.dependencies)).rejects.toThrow('Cancelled')
+  expect(f.calls).not.toContain('finalize_transparent')
 })
 
 test('actual mature coin selection preserves a two-input send, unused change path and ZIP-317 fee through signing', async () => {
@@ -150,7 +223,7 @@ test('invalid legacy plans, duplicate inputs, memo and foreign account/change pa
     { ...plan(), inputs: [{ ...plan().inputs[0], amount: '2100000000000001' }] },
     { ...plan(), inputs: [{ ...plan().inputs[0], amount: '2100000000000000' }, plan().inputs[1]] },
   ]
-  for (const tx of variants) await expect(signZcashTransparentTx(f.wallet, tx, f.dependencies)).rejects.toThrow('Zcash Nu7')
+  for (const tx of variants) await expect(signZcashTransparentTx(f.wallet, tx, f.dependencies)).rejects.toThrow('Zcash v6')
   expect(f.calls).toEqual([])
 })
 
@@ -165,6 +238,11 @@ test('input script must match the public child of the fresh device account key',
 
 for (const [name, alter] of Object.entries({
   branch: (r: any) => { r.branch_id = 0x37a5165b },
+  'NU8 before activation': (r: any) => { r.target_height = 3_684_999 },
+  'NU7 at activation': (r: any) => { r.target_height = 3_685_000; r.branch_id = ZCASH_NU7_BRANCH_ID },
+  'header digest from NU7': (r: any) => { r.digests.header = rustRequest.digests.header },
+  'missing target': (r: any) => { delete r.target_height },
+  'invalid target': (r: any) => { r.target_height = 0x100000000 },
   version: (r: any) => { r.header_fields.tx_version = 5 },
   actions: (r: any) => { r.n_actions = 2 },
   recipient: (r: any) => { r.transparent_outputs[0].script_pubkey = scriptAt(0, 1) },
@@ -176,7 +254,7 @@ for (const [name, alter] of Object.entries({
   metadata: (r: any) => { delete r.bundle_meta },
 })) test(`sidecar ${name} mismatch is rejected before the device prompt`, async () => {
   const f = fixture(); f.alter(alter)
-  await expect(signZcashTransparentTx(f.wallet, plan(), f.dependencies)).rejects.toThrow('Zcash Nu7')
+  await expect(signZcashTransparentTx(f.wallet, plan(), f.dependencies)).rejects.toThrow('Zcash v6')
   expect(f.calls).not.toContain('sign')
   expect(f.calls).not.toContain('finalize_transparent')
 })

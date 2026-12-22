@@ -41,7 +41,9 @@ mock.module('../../src/mainview/lib/rpc', () => ({
       case 'getCachedBalances': return null
       case 'getSwapHealth': return { fetchedAt: Date.now(), integrations: [] }
       case 'getSwapQuote': return quote(params)
-      case 'previewSwapBuild': return { unsignedTx: { chainId: 1, to: '0x4cd00e387622c35bddb9b4c962c136462338bc31', data: '0x', value: '0x2386f26fc10000', gasLimit: '0x5208', maxFeePerGas: '0x6fc23ac00', nonce: '0x1' }, ...(previewAllowance ? { allowance: previewAllowance } : {}) }
+      case 'previewSwapBuild': return {
+        nearDepositIdentity: { verdict: 'verified', network: 'eip155:1', address: '0x4cd00e387622c35bddb9b4c962c136462338bc31' },
+        unsignedTx: { chainId: 1, to: '0x4cd00e387622c35bddb9b4c962c136462338bc31', data: '0x', value: '0x2386f26fc10000', gasLimit: '0x5208', maxFeePerGas: '0x6fc23ac00', nonce: '0x1' }, ...(previewAllowance ? { allowance: previewAllowance } : {}) }
       case 'executeSwap': return executeGate ?? { txid: '0x' + 'e'.repeat(64) }
       case 'verifyTokenBalance': return { balance: '0.5' }
       default: return {}
@@ -116,6 +118,7 @@ try {
   await act(async () => { review!.dispatchEvent(new window.MouseEvent('click', { bubbles: true })) })
   await until(() => state?.phase === 'review' && !!container.querySelector('[data-trade-summary]') && !!state?.previewBuild?.unsignedTx, 'the review')
   await settle(150)
+  if (!container.querySelector('[data-near-device="vault-only"]')) throw Error('near-intents alias skipped the ETH deposit check')
   const route = container.querySelector('[data-trade-route-map]')!
   const art = [...route.querySelectorAll('img')].find(img => /calculating/.test(img.getAttribute('src') || ''))
   result.reviewRouteArt = !!art && !!route.closest('.kk-pf-left')

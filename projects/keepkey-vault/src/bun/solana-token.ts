@@ -86,7 +86,7 @@ export async function getSolanaNativeBalance(
   const lamports = body.result?.value
   // A funded-but-empty account legitimately reports 0. `undefined` means the
   // node did not answer the question — never report that as an empty wallet.
-  if (typeof lamports !== 'number' || !Number.isFinite(lamports)) {
+  if (typeof lamports !== 'number' || !Number.isSafeInteger(lamports) || lamports < 0) {
     throw new Error('Solana RPC returned no balance value')
   }
   return {
@@ -105,6 +105,7 @@ export async function getSolanaTokenBalance(
   mint: string,
   endpoint: string = DEFAULT_SOLANA_RPC_ENDPOINT,
   fetchImpl: typeof fetch = fetch,
+  spendFrom?: string,
 ): Promise<SolanaTokenBalance> {
   if (!SOLANA_MINT_RE.test(mint)) throw new Error(`Invalid Solana mint: ${mint}`)
   const res = await fetchImpl(endpoint, {
@@ -123,10 +124,12 @@ export async function getSolanaTokenBalance(
     error?: { message?: string }
     result?: {
       value?: Array<{
+        pubkey?: string
         account?: {
           data?: {
             parsed?: {
               info?: {
+                owner?: string; mint?: string
                 tokenAmount?: { amount?: string; decimals?: number }
               }
             }
@@ -139,21 +142,36 @@ export async function getSolanaTokenBalance(
 
   let total = 0n
   let decimals: number | undefined
-  for (const entry of body.result?.value || []) {
-    const tokenAmount = entry.account?.data?.parsed?.info?.tokenAmount
-    if (!tokenAmount || !/^\d+$/.test(tokenAmount.amount || '')) continue
-    if (typeof tokenAmount.decimals !== 'number') continue
+  if (!Array.isArray(body.result?.value)) throw new Error('Solana RPC returned no token account list')
+  const seen = new Set<string>()
+  for (const entry of body.result.value) {
+    const info = entry?.account?.data?.parsed?.info
+    const tokenAmount = info?.tokenAmount
+    if (entry?.pubkey) {
+      if (seen.has(entry.pubkey)) throw new Error('Duplicate Solana token account')
+      seen.add(entry.pubkey)
+    }
+    if (!info || info.owner !== owner || info.mint !== mint
+        || typeof tokenAmount?.amount !== 'string' || !/^\d{1,20}$/.test(tokenAmount.amount)
+        || BigInt(tokenAmount.amount) > 0xffffffffffffffffn
+        || typeof tokenAmount.decimals !== 'number' || !Number.isInteger(tokenAmount.decimals)
+        || tokenAmount.decimals < 0 || tokenAmount.decimals > 255) {
+      throw new Error('Incomplete Solana token account response')
+    }
     if (decimals !== undefined && decimals !== tokenAmount.decimals) {
       throw new Error(`Solana RPC returned inconsistent decimals for ${mint}`)
     }
     decimals = tokenAmount.decimals
+    if (spendFrom && entry.pubkey !== spendFrom && BigInt(tokenAmount.amount) > 0n) {
+      throw new Error('SPL balance includes a different token account. Send a specific amount instead of MAX.')
+    }
     total += BigInt(tokenAmount.amount!)
   }
 
   // A wallet with no account for this mint legitimately returns [] and carries
   // no decimals. Resolve the mint so callers still receive an honest zero.
   if (decimals === undefined) {
-    const meta = await getMintInfo(endpoint, mint).catch(() => null)
+    const meta = await getMintInfo(endpoint, mint, fetchImpl).catch(() => null)
     if (!meta) throw new Error(`Could not resolve decimals for Solana mint ${mint}`)
     decimals = meta.decimals
   }
@@ -162,12 +180,14 @@ export async function getSolanaTokenBalance(
 
 /** On-chain validation + decimals. Returns null when the address isn't a real
  *  SPL/Token-2022 mint. Surfaces Token-2022 inline metadata when present. */
-async function getMintInfo(endpoint: string, mint: string): Promise<{
+export async function getMintInfo(endpoint: string, mint: string, fetchImpl: typeof fetch = fetch): Promise<{
+  /** The token program that owns the mint: SPL Token or Token-2022. */
+  owner: string
   decimals: number
   inlineName?: string
   inlineSymbol?: string
 } | null> {
-  const res = await fetch(endpoint, {
+  const res = await fetchImpl(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -187,7 +207,7 @@ async function getMintInfo(endpoint: string, mint: string): Promise<{
   const parsed = value.data?.parsed
   if (!parsed || parsed.type !== 'mint') return null
   const decimals = parsed.info?.decimals
-  if (typeof decimals !== 'number') return null
+  if (typeof decimals !== 'number' || !Number.isInteger(decimals) || decimals < 0 || decimals > 255) return null
 
   let inlineName: string | undefined
   let inlineSymbol: string | undefined
@@ -196,7 +216,12 @@ async function getMintInfo(endpoint: string, mint: string): Promise<{
     const md = exts.find((x: any) => x?.extension === 'tokenMetadata')?.state
     if (md) { inlineName = md.name; inlineSymbol = md.symbol }
   }
-  return { decimals, inlineName, inlineSymbol }
+  return { owner: value.owner, decimals, inlineName, inlineSymbol }
+}
+
+/** The token program (SPL Token or Token-2022) that owns a mint, or null when it is not a mint. */
+export async function getSolanaMintProgram(mint: string, endpoint: string = DEFAULT_SOLANA_RPC_ENDPOINT): Promise<string | null> {
+  return (await getMintInfo(endpoint, mint).catch(() => null))?.owner ?? null
 }
 
 /** Best-effort name/symbol/icon (+ decimals) from Jupiter's token search. */

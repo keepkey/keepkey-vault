@@ -24,6 +24,7 @@ function stubRpc(result: any, byMethod?: Record<string, any>) {
 function tokenAccount(mintByte: number, amount: bigint): string {
   const buf = Buffer.alloc(165)
   buf.fill(mintByte, 0, 32)
+  buf[108] = 1
   buf.writeBigUInt64LE(amount, 64)
   return buf.toString('base64')
 }
@@ -31,7 +32,7 @@ function tokenAccount(mintByte: number, amount: bigint): string {
 describe('checkSolanaOutflow', () => {
   it('reports the post-transaction SOL balance', async () => {
     stubRpc({ value: { err: null, accounts: [{ lamports: 668348227, data: [''] }] } })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111')
     expect(r.unavailable).toBeUndefined()
     expect(r.solLamportsAfter).toBe(668348227n)
   })
@@ -46,12 +47,12 @@ describe('checkSolanaOutflow', () => {
           err: null,
           accounts: [
             { lamports: 1_000_000, data: [''] },
-            { lamports: 2039280, data: [tokenAccount(7, 12345n)] },
+            { lamports: 2039280, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: [tokenAccount(7, 12345n), 'base64'] },
           ],
         },
       },
     })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner', 'MintAddr111')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111', 'MintAddr111')
     expect(r.unavailable).toBeUndefined()
     expect(r.tokensAfter).toHaveLength(1)
     expect(r.tokensAfter[0].amountAfter).toBe(12345n)
@@ -62,14 +63,14 @@ describe('checkSolanaOutflow', () => {
       if (JSON.parse(init.body).method === 'getTokenAccountsByOwner') throw new Error('rpc down')
       return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { value: { err: null, accounts: [] } } }))
     }) as any
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner', 'MintAddr111')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111', 'MintAddr111')
     expect(r.unavailable).toContain('token account')
   })
 
   // Fail closed: none of these may look like "nothing leaves / all clear".
   it('reports unknown when the simulation fails', async () => {
     stubRpc({ value: { err: { InstructionError: [0, 'Custom'] }, accounts: null } })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111')
     expect(r.unavailable).toContain('simulation failed')
   })
 
@@ -79,7 +80,7 @@ describe('checkSolanaOutflow', () => {
   // looking for an outage that had not happened.
   it('reports unknown when account states are missing, naming the counts', async () => {
     stubRpc({ value: { err: null, accounts: [] } })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111')
     expect(r.unavailable).toBe('simulation returned 0 account state(s) for 1 watched account(s)')
   })
 
@@ -88,7 +89,7 @@ describe('checkSolanaOutflow', () => {
       getTokenAccountsByOwner: { value: [{ pubkey: 'TokAcct111' }] },
       simulateTransaction: { value: { err: null, accounts: [{ lamports: 1_000_000, data: [''] }] } },
     })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner', 'MintAddr111')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111', 'MintAddr111')
     expect(r.unavailable).toBe('simulation returned 1 account state(s) for 2 watched account(s)')
   })
 
@@ -103,7 +104,7 @@ describe('checkSolanaOutflow', () => {
         value: { err: null, accounts: [{ lamports: 1_000_000, data: [''] }, null] },
       },
     })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner', 'MintAddr111')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111', 'MintAddr111')
     expect(r.unavailable).toBeUndefined()
     expect(r.tokensAfter).toEqual([])
     expect(r.note).toBe(
@@ -118,16 +119,16 @@ describe('checkSolanaOutflow', () => {
     stubRpc(null, {
       getTokenAccountsByOwner: { value: [{ pubkey: 'TokAcct111' }] },
       simulateTransaction: {
-        value: { err: null, accounts: [null, { lamports: 2039280, data: [tokenAccount(7, 12345n)] }] },
+        value: { err: null, accounts: [null, { lamports: 2039280, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: [tokenAccount(7, 12345n), 'base64'] }] },
       },
     })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner', 'MintAddr111')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111', 'MintAddr111')
     expect(r.unavailable).toBeUndefined()
     expect(r.solLamportsAfter).toBeUndefined()
     expect(r.tokensAfter).toHaveLength(1)
     expect(r.tokensAfter[0].amountAfter).toBe(12345n)
     expect(r.note).toBe(
-      'SOL is missing from this answer: the simulation returned no readable state for your own account owne…wner, '
+      'SOL is missing from this answer: the simulation returned no readable state for your own account 1111…1111, '
       + 'so what it holds afterwards was not established.')
   })
 
@@ -136,7 +137,7 @@ describe('checkSolanaOutflow', () => {
       getTokenAccountsByOwner: { value: [{ pubkey: 'TokAcct111' }] },
       simulateTransaction: { value: { err: null, accounts: [null, null] } },
     })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner', 'MintAddr111')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111', 'MintAddr111')
     expect(r.solLamportsAfter).toBeUndefined()
     expect(r.tokensAfter).toEqual([])
     expect(r.note).toContain('SOL is missing from this answer')
@@ -149,17 +150,17 @@ describe('checkSolanaOutflow', () => {
       simulateTransaction: {
         value: {
           err: null,
-          accounts: [{ lamports: 1, data: [''] }, { lamports: 2, data: [tokenAccount(7, 5n)] }],
+          accounts: [{ lamports: 1, data: [''] }, { lamports: 2, owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: [tokenAccount(7, 5n), 'base64'] }],
         },
       },
     })
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner', 'MintAddr111')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111', 'MintAddr111')
     expect(r.note).toBeUndefined()
   })
 
   it('reports unknown when the RPC is unreachable', async () => {
     globalThis.fetch = (async () => { throw new Error('fetch failed') }) as any
-    const r = await checkSolanaOutflow('dGVzdA==', 'owner')
+    const r = await checkSolanaOutflow('dGVzdA==', '11111111111111111111111111111111')
     expect(r.unavailable).toBe('fetch failed')
     // No answer means no figure: a 0 beside `unavailable` is a number a caller
     // can render as "your wallet would be empty".

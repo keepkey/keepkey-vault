@@ -45,9 +45,12 @@ export function runtimeEvmSighash(tx: any): Buffer {
   const has1559 = tx.maxFeePerGas !== undefined || tx.maxPriorityFeePerGas !== undefined
   if (hasLegacy === has1559) throw new Error(hasLegacy ? 'transaction mixes legacy and EIP-1559 fees' : 'transaction has no complete fee model')
   if (has1559 && (tx.maxFeePerGas === undefined || tx.maxPriorityFeePerGas === undefined)) throw new Error('EIP-1559 requires both fee fields')
+  // ethers represents a transaction nonce as a number. Never round it in a signing hash.
+  const nonce = numberValue(tx.nonce, 'nonce')
+  if (nonce < 0n || nonce > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('nonce is outside the safe integer range')
   const unsigned = ethersUtils.serializeTransaction({
     chainId,
-    nonce: numberValue(tx.nonce, 'nonce'),
+    nonce: Number(nonce),
     gasLimit: numberValue(tx.gasLimit, 'gasLimit'),
     to: ethersUtils.getAddress(String(tx.to)),
     value: numberValue(tx.value ?? 0, 'value'),

@@ -2,6 +2,7 @@
  * EVM operations. Built-in chains pass a CAIP-2 network ID and use Pioneer.
  * Only explicitly configured custom chains pass a direct RPC URL.
  */
+import { matchesEvmReceipt } from './evm-confirmation-watch'
 import { pioneerEvmRpc, pioneerTokenMetadata } from './pioneer-evm'
 
 /** Arbitrum One sequencer RPC — used for gas estimates and broadcast (Pioneer's
@@ -231,6 +232,13 @@ export class EvmSignerVerificationError extends Error {
   }
 }
 
+export class EvmBroadcastMismatchError extends Error {
+  constructor(readonly expectedHash: string) {
+    super('Unconfirmed EVM submission. The returned hash differs from the signed transaction. Check ' + expectedHash + ' before retrying.')
+    this.name = 'EvmBroadcastMismatchError'
+  }
+}
+
 export async function verifyEvmSigner(signedTxHex: string, expectedFrom: string): Promise<void> {
   const hex = signedTxHex.startsWith('0x') ? signedTxHex : `0x${signedTxHex}`
   const { ethers } = await import('ethers')
@@ -265,8 +273,13 @@ export async function verifyEvmSigner(signedTxHex: string, expectedFrom: string)
 export async function broadcastEvmTx(rpcUrl: string, signedTxHex: string, expectedFrom: string): Promise<string> {
   const hex = signedTxHex.startsWith('0x') ? signedTxHex : `0x${signedTxHex}`
   await verifyEvmSigner(hex, expectedFrom)
+  const { ethers } = await import('ethers')
+  const expectedHash = ethers.utils.keccak256(hex)
   const result = await ethRpc(rpcUrl, 'eth_sendRawTransaction', [hex])
-  return result
+  if (typeof result !== 'string' || result.toLowerCase() !== expectedHash) {
+    throw new EvmBroadcastMismatchError(expectedHash)
+  }
+  return expectedHash
 }
 
 /** Poll for tx receipt, returning null if not mined within maxWaitMs */
@@ -281,9 +294,9 @@ export async function getTxReceiptOnce(
 ): Promise<{ status: boolean; gasUsed: bigint; blockNumber: number } | null> {
   try {
     const receipt = await ethRpc(rpcUrl, 'eth_getTransactionReceipt', [txHash])
-    if (!receipt || receipt.status === undefined) return null
+    if (!matchesEvmReceipt(receipt, txHash)) return null
     return {
-      status: receipt.status === '0x1',
+      status: Number(receipt.status) === 1,
       gasUsed: BigInt(receipt.gasUsed || '0x0'),
       blockNumber: Number(BigInt(receipt.blockNumber || '0x0')),
     }
@@ -297,14 +310,15 @@ export async function waitForTxReceipt(
   txHash: string,
   maxWaitMs = 60_000,
   pollMs = 3_000,
+  expectedFrom?: string,
 ): Promise<{ status: boolean; gasUsed: bigint } | null> {
   const start = Date.now()
   while (Date.now() - start < maxWaitMs) {
     try {
       const receipt = await ethRpc(rpcUrl, 'eth_getTransactionReceipt', [txHash])
-      if (receipt && receipt.status !== undefined) {
+      if (matchesEvmReceipt(receipt, txHash, expectedFrom) && receipt.blockNumber != null && BigInt(receipt.blockNumber) > 0n) {
         return {
-          status: receipt.status === '0x1',
+          status: Number(receipt.status) === 1,
           gasUsed: BigInt(receipt.gasUsed || '0x0'),
         }
       }
@@ -312,6 +326,15 @@ export async function waitForTxReceipt(
     await new Promise(r => setTimeout(r, pollMs))
   }
   return null // timed out
+}
+
+/** Re-signing a swap after a lost approval receipt can produce a second approval
+ * or a deposit with the wrong nonce. Require a receipt from the approved sender. */
+export async function waitForApprovalReceipt(source: string, txHash: string, sender: string, maxWaitMs = 180_000, pollMs = 3_000) {
+  const receipt = await waitForTxReceipt(source, txHash, maxWaitMs, pollMs, sender)
+  if (!receipt) throw new Error(`Approval unconfirmed. Swap stopped before the deposit. Check ${txHash} before retrying.`)
+  if (!receipt.status) throw new Error(`ERC-20 approve tx reverted on-chain (txid: ${txHash}). Swap aborted — no deposit was sent.`)
+  return receipt
 }
 
 export async function getEvmChainId(rpcUrl: string): Promise<number> {

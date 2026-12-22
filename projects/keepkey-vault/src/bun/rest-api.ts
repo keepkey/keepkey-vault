@@ -1,14 +1,18 @@
 import {hasMultisigSigningData,btcMultisigEnabled,BTC_MULTISIG_DISABLED,deviceScriptType} from './btc-psbt/multisig-feature'
-import { signUtxoTx } from './txbuilder/zcash-transparent'
+import { signUtxoTx, validateZcashTransparentPlan } from './txbuilder/zcash-transparent'
 import type { EngineController } from './engine-controller'
 import { takeDeviceRefusal } from './device-refusal'
 import { withPermit2SpenderName } from './permit2-spender-name'
 import type { AuthStore } from './auth'
+import { deviceAddress, publicKeyScriptType } from './wallet-result'
 import { HttpError, OAUTH_CLIENT_PREFIX } from './auth'
-import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE } from './device-wipe'
+import { WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, WIPE_AFTER_REPLUG_MESSAGE } from './device-wipe'
 import { DEVICE_LOCKED_MESSAGE, restRequest } from './device-gate'
 import { WalletCacheSession, WalletSessionChangedError, WalletSessionMap } from './wallet-session-cache'
-import type { SigningRequestInfo, ApiLogEntry, EIP712DecodedInfo } from '../shared/types'
+import type { SigningRequestInfo, ApiLogEntry, MoneroSendReview, MoneroStatus } from '../shared/types'
+import { MoneroError } from './monero-wire'
+import { MoneroWalletPolicyError } from '../shared/monero-wallet-policy'
+import { formatXmrAtomic } from '../shared/monero-address'
 import { applyTronSigningPreview } from './tron-preview'
 import { applyTonSigningPreview, checkTonTransfer, tonRawTxBytes } from './ton-preview'
 import { deviceErrorMessage } from '../shared/device-error'
@@ -20,17 +24,17 @@ import { networkInterfaces } from 'os'
 import { decodeEIP712 } from './eip712-decoder'
 import { addSeaportCreatorFee } from './seaport-creator-fee'
 import { addSeaportItemContracts } from './seaport-item-contracts'
-import { attachErc7730TypedDefinition, evmPriorityFee, evmQuantity, normalizeEvmChainId, recognizedTypedDataSpender, applyTypedDataSigningGate } from './evm-signing-preview'
-import { buildEvmReportForTx, buildTypedDataReport, evmSigningVerdict, prepareEvmTxSigningInfo, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
+import { attachErc7730TypedDefinition, normalizeEvmChainId, recognizedTypedDataSpender, applyTypedDataSigningGate } from './evm-signing-preview'
+import { buildEvmReportForTx, buildTypedDataReport, evmSigningVerdict, prepareEvmTxSigningInfo, withoutCertifiedDescription, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
 import { describeErc7730Call } from './erc7730-describe'
 import { signWithErc7730Fallback } from './erc7730-resolver'
 import { signTypedDataWithFeatures } from './typed-data-sign'
 import { CHAINS, isChainSupported, hiveRolePath, evmChainLabel } from '../shared/chains'
 import { getEvmSimulationEndpoint } from './evm-simulation-config'
-import { getEvmGasPrice } from './evm-rpc'
+import { prepareRestEvmTransaction, restEvmHardwareMessage } from './rest-evm-transaction'
 import { addContractFacts } from './contract-facts'
 import { versionCompare, HIVE_OPERATIONS_MIN_FIRMWARE, firmwareSupportsHiveOperations } from '../shared/firmware-versions'
-import { isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
+import { HIVE_POSTING_AUTHORITY, isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
 import {
   initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance,
   buildShieldedTx, finalizeShieldedTx, broadcastShieldedTx,
@@ -40,12 +44,11 @@ import { isSidecarReady, getCachedFvk } from './zcash-sidecar'
 import { swaggerJson } from './api-docs-spec'
 import * as S from './schemas'
 import { parseRequest, validateResponse, validationErrorMessage } from './validate'
-import { SIGNING_ROUTES, requiredSigningFields } from './signing-routes'
+import { SIGNING_ROUTES, SOLANA_SWAP_TWO_STEP_ROUTE, requiredSigningFields } from './signing-routes'
 import {
   bitcoinOnlyActivityList,
   bitcoinOnlyBalanceList,
   bitcoinOnlyChainList,
-  bitcoinOnlyCoinAllowed,
   bitcoinOnlyCoinList,
   bitcoinOnlyPublicKeyPathAllowed,
   bitcoinOnlyRejection,
@@ -57,22 +60,27 @@ import { handleSwapRoute } from './rest-swap'
 import { handleSweepRoute } from './rest-sweep'
 import { isOfflineNetworkRoute } from './offline-policy'
 import { handleLedgerRoute } from './rest-ledger'
-import { getSetting, findApiLogs, getApiLogById, getRecentActivityFromLog, getSwapHistory, getSwapHistoryByTxid, getSwapHistoryStats, getCachedBalances, getCachedPubkeys, getAllTokenVisibility, getTokensByVisibility, setTokenVisibility, removeTokenVisibility, insertClearSignEvent, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getLegacyClearSignRows, getClearSignAuditJobs, getClearSignAuditJob, getClearSignAuditEvidence, enqueueClearSignAuditDemand, saveClearSignPromotionBundle, addClearSignPromotionReview, getClearSignPromotion, revokeClearSignPromotion, saveVerifiedClearSignArtifact, getVerifiedClearSignArtifacts, revokeVerifiedClearSignArtifact } from './db'
-import { detectSpamToken, categorizeTokens } from '../shared/spamFilter'
-import { rebuildActivityHistory, type ActivityHistoryRebuildOptions } from './activity-history'
+import { listDashboards, savedDeviceLabel, listDashboardTiles, getSetting, findApiLogs, getApiLogById, getRecentActivityFromLog, getSwapHistory, getSwapHistoryByTxid, getSwapHistoryStats, getCachedBalances, getCachedPubkeys, getAllTokenVisibility, getTokensByVisibility, setTokenVisibility, removeTokenVisibility, insertClearSignEvent, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getLegacyClearSignRows, getClearSignAuditJobs, getClearSignAuditJob, getClearSignAuditEvidence, enqueueClearSignAuditDemand, saveClearSignPromotionBundle, addClearSignPromotionReview, getClearSignPromotion, revokeClearSignPromotion, saveVerifiedClearSignArtifact, getVerifiedClearSignArtifacts, revokeVerifiedClearSignArtifact } from './db'
+import { dashboardsSnapshot } from './dashboard-snapshot'
+import { detectSpamToken } from '../shared/spamFilter'
+import { rebuildActivityHistory, type ActivityHistoryRebuildOptions, type BtcFlowContinuationJob } from './activity-history'
 import type { SwapTrackingStatus } from '../shared/types'
-import { parseSolanaTx, SolanaTxParseError } from './solana-tx'
-import { signSolanaWireTransaction } from './solana-signing'
+import { checkJupiterZRequest, readJupiterZOrder, type JupiterZOrder } from '../shared/solana-jupiterz'
+import { awaitSolanaApproval, jupiterZBuildMatched, requireLiveOrder, simulateOrder } from './solana-rfq'
+import { isSolanaWireSigner, parseSolanaTx, SolanaTxParseError } from './solana-tx'
+import { signSolanaWireTransaction, validateSolanaV1SigningRequest } from './solana-signing'
 import { buildSolanaDecodedInfo } from './solana-clearsign'
 import { buildSolanaMessageDecodedInfo, solanaSignerChangedError } from './solana-message-preview'
 import { ethMessagePreview } from './eth-message-preview'
 import bs58 from 'bs58'
 import { assessSigningRisk } from '../shared/clearsign-risk'
+import { certifiedSolanaLutMax, supportsGuardedSolanaSchema } from './solana-certified-policy'
 import { applyRestSolanaSigningGates, buildRestSolanaSignRequest, type CertifiedSolanaProof } from './solana-certified-registry'
-import { requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode } from './solana-consent'
+import { requiresSolanaBlindSigningConsent, solanaFirmwareRequiresAdvancedMode, solanaFirmwareCannotSign } from './solana-consent'
 import { certifiedTokenIdentities, describeCertifiedSolanaTransaction } from './solana-certified-describe'
 import { simulateSolanaHoldings } from './solana-outflow'
-import { solanaSigningVerdict } from './solana-consent'
+import { SolanaTransferReviews, solanaRestSupport, checkContext as checkSolanaContext } from './solana-rest-two-step'
+import { applySolanaSigningGates, solanaSigningVerdict } from './solana-consent'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { utxoDiscoveryKey } from './btc-backend/types'
 import {
@@ -91,17 +99,17 @@ import { simulateEvmEffects } from './evm-effects'
 import { simulateSolanaEffects } from './solana-effects'
 import { buildClearSignReport, solanaDecodedReportFindings } from '../shared/clearsign-report'
 import { uniswapReportFindingsWithState } from './uniswap-report'
-import { classifyEffectExposure, observeEvmCall, observeEvmTypedData, observeMalformedSolanaTransaction, observeSigningInfo, observeSolanaTransaction } from './clearsign-observation'
+import { classifyEffectExposure, observeEvmCall, observeEvmTypedData, observeMalformedSolanaTransaction, observeRestSolanaSigningPreview, observeSigningInfo, observeSolanaTransaction } from './clearsign-observation'
 import { auditUnknownClearSignShape } from './clearsign-live-auditor'
 import { clearSignIdentityHash, evaluateClearSignPromotion } from './clearsign-promotion'
 import { compilePromotedClearSignArtifact } from './clearsign-artifact-compiler'
 import { createClearSignFixturePlan } from './clearsign-fixture-plan'
 import { replayLegacyClearSignRows } from './clearsign-legacy-replay'
 import { importPromotedClearSignArtifact } from './clearsign-artifact-import'
-import { findPromotedEvmArtifact, findPromotedSolanaArtifact, resolvePromotedSolanaArtifact } from './clearsign-artifact-resolver'
+import { resolvePromotedSolanaArtifact } from './clearsign-artifact-resolver'
 import { deviceFingerprint, trustRuntimeSigner, type RuntimeEvmSigner } from './evm-runtime-metadata'
 import { nameProviderOnCard, resolveProviderTxMetadata } from './clearsign-providers'
-import { supportsCertifiedClearSign } from './solana-certified-policy'
+import { supportsCertifiedClearSign, supportsSolanaV1 } from './solana-certified-policy'
 import { measureLiveDeployment, resolveEvmSchema } from './evm-schema-registry'
 import { findContractRating } from './clearsign-review'
 import { formatFeatures } from './features-format'
@@ -123,6 +131,7 @@ export interface EmuSigningDetails {
 
 export interface SigningApprovalDecision {
   approved: boolean
+  timedOut?: boolean
   /** Explicit Vault UI consent for this request only. */
   allowBlindSigning?: boolean
 }
@@ -137,6 +146,12 @@ export interface RestApiCallbacks {
   onApiLog: (entry: ApiLogEntry) => void
   /** Activity rows changed outside onApiLog (e.g. a REST history rebuild). */
   onActivityChanged?: () => void
+  /** Load the same Bitcoin account inventory used for a desktop history scan. */
+  prepareBitcoinHistory?: (walletId: string, isCurrent: () => boolean, dryRun: boolean) => Promise<{
+    accountIndices?: number[]
+    btcWalletXpubs: () => Array<{ pubkey: string; path?: string }> | null
+    btcContinue?: (job: BtcFlowContinuationJob) => void
+  }>
   /** Current wallet-session stamp. Captured at request start and carried on the
   *  log entry, so a request that outlives its session (unplug, passphrase
   *  switch) is never attributed to the next wallet. */
@@ -145,6 +160,9 @@ export interface RestApiCallbacks {
   resolveChain?: (networkId: string) => import('../shared/chains').ChainDef | undefined
   onSigningRequest: (info: SigningRequestInfo, signal?: AbortSignal) => Promise<SigningApprovalDecision>
   onSigningDismissed?: (id: string) => void
+  /** Replace the approved card on screen (same id) once the device signs
+   *  something other than what it described: keeps the confirm-on-device phase. */
+  onSigningUpdated?: (info: SigningRequestInfo) => void
   /** `oauth` = an MCP OAuth sign-in from a local app (oauth.ts). `requestId` goes back to
    *  approvePairing/rejectPairing so a click acts only on what it showed. */
   onPairRequest: (info: import('../shared/types').PairingRequestInfo) => void
@@ -160,14 +178,16 @@ export interface RestApiCallbacks {
    *  clients never see assets the connected device's firmware can't sign. */
   getDeviceSwapAssets?: () => Promise<import('../shared/types').SwapAsset[]>
   resolveSwapAsset?: (key: string) => Promise<import('../shared/types').SwapAsset | null>
-  /** Push a swap-cmd to the WebView (used by /api/v2/swap/{open,set,requote,close}) */
+  /** Push a swap-cmd to the WebView (used by /api/v2/swap/{open,set,requote,advance,close}) */
   sendSwapCmd?: (cmd: import('../shared/types').SwapUiCommand) => void
   /** Headless swap quote (BEX swap epic) — same engine as the dialog, no GUI.
    *  Wraps getSwapQuote + reserve/net-amount re-quote. Used by POST /api/v2/swap/quote. */
   getSwapQuoteHeadless?: (params: import('../shared/types').SwapQuoteParams) => Promise<import('../shared/types').SwapQuote>
-  /** Headless swap execute — signs on the device, broadcasts, registers tracking.
-   *  Used by POST /api/v2/swap/execute. Device still gates the signature. */
+  /** After local approval of the quote, sign on the device, broadcast and track.
+   *  Used by POST /api/v2/swap/execute. */
   executeSwapHeadless?: (params: import('../shared/types').ExecuteSwapParams) => Promise<import('../shared/types').SwapResult>
+  /** Separate approved entry point. The session check is created locally before the overlay opens. */
+  executeSolanaSwapHeadless?: (params: import('../shared/types').ExecuteSwapParams, checkSession: () => void) => Promise<import('../shared/types').SwapResult>
   /** Demand-only provider status refresh for a previously scoped swap. */
   refreshSwapStatus?: (txid: string, scope: { deviceId: string; walletId: string }, rescan: boolean) => Promise<import('../shared/types').PendingSwap | null>
   /** Build a native send for POST /api/v2/tx/build with the same body the RPC
@@ -189,12 +209,21 @@ export interface RestApiCallbacks {
   /** Schedule delayed post-tx Orchard rescans (shield/deshield/z2z) so the
    *  local note DB reconciles with the chain without user action. */
   zcashSchedulePostTxRescans?: () => void
+  /** Desktop's own Monero wallet (the monero* RPCs). Absent, or `unavailable()`
+   *  naming a reason (build flag, Settings, offline, firmware that cannot sign
+   *  XMR), and every /monero/ route answers 501 before any wallet, approval or
+   *  sidecar call: XMR is sign or nothing. */
+  monero?: {
+    unavailable: () => string | undefined
+    getStatus: () => Promise<MoneroStatus>
+    getAddress: (params: { showDisplay: boolean; minor: number }) => Promise<{ address: string; minor: number }>
+    prepareSend: (params: { address: string; amountAtomic?: string; max?: boolean }) => Promise<MoneroSendReview>
+    send: (params: { prepareId: string }) => Promise<{ txid: string }>
+  }
   /** Returns initialized Pioneer client (for debug endpoints) */
   getPioneer?: () => Promise<any>
   /** Returns the active Pioneer API base URL */
   getPioneerApiBase?: () => string
-  /** Set Pioneer API base URL (empty string = reset to default) */
-  setPioneerApiBase?: (url: string) => Promise<any>
 }
 
 /** A Host header naming this machine's loopback, with an optional port (the API listens on loopback only). */
@@ -304,6 +333,10 @@ function parseHex(input: string, label: string, expectedBytes?: number): Buffer 
 function decodeMessageBody(message: string, isText: boolean | undefined, label: string): Buffer {
   return isText === false ? parseHex(message, `${label}.message (is_text=false)`) : Buffer.from(message, 'utf8')
 }
+
+type SignatureBytes = Uint8Array | string
+type SignedMessage = { publicKey: SignatureBytes; signature: SignatureBytes }
+type SignedAddress = { address: string; signature: SignatureBytes }
 
 /** Single-shot Uint8Array → hex serializer used by every signing handler. */
 function toHex(value: Uint8Array | string): string {
@@ -446,6 +479,12 @@ export function uiHeartbeat(_viewDeviceId: string | null = null) {
 }
 
 // ── Cosmos-family amino signing helper ─────────────────────────────────
+// Older @keepkey/keepkey-sdk releases call these legacy Desktop paths.
+const AMINO_DEPOSIT_ALIASES = new Map([
+  ['/thorchain/sign-amino-desposit', '/thorchain/sign-amino-deposit'],
+  ['/mayachain/sign-amino-desposit', '/mayachain/sign-amino-deposit'],
+])
+
 async function cosmosAminoSign(
   wallet: any,
   auth: AuthStore,
@@ -559,7 +598,7 @@ export function getSwaggerUiHtml(): string {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>KeepKey Vault &mdash; Developer Center</title>
+  <title>KeepKey Desktop &mdash; Developer Center</title>
   <link rel="stylesheet" href="${SWAGGER_UI_CSS.href}" integrity="${SWAGGER_UI_CSS.integrity}" crossorigin="anonymous" referrerpolicy="no-referrer" />
   <style>
     *{box-sizing:border-box}
@@ -690,7 +729,7 @@ export function getSwaggerUiHtml(): string {
         <path d="M30 70V30h10v15l15-15h14L52 47l18 23H56L43 53l-3 3v14H30z" fill="#1a1a2e"/>
       </svg>
       <div>
-        <h1>KeepKey Vault &mdash; Developer Center</h1>
+        <h1>KeepKey Desktop &mdash; Developer Center</h1>
         <span class="sub">Build on the KeepKey hardware wallet</span>
       </div>
     </div>
@@ -744,11 +783,11 @@ export function getSwaggerUiHtml(): string {
   <div class="kk-panel" id="panel-guide">
     <div class="guide">
       <h2>Quick Start</h2>
-      <p>The KeepKey Vault exposes a local REST API on <code>localhost:1646</code>.
+      <p>KeepKey Desktop exposes a local REST API on <code>localhost:1646</code>.
          Any app &mdash; web, mobile, CLI, or bot &mdash; can pair and interact
          with the hardware wallet.</p>
       <div class="steps">
-        <div class="sn">1</div><div class="sc"><strong>Enable the API bridge</strong><p>Vault &rarr; Settings &rarr; toggle <em>API Bridge</em> on.</p></div>
+        <div class="sn">1</div><div class="sc"><strong>Enable the API bridge</strong><p>KeepKey Desktop &rarr; Settings &rarr; toggle <em>API Bridge</em> on.</p></div>
         <div class="sn">2</div><div class="sc"><strong>Pair your app</strong><p><code>POST /auth/pair</code> with your app name. Approve on device. Get a bearer token.</p></div>
         <div class="sn">3</div><div class="sc"><strong>Make API calls</strong><p>Include the token in the <code>Authorization: Bearer ...</code> header.</p></div>
       </div>
@@ -845,6 +884,7 @@ export function getSwaggerUiHtml(): string {
           <tr><td><code>GET</code></td><td><code>/api/v1/activity</code></td><td>Raw signing/API audit log (auth) — filter by route/txid/chain/activityType/since/until</td><td>5s</td></tr>
           <tr><td><code>GET</code></td><td><code>/api/v1/activity/:id</code></td><td>Single audit entry with full request/response bodies (auth)</td><td>5s</td></tr>
           <tr><td><code>GET</code></td><td><code>/api/v1/swaps</code></td><td>Swap history (auth) — filter by status/asset/fromDate/toDate/limit/offset</td><td>5s</td></tr>
+          <tr><td><code>GET</code></td><td><code>/api/v1/dashboard</code></td><td>Shared dashboards (auth, read-only) — each with its token/address/KeepKey/vault tiles: labels, notes, links and last known value</td><td>5s</td></tr>
           <tr><td><code>GET</code></td><td><code>/api/v1/swaps/stats</code></td><td>Aggregate counts: total/completed/failed/refunded/pending (auth)</td><td>5s</td></tr>
           <tr><td><code>GET</code></td><td><code>/api/v1/swaps/:txid</code></td><td>Single swap record with full fee + memo + status detail (auth)</td><td>5s</td></tr>
           <tr><td><code>GET</code></td><td><code>/api/v1/swap/availability/:caip</code></td><td>Picker classification for one CAIP-19 (debug) — assessment + provider list + reason (auth)</td><td>5s</td></tr>
@@ -1238,6 +1278,23 @@ function zcashSigningPreview(path: string, body: any): Pick<SigningRequestInfo, 
   return { chain: 'zcash', to, value, data: `Zcash shielded send\namount: ${value}\nto: ${to}\nmemo: ${body.memo || '(none)'}` }
 }
 
+const MONERO_SEND_ROUTE = '/monero/send'
+export const MONERO_NOT_IN_BUILD = 'Monero is not enabled in this KeepKey Desktop build'
+
+/** The approval card for a Monero send: the review the wallet prepared under
+ *  this prepareId, which is exactly what the device will be asked to sign. */
+function moneroSigningPreview(review: MoneroSendReview): Pick<SigningRequestInfo, 'chain' | 'to' | 'value' | 'data'> {
+  const value = formatXmrAtomic(review.amountAtomic)
+  return { chain: 'monero', to: review.recipient, value, data: [
+    'Monero send',
+    `amount: ${value}`,
+    `network fee: ${formatXmrAtomic(review.feeAtomic)}`,
+    `total: ${formatXmrAtomic(review.totalAtomic)}`,
+    `to: ${review.recipient}`,
+    `change (back to this wallet): ${formatXmrAtomic(review.changeAtomic)}`,
+  ].join('\n') }
+}
+
 const ROUTE_TO_CHAIN: Record<string, string> = {
   eth: 'ETH', utxo: 'BTC', cosmos: 'ATOM', osmosis: 'OSMO',
   thorchain: 'RUNE', mayachain: 'CACAO', xrp: 'XRP',
@@ -1274,9 +1331,27 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
   // authoritative one from the matching /finalize. The sidecar holds a single
   // pending PCZT, so one slot suffices.
   let lastShieldedFinalize: { rawTx: string; txid: string; sessionEpoch?: number } | undefined
+  // The last Monero send prepared over REST. The wallet keeps one prepared send
+  // too, so a newer prepare (here or in Desktop) replaces this one.
+  let moneroReview: MoneroSendReview | undefined
+  /** Desktop's Monero wallet, or 501 with why XMR is off. */
+  const moneroWallet = () => {
+    const monero = callbacks?.monero
+    const reason = monero ? monero.unavailable() : MONERO_NOT_IN_BUILD
+    if (reason || !monero) throw new HttpError(501, reason || MONERO_NOT_IN_BUILD)
+    return monero
+  }
+  /** The wallet's own refusals (not connected, syncing, review expired, bad address) reach the caller as 409. */
+  const moneroCall = async <T,>(run: () => Promise<T>): Promise<T> => {
+    try { return await run() } catch (error) {
+      if (error instanceof MoneroError || error instanceof MoneroWalletPolicyError) throw new HttpError(409, error.message)
+      throw error
+    }
+  }
   // What this vault signed over REST, per wallet session — /api/v2/tx/broadcast
   // lists only those as activity (see signed-tx-registry.ts).
   const signedTxs = createSignedTxRegistry()
+  const solanaTransferReviews = new SolanaTransferReviews()
   const swapStatusReads = new Map<string, Promise<import('../shared/types').PendingSwap | null>>()
   const getWalletDbScope = (): { deviceId: string; walletId: string } | null => {
     const deviceId = engine.getDeviceState().deviceId
@@ -1334,8 +1409,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
     // Every request runs tagged, so its device writes are checked when they happen (device-gate.ts).
     fetch(req, server) { return restRequest.run({ whileLocked: false, cachedOnly: req.headers.get('X-KeepKey-Device-Access') === 'cached' }, async () => {
       const url = new URL(req.url)
-      const path = url.pathname
+      const requestedPath = url.pathname
       const method = req.method
+      // Resolve aliases before signing timeouts, approval and dispatch.
+      const path = method === 'POST'
+        ? AMINO_DEPOSIT_ALIASES.get(requestedPath) ?? requestedPath
+        : requestedPath
       const requestStart = Date.now()
       // DNS-rebinding guard: a rebound site reaches 127.0.0.1 under its own name, so its Host is never loopback.
       if (!LOOPBACK_HOST.test(req.headers.get('host') || '')) {
@@ -1348,9 +1427,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       let releaseDevice: (() => void) | undefined
       let acquiringDevice: Promise<void> | undefined
       let deviceWorkStarted = false
+      let order: JupiterZOrder | undefined
+      let orderSignal: AbortSignal | undefined
+      let timingId: string | undefined
+      const markOrder = (stage: string) => {
+        if (timingId) console.debug('[JupiterZ]', timingId, stage, Date.now() - requestStart, 'ms')
+      }
       let leaseWallet: unknown
       let leaseEpoch: number | undefined
-      const assertSession = () => {
+      const assertSession = (expectedWallet?: unknown) => {
+        if (expectedWallet && expectedWallet !== engine.wallet) throw new WalletSessionChangedError()
         if (req.signal.aborted) throw new HttpError(499, 'Device request cancelled')
         if (sessionEpoch !== callbacks?.getSessionEpoch?.()) throw new WalletSessionChangedError()
       }
@@ -1370,7 +1456,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // Older test adapters have no coordinator; their original lock check remains.
           if (typeof engine.acquireDeviceOperation !== 'function') return
           server.timeout(req, 0) // Human input must not inherit the ordinary 10-second idle limit.
-          releaseDevice = await engine.acquireDeviceOperation({ signal: req.signal, unlock: true })
+          releaseDevice = await engine.acquireDeviceOperation({ signal: orderSignal ?? req.signal, unlock: true })
           leaseWallet = engine.wallet
           leaseEpoch = callbacks?.getSessionEpoch?.()
           assertSession()
@@ -1441,7 +1527,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // The audit-log read endpoints don't get logged — otherwise each read
         // would persist the full prior history into a new row, recursively
         // ballooning response_body across repeated reads.
-        const skipAuditLog = path.startsWith('/api/v1/activity') || path.startsWith('/api/v1/ledger') || path === '/docs' || path === '/admin/info'
+        // The client cipher route carries a wrapping key in its body (encrypt)
+        // and response (decrypt): never persist either.
+        const skipAuditLog = path.startsWith('/api/v1/activity') || path.startsWith('/api/v1/ledger') || path === '/docs' || path === '/admin/info' || path === '/auth/pair' || path === '/system/cipher-key-value'
         if (callbacks?.onApiLog && !skipAuditLog) {
           const { appName, imageUrl } = resolveAppInfo()
           // Audit logs are stored locally (SQLite) on the user's own machine,
@@ -1458,7 +1546,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // and the audit log is the only place to retrieve a prior signature for
           // regression debugging (recover-and-compare) without re-issuing the sign.
           const SENSITIVE_OUTPUT_KEYS = new Set([
-            'apiKey', 'serialized', 'serializedTx', 'signedTx', 'signed', 'signedPayload',
+            'apiKey', 'reviewId', 'serialized', 'serializedTx', 'signedTx', 'signed', 'signedPayload',
           ])
           const trimOutputs = (obj: any, depth = 0): any => {
             if (!obj || typeof obj !== 'object' || depth > 8) return obj
@@ -1473,16 +1561,18 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             }
             return out
           }
+          // Even a partially signed order is sensitive. Log status and duration only.
+          const privateSolana = path === '/solana/sign-transaction' || path === '/solana/decode-transaction' ||
+            path === '/solana/sign-transfer-two-step' || path === '/solana/two-step/prepare' ||
+            (path === '/clearsign/report' && reqBody?.chain === 'solana')
           callbacks.onApiLog({
-            method, route: path, timestamp: requestStart,
+            // Keep the client's spelling visible in the audit log.
+            method, route: requestedPath, timestamp: requestStart,
             durationMs: Date.now() - requestStart,
             status, appName, imageUrl: imageUrl || undefined,
-            // Request body kept as-is so the user can see what they signed.
-            requestBody: reqBody,
-            // Response body trims large or sensitive output blobs but leaves compact
-            // fields intact for local debugging.
-              responseBody: resolvedActivity?.meta ? { ...trimOutputs(data), ...resolvedActivity.meta } : trimOutputs(data),
-              txid: resolvedActivity?.txid,
+            requestBody: privateSolana ? undefined : reqBody,
+              responseBody: privateSolana ? undefined : resolvedActivity?.meta ? { ...trimOutputs(data), ...resolvedActivity.meta } : trimOutputs(data),
+              txid: privateSolana ? undefined : resolvedActivity?.txid,
               chain: resolvedActivity?.chain,
                 activityType: resolvedActivity?.activityType,
                 sessionEpoch,
@@ -1619,8 +1709,6 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         .replace(/keepkey:\/\/wc/g, 'keepkey-vault://wc')
         .replace(/keepkey%3A%2F%2Flaunch%2Fwc/gi, 'keepkey-vault%3A%2F%2Flaunch%2Fwc')
         .replace(/keepkey%3A%2F%2Fwc/gi, 'keepkey-vault%3A%2F%2Fwc')
-        .replace(/KeepKey Desktop/g, 'KeepKey Vault')
-        .replace(/Launch Desktop/g, 'Launch Vault')
 
       // Primary: everything under /wc/ is always proxied
       const isWcPrimaryPath = path === '/wc' || path.startsWith('/wc/')
@@ -1702,9 +1790,29 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
       // actual handler completes (success or failure), not when the user clicks approve.
       let activeSigningId: string | undefined
       let activeSigningInfo: SigningRequestInfo | undefined
+      let postingReview: Awaited<ReturnType<typeof import('./hive-posting-review').prepareHiveRevocation>> | undefined
+      let preparedEvm: Awaited<ReturnType<typeof prepareRestEvmTransaction>> | undefined
       let activeAllowBlindSigning = false
       // Certified envelope found for this request's raw_tx before approval.
+      let reviewedSolanaSigner: string | undefined
+      let reviewedSolanaWallet: unknown
       let activeSolanaCertified: { rawTx: string; proof: CertifiedSolanaProof } | undefined
+      // The prepared Monero send this request's approval card showed.
+      let moneroSendReview: MoneroSendReview | undefined
+      let solanaTransfer: ReturnType<SolanaTransferReviews['claim']> | undefined
+      const solanaContext = () => {
+        const client = auth.requireAuth(req)
+        assertSession()
+        const state = engine.getDeviceState()
+        return {
+          client, epoch: sessionEpoch, wallet: engine.wallet, connection: engine.wallet?.transport,
+          deviceId: state.deviceId, transport: state.activeTransport,
+          capabilities: state.capabilities, locked: engine.isLocked, ready: state.state === 'ready' && !engine.isLocked &&
+            !engine.wipeInProgress && !engine.wipeOnReconnect && !!callbacks?.onSigningRequest,
+          hidden: engine.isPassphraseWallet, seed: engine.currentSeedEthAddress,
+          endpoint: getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT, emulator: engine.isEmulator,
+        }
+      }
 
       try {
         // ═══════════════════════════════════════════════════════════════
@@ -1880,8 +1988,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
         }
 
+        let validatedUtxoRequest: ReturnType<typeof S.UtxoSignTransactionRequest.parse> | undefined
         let validatedSwapPreview: import('../shared/types').ExecuteSwapParams | undefined
-        if (method === 'POST' && path === '/api/v2/swap/execute') {
+        const isSwapExecution = path === '/api/v2/swap/execute' || path === SOLANA_SWAP_TWO_STEP_ROUTE
+        let checkSolanaSwapSession: (() => void) | undefined
+        if (method === 'POST' && isSwapExecution) {
           auth.requireAuth(req)
           // Preserve the existing empty-probe response while moving quote
           // admission ahead of wallet acquisition, including headless setups.
@@ -1896,17 +2007,63 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // ZEC before device acquisition or host approval; receiving ZEC stays
           // available. Nu7's validated transparent send flow is Desktop-only.
           if (validatedSwapPreview.fromChainId === 'zcash') {
-            return json({ error: 'Zcash swap signing over REST is not supported. Use KeepKey Vault Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
+            return json({ error: 'Zcash swap signing over REST is not supported. Use KeepKey Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
+          }
+          if (!callbacks.onSigningRequest) return json({ error: 'Local swap review unavailable' }, 503)
+          if (path === SOLANA_SWAP_TWO_STEP_ROUTE) {
+            const initial = solanaContext()
+            const { available, network } = solanaRestSupport(initial)
+            if (![swapBody, validatedSwapPreview].every(p => p.fromChainId === 'solana' && p.fromCaip.startsWith(network + '/'))) {
+              return json({ error: 'This route requires a Solana mainnet input asset' }, 400)
+            }
+            if (!callbacks.executeSolanaSwapHeadless) return json({ error: 'Solana swap review unavailable' }, 503)
+            if (!available) return json({ error: 'Solana two-step signing requires a ready, supported physical KeepKey' }, 409)
+            // Bind the original paired client, wallet and transport across the
+            // wait for the device, user approval, signing and final submission.
+            checkSolanaSwapSession = () => {
+              const current = solanaContext()
+              try { checkSolanaContext(initial, current) }
+              catch { throw new HttpError(409, 'The KeepKey wallet or Solana connection changed. Review a new quote.') }
+            }
+          }
+          if (!validatedSwapPreview.toCaip?.trim() || !validatedSwapPreview.toChainId?.trim() || !validatedSwapPreview.toAddressOverride?.trim()) {
+            return json({ error: 'The quote is missing the payout asset, network, or recipient. Get a new quote.' }, 409)
           }
         }
 
-        // REST's UTXO schema carries only the legacy transaction format. Nu7
-        // plans must use Desktop's validated transparent flow; reject before
-        // requireWallet can acquire a lease, unlock, or open host approval.
+        // Zcash over REST signs only a v6 transparent plan, through the same
+        // validated signer Desktop's own send uses (it rechecks paths, scripts,
+        // fees and wallet/firmware authorization itself; request flags confer no
+        // trust). Legacy or malformed plans are refused before requireWallet can
+        // acquire a lease, unlock, or open host approval.
         if (method === 'POST' && path === '/utxo/sign-transaction') {
           auth.requireAuth(req)
           if (typeof reqBody?.coin === 'string' && reqBody.coin.trim().toLowerCase() === 'zcash') {
-            return json({ error: 'Zcash signing over REST is not supported. Use KeepKey Vault Desktop with the reviewed 7.17 alpha emulator or supported physical alpha firmware.' }, 501)
+            if (reqBody.coin !== 'Zcash' || reqBody.zcashTransparent !== true) {
+              return json({ error: 'Zcash signing over REST needs a v6 transparent plan (coin "Zcash", zcashTransparent: true, version 6). Legacy Zcash transactions are refused.' }, 501)
+            }
+            try { validateZcashTransparentPlan(reqBody) }
+            catch (error: any) { return json({ error: error?.message || 'Invalid Zcash v6 plan' }, 400) }
+          }
+        }
+
+        if (method === 'POST' && (path === '/eth/sign-transaction' || path === '/utxo/sign-transaction') && !callbacks?.onSigningRequest) {
+          auth.requireAuth(req)
+          return json({ error: 'Local signing review unavailable' }, 503)
+        }
+
+        if (path === '/hive/posting-authority' || path === '/hive/account-authorities' || path === '/system/cipher-key-value') {
+          auth.requireAuth(req)
+          if (!HIVE_POSTING_AUTHORITY || getSetting('hive_enabled') !== '1') return json({ error: 'Hive posting access is disabled' }, 403)
+          const fwBlock = requireChainSupport('hive')
+          if (fwBlock) return fwBlock
+          if (path === '/hive/posting-authority' && method === 'POST') {
+            if (reqBody?.change === 'dedicate') {
+              const { DEDICATE_UNSUPPORTED_MESSAGE } = await import('./hive-posting-authority')
+              return json({ error: DEDICATE_UNSUPPORTED_MESSAGE, firmwareSupportsDedicate: false }, 501)
+            }
+            if (reqBody?.change !== 'revoke' || typeof reqBody.account !== 'string') return json({ error: 'Expected a Hive posting revocation' }, 400)
+            if (!callbacks?.onSigningRequest) return json({ error: 'Posting access requires a local approval' }, 503)
           }
         }
 
@@ -1920,6 +2077,58 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           }
         }
 
+        // Discovery and preparation never acquire the device or grant approval.
+        // The existing raw transaction endpoint always keeps exact-byte semantics.
+        if (path === '/solana/two-step' && method === 'GET') {
+          const resp = json(solanaRestSupport(solanaContext()))
+          resp.headers.set('Cache-Control', 'no-store')
+          return resp
+        }
+        if (path === '/solana/two-step/prepare' && method === 'POST') {
+          auth.requireAuth(req)
+          if (!solanaRestSupport(solanaContext()).available) return json({ error: 'Two-step SOL review unavailable' }, 409)
+          try {
+            return json(await solanaTransferReviews.prepare(reqBody, solanaContext))
+          } catch (error) {
+            if (error instanceof HttpError || error instanceof WalletSessionChangedError) throw error
+            return json({ error: 'Could not verify the native SOL transfer, network and fee' }, 400)
+          }
+        }
+        if (path === '/solana/sign-transfer-two-step' && method === 'POST') {
+          auth.requireAuth(req)
+          if (!callbacks?.onSigningRequest) return json({ error: 'Local signing review unavailable' }, 503)
+        }
+
+        // Reject malformed, expired or already signed orders before touching the device.
+        if (method === 'POST' && path === '/solana/sign-transaction') {
+          auth.requireAuth(req)
+          if (!callbacks?.onSigningRequest) return json({ error: 'Local signing review unavailable' }, 503)
+          const body = await parseRequest(req.clone(), S.SolanaSignRequest)
+          const wire = Buffer.from(body.raw_tx, 'base64')
+          order = readJupiterZOrder(Uint8Array.from(wire))
+          requireLiveOrder(order)
+          try {
+            validateSolanaV1SigningRequest(wire, engine.getDeviceState().firmwareVersion, body)
+            if (order) {
+              if (body.schema || body.lutProof || body.certificate || body.x402) {
+                throw new Error('JupiterZ orders require the original transaction without extra signing metadata')
+              }
+              checkJupiterZRequest(Uint8Array.from(wire), order, order.taker, pickAddressNList(body, DEFAULT_SOLANA_ADDRESS_N), false)
+              timingId = crypto.randomUUID()
+              markOrder('received')
+              // Bound the device queue and cancel only this request's lease.
+              const remaining = order.expiresAt - Date.now()
+              if (remaining < 0x7fffffff) {
+                orderSignal = AbortSignal.any([req.signal, AbortSignal.timeout(Math.max(1, remaining))])
+                orderSignal.addEventListener('abort', cancelOwnedDevice, { once: true })
+                req.signal.removeEventListener('abort', cancelOwnedDevice)
+              }
+            }
+          } catch (error: any) {
+            return json({ error: error.message }, 400)
+          }
+        }
+
         // A caller-supplied Hive header that can never be signed (partial, out
         // of range, expired, too far ahead) is refused before the approval
         // window opens, so the user is not asked to approve a doomed request.
@@ -1928,6 +2137,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const { exactHiveHeader } = await import('./txbuilder/hive-ops')
           try { exactHiveHeader(reqBody) }
           catch (error: any) { return json({ error: error?.message || 'Invalid Hive header' }, 400) }
+        }
+
+        // Monero: auth, then 501 while XMR is off, before the approval card,
+        // the device lease or any wallet call.
+        if (path.startsWith('/monero/')) {
+          auth.requireAuth(req)
+          moneroWallet()
         }
 
         // ═══════════════════════════════════════════════════════════════
@@ -1998,6 +2214,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             }
             const parsed = S.UtxoSignTransactionRequest.safeParse(probeCheckBody)
             if (!parsed.success) return json({ error: validationErrorMessage(parsed.error) }, 400)
+            validatedUtxoRequest = parsed.data
           }
 
           // Zcash shielded sends: the feature flag, firmware and body checks the
@@ -2012,7 +2229,31 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             if (invalid) return json({ error: invalid }, 400)
           }
 
+          // A Monero send signs only a review prepared over this API; the card shows that review.
+          if (path === MONERO_SEND_ROUTE) {
+            if (typeof probeCheckBody.prepareId !== 'string' || probeCheckBody.prepareId !== moneroReview?.prepareId) {
+              return json({ error: 'No Monero send is prepared under this prepareId (it expired or a newer one replaced it); call /monero/prepare-send again' }, 409)
+            }
+            moneroSendReview = moneroReview
+          }
+
+          if (path === '/solana/sign-transfer-two-step') {
+            try {
+              solanaTransfer = solanaTransferReviews.claim(probeCheckBody, solanaContext)
+            } catch (error) {
+              if (error instanceof HttpError || error instanceof WalletSessionChangedError) throw error
+              return json({ error: 'Invalid or expired SOL transfer. Prepare a new review.' }, 409)
+            }
+          }
           const gateWallet = await requireWallet(engine)
+          requireLiveOrder(order)
+          markOrder('device ready')
+          checkSolanaSwapSession?.()
+
+          if (path === '/eth/sign-transaction') {
+            const body = await parseRequest(req.clone(), S.EthSignTransactionRequest)
+            preparedEvm = await prepareRestEvmTransaction(body, gateWallet, from => findEthAddressNList(gateWallet, auth, from))
+          }
 
           // The signing key of a message or amino request must be this wallet's
           // (cached, or one of its first 5 accounts) before the card opens, not
@@ -2027,6 +2268,22 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const { appName, paired: appPaired, origin: appOrigin } = resolveAppInfo()
           const id = crypto.randomUUID()
           const signingInfo: SigningRequestInfo = { id, method: path, appName, appPaired, ...(appPaired ? { appOrigin } : {}) }
+          if (path === '/hive/posting-authority') {
+            const { prepareHiveRevocation } = await import('./hive-posting-review')
+            const { PostingAuthorityError } = await import('./hive-posting-authority')
+            try {
+              postingReview = await prepareHiveRevocation(id, reqBody.account, gateWallet, () => {
+                assertSession(gateWallet)
+                if (getSetting('hive_enabled') !== '1') throw new PostingAuthorityError(403, 'Hive is disabled')
+              })
+            } catch (error) {
+              if (error instanceof PostingAuthorityError) return json({ error: error.message }, error.status)
+              throw error
+            }
+            signingInfo.hivePostingReview = postingReview.review
+            signingInfo.chain = 'hive'
+            signingInfo.from = '@' + postingReview.review.account
+          }
           // Device state is already cached by the engine and does not initiate
           // USB traffic. Certified metadata must be resolved before approval,
           // so establish firmware capability before building the preview.
@@ -2035,11 +2292,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // Try to extract useful details from the body without consuming it
           // (we'll parse body again in the handler below — Bun caches it)
           try {
-            const preview = validatedSwapPreview ?? await req.clone().json() as any
+            const preview = solanaTransfer?.transfer ?? preparedEvm?.preview ?? validatedSwapPreview ?? validatedUtxoRequest ?? await req.clone().json() as any
             signingInfo.chain = path.split('/')[1] // e.g. "eth", "cosmos"
             signingInfo.rawRequestBody = preview    // full payload for UI transparency
 
-            console.log(`[REST] Signing request ${path}:`, JSON.stringify(preview, null, 2))
+            if (!solanaTransfer && path !== '/solana/sign-transaction') console.log(`[REST] Signing request ${path}:`, JSON.stringify(preview, null, 2))
 
             if (path === '/eth/sign-typed-data') {
               // EIP-712: address + typedData structure (no from/to/value/data)
@@ -2111,8 +2368,29 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               const plainText = signingInfo.solanaMessageDecoded.plainText === true
               signingInfo.needsBlindSigning = !plainText
               signingInfo.requiresAdvancedMode = !plainText
+            } else if (path === '/solana/sign-transfer-two-step' && solanaTransfer) {
+              solanaTransfer.checkSession()
+              const transfer = solanaTransfer.transfer
+              const derived = await gateWallet.solanaGetAddress({ addressNList: [...transfer.address_n], showDisplay: false })
+              if ((typeof derived === 'string' ? derived : derived?.address) !== transfer.owner) {
+                throw new HttpError(409, 'The prepared transfer belongs to a different SOL account')
+              }
+              signingInfo.from = transfer.owner
+              signingInfo.to = transfer.recipient
+              signingInfo.value = transfer.lamports + ' lamports'
+              signingInfo.solanaDecoded = await buildSolanaDecodedInfo(
+                transfer.raw_tx, createRpcAltFetcher(solanaContext().endpoint), signingInfo.firmwareVersion,
+              )
+              applySolanaSigningGates(signingInfo, transfer.raw_tx, signingInfo.firmwareVersion)
+              if (signingInfo.needsBlindSigning || signingInfo.requiresAdvancedMode || signingInfo.firmwareCannotSign ||
+                signingInfo.requiresBlindSigningConsent || !signingInfo.solanaDecoded) {
+                throw new HttpError(400, 'SOL transfer requires native device review')
+              }
+              signingInfo.clearSignReport = solanaTransfer.report
+              solanaTransfer.checkSession()
             } else if (path === '/solana/sign-transaction') {
-              // Solana clear-signing: parse v0/legacy message, resolve ALTs,
+              const firmwareVersion = engine.getDeviceState().firmwareVersion
+              // Solana clear-signing: parse the transaction message, resolve ALTs,
               // decode each instruction via the pioneer-discovery program
               // registry. Best-effort — a parse/ALT-RPC failure surfaces an
               // explicit warning in the UI rather than silently falling
@@ -2124,31 +2402,42 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                   signingInfo.solanaDecoded = await buildSolanaDecodedInfo(
                     preview.raw_tx,
                     createRpcAltFetcher(endpoint),
+                    firmwareVersion,
                   )
                 } catch (e: any) {
                   const errName = e?.name || 'Error'
                   const errMsg = e?.message || String(e)
                   signingInfo.solanaDecodeError = `${errName}: ${errMsg}`
-                  console.warn(
-                    '[REST] Solana decode failed:', errName, errMsg,
-                    '\n  transaction fingerprint:', createHash('sha256').update(Buffer.from(preview.raw_tx, 'base64')).digest('hex'),
-                    '\n  stack:', e?.stack,
-                  )
+                  if (order) throw new HttpError(400, 'Could not decode the original JupiterZ order')
                 }
-                try {
-                  const addressNList = pickAddressNList(preview, DEFAULT_SOLANA_ADDRESS_N)
-                  const wallet = await requireWallet(engine)
-                  const derived = await wallet.solanaGetAddress({ addressNList, showDisplay: false })
-                  const owner = typeof derived === 'string' ? derived : derived?.address
-                  if (owner) {
-                    signingInfo.from = owner
-                    solanaSimulation = await simulateSolanaEffects(preview.raw_tx, owner, endpoint)
+                markOrder('decode')
+                requireLiveOrder(order)
+                const addressNList = pickAddressNList(preview, DEFAULT_SOLANA_ADDRESS_N)
+                const wallet = gateWallet
+                const derived = await wallet.solanaGetAddress({ addressNList, showDisplay: false })
+                assertSession(wallet)
+                const owner = typeof derived === 'string' ? derived : derived?.address
+                if (!owner || !isSolanaWireSigner(preview.raw_tx, owner) || (order && order.taker !== owner)) {
+                  throw new HttpError(400, order ? 'Selected account must be the JupiterZ order taker' : 'Selected account must be a unique required Solana signer')
+                }
+                signingInfo.from = reviewedSolanaSigner = owner
+                reviewedSolanaWallet = wallet
+                if (order) {
+                  markOrder('signer')
+                  signingInfo.jupiterZBuildMatched = jupiterZBuildMatched(engine.getCachedFeaturesSnapshot?.())
+                  const simulation = await simulateOrder(preview.raw_tx, order, endpoint, getSetting('offline_mode') === '1', true)
+                  markOrder('simulation ' + simulation.effects.status)
+                  if (simulation.effects.status === 'revert') {
+                    throw new HttpError(409, 'The original JupiterZ order failed simulation. Request a fresh quote.', { code: 'SOLANA_ORDER_REVERTED' })
                   }
-                } catch (e: any) {
-                  console.warn('[REST] Solana effect report failed:', e?.message || e)
+                  solanaSimulation = simulation.effects
+                  signingInfo.simulatedOutflow = simulation.holdings
+                } else {
+                  solanaSimulation = await simulateSolanaEffects(preview.raw_tx, owner, endpoint)
                 }
+                assertSession(wallet)
               } else {
-                signingInfo.solanaDecodeError = 'missing raw_tx payload'
+                throw new HttpError(400, 'missing raw_tx payload')
               }
               // Dapps rarely send certified material. Before approval, ask the
               // ClearSign service to recognize the exact bytes; a complete
@@ -2156,14 +2445,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // needs neither one-shot consent nor AdvancedMode. No match or an
               // unavailable service keeps the opaque path unchanged: the device
               // refuses an opaque transaction unless the AdvancedMode policy is
-              // on (fsm_msgSolanaSignTx, "Enable AdvancedMode to blind-sign"),
-              // and hdwallet never forwards allowBlindSigning to it, so the
-              // policy is asked for up front exactly where the connected
-              // firmware requires it.
+              // on (fsm_msgSolanaSignTx, "Enable AdvancedMode to blind-sign").
+              const capabilities = engine.getDeviceState().capabilities
               const certifiedProof = await applyRestSolanaSigningGates(
                 signingInfo,
                 preview,
-                engine.getDeviceState().firmwareVersion,
+                firmwareVersion,
+                capabilities,
               )
               if (certifiedProof && typeof preview.raw_tx === 'string') {
                 activeSolanaCertified = { rawTx: preview.raw_tx, proof: certifiedProof }
@@ -2174,7 +2462,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 // id, the instruction name and the argument layout — read back
                 // from the reviewed entry the envelope was checked against, so
                 // the overlay shows the same values the device will.
-                signingInfo.solanaCertified = describeCertifiedSolanaTransaction(preview.raw_tx, certifiedProof)
+                signingInfo.solanaCertified = describeCertifiedSolanaTransaction(preview.raw_tx, certifiedProof, {
+                  firmwareVersion: signingInfo.firmwareVersion, signerAddress: signingInfo.from,
+                  maxLutAccounts: certifiedSolanaLutMax(capabilities), allowGuardedSchema: supportsGuardedSolanaSchema(capabilities),
+                })
               }
               // The report card takes its level from what the device will show,
               // so it is built once the gates and the certified lookup are in.
@@ -2186,12 +2477,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                       source: preview.schema ? (preview.certificate ? 'certified' : 'runtime') : 'none',
                       authenticated: false,
                       format: preview.schema ? 'KKSOLSC1' : undefined,
+                      ...(order ? { label: 'JupiterZ order', expiresAt: order.expiresAt } : {}),
                     }),
                     simulation: solanaSimulation,
                     hostFindings: decodedFindings.findings,
                     hostLimitations: decodedFindings.limitations,
                   })
                 } catch (e: any) {
+                  if (order) throw new HttpError(409, 'Cannot verify the original JupiterZ report')
                   console.warn('[REST] Solana effect report failed:', e?.message || e)
                 }
               }
@@ -2200,12 +2493,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // it may add an answer ("you would be left holding X") but must
               // never relax needsBlindSigning, requiresAdvancedMode,
               // requiresBlindSigningConsent or deviceClearSigns.
-              if (typeof preview.raw_tx === 'string') {
+              if (!order && typeof preview.raw_tx === 'string') {
                 signingInfo.simulatedOutflow = await simulateSolanaHoldings(
                   preview.raw_tx,
                   signingInfo.solanaDecoded,
                   {
                     endpoint: getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT,
+                    owner: signingInfo.from,
                     // The identities the certified description established —
                     // NOT certifiedProof.tokenInfo. Nothing on this computer
                     // verifies the delegate's attestation, so a ticker is only
@@ -2278,7 +2572,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 `TIP-712 hashes (blind)\n` +
                 `domainSeparator: ${preview.domain_separator_hash || '(none)'}\n` +
                 `message: ${preview.message_hash || '(EIP712Domain only)'}`
-            } else if (path === '/api/v2/swap/execute') {
+            } else if (isSwapExecution) {
               // Headless swap. The on-chain tx is a plain send to the swap
               // router/inbound vault with an opaque memo carrying the intent —
               // the device can only render "send X to <addr>". Surface the swap
@@ -2287,6 +2581,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // not just an opaque transfer. Contract/memo routes retain their
               // conservative blind-sign prediction until the tx is built.
               signingInfo.chain = (preview.fromChainId || preview.fromCaip || '').toString().split('/')[0]
+              signingInfo.from = preview.fromAddressOverride
+              signingInfo.swapOutput = {
+                asset: preview.toCaip,
+                expectedOutput: preview.expectedOutput == null ? undefined : String(preview.expectedOutput),
+                network: CHAINS.find(chain => chain.id === preview.toChainId)?.coin || preview.toChainId,
+                recipient: preview.toAddressOverride,
+              }
               signingInfo.to = preview.router || preview.inboundAddress
               signingInfo.value = `${preview.amount} (${preview.fromCaip})`
               const nativeEvmDeposit = /^eip155:\d+\/slip44:60$/.test(preview.fromCaip)
@@ -2305,6 +2606,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 `memo: ${preview.memo || '(none)'}`
             } else if (ZCASH_SEND_ROUTES.has(path)) {
               Object.assign(signingInfo, zcashSigningPreview(path, preview))
+            } else if (path === MONERO_SEND_ROUTE) {
+              Object.assign(signingInfo, moneroSigningPreview(moneroSendReview!))
             } else if (path === '/hive/sign-transfer') {
               // amount is integer milli-units (1.000 HIVE = 1000): shown the way
               // the device shows it ("Send 1.5 HIVE to @bob?").
@@ -2315,8 +2618,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               }
             } else {
               signingInfo.from = preview.from || preview.signerAddress
-              signingInfo.to = preview.to
-              signingInfo.value = preview.value
+              // Only fields the signer reads: elsewhere a top-level to/value is
+              // unsigned and an app could invent it.
+              if (path === '/xrp/sign-transaction') {
+                const drops = String(preview.payment?.amount ?? '')
+                signingInfo.to = preview.payment?.destination
+                signingInfo.value = /^\d+$/.test(drops) ? bnFormat(BigInt(drops), 6) : undefined
+              } else if (path.startsWith('/eth/')) {
+                signingInfo.to = preview.to
+                signingInfo.value = preview.value
+              }
               // Browser-extension callers send hex ("0x2105"); normalize EVM ids
               // once. Other routes keep their own id (e.g. "cosmoshub-4").
               const rawChainId = preview.chainId || preview.chain_id
@@ -2328,12 +2639,11 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               // natively or a 7.16 KeepKey-certified schema covers. Shared with
               // POST /clearsign/report so both surfaces judge the same bytes alike.
               await prepareEvmTxSigningInfo(signingInfo, preview, engine.getDeviceState().firmwareVersion, engine.getDeviceState().capabilities)
-              // Card only: never part of the /clearsign/report a caller reads.
-              // `from` is the signing key unless the caller also sent a path
-              // that this computer has not matched to it.
+              // REST EVM transactions have already verified the address on the device.
+              // Other previews may only associate an account with a known path.
               const nList = preview.addressNList || preview.address_n_list
               let account: string | undefined = String(preview.from || '')
-              if (nList) try { if (JSON.stringify(auth.getAccount(account).addressNList) !== JSON.stringify(nList)) account = undefined } catch { account = undefined }
+              if (!preparedEvm && nList) try { if (JSON.stringify(auth.getAccount(account).addressNList) !== JSON.stringify(nList)) account = undefined } catch { account = undefined }
               // The ERC-7730 description reads @.from and "(this wallet)" off the matched key only.
               if (signingInfo.erc7730Description && account !== signingInfo.from) {
                 const described = describeErc7730Call(signingInfo.erc7730!.definitions[0].envelope, {
@@ -2344,21 +2654,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 else delete signingInfo.erc7730Description
               }
               const contractFacts = addContractFacts(signingInfo, engine.isPassphraseWallet ? undefined : engine.getDeviceState().deviceId, account)
-              if (path === '/eth/sign-transaction' && /^0x[0-9a-fA-F]{40}$/.test(String(preview.from || ''))) {
-                const chainIdNum = typeof signingInfo.chainId === 'string'
-                  ? (signingInfo.chainId.startsWith('0x') ? parseInt(signingInfo.chainId, 16) : parseInt(signingInfo.chainId, 10))
-                  : Number(signingInfo.chainId || 1)
+              if (preparedEvm) {
+                const tx = preparedEvm.tx
+                const chainIdNum = tx.chainId
                 const simulation = await simulateEvmEffects({
-                  chainId: chainIdNum,
-                  from: preview.from,
-                  to: preview.to,
-                  data: preview.data || '0x',
-                  value: preview.value || '0x0',
-                  gas: preview.gas || preview.gasLimit,
-                  gasPrice: preview.gasPrice || preview.gas_price,
-                  maxFeePerGas: preview.maxFeePerGas || preview.max_fee_per_gas,
-                  maxPriorityFeePerGas: preview.maxPriorityFeePerGas || preview.max_priority_fee_per_gas,
-                  nonce: preview.nonce,
+                  chainId: tx.chainId, from: tx.from, to: tx.to, data: tx.data, value: tx.value,
+                  gas: tx.gasLimit, gasPrice: tx.gasPrice, maxFeePerGas: tx.maxFeePerGas,
+                  maxPriorityFeePerGas: tx.maxPriorityFeePerGas, nonce: tx.nonce,
                 }, getEvmSimulationEndpoint(chainIdNum))
                 const universalRouterFindings = await uniswapReportFindingsWithState(
                   preview.data, chainIdNum, preview.to, preview.from, getEvmSimulationEndpoint(chainIdNum),
@@ -2377,7 +2679,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               await contractFacts
             }
           } catch (e: any) {
-            if (e instanceof HttpError) throw e
+            if (e instanceof HttpError || path === '/solana/sign-transaction' || solanaTransfer || preparedEvm || validatedUtxoRequest || validatedSwapPreview) throw e
             console.warn('[REST] Signing preview extraction failed:', e?.message || e)
           }
 
@@ -2418,12 +2720,15 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // Name the runtime provider the sign handler will ask, on the card,
           // before approval: its description is fetched only after approval,
           // and the handler attaches one only from the key named here.
-          if (path === '/eth/sign-transaction') await nameProviderOnCard(signingInfo, probeCheckBody?.txMetadata)
+          if (preparedEvm) {
+            await nameProviderOnCard(signingInfo, preparedEvm.preview.txMetadata)
+            assertSession(preparedEvm.wallet)
+          }
 
           // Track before waiting so rejection, timeout, or a malformed approval
           // decision still dismisses the Vault overlay in the request finally.
           activeSigningId = id
-          if (!engine.isPassphraseWallet && (path === '/eth/sign-transaction' || path === '/eth/sign-typed-data' || path === '/solana/sign-transaction')) {
+          if (!engine.isPassphraseWallet && (path === '/eth/sign-transaction' || path === '/eth/sign-typed-data' || path === '/solana/sign-transaction' || solanaTransfer)) {
             const report = signingInfo.clearSignReport
             let draft = path === '/eth/sign-transaction'
               ? observeEvmCall({
@@ -2442,37 +2747,27 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                     hostDecoded: Boolean(signingInfo.typedDataDecoded),
                     ...(report?.descriptor.source === 'erc7730' ? { source: 'erc7730' as const } : {}),
                   })
+              : solanaTransfer
+                ? observeRestSolanaSigningPreview(solanaTransfer.transfer.raw_tx, signingInfo)
               : path === '/solana/sign-transaction' && typeof probeCheckBody?.raw_tx === 'string'
-                ? (() => {
-                    try {
-                      return observeSolanaTransaction({
-                        rawTxBase64: probeCheckBody.raw_tx,
-                        source: report?.descriptor.source,
-                        hostDecoded: Boolean(signingInfo.solanaDecoded),
-                        simulated: report?.simulation.status === 'success',
-                        simulationStatus: report?.simulation.status,
-                        exposureClass: classifyEffectExposure(report?.simulation),
-                        definitionResolution: report?.descriptor.resolution,
-                      })
-                    } catch {
-                      return observeMalformedSolanaTransaction(probeCheckBody.raw_tx)
-                    }
-                  })()
+                ? observeRestSolanaSigningPreview(probeCheckBody.raw_tx, signingInfo)
                 : undefined
             if (draft) {
               // An ERC-7730 definition reaches P4 only when the device accepts
               // it (authenticateClearSignObservation); until then the host level.
-              if (report && report.descriptor.source !== 'erc7730') draft.protectionLevel = report.protectionLevel
+              if (!solanaTransfer && path !== '/solana/sign-transaction' && report && report.descriptor.source !== 'erc7730') {
+                draft.protectionLevel = report.protectionLevel
+              }
               activeClearSignObservationId = insertClearSignObservation(draft, {
                 deviceId: engine.getDeviceState().deviceId,
                 source: 'rest-api',
               }).id
-              void auditUnknownClearSignShape(draft, {
+              if (!order) void auditUnknownClearSignShape(draft, {
                 evm: getEvmSimulationEndpoint(Number(draft.shape.chainId || 1)),
                 solana: getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT,
               })
             }
-          } else if (!engine.isPassphraseWallet && path !== '/api/v2/swap/execute') {
+          } else if (!engine.isPassphraseWallet && !isSwapExecution) {
             // Every other route: messages, and transactions that are not EVM or
             // Solana. A headless swap is recorded per signature (vault-swap).
             const draft = observeSigningInfo(signingInfo, probeCheckBody?.signDoc?.msgs)
@@ -2485,19 +2780,24 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'policy-blocked', 'btc-multisig-disabled')
             throw new HttpError(403,BTC_MULTISIG_DISABLED)
           }
-          const approvalStartedAt = Date.now()
-          const approval = await callbacks.onSigningRequest(signingInfo, req.signal)
+          checkSolanaSwapSession?.()
+          if (reviewedSolanaWallet) assertSession(reviewedSolanaWallet)
+          markOrder('approval')
+          const approval = order
+            ? await awaitSolanaApproval(order, req.signal, signal => callbacks.onSigningRequest(signingInfo, signal))
+            : await callbacks.onSigningRequest(signingInfo, req.signal)
           if (!approval.approved) {
             if (activeClearSignObservationId) finalizeClearSignObservation(
-              activeClearSignObservationId,
-              Date.now() - approvalStartedAt >= 119_000 ? 'timed-out' : 'rejected',
+              activeClearSignObservationId, approval.timedOut ? 'timed-out' : 'rejected',
             )
-            return json({ error: 'Signing rejected by user' }, 403)
+            if (approval.timedOut) return json({ error: 'Vault approval timed out', code: 'HOST_APPROVAL_TIMEOUT' }, 408)
+            return json({ error: 'Signing rejected by user', ...(order ? { code: 'SOLANA_USER_REJECTED' } : {}) }, 403)
           }
-          if (signingInfo.requiresBlindSigningConsent && !approval.allowBlindSigning) {
+          if (signingInfo.requiresBlindSigningConsent && !signingInfo.unverifiedOnDevice && !approval.allowBlindSigning) {
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'policy-blocked', 'blind-signing-consent')
             return json({ error: 'One-shot blind-signing consent required' }, 403)
           }
+          markOrder('approved')
           // Approved — retain decoded info so handlers can pass metadata to device.
           activeSigningInfo = signingInfo
           deviceWorkStart = Date.now()
@@ -2535,7 +2835,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             scriptType: body.script_type,
             showDisplay: sd,
           }), { operation: 'btcGetAddress', chain: 'Bitcoin' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2555,7 +2855,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'cosmosGetAddress', chain: 'Cosmos' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2575,7 +2875,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'osmosisGetAddress', chain: 'Osmosis' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2595,7 +2895,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'ethGetAddress', chain: 'Ethereum' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2615,7 +2915,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'cosmosGetAddress', chain: 'Cosmos' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2635,7 +2935,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'thorchainGetAddress', chain: 'THORChain' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2655,7 +2955,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'mayachainGetAddress', chain: 'Maya' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2675,7 +2975,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'xrpGetAddress', chain: 'XRP' }, sd)
-          const address = typeof result === 'string' ? result : result?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2697,7 +2997,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'solanaGetAddress', chain: 'Solana' }, sd)
-          const address = typeof result === 'string' ? result : (result as any)?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2719,7 +3019,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             addressNList: body.address_n,
             showDisplay: sd,
           }), { operation: 'tronGetAddress', chain: 'Tron' }, sd)
-          const address = typeof result === 'string' ? result : (result as any)?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2742,7 +3042,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             showDisplay: sd,
             bounceable: false, // UQ prefix — safe for uninitialized wallets
           }), { operation: 'tonGetAddress', chain: 'TON' }, sd)
-          const address = typeof result === 'string' ? result : (result as any)?.address || result
+          const address = deviceAddress(result)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
@@ -2762,15 +3062,79 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (cached && !body.show_display) return json({ address: cached })
           const sd = showDisplay(body.show_display)
           await requireWallet(engine)
-          const result = await emuWrap(() => (wallet as any).hiveGetPublicKey({
+          const result: { publicKey: string } | null = await emuWrap(() => wallet.hiveGetPublicKey({
             addressNList: body.address_n,
             showDisplay: sd,
             coin: 'Hive',
           }), { operation: 'hiveGetPublicKey', chain: 'HIVE' }, sd)
-          const address = result?.publicKey || ''
+          const address = deviceAddress(result?.publicKey)
           addressCache.set(cacheKey, address)
           auth.saveAccount(String(address), body.address_n)
           return json({ address })
+        }
+
+        // ── Browser posting key (KeepKey Client) ─────────────────────────
+        // Read-only authorities by name, for the client to validate an imported
+        // posting key and to show the authority diff before a change.
+        if (path === '/hive/account-authorities' && method === 'GET') {
+          auth.requireAuth(req)
+          if (getSetting('hive_enabled') !== '1') return json({ error: 'Hive is disabled' }, 403)
+          const name = String(url.searchParams.get('name') || '').trim().toLowerCase()
+          const { lookupHiveAccount } = await import('./hive-chain')
+          try {
+            const account = await lookupHiveAccount(name, 'https://api.keepkey.info')
+            const { FIRMWARE_ACCOUNT_UPDATE_ACCEPTS_EXTERNAL_POSTING } = await import('./hive-posting-authority')
+            // What this KeepKey can do with posting: give it back (revoke) always;
+            // authorize an external browser key (dedicate) only on capable firmware.
+            const capabilities = { dedicatePosting: FIRMWARE_ACCOUNT_UPDATE_ACCEPTS_EXTERNAL_POSTING, revokePosting: true }
+            return json(account ? { found: true, account, capabilities } : { found: false, capabilities })
+          } catch (e: any) {
+            return json({ error: e?.message || 'Hive lookup failed' }, /Invalid Hive account name/.test(String(e?.message)) ? 400 : 502)
+          }
+        }
+
+        // Restricted CipherKeyValue: only the client's posting-key wrapping key,
+        // at a fixed path. Flags are fixed by the vault, never the caller:
+        // encrypting reveals nothing (no button), decrypting always asks. The
+        // device mixes both flags into the derivation, so they must be the same
+        // pair in both directions — which fixing them here guarantees.
+        if (path === '/system/cipher-key-value' && method === 'POST') {
+          auth.requireAuth(req)
+          if (getSetting('hive_enabled') !== '1') return json({ error: 'Hive is disabled' }, 403)
+          const { parseClientCipherRequest, CLIENT_CIPHER_PATH, CLIENT_CIPHER_FLAGS, PostingAuthorityError } = await import('./hive-posting-authority')
+          let cipher
+          try { cipher = parseClientCipherRequest(await req.json().catch(() => null)) }
+          catch (e: any) { return json({ error: e?.message || 'Invalid request' }, e instanceof PostingAuthorityError ? e.status : 400) }
+          const wallet = await requireWallet(engine)
+          if (typeof (wallet as any).cipherKeyValue !== 'function') return json({ error: 'This KeepKey cannot encrypt key-value data' }, 501)
+          const result: any = await emuWrap(() => (wallet as any).cipherKeyValue({
+            addressNList: CLIENT_CIPHER_PATH,
+            key: cipher.key,
+            value: cipher.value,
+            iv: cipher.iv,
+            encrypt: !cipher.decrypt,
+            ...CLIENT_CIPHER_FLAGS,
+          }), { operation: 'cipherKeyValue', opLabel: cipher.decrypt ? 'Unlock browser posting key' : 'Protect browser posting key', chain: 'Hive', memo: cipher.key })
+          const out = typeof result === 'string' ? Buffer.from(result, 'base64') : Buffer.from(result as Uint8Array)
+          return json({ value: out.toString('hex') })
+        }
+
+        if (path === '/hive/posting-authority' && method === 'POST') {
+          if (!postingReview || !activeSigningInfo) return json({ error: 'Posting review required' }, 403)
+          const { PostingAuthorityError } = await import('./hive-posting-authority')
+          const { HiveSubmissionUnknown } = await import('./txbuilder/hive-broadcast')
+          const review = postingReview
+          try {
+            const result = await review.execute(activeSigningInfo, fn => emuWrap(fn, {
+              operation: 'hiveSignAccountUpdate', opLabel: 'Return posting to KeepKey',
+              chain: 'Hive', to: '@' + review.review.account,
+            }))
+            return json(result)
+          } catch (error) {
+            if (error instanceof PostingAuthorityError) return json({ error: error.message }, error.status)
+            if (error instanceof HiveSubmissionUnknown) return json({ error: error.message, txid: error.txid, confirmed: false }, 502)
+            throw error
+          }
         }
 
         if (path === '/hive/sign-message' && method === 'POST') {
@@ -2791,7 +3155,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           // dApp login, which verifies against the account's posting authority.
           const addressNList = body.addressNList || body.address_n || hiveRolePath('posting', 0)
           const { hiveMessagePreview } = await import('./emulator-confirm-details')
-          const result = await emuWrap(() => (wallet as any).hiveSignMessage({
+          const result: SignedMessage | null = await emuWrap(() => wallet.hiveSignMessage({
             addressNList,
             message: new Uint8Array(messageBytes),
           }), { operation: 'hiveSignMessage', opLabel: 'Sign Message', chain: 'Hive', memo: hiveMessagePreview(messageBytes) })
@@ -2901,7 +3265,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.HiveSignTransferRequest)
           const addressNList = body.addressNList || body.address_n || hiveRolePath('active', 0)
-          const result = await emuWrap(() => (wallet as any).hiveSignTx({
+          const result: { signature: SignatureBytes; serializedTx: SignatureBytes } | null = await emuWrap(() => wallet.hiveSignTx({
             addressNList,
             chainId: body.chain_id,
             refBlockNum: body.ref_block_num,
@@ -3063,9 +3427,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             return json(validateResponse(report, S.ClearSignReportResponse, path))
           }
           const endpoint = getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
-          const artifactResolution = resolvePromotedSolanaArtifact(body.raw_tx)
-          const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
-          const simulation = await simulateSolanaEffects(body.raw_tx, body.owner, endpoint)
+          const previewOrder = readJupiterZOrder(Uint8Array.from(Buffer.from(body.raw_tx, 'base64')))
+          if (previewOrder && (body.owner !== previewOrder.taker || body.hasCertifiedSchema)) {
+            throw new HttpError(400, 'JupiterZ preview requires the original order and taker')
+          }
+          requireLiveOrder(previewOrder)
+          const artifactResolution = previewOrder ? undefined : resolvePromotedSolanaArtifact(body.raw_tx, engine.getDeviceState().firmwareVersion)
+          const promoted = artifactResolution?.status === 'selected' ? artifactResolution.artifact : undefined
+          const simulation = previewOrder
+            ? (await simulateOrder(body.raw_tx, previewOrder, endpoint, getSetting('offline_mode') === '1', false)).effects
+            : await simulateSolanaEffects(body.raw_tx, body.owner, endpoint)
           let decodedFindings = { findings: [], limitations: [] } as ReturnType<typeof solanaDecodedReportFindings>
           try {
             decodedFindings = solanaDecodedReportFindings(await buildSolanaDecodedInfo(body.raw_tx, createRpcAltFetcher(endpoint)))
@@ -3080,17 +3451,17 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               source: promoted || body.hasCertifiedSchema ? 'certified' : 'none',
               authenticated: false,
               format: promoted || body.hasCertifiedSchema ? 'KKSOLSC1' : undefined,
-              label: promoted?.label,
+              label: previewOrder ? 'JupiterZ order' : promoted?.label,
               artifactHash: promoted?.bundleHash,
               codeIdentityBound: Boolean(promoted),
-              expiresAt: promoted?.expiresAt,
-              resolution: artifactResolution.status,
+              expiresAt: previewOrder?.expiresAt ?? promoted?.expiresAt,
+              resolution: artifactResolution?.status,
             },
             simulation,
             hostFindings: decodedFindings.findings,
             hostLimitations: decodedFindings.limitations,
           })
-          if (!promoted) {
+          if (!previewOrder && !promoted && artifactResolution) {
             let draft
             try {
               draft = observeSolanaTransaction({
@@ -3110,69 +3481,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
         if (path === '/eth/sign-transaction' && method === 'POST') {
           auth.requireAuth(req)
+          if (!preparedEvm || !activeSigningInfo) throw new HttpError(503, 'Local signing review unavailable')
+          const prepared = preparedEvm
           const wallet = await requireWallet(engine)
-          const body = await parseRequest(req, S.EthSignTransactionRequest)
-
-          // Resolve addressNList from body or by scanning
-          let addressNList = body.addressNList || body.address_n_list
-          if (!addressNList && body.from) {
-            addressNList = await findEthAddressNList(wallet, auth, body.from)
-          }
-
-          // chainId: default to 1 if 0 or missing, strict validation
-          let chainId = body.chainId ?? body.chain_id ?? 1
-          if (typeof chainId === 'string') {
-            // Reject strings that aren't pure integers (e.g. "1abc", "1.5", "")
-            if (chainId.startsWith('0x')) {
-              if (!/^0x[0-9a-fA-F]+$/.test(chainId)) throw new HttpError(400, `Invalid chainId: ${chainId}`)
-              chainId = parseInt(chainId, 16)
-            } else {
-              if (!/^[0-9]+$/.test(chainId)) throw new HttpError(400, `Invalid chainId: ${chainId}`)
-              chainId = parseInt(chainId, 10)
-            }
-          }
-          if (typeof chainId !== 'number' || !Number.isInteger(chainId) || chainId < 0 || chainId > 4294967295) {
-            throw new HttpError(400, `Invalid chainId: ${body.chainId ?? body.chain_id}`)
-          }
-          if (chainId === 0) chainId = 1
-
-          const msg: any = {
-            addressNList,
-            to: body.to,
-            value: body.value || '0x0',
-            data: body.data || '0x',
-            nonce: body.nonce || '0x0',
-            gasLimit: evmQuantity(body.gas || body.gasLimit || '0x5208'),
-            chainId,
-          }
-
-          // EIP-1559 fields
-          if (body.maxFeePerGas || body.max_fee_per_gas) {
-            msg.maxFeePerGas = evmQuantity(body.maxFeePerGas || body.max_fee_per_gas)
-            // Canonical RLP requires a zero priority fee to be the EMPTY string, not
-            // a 0x00 byte. hdwallet does not strip the EIP-1559 fee fields, so a
-            // literal '0x0' reaches the device as [0x00], which the firmware hashes
-            // non-canonically → the tx recovers to the wrong signer and is
-            // unbroadcastable (see keepkey-firmware eip1559-zero-priority fix). Send
-            // empty for a zero/absent priority fee.
-            msg.maxPriorityFeePerGas = evmPriorityFee(body.maxPriorityFeePerGas || body.max_priority_fee_per_gas)
-          } else if (body.gasPrice || body.gas_price) {
-            msg.gasPrice = evmQuantity(body.gasPrice || body.gas_price)
-          } else {
-            // No fee: dapps leave it to the wallet. Pioneer's gas price for this
-            // chain, or fail; never sign a made-up or zero fee.
-            let wei: bigint | undefined
-            try { wei = await getEvmGasPrice(`eip155:${chainId}`) } catch (e: any) {
-              console.warn(`[REST] gas price lookup failed for chain ${chainId}:`, e?.message || e)
-            }
-            if (!wei || wei <= 0n) throw new HttpError(502, `The request has no fee and the gas price for chain ${chainId} is unavailable. Nothing was signed; try again.`)
-            msg.gasPrice = `0x${wei.toString(16)}`
-          }
-
-          // A caller's ERC-7730 catalog is never sent: it may be runtime tier,
-          // which the device gates on AdvancedMode. Desktop sends only the
-          // ClearSign service definition it checked before approval.
-          if (body.erc7730) console.warn('[REST] caller-supplied ERC-7730 catalog ignored; only ClearSign service definitions are sent')
+          if (prepared.wallet !== wallet) throw new WalletSessionChangedError()
+          const { chainId } = prepared.tx
+          const body = prepared.preview
+          const msg: any = restEvmHardwareMessage(prepared.tx)
 
           // ── EVM Clear-Signing: attach signed metadata blob for device OLED ──
           // Priority: 1) caller provides txMetadata in request body (test fixtures)
@@ -3299,34 +3614,55 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // Honest confirm dialog: decode msg.data so token/contract calls
             // don't show the contract as recipient or 0x0/hex-wei as amount.
             const { evmConfirmDetails } = await import('./emulator-confirm-details')
-            const result = await signWithErc7730Fallback(msg, (m: any) => emuWrap(() => {
-              clearSignSentToDevice = true
-              signedMsg = m
-              return wallet.ethSignTx(m)
-            }, evmConfirmDetails('ethSignTx', evmChainName, m)), async () => {
+            const result = await signWithErc7730Fallback(msg, (m: any) => {
+              // The device refused the certified description and gets the same
+              // tx once more without it: report, record and show that.
+              if (msg.txMetadata && !m.txMetadata && activeSigningInfo) {
+                activeSigningInfo = withoutCertifiedDescription(activeSigningInfo, engine.getDeviceState())
+                if (activeClearSignObservationId) refuseClearSignObservationDefinition(activeClearSignObservationId, activeSigningInfo.clearSignReport?.protectionLevel)
+                if (activeSigningId) callbacks?.onSigningUpdated?.({ ...activeSigningInfo, id: activeSigningId })
+              }
+              return emuWrap(() => {
+                assertSession(prepared.wallet)
+                clearSignSentToDevice = true
+                signedMsg = m
+                return wallet.ethSignTx(m)
+              }, evmConfirmDetails('ethSignTx', evmChainName, m))
+            }, async (_plain: any, reason: string) => {
               // The device refused the definition. The user approved a card
-              // that said the device shows the call; it now signs blind. Always
-              // ask again with the card for the blind call it now is, whatever
-              // AdvancedMode (the card offers to turn it on when it is off or
-              // unknown), and report and record that one.
-              const again = withoutErc7730Description(activeSigningInfo!)
-              if (activeSigningId) callbacks?.onSigningDismissed?.(activeSigningId)
-              activeSigningId = again.id
+              // that said the device shows the call; it now signs blind. Report
+              // and record the blind call it now is. Firmware with the NOT
+              // VERIFIED review signs the same tx after its own warning, which
+              // is the gate (as for a refused certified description): no second
+              // card. Other firmware: ask again with the card for the blind
+              // call, whatever AdvancedMode (the card offers to turn it on when
+              // it is off or unknown).
+              assertSession(prepared.wallet)
+              const again = withoutErc7730Description(activeSigningInfo!, reason, engine.getDeviceState().capabilities)
               activeSigningInfo = again
               if (activeClearSignObservationId) refuseClearSignObservationDefinition(activeClearSignObservationId, again.clearSignReport?.protectionLevel)
+              // The approved card stays on screen in its confirm phase, now
+              // describing the bare call the device reviews (not the fields).
+              if (again.unverifiedOnDevice) {
+                if (activeSigningId) callbacks?.onSigningUpdated?.({ ...again, id: activeSigningId })
+                return
+              }
+              if (activeSigningId) callbacks?.onSigningDismissed?.(activeSigningId)
+              activeSigningId = again.id
               const decision = await callbacks!.onSigningRequest(again, req.signal)
               if (!decision.approved) {
                 if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'rejected')
                 throw new HttpError(403, 'Signing rejected by user')
               }
-            }, '[REST]')
+            }, '[REST]', undefined, engine.getDeviceState().capabilities)
             console.log('[REST] ethSignTx result:', JSON.stringify(result))
             // Keep what the card showed, by txid, for the history dialog.
             const reviewScope = engine.isPassphraseWallet ? null : getWalletDbScope()
             if (reviewScope && activeSigningInfo && (result as any)?.serialized) {
               recordSignedEvmTx(reviewScope, chainId, (result as any).serialized, activeSigningInfo, signedMsg)
             }
-            if (clearSignPayload) recordRestClearSignEvent({
+            // Not when the device refused the description and signed without it.
+            if (clearSignPayload && signedMsg.txMetadata) recordRestClearSignEvent({
               kind: 'transaction', outcome: 'signed', source: 'rest-api', chain: evmChainName,
               format: 'EVM_TX_METADATA', label: 'EVM ClearSign transaction', payload: clearSignPayload,
               keyId: Number.isInteger(clearSignRequest.keyId) ? clearSignRequest.keyId : undefined,
@@ -3553,22 +3889,14 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // ── UTXO SIGNING (1 endpoint) ────────────────────────────────
         if (path === '/utxo/sign-transaction' && method === 'POST') {
           auth.requireAuth(req)
+          if (!validatedUtxoRequest || !activeSigningInfo) throw new HttpError(503, 'Local signing review unavailable')
+          const body = validatedUtxoRequest
           const wallet = await requireWallet(engine)
-          const body = await parseRequest(req, S.UtxoSignTransactionRequest)
           if(hasMultisigSigningData(body) && !btcMultisigEnabled(getSetting)) {
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'policy-blocked', 'btc-multisig-disabled')
             throw new HttpError(403,BTC_MULTISIG_DISABLED)
           }
-          const coin = body.coin || 'Bitcoin'
-
-          // BCH: prepend bitcoincash: prefix to output addresses
-          if (coin === 'BitcoinCash' && body.outputs) {
-            for (const out of body.outputs) {
-              if (typeof out.address === 'string' && out.address && !out.address.startsWith('bitcoincash:')) {
-                out.address = 'bitcoincash:' + out.address
-              }
-            }
-          }
+          const { coin } = body
 
           // Segwit multisig (p2wsh, p2sh-p2wsh) reaches the device as p2wpkh /
           // p2sh-p2wpkh with its multisig object; the schema required one.
@@ -3579,10 +3907,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             outputs: body.outputs.map(toDevice),
             version: body.version ?? 1,
             locktime: body.locktime ?? 0,
-            ...(body.overwintered !== undefined ? { overwintered: body.overwintered } : {}),
             ...(body.expiry !== undefined ? { expiry: body.expiry } : {}),
             ...(body.versionGroupId !== undefined ? { versionGroupId: body.versionGroupId } : {}),
             ...(body.branchId !== undefined ? { branchId: body.branchId } : {}),
+            ...(body.zcashTransparent ? { zcashTransparent: true } : {}),
           }, { firmwareVersion: engine.getDeviceState().firmwareVersion }), { operation: 'btcSignTx', chain: coin })
           // Explicit chain for UTXO — auto-detect defaults to BTC but could be LTC/DOGE/etc
           const coinSymbol = coin === 'Bitcoin' ? 'BTC' : coin === 'Litecoin' ? 'LTC' : coin === 'Dogecoin' ? 'DOGE' : coin === 'Dash' ? 'DASH' : coin === 'BitcoinCash' ? 'BCH' : coin
@@ -3721,9 +4049,23 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         }
 
         // ── SOLANA SIGNING (1 endpoint) ────────────────────────────────
+        if (path === '/solana/sign-transfer-two-step' && method === 'POST') {
+          auth.requireAuth(req)
+          if (!solanaTransfer || !activeSigningInfo || activeSigningInfo.method !== path || activeAllowBlindSigning) {
+            throw new HttpError(403, 'An approved two-step SOL transfer is required')
+          }
+          // The central gate holds the device lease across approval and both
+          // phases. Derive again and recheck the original effects before Start.
+          solanaTransfer.checkSession()
+          const signed = await solanaTransfer.sign()
+          return json(signed)
+        }
+
         if (path === '/solana/sign-transaction' && method === 'POST') {
           auth.requireAuth(req)
           const wallet = await requireWallet(engine)
+          assertSession(reviewedSolanaWallet)
+          requireLiveOrder(order)
           const body = await parseRequest(req, S.SolanaSignRequest)
           const addressNList = pickAddressNList(body, DEFAULT_SOLANA_ADDRESS_N)
 
@@ -3737,7 +4079,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             throw err
           }
 
-          // Both legacy and v0 messages use SolanaSignTx. The helper removes
+          // All transaction versions use SolanaSignTx. The helper removes
           // the signature wrapper, forwards the transaction-bound KKSOLSW1
           // proof unchanged, or adds a one-shot opaque fallback only when
           // the Vault UI returned explicit consent, then splices
@@ -3748,6 +4090,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             routedCertified: activeSigningInfo?.deviceClearSigns === true,
             allowBlindSigning: activeAllowBlindSigning,
           })
+          const rc15 = supportsSolanaV1(engine.getDeviceState().firmwareVersion)
           const schema = signRequest.schema
           const clearSignPayload = schema?.payload ? String(schema.payload) : undefined
           const clearSignRequest = schema ? {
@@ -3760,6 +4103,9 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             result = await signSolanaWireTransaction(
               signRequest,
               (request) => {
+                assertSession(reviewedSolanaWallet)
+                requireLiveOrder(order)
+                markOrder('device review')
                 clearSignSentToDevice = true
                 return emuWrap(
                   () => wallet.solanaSignTx(request),
@@ -3772,20 +4118,27 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                   showDisplay: false,
                 })
                 const address = typeof derived === 'string' ? derived : derived?.address
-                if (!address) throw new Error('Device returned no Solana signer address')
+                assertSession(reviewedSolanaWallet)
+                if (!address || address !== reviewedSolanaSigner) {
+                  throw new HttpError(409, 'The Solana signer changed after approval. Review again.', { code: 'SOLANA_SIGNER_CHANGED' })
+                }
                 return address
               },
               'rest:solanaSignTx',
               () => engine.getDeviceState().firmwareVersion,
               createRpcAltFetcher(getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT),
             )
+            assertSession(reviewedSolanaWallet)
+            requireLiveOrder(order)
+            if (!result?.signature) throw new Error('Missing Solana signature')
             if (clearSignPayload) recordRestClearSignEvent({
               kind: 'transaction', outcome: 'signed', source: 'rest-api', chain: 'Solana',
               format: 'KKSOLSC1_BASE64', label: 'Solana ClearSign transaction', payload: clearSignPayload,
               keyId: Number.isInteger(schema?.signerKeyId) ? schema!.signerKeyId : undefined,
               sentToDevice: clearSignSentToDevice, request: clearSignRequest,
             })
-            if (activeClearSignObservationId && (schema || result.clearSignPromotionBundleHash)) {
+            if (activeClearSignObservationId && (!rc15 || result?.signature) &&
+              (schema || result.clearSignPromotionBundleHash)) {
               authenticateClearSignObservation(
                 activeClearSignObservationId,
                 signRequest.certificate || result.clearSignPromotionBundleHash ? 'certified' : 'runtime',
@@ -3803,10 +4156,18 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               sentToDevice: clearSignSentToDevice, request: clearSignRequest,
               error: err?.message || String(err),
             })
+            requireLiveOrder(order)
+            if (!err?.status && /reject|cancel|denied/i.test(deviceErrorMessage(err))) {
+              throw new HttpError(403, 'Signing declined on KeepKey', { code: 'SOLANA_DEVICE_REJECTED' })
+            }
             if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'failed', 'device-or-transport')
+            if (!err?.status && /signature/i.test(deviceErrorMessage(err))) {
+              throw new HttpError(502, 'KeepKey returned a missing or invalid Solana signature', { code: 'SOLANA_INVALID_SIGNATURE' })
+            }
             throw err
           }
-          if (!result?.signature) return json(result)
+          requireLiveOrder(order)
+          markOrder('verified')
           // Same report the approval window showed for this raw_tx (signing gate).
           const signedReport = activeSigningInfo?.clearSignReport
           return json({
@@ -3828,15 +4189,16 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           auth.requireAuth(req)
           const body = await parseRequest(req, S.SolanaDecodeRequest)
           const endpoint = getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
+          const firmwareVersion = engine.getDeviceState().firmwareVersion
+          const rc15 = supportsSolanaV1(firmwareVersion)
           try {
-            const solanaDecoded = await buildSolanaDecodedInfo(body.raw_tx, createRpcAltFetcher(endpoint))
-            const requiresBlindSigningConsent = requiresSolanaBlindSigningConsent(solanaDecoded, false)
-            // Only now, with the consent verdict already fixed above, ask an RPC
-            // what the fee payer would be left holding. It is an estimate made
-            // on this computer and it answers the one question a decode of an
-            // opaque program cannot — including a wager that moves by CPI, with
-            // no transfer instruction in the bytes to read. It is returned as
-            // its own field and feeds no gate.
+            const solanaDecoded = await buildSolanaDecodedInfo(body.raw_tx, createRpcAltFetcher(endpoint), firmwareVersion)
+            const firmwareCannotSignReason = (rc15 ? solanaFirmwareCannotSign(body.raw_tx, firmwareVersion)?.reason : undefined)
+              ?? solanaDecoded.deviceMessageSizeError
+            const firmwareCannotSign = firmwareCannotSignReason ? true : undefined
+            const requiresBlindSigningConsent = !(rc15 && firmwareCannotSign) &&
+              requiresSolanaBlindSigningConsent(solanaDecoded, false, firmwareVersion, body.raw_tx)
+            // Decode-only has no authenticated wallet. Never guess from the fee payer.
             const simulatedOutflow = await simulateSolanaHoldings(body.raw_tx, solanaDecoded, {
               endpoint, offline: getSetting('offline_mode') === '1',
             })
@@ -3851,32 +4213,36 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             // Whether the device shows these bytes natively depends on the
             // connected firmware. With no firmware version known, nothing is
             // claimed (requiresAdvancedMode stays unset, so never green).
-            const firmwareVersion = engine.getDeviceState().firmwareVersion
             const requiresAdvancedMode = firmwareVersion
               ? solanaFirmwareRequiresAdvancedMode(body.raw_tx, firmwareVersion)
               : undefined
             const risk = assessSigningRisk({
               id: 'decode', method: 'solana_decodeTransaction', appName: 'decode', chain: 'solana',
-              solanaDecoded, requiresBlindSigningConsent, requiresAdvancedMode, firmwareVersion, simulatedOutflow,
-            } as any)
-            return json({ solanaDecoded, requiresBlindSigningConsent, risk, simulatedOutflow })
+              solanaDecoded, requiresBlindSigningConsent, requiresAdvancedMode, firmwareVersion,
+              firmwareCannotSign, firmwareCannotSignReason, simulatedOutflow,
+              ...(rc15
+                ? { solanaFirmwareNative: !requiresBlindSigningConsent && !requiresAdvancedMode && !firmwareCannotSign }
+                : {}),
+            })
+            return json({ solanaDecoded, requiresBlindSigningConsent, firmwareCannotSign, risk, simulatedOutflow })
           } catch (e: any) {
             // Mirrors the signing gate: an explicit error, never a partial
             // decode dressed up as a summary. The caller must render this as a
             // refusal to review, not as "nothing is being moved".
             const solanaDecodeError = `${e?.name || 'Error'}: ${e?.message || String(e)}`
-            console.warn('[REST] Solana decode failed:', solanaDecodeError, '\n  raw_tx (base64):', body.raw_tx)
-            // Bytes this vault cannot read are the case where "what would I be
-            // left holding" matters most, so still ask — with no decode, the
-            // answer covers native SOL and says the token side went unchecked.
+            // A malformed wire also has no authenticated owner.
             const simulatedOutflow = await simulateSolanaHoldings(body.raw_tx, undefined, {
               endpoint, offline: getSetting('offline_mode') === '1',
             })
+            const firmwareCannotSignReason = rc15 ? solanaFirmwareCannotSign(body.raw_tx, firmwareVersion)?.reason : undefined
+            const firmwareCannotSign = firmwareCannotSignReason ? true : undefined
+            const requiresBlindSigningConsent = !firmwareCannotSign
             const risk = assessSigningRisk({
               id: 'decode', method: 'solana_decodeTransaction', appName: 'decode', chain: 'solana',
-              solanaDecodeError, requiresBlindSigningConsent: true, simulatedOutflow,
-            } as any)
-            return json({ solanaDecodeError, requiresBlindSigningConsent: true, risk, simulatedOutflow })
+              solanaDecodeError, requiresBlindSigningConsent, simulatedOutflow,
+              firmwareVersion, firmwareCannotSign, firmwareCannotSignReason,
+            })
+            return json({ solanaDecodeError, requiresBlindSigningConsent, firmwareCannotSign, risk, simulatedOutflow })
           }
         }
 
@@ -3894,12 +4260,12 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             const changed = solanaSignerChangedError(claimedSigner, typeof derived === 'string' ? derived : (derived as any)?.address)
             if (changed) throw new HttpError(409, changed)
           }
-          const result = await emuWrap(() => wallet.solanaSignMessage({
+          const result: SignedMessage | null = await emuWrap(() => wallet.solanaSignMessage({
             addressNList,
             message: body.message,
             showDisplay: body.show_display !== false,
           }), { operation: 'solanaSignMessage', chain: 'Solana' })
-          // result: { publicKey: Uint8Array, signature: Uint8Array }
+          if (!result?.signature || !result.publicKey) throw new HttpError(500, 'solanaSignMessage returned no signed message')
           return json({
             signature: result.signature instanceof Uint8Array
               ? Buffer.from(result.signature).toString('base64')
@@ -3918,12 +4284,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const wallet = await requireWallet(engine)
           const body = await parseRequest(req, S.TronSignRequest)
           const addressNList = body.addressNList || body.address_n || [0x8000002C, 0x800000C3, 0x80000000, 0, 0]
-          const result = await emuWrap(() => wallet.tronSignTx({
+          const result: { signature: SignatureBytes } | null = await emuWrap(() => wallet.tronSignTx({
             addressNList,
             rawTx: body.raw_tx,
             toAddress: body.to_address,
             amount: body.amount,
           }), { operation: 'tronSignTx', chain: 'Tron' })
+          if (!result?.signature) throw new HttpError(500, 'tronSignTx returned no signature')
           return json({
             signature: result?.signature instanceof Uint8Array
               ? Buffer.from(result.signature).toString('hex')
@@ -3963,7 +4330,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const body = await parseRequest(req, S.TronSignMessageRequest)
           const addressNList = body.addressNList || body.address_n || [0x8000002C, 0x800000C3, 0x80000000, 0, 0]
           const message = decodeMessageBody(body.message, body.is_text, 'tronSignMessage')
-          const result = await emuWrap(() => wallet.tronSignMessage({
+          const result: SignedAddress | null = await emuWrap(() => wallet.tronSignMessage({
             addressNList,
             message,
             showDisplay: body.show_display,
@@ -4002,7 +4369,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const msgHash = body.message_hash
             ? parseHex(body.message_hash, 'tronSignTypedHash.message_hash', 32)
             : undefined
-          const result = await emuWrap(() => wallet.tronSignTypedHash({
+          const result: SignedAddress | null = await emuWrap(() => wallet.tronSignTypedHash({
             addressNList,
             domainSeparatorHash: dsHash,
             messageHash: msgHash,
@@ -4019,7 +4386,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const body = await parseRequest(req, S.TonSignMessageRequest)
           const addressNList = body.addressNList || body.address_n || [0x8000002C, 0x8000025F, 0x80000000]
           const message = decodeMessageBody(body.message, body.is_text, 'tonSignMessage')
-          const result = await emuWrap(() => wallet.tonSignMessage({
+          const result: SignedMessage | null = await emuWrap(() => wallet.tonSignMessage({
             addressNList,
             message,
             showDisplay: body.show_display,
@@ -4043,7 +4410,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (message.length > 1212) {
             throw new HttpError(400, `solanaSignOffchainMessage.message: exceeds 1212-byte off-chain spec ceiling (got ${message.length})`)
           }
-          const result = await emuWrap(() => wallet.solanaSignOffchainMessage({
+          const result: SignedMessage | null = await emuWrap(() => wallet.solanaSignOffchainMessage({
             addressNList,
             version: body.version,
             messageFormat: body.message_format,
@@ -4267,7 +4634,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             coin: body.coin_name || 'Bitcoin',
             // A multisig account's key is its standard xpub, as for p2sh (hdwallet
             // sends p2sh as p2pkh here too); the device has no p2wsh key format.
-            scriptType: body.script_type === 'p2wsh' || body.script_type === 'p2sh-p2wsh' ? 'p2pkh' : body.script_type,
+            scriptType: publicKeyScriptType(body.script_type),
           }]), { operation: 'getPublicKeys', chain: 'Bitcoin' }, sd)
           const xpub = result?.[0]?.xpub
           const out = { xpub }
@@ -4382,18 +4749,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // Verbose read-only views into cached balances, spam analysis, and
         // ── PIONEER URL MANAGEMENT ────────────────────────────────────
         if (path === '/api/pioneer/status' && method === 'GET') {
-          const base = callbacks.getPioneerApiBase?.() ?? 'unknown'
+          const base = callbacks?.getPioneerApiBase?.() ?? 'unknown'
           return json({ url: base, is_default: base === DEFAULT_PIONEER_API_BASE })
         }
 
         if (path === '/api/pioneer/url' && method === 'POST') {
           auth.requireAuth(req)
-          const body = await req.json().catch(() => ({})) as any
-          const url = (body.url ?? '').trim()
-          if (url && !/^https?:\/\//i.test(url)) return json({ error: 'URL must start with http:// or https://' }, 400)
-          await callbacks.setPioneerApiBase?.(url)
-          const newBase = callbacks.getPioneerApiBase?.() ?? 'unknown'
-          return json({ url: newBase, is_default: newBase === DEFAULT_PIONEER_API_BASE })
+          return json({ error: 'Change the Pioneer server in KeepKey Desktop Settings.' }, 403)
         }
 
         // token visibility overrides. Useful for diagnosing balance/spam issues
@@ -4603,6 +4965,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
 
           // Call Pioneer for each chunk
           let pioneer: any
+          if (!callbacks?.getPioneer) throw new HttpError(503, 'Pioneer is unavailable')
           try { pioneer = await callbacks.getPioneer() } catch (e: any) {
             return json({ error: `Pioneer init failed: ${e.message}`, pubkeyCount: pubkeys.length })
           }
@@ -4648,7 +5011,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             chunkSize: CHUNK_SIZE,
             succeeded,
             failed,
-            pioneerUrl: callbacks.getPioneerApiBase?.() || 'unknown',
+            pioneerUrl: callbacks?.getPioneerApiBase?.() || 'unknown',
             chunks: chunkResults,
           })
         }
@@ -4828,7 +5191,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
                 curve: 'secp256k1',
                 showDisplay: false,
                 coin,
-                scriptType: p.script_type,
+                scriptType: publicKeyScriptType(p.script_type),
               }])
               const xpub = result?.[0]?.xpub || ''
               const out = { xpub }
@@ -4938,15 +5301,20 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (unknown.length > 0) {
             return json({ error: `Unknown chain id(s): ${unknown.join(', ')}` }, 400)
           }
+          const isCurrent = () => sessionEpoch === callbacks?.getSessionEpoch?.() && wallet === engine.wallet
+            && !engine.isPassphraseWallet && engine.getDeviceState().state === 'ready' && getWalletDbScope()?.walletId === scope.walletId
+          const includesBitcoin = !chainIds.length || chainIds.includes('bitcoin') || chainIds.includes('BTC')
+          const bitcoin = includesBitcoin ? await callbacks?.prepareBitcoinHistory?.(scope.walletId, isCurrent, !!body.dryRun) : undefined
+          if (!isCurrent()) throw new WalletSessionChangedError()
           const result = await rebuildActivityHistory({
             wallet,
             scope,
             chains: bitcoinOnlyChainList(CHAINS, deviceIsBitcoinOnly()),
             firmwareVersion: engine.getDeviceState().firmwareVersion,
-            options: body,
-            // A PIN/passphrase prompt mid-rebuild must not let another wallet's
-            // addresses be cached or its history written under this walletId.
-            isCurrent: () => !engine.isPassphraseWallet && engine.getDeviceState().state === 'ready' && getWalletDbScope()?.walletId === scope.walletId,
+            options: { ...body, accountIndices: body.accountIndices ?? (body.accountIndex == null ? bitcoin?.accountIndices : undefined) },
+            btcWalletXpubs: bitcoin?.btcWalletXpubs,
+            btcContinue: bitcoin?.btcContinue,
+            isCurrent,
           })
           callbacks?.onActivityChanged?.()
           return json(result)
@@ -4984,6 +5352,13 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const scope = getWalletDbScope()
           if (!scope) return json({ totalSwaps: 0, completed: 0, failed: 0, refunded: 0, pending: 0 })
           return json(getSwapHistoryStats(scope.deviceId, scope.walletId))
+        }
+
+        // Dashboard: the grid shared by every wallet. Read-only for agents (edits are made in the app).
+        // PRIVACY: a passphrase session never reads the standard wallet's cached totals.
+        if (path === '/api/v1/dashboard' && method === 'GET') {
+          auth.requireAuth(req)
+          return json({ dashboards: dashboardsSnapshot(listDashboards(), listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), tile => tile.config.kind === 'keepkey' && !engine.isPassphraseWallet ? savedDeviceLabel(tile.config.deviceId) : undefined) })
         }
 
         if (path === '/api/v1/swaps' && method === 'GET') {
@@ -5203,8 +5578,10 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         if (path === '/system/wipe-device' && method === 'POST') {
           auth.requireAuth(req)
           await requireWallet(engine, { whileLocked: true })
-          await engine.wipeDevice()
+          const outcome = await engine.wipeDevice()
           featuresCache = null
+          if (outcome === 'deferred') return json({ error: WIPE_AFTER_REPLUG_MESSAGE }, 500)
+          if (outcome !== 'wiped') return json({ error: 'The device did not confirm the wipe.' }, 500)
           return json({ success: true })
         }
 
@@ -5223,7 +5600,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const wallet = await requireWallet(engine, { whileLocked: engine.getDeviceState().state === 'needs_init' })
           const body = await parseRequest(req, S.ResetDeviceRequest)
           await wallet.reset({
-            entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, number>)[body.word_count] || 128 : 128,
+            entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, 128 | 192 | 256>)[body.word_count] || 128 : 128,
             label: body.label || 'KeepKey',
             pin: body.pin_protection ?? true,
             passphrase: body.passphrase_protection ?? false,
@@ -5256,7 +5633,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               }
             }
             await wallet.recover({
-              entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, number>)[body.word_count] || 128 : 128,
+              entropy: body.word_count ? ({ 12: 128, 18: 192, 24: 256 } as Record<number, 128 | 192 | 256>)[body.word_count] || 128 : 128,
               label: body.label || 'KeepKey',
               pin: body.pin_protection ?? true,
               passphrase: body.passphrase_protection ?? false,
@@ -5344,6 +5721,58 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         // Gate ALL zcash endpoints behind the feature flag (matches RPC handlers in index.ts)
         if (path.startsWith('/api/zcash/') && getSetting('zcash_privacy_enabled') !== '1') {
           return json({ error: 'Zcash privacy feature is disabled' }, 403)
+        }
+
+        // ── Monero (XMR): Desktop's own wallet. Each route was answered 501
+        // above while XMR is off; moneroWallet() asks again in case that changed.
+        if (path === '/monero/status' && method === 'GET') {
+          auth.requireAuth(req)
+          return json(await moneroCall(() => moneroWallet().getStatus()))
+        }
+
+        if (path === '/monero/address' && method === 'POST') {
+          auth.requireAuth(req)
+          const body = await req.json().catch(() => ({})) as { minor?: unknown; showDisplay?: unknown }
+          const minor = body?.minor ?? 0, display = body?.showDisplay ?? false
+          if (typeof minor !== 'number' || !Number.isSafeInteger(minor) || minor < 0) throw new HttpError(400, 'minor must be a non-negative integer')
+          if (typeof display !== 'boolean') throw new HttpError(400, 'showDisplay must be a boolean')
+          const monero = moneroWallet()
+          await requireWallet(engine)
+          const { address } = await moneroCall(() => monero.getAddress({ showDisplay: display, minor }))
+          return json({ address, minor })
+        }
+
+        // Builds and reviews the send; nothing is signed.
+        if (path === '/monero/prepare-send' && method === 'POST') {
+          auth.requireAuth(req)
+          const body = await req.json().catch(() => null) as { address?: unknown; amountAtomic?: unknown; max?: unknown } | null
+          const max = body?.max === true
+          if (typeof body?.address !== 'string' || (body.max !== undefined && typeof body.max !== 'boolean')
+            || (max ? body.amountAtomic !== undefined : typeof body.amountAtomic !== 'string')) {
+            throw new HttpError(400, 'address (string) and either amountAtomic (atomic units, decimal string) or max: true are required')
+          }
+          const monero = moneroWallet()
+          server.timeout(req, 0) // the wallet may build several drafts to size the fee
+          moneroReview = undefined
+          const review = await moneroCall(() => monero.prepareSend(max
+            ? { address: body.address as string, max: true }
+            : { address: body.address as string, amountAtomic: body.amountAtomic as string }))
+          moneroReview = review
+          return json(review)
+        }
+
+        // Signs the prepared send after the approval card above, then broadcasts.
+        if (path === MONERO_SEND_ROUTE && method === 'POST') {
+          auth.requireAuth(req)
+          const body = await req.json() as { prepareId?: unknown }
+          if (activeSigningInfo?.method !== MONERO_SEND_ROUTE || !moneroSendReview || body?.prepareId !== moneroSendReview.prepareId) {
+            throw new HttpError(403, 'A Monero send needs approval in KeepKey Desktop')
+          }
+          const monero = moneroWallet()
+          await requireWallet(engine)
+          if (moneroReview?.prepareId === moneroSendReview.prepareId) moneroReview = undefined
+          const { txid } = await moneroCall(() => monero.send({ prepareId: moneroSendReview!.prepareId }))
+          return json({ txid })
         }
 
         const zcashShieldedDef = CHAINS.find(c => c.id === 'zcash-shielded')
@@ -5588,7 +6017,8 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             if (req.headers.get('X-KeepKey-Device-Access') === 'foreground') await requireWallet(engine)
             else requestContext.cachedOnly = true
           }
-          const resp = await handleSwapRoute(path, method, req, auth, json, callbacks)
+          const resp = await handleSwapRoute(path, method, req, auth, json, callbacks,
+            activeSigningInfo?.method === SOLANA_SWAP_TWO_STEP_ROUTE && validatedSwapPreview ? checkSolanaSwapSession : undefined)
           if (resp) return resp
         }
 
@@ -5643,9 +6073,15 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         return json({ error: 'Not found', path }, 404)
 
       } catch (err: any) {
+        if (order && Date.now() >= order.expiresAt) {
+          if (activeClearSignObservationId) finalizeClearSignObservation(activeClearSignObservationId, 'timed-out')
+          return json({ error: 'JupiterZ order expired. Request and review a new quote.', code: 'SOLANA_ORDER_EXPIRED' }, 409)
+        }
         // A cancel on the device is the user's answer, not a failure. Explicit
         // outcomes recorded above win (conditional update).
-        if (activeClearSignObservationId && /reject|cancel|denied/i.test(deviceErrorMessage(err))) {
+        if (activeClearSignObservationId && err?.details?.code === 'SOLANA_ORDER_EXPIRED') {
+          finalizeClearSignObservation(activeClearSignObservationId, 'timed-out')
+        } else if (activeClearSignObservationId && /reject|declin|cancel|denied/i.test(deviceErrorMessage(err))) {
           finalizeClearSignObservation(activeClearSignObservationId, 'rejected', 'user-rejected')
         }
         // HttpError carries a typed status + optional `details` (e.g.
@@ -5658,6 +6094,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           if (typeof err.details?.code === 'string') payload.code = err.details.code
           return json(payload, err.status)
         }
+        if (order) return json({ error: 'JupiterZ signing failed. Check the wallet connection and request a new quote.', code: 'SOLANA_SIGNING_FAILED' }, 500)
         // Extract firmware Failure message if present (hdwallet wraps them)
         const fwMsg = err?.message?.message || err?.message || 'Internal error'
         const fwCode = err?.message?.code ?? err?.code
@@ -5681,6 +6118,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
         activeClearSignObservationId = undefined
         activeSolanaCertified = undefined
         } finally {
+          orderSignal?.removeEventListener('abort', cancelOwnedDevice)
           try { releaseDevice?.() } finally { req.signal.removeEventListener('abort', cancelOwnedDevice) }
         }
       }

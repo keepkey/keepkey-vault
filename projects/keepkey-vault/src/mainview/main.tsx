@@ -1,4 +1,5 @@
 import { Component, StrictMode, type ReactNode } from "react"
+import { SupportDialogHost } from "./components/SupportDialog"
 import { createRoot } from "react-dom/client"
 import { ChakraProvider } from "@chakra-ui/react"
 import { system } from "./theme"
@@ -51,6 +52,7 @@ createRoot(document.getElementById("root")!).render(
 				<FiatProvider>
 					<DashboardViewProvider>
 						<App />
+						<SupportDialogHost />
 					</DashboardViewProvider>
 				</FiatProvider>
 			</ChakraProvider>

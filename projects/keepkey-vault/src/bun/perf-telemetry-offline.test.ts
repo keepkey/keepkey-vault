@@ -1,3 +1,4 @@
+import { fetchStub } from '../../__tests__/support/fetch-stub'
 import { afterAll, describe, expect, test } from 'bun:test'
 import { buildRecord, flush, instrumentPortfolio, pushRecord, setPerfTelemetryOffline } from './perf-telemetry'
 
@@ -11,10 +12,10 @@ afterAll(() => {
 
 describe('performance telemetry offline policy', () => {
   test('buffered telemetry cannot flush while offline and resumes online', async () => {
-    globalThis.fetch = (async () => {
+    globalThis.fetch = fetchStub(async () => {
       fetches++
       return new Response('{}', { status: 200 })
-    }) as typeof fetch
+    })
 
     setPerfTelemetryOffline(true)
     instrumentPortfolio({ GetPortfolioBalances: async () => ({ data: {} }) }, {

@@ -4,16 +4,19 @@
  * All functions are defensive — if the DB is null or throws, they return
  * null / no-op and log a warning. The app never crashes from cache failure.
  */
+import { parseDashboardTile, DEFAULT_DASHBOARD, MAX_DASHBOARDS, MAX_TILES, type DashboardTile } from '../shared/dashboard-tiles'
 import { Database } from 'bun:sqlite'
 import { migratePublicKeyCache } from './public-key-cache-migration'
 import { DEFAULT_PIONEER_API_BASE, resolvePioneerApiBase } from '../shared/pioneer-server'
 import { CHAINS } from '../shared/chains'
+import { genericTokenInfo } from '../shared/token-identity'
 import { withNativeTxFee, withNativeTxFeeDisplay } from './txbuilder/cosmos'
 // The utils entry, not the package index: the index creates native windows on import,
 // which throws anywhere outside a running app (unit tests import this module).
 import * as Utils from 'electrobun/main/utils'
 import { join, dirname } from 'node:path'
-import { mkdirSync, unlinkSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { unlinkSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { DB_FILES, ensurePrivateDataDir, restrictDbFiles } from './data-permissions'
 import { createHash, randomUUID } from 'crypto'
 import type { ChainBalance, TokenBalance, CustomToken, CustomChain, PairedAppInfo, ApiLogEntry, ReportMeta, ReportData, SwapHistoryRecord, SwapHistoryFilter, SwapTrackingStatus, SwapHistoryStats, Bip85SeedMeta, PioneerServer, AddressBookEntry, AddressBookTx, AddressBookFilter, AddressBookKind, ClearSignEvent, ClearSignObservation, ClearSignObservationDraft, ClearSignObservationOutcome, ClearSignProtectionLevel, ClearSignEventSource, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignPromotionBundle, ClearSignPromotionReview, ClearSignPromotionRecord } from '../shared/types'
 import { authenticatedClearSignLevel, clearSignExposurePriority, expandClearSignAuditDrafts } from './clearsign-observation'
@@ -24,6 +27,8 @@ import type { VerifiedClearSignArtifact } from './clearsign-artifact-import'
 import { configureClearSignArtifactSnapshots } from './clearsign-artifact-resolver'
 import { configureClearSignProviders, ensureClearSignProviderTable, listClearSignProviders } from './clearsign-providers'
 import { oldestBalanceUpdatedAt } from '../shared/balance-cache-policy'
+import { mergeTrustedBalanceSnapshot, normalizeAssetCaip } from '../shared/balance-reconciliation'
+import { withLocalTokens, savedCustomCaips } from '../shared/local-tokens'
 import { isEnsName, type ResolvedEnsContact } from '../shared/ens'
 
 const SCHEMA_VERSION = '10'
@@ -38,7 +43,7 @@ export function getLegacyClearSignRows(from: number, to: number): Array<{
 }> {
   if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || from < 0 || to <= from) throw new Error('invalid replay time range')
   if (to - from > 31 * 24 * 60 * 60 * 1000) throw new Error('legacy replay range exceeds 31 days')
-  if (!db) throw new Error('Vault database is unavailable')
+  if (!db) throw new Error('KeepKey Desktop database is unavailable')
   return db.query(
     `SELECT id, timestamp, route, status, request_body AS requestBody
        FROM api_log
@@ -51,6 +56,7 @@ export function getLegacyClearSignRows(from: number, to: number): Array<{
 // ── Lifecycle ──────────────────────────────────────────────────────────
 
 export function initDb() {
+  tokenInfoCache = null
   // Strip BOM from version.json — PowerShell 5's -Encoding UTF8 writes a BOM (EF BB BF)
   // that breaks JSON.parse() in Electrobun's getVersionInfo(), preventing Utils.paths.userData
   // from resolving. Without this fix, SQLite never initializes on Windows.
@@ -66,10 +72,11 @@ export function initDb() {
   } catch {}
   try {
     const dir = Utils.paths.userData
-    mkdirSync(dir, { recursive: true })
+    ensurePrivateDataDir(dir)
     const dbPath = join(dir, 'vault.db')
     db = new Database(dbPath)
     db.exec('PRAGMA journal_mode = WAL')
+    restrictDbFiles(dir)
     db.exec('PRAGMA synchronous = NORMAL')
 
     // Schema versioning — bump SCHEMA_VERSION to nuke stale schema
@@ -95,9 +102,35 @@ export function initDb() {
         PRIMARY KEY (device_id, chain_id)
       )
     `)
+    db.exec(`CREATE TABLE IF NOT EXISTS pin_history (
+      device_id TEXT PRIMARY KEY, count INTEGER NOT NULL, last_wrong_pin_at INTEGER NOT NULL
+    )`)
     migratePublicKeyCache(db, 'balances')
+    // Custom-token balances are local data: one row per owner, chain and contract, written whenever the gateway
+    // returns the token, read by the token list whatever the gateway says later.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS local_token_balances (
+        owner      TEXT NOT NULL,
+        chain_id   TEXT NOT NULL,
+        contract   TEXT NOT NULL,
+        token_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (owner, chain_id, contract)
+      )
+    `)
+    // One row per EVM owner address and chain: the page shows the last stored figure for every tracked address.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS evm_owner_balances (
+        address    TEXT NOT NULL,
+        chain_id   TEXT NOT NULL,
+        balance_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (address, chain_id)
+      )
+    `)
     // Set when the chain broadcasts or settles a swap after this row was cached;
     // cleared only by a confirmed write (audit v4 H3).
+    try { db.exec('ALTER TABLE balances ADD COLUMN tokens_incomplete INTEGER NOT NULL DEFAULT 0') } catch { /* already exists */ }
     try { db.exec('ALTER TABLE balances ADD COLUMN tx_after INTEGER') } catch { /* already exists */ }
 
     // Migration: add defi_positions_json for existing installs that
@@ -200,6 +233,18 @@ export function initDb() {
       )
     `)
 
+    // Real name, symbol, decimals and icon of tokens the user marked safe, kept from the last gateway answer that had them.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS token_meta (
+        caip       TEXT PRIMARY KEY,
+        symbol     TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        decimals   INTEGER,
+        icon       TEXT,
+        updated_at INTEGER NOT NULL
+      )
+    `)
+
     db.exec(`
       CREATE TABLE IF NOT EXISTS token_names (
         caip       TEXT PRIMARY KEY,
@@ -207,6 +252,28 @@ export function initDb() {
         updated_at INTEGER NOT NULL
       )
     `)
+
+    // Dashboard tiles are shared by every wallet: no device or wallet scope on purpose.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS dashboard_tiles (
+        id         TEXT PRIMARY KEY,
+        position   INTEGER NOT NULL,
+        w          INTEGER NOT NULL,
+        h          INTEGER NOT NULL,
+        label      TEXT NOT NULL DEFAULT '',
+        notes      TEXT NOT NULL DEFAULT '',
+        links      TEXT NOT NULL DEFAULT '[]',
+        config     TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    `)
+
+    // Several dashboards (tabs). Existing tiles belong to the default one.
+    db.exec(`CREATE TABLE IF NOT EXISTS dashboards (id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL, updated_at INTEGER NOT NULL)`)
+    if (!(db.query('PRAGMA table_info(dashboard_tiles)').all() as Array<{ name: string }>).some(c => c.name === 'dashboard_id')) {
+      db.exec(`ALTER TABLE dashboard_tiles ADD COLUMN dashboard_id TEXT NOT NULL DEFAULT '${DEFAULT_DASHBOARD}'`)
+    }
+    db.run('INSERT OR IGNORE INTO dashboards (id, name, position, updated_at) VALUES (?, ?, 0, ?)', [DEFAULT_DASHBOARD, 'Main', Date.now()])
 
     db.exec(`
       CREATE TABLE IF NOT EXISTS api_log (
@@ -351,14 +418,9 @@ export function initDb() {
     // Older builds could save a selected URL without adding it to the picker.
     // Preserve that selection and make it visible as a normal saved option.
     const selectedPioneer = resolvePioneerApiBase(getSetting('pioneer_api_base'))
-    try {
-      const selectedUrl = new URL(selectedPioneer)
-      if (selectedUrl.protocol === 'http:' || selectedUrl.protocol === 'https:') {
-        db.run('INSERT OR IGNORE INTO pioneer_servers (url, label, is_default, created_at) VALUES (?, ?, ?, ?)',
-          [selectedPioneer, selectedPioneer === DEFAULT_PIONEER_API_BASE ? 'KeepKey Official' : selectedUrl.host,
-            selectedPioneer === DEFAULT_PIONEER_API_BASE ? 1 : 0, Date.now()])
-      }
-    } catch { /* Invalid legacy selections remain visible in the actual URL. */ }
+    const official = selectedPioneer === DEFAULT_PIONEER_API_BASE
+    db.run('INSERT OR IGNORE INTO pioneer_servers (url, label, is_default, created_at) VALUES (?, ?, ?, ?)',
+      [selectedPioneer, official ? 'KeepKey Official' : new URL(selectedPioneer).host, official ? 1 : 0, Date.now()])
 
     // User-added ClearSign description providers (third-party, per-session trust).
     ensureClearSignProviderTable(db)
@@ -717,12 +779,11 @@ export function closeDb() {
  *  This is a full factory reset of all local app data including Zcash sidecar. */
 export function factoryResetDb() {
   const dir = Utils.paths.userData
-  const dbPath = join(dir, 'vault.db')
   // Close the current connection
   closeDb()
   // Remove vault DB file + WAL/SHM journals
-  for (const suffix of ['', '-wal', '-shm']) {
-    const f = dbPath + suffix
+  for (const name of DB_FILES) {
+    const f = join(dir, name)
     try { if (existsSync(f)) unlinkSync(f) } catch { /* ignore */ }
   }
   console.log('[db] Factory reset — vault database deleted')
@@ -743,6 +804,30 @@ export function factoryResetDb() {
   console.log('[db] Factory reset — fresh database initialized')
 }
 
+// Local observations only. Older firmware exposes no stored failure count.
+export function readPinHistory(deviceId: string): { count: number; lastWrongPinAt: number } | undefined {
+  if (!db) return
+  try {
+    const row = db.query('SELECT count, last_wrong_pin_at AS lastWrongPinAt FROM pin_history WHERE device_id = ?').get(deviceId)
+    return row as { count: number; lastWrongPinAt: number } | null ?? undefined
+  } catch (err) {
+    console.warn('[db] Reading PIN history failed:', err)
+    return undefined
+  }
+}
+
+export function recordWrongPin(deviceId: string, at: number) {
+  try {
+    db?.run(`INSERT INTO pin_history(device_id, count, last_wrong_pin_at) VALUES (?, 1, ?)
+      ON CONFLICT(device_id) DO UPDATE SET count = count + 1, last_wrong_pin_at = excluded.last_wrong_pin_at`, [deviceId, at])
+  } catch (err) { console.warn('[db] Recording PIN failure failed:', err) }
+}
+
+export function clearPinHistory(deviceId: string) {
+  try { db?.run('DELETE FROM pin_history WHERE device_id = ?', [deviceId]) }
+  catch (err) { console.warn('[db] Clearing PIN history failed:', err) }
+}
+
 // ── Balance Cache ──────────────────────────────────────────────────────
 
 export function getCachedBalances(deviceId: string): { balances: ChainBalance[]; updatedAt: number } | null {
@@ -750,8 +835,8 @@ export function getCachedBalances(deviceId: string): { balances: ChainBalance[];
     if (!db) return null
     const names = getAllTokenNames()
     const rows = db.query(
-      'SELECT chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at, tx_after FROM balances WHERE device_id = ?'
-    ).all(deviceId) as Array<{ chain_id: string; symbol: string; balance: string; balance_usd: number; address: string; tokens_json: string | null; defi_positions_json: string | null; breakdown_json: string | null; updated_at: number; tx_after: number | null }>
+      'SELECT chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at, tx_after, tokens_incomplete FROM balances WHERE device_id = ?'
+    ).all(deviceId) as Array<{ tokens_incomplete: number; chain_id: string; symbol: string; balance: string; balance_usd: number; address: string; tokens_json: string | null; defi_positions_json: string | null; breakdown_json: string | null; updated_at: number; tx_after: number | null }>
     if (!rows || rows.length === 0) return null
     const balances = rows.map(r => {
       const entry: ChainBalance = {
@@ -767,8 +852,9 @@ export function getCachedBalances(deviceId: string): { balances: ChainBalance[];
         entry.syncState = 'stale'
         entry.txPending = true
       } else if (!(r.updated_at > 0)) entry.syncState = 'degraded'
+      if (r.tokens_incomplete) entry.tokensIncomplete = true
       if (r.tokens_json) {
-        try { entry.tokens = (JSON.parse(r.tokens_json) as TokenBalance[]).map(t => withTokenName(t, names)) } catch { /* corrupt JSON, skip tokens */ }
+        try { entry.tokens = (JSON.parse(r.tokens_json) as TokenBalance[]).map(t => withTokenName(t, names)) } catch { entry.tokensIncomplete = true }
       }
       if (r.defi_positions_json) {
         try { entry.defiPositions = JSON.parse(r.defi_positions_json) } catch { /* corrupt JSON, skip defi */ }
@@ -813,25 +899,44 @@ function balanceObservedAt(balance: ChainBalance, confirmed: boolean, readStarte
 // confirmedChainIds: chains where Pioneer returned a real response (even if balance=0).
 // Confirmed entries write unconditionally — a genuine zero overwrites a stale non-zero.
 // Unconfirmed entries (Pioneer failed/timed out for that chunk) keep the existing cached value.
+/** A read that is not a confirmed observation cannot replace a stored chain row, but the gateway reads saved custom
+ *  tokens straight from the chain. Merge just those tokens into the stored row, so a token the user added is not
+ *  forgotten at the next restart. */
+function keepSavedCustomTokens(deviceId: string, incoming: ChainBalance): void {
+  if (!db || !incoming.tokens?.length) return
+  const saved = new Set(getCustomTokens().map(t => normalizeAssetCaip(`${t.networkId}/erc20:${t.contractAddress}`)))
+  const mine = incoming.tokens.map(t => normalizeAssetCaip(t.caip)).filter(caip => saved.has(caip))
+  if (!mine.length) return
+  const row = db.query('SELECT symbol, balance, balance_usd, address, tokens_json, updated_at FROM balances WHERE device_id = ? AND chain_id = ?').get(deviceId, incoming.chainId) as any
+  if (!row) return
+  let tokens: TokenBalance[] = []
+  try { tokens = row.tokens_json ? JSON.parse(row.tokens_json) : [] } catch { return }
+  const existing: ChainBalance = { chainId: incoming.chainId, symbol: row.symbol, balance: row.balance, balanceUsd: row.balance_usd, address: row.address, tokens, updatedAt: row.updated_at }
+  const merged = mergeTrustedBalanceSnapshot(existing, { ...incoming, confirmedAssetCaips: mine }, false)
+  if (!merged || merged === existing) return
+  db.run('UPDATE balances SET tokens_json = ?, balance_usd = ? WHERE device_id = ? AND chain_id = ?', [JSON.stringify(merged.tokens ?? []), merged.balanceUsd, deviceId, incoming.chainId])
+}
+
 export function setCachedBalances(deviceId: string, balances: ChainBalance[], confirmedChainIds?: Set<string>, readStartedAt = Date.now()) {
   try {
     if (!db) return
     // A failed read cannot replace any part of an existing trusted snapshot.
     const stmtGuarded = db.prepare(
-      `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, tokens_incomplete, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(device_id, chain_id) DO NOTHING`
     )
     // Forced upsert: Pioneer confirmed this chain — always write, even if balance=0.
     const stmtForced = db.prepare(
-      `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, tokens_incomplete, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(device_id, chain_id) DO UPDATE SET
          symbol      = excluded.symbol,
          address     = CASE WHEN excluded.address != '' THEN excluded.address ELSE address END,
          balance     = excluded.balance,
          balance_usd = excluded.balance_usd,
          tokens_json = excluded.tokens_json,
+         tokens_incomplete = excluded.tokens_incomplete,
          defi_positions_json = excluded.defi_positions_json,
          breakdown_json = COALESCE(excluded.breakdown_json, breakdown_json),
          updated_at  = excluded.updated_at,
@@ -839,16 +944,22 @@ export function setCachedBalances(deviceId: string, balances: ChainBalance[], co
        WHERE excluded.updated_at >= balances.updated_at`
     )
     const tx = db.transaction(() => {
-      for (const b of balances) {
+      for (let b of balances) {
+        const stored = db!.query('SELECT tokens_json FROM balances WHERE device_id = ? AND chain_id = ?').get(deviceId, b.chainId) as { tokens_json: string | null } | null
+        let previousTokens: TokenBalance[] = []
+        try { previousTokens = stored?.tokens_json ? JSON.parse(stored.tokens_json) : [] } catch { /* corrupt, start clean */ }
+        const savedTokens = savedCustomCaips(getCustomTokens())
+        if (savedTokens.size) b = { ...b, tokens: withLocalTokens(previousTokens, b.tokens, savedTokens, b.updatedAt ?? readStartedAt) }
         const tokensJson = b.tokens && b.tokens.length > 0 ? JSON.stringify(b.tokens) : null
         const defiJson = b.defiPositions && b.defiPositions.length > 0 ? JSON.stringify(b.defiPositions) : null
         const confirmed = confirmedChainIds?.has(b.chainId) === true
         const observedAt = balanceObservedAt(b, confirmed, readStartedAt)
-        const args = [deviceId, b.chainId, b.symbol, b.balance, b.balanceUsd, b.address, tokensJson, defiJson, b.breakdown ? JSON.stringify(b.breakdown) : null, observedAt] as const
+        const args = [deviceId, b.chainId, b.symbol, b.balance, b.balanceUsd, b.address, tokensJson, defiJson, b.breakdown ? JSON.stringify(b.breakdown) : null, b.tokensIncomplete ? 1 : 0, observedAt] as const
         if (confirmed) {
           stmtForced.run(...args, observedAt)
         } else {
           stmtGuarded.run(...args)
+          keepSavedCustomTokens(deviceId, b)
         }
       }
     })
@@ -869,27 +980,28 @@ export function updateCachedBalance(deviceId: string, balance: ChainBalance, for
     const observedAt = balanceObservedAt(balance, force === true, readStartedAt)
     if (force) {
       db.run(
-        `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, tokens_incomplete, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(device_id, chain_id) DO UPDATE SET
            symbol      = excluded.symbol,
            address     = CASE WHEN excluded.address != '' THEN excluded.address ELSE address END,
            balance     = excluded.balance,
            balance_usd = excluded.balance_usd,
            tokens_json = excluded.tokens_json,
+           tokens_incomplete = excluded.tokens_incomplete,
            defi_positions_json = excluded.defi_positions_json,
            breakdown_json = COALESCE(excluded.breakdown_json, breakdown_json),
            updated_at  = excluded.updated_at,
            ${TX_AFTER_CLEAR}
          WHERE excluded.updated_at >= balances.updated_at`,
-        [deviceId, balance.chainId, balance.symbol, balance.balance, balance.balanceUsd, balance.address, tokensJson, defiJson, balance.breakdown ? JSON.stringify(balance.breakdown) : null, observedAt, observedAt]
+        [deviceId, balance.chainId, balance.symbol, balance.balance, balance.balanceUsd, balance.address, tokensJson, defiJson, balance.breakdown ? JSON.stringify(balance.breakdown) : null, balance.tokensIncomplete ? 1 : 0, observedAt, observedAt]
       )
     } else {
       db.run(
-        `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO balances (device_id, chain_id, symbol, balance, balance_usd, address, tokens_json, defi_positions_json, breakdown_json, tokens_incomplete, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(device_id, chain_id) DO NOTHING`,
-        [deviceId, balance.chainId, balance.symbol, balance.balance, balance.balanceUsd, balance.address, tokensJson, defiJson, balance.breakdown ? JSON.stringify(balance.breakdown) : null, observedAt]
+        [deviceId, balance.chainId, balance.symbol, balance.balance, balance.balanceUsd, balance.address, tokensJson, defiJson, balance.breakdown ? JSON.stringify(balance.breakdown) : null, balance.tokensIncomplete ? 1 : 0, observedAt]
       )
     }
     const marked = db.query('SELECT tx_after FROM balances WHERE device_id = ? AND chain_id = ?').get(deviceId, balance.chainId) as { tx_after: number | null } | null
@@ -1045,6 +1157,46 @@ export function removeCustomChainDb(chainId: number) {
 
 // ── App Settings (key-value) ────────────────────────────────────────
 
+/** Last stored per-address EVM balance. Callers pass only a real observation (never a degraded placeholder). */
+export function saveEvmOwnerBalance(address: string, chainId: string, balance: unknown, updatedAt: number): void {
+  try { db?.query('INSERT INTO evm_owner_balances (address, chain_id, balance_json, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(address, chain_id) DO UPDATE SET balance_json = excluded.balance_json, updated_at = excluded.updated_at WHERE excluded.updated_at >= updated_at').run(address.toLowerCase(), chainId, JSON.stringify(balance), updatedAt) } catch (e) { console.warn('[db] saveEvmOwnerBalance failed:', e) }
+}
+export function loadEvmOwnerBalances(address: string): Array<{ chainId: string; balance: any }> {
+  try {
+    const rows = db?.query('SELECT chain_id, balance_json FROM evm_owner_balances WHERE address = ?').all(address.toLowerCase()) as Array<{ chain_id: string; balance_json: string }> | undefined
+    return (rows ?? []).flatMap(r => { try { const balance = JSON.parse(r.balance_json)
+      if (Array.isArray(balance.tokens)) balance.tokens = balance.tokens.map((t: TokenBalance) => withTokenName(t))
+      return [{ chainId: r.chain_id, balance }] } catch { return [] } })
+  } catch { return [] }
+}
+
+export function saveLocalTokenBalance(owner: string, chainId: string, token: TokenBalance, updatedAt: number): void {
+  const contract = (token.contractAddress || token.caip.split('erc20:')[1] || '').toLowerCase()
+  if (!contract) return
+  try { db?.query('INSERT INTO local_token_balances (owner, chain_id, contract, token_json, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner, chain_id, contract) DO UPDATE SET token_json = excluded.token_json, updated_at = excluded.updated_at WHERE excluded.updated_at >= updated_at').run(owner.toLowerCase(), chainId, contract, JSON.stringify({ ...token, local: true, localUpdatedAt: updatedAt }), updatedAt) } catch (e) { console.warn('[db] saveLocalTokenBalance failed:', e) }
+}
+/** Stored local balances for saved custom tokens only: removing a custom token removes it from the list. */
+export function loadLocalTokenBalances(owner: string, chainId: string): TokenBalance[] {
+  try {
+    const saved = new Set(getCustomTokens().filter(t => t.chainId === chainId).map(t => t.contractAddress.toLowerCase()))
+    const rows = db?.query('SELECT contract, token_json FROM local_token_balances WHERE owner = ? AND chain_id = ?').all(owner.toLowerCase(), chainId) as Array<{ contract: string; token_json: string }> | undefined
+    return (rows ?? []).filter(r => saved.has(r.contract)).flatMap(r => { try { return [withTokenName(JSON.parse(r.token_json) as TokenBalance)] } catch { return [] } })
+  } catch { return [] }
+}
+/** The chain-level cached row for an address, as a stale per-owner entry (seed for owners with nothing stored). */
+export function cachedChainRowsForAddress(address: string): Array<{ chainId: string; row: any }> {
+  try {
+    const rows = db?.query('SELECT chain_id, symbol, balance, balance_usd, tokens_json, updated_at FROM balances WHERE lower(address) = ? ORDER BY updated_at DESC').all(address.toLowerCase()) as any[] | undefined
+    const seen = new Set<string>()
+    return (rows ?? []).filter(r => !seen.has(r.chain_id) && seen.add(r.chain_id)).flatMap(r => {
+      let tokens: TokenBalance[] = []
+      try { tokens = r.tokens_json ? (JSON.parse(r.tokens_json) as TokenBalance[]).map(t => withTokenName(t)) : [] } catch { /* skip tokens */ }
+      const tokenUsd = tokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0)
+      return [{ chainId: r.chain_id as string, row: { chainId: r.chain_id, symbol: r.symbol, balance: r.balance, balanceUsd: r.balance_usd, nativeBalanceUsd: Math.max(0, r.balance_usd - tokenUsd), tokens, updatedAt: r.updated_at } }]
+    })
+  } catch { return [] }
+}
+
 export function getSetting(key: string): string | null {
   try {
     if (!db) return null
@@ -1159,6 +1311,7 @@ export function setTokenVisibility(caip: string, status: TokenVisibilityStatus) 
       'INSERT OR REPLACE INTO token_visibility (caip, status, updated_at) VALUES (?, ?, ?)',
       [caip.toLowerCase(), status, Date.now()]
     )
+    tokenInfoCache = null
   } catch (e: any) {
     console.warn('[db] setTokenVisibility failed:', e.message)
   }
@@ -1169,6 +1322,7 @@ export function removeTokenVisibility(caip: string) {
   try {
     if (!db) return
     db.run('DELETE FROM token_visibility WHERE caip = ?', [caip.toLowerCase()])
+    tokenInfoCache = null
   } catch (e: any) {
     console.warn('[db] removeTokenVisibility failed:', e.message)
   }
@@ -1187,6 +1341,76 @@ export function getAllTokenNames(): Map<string, string> {
   return map
 }
 
+// ── Dashboard tiles (shared across wallets) ─────────────────────────
+export function listDashboards(): Array<{ id: string; name: string; position: number }> {
+  try { return db ? db.query('SELECT id, name, position FROM dashboards ORDER BY position, id').all() as any[] : [] } catch { return [] }
+}
+
+export function createDashboard(id: string, name: string): void {
+  if (!db) throw new Error('Database not ready')
+  const all = listDashboards()
+  if (all.length >= MAX_DASHBOARDS) throw new Error(`At most ${MAX_DASHBOARDS} dashboards`)
+  db.run('INSERT INTO dashboards (id, name, position, updated_at) VALUES (?, ?, ?, ?)', [id, name, all.length, Date.now()])
+}
+
+export function renameDashboard(id: string, name: string): void {
+  if (!db) throw new Error('Database not ready')
+  db.run('UPDATE dashboards SET name = ?, updated_at = ? WHERE id = ?', [name, Date.now(), id])
+}
+
+/** Removes a dashboard and its tiles. The last dashboard cannot be removed. */
+export function deleteDashboard(id: string): void {
+  if (!db) throw new Error('Database not ready')
+  if (listDashboards().length <= 1) throw new Error('Keep at least one dashboard')
+  db.run('DELETE FROM dashboard_tiles WHERE dashboard_id = ?', [id])
+  db.run('DELETE FROM dashboards WHERE id = ?', [id])
+}
+
+export function listDashboardTiles(): DashboardTile[] {
+  try {
+    if (!db) return []
+    const tiles: DashboardTile[] = []
+    for (const r of db.query('SELECT * FROM dashboard_tiles ORDER BY position, id').all() as any[]) {
+      // Rows are re-validated on the way out: a damaged row is skipped, never shown or sent to an agent.
+      const parsed = parseDashboardTile({ id: r.id, dashboardId: r.dashboard_id, position: r.position, w: r.w, h: r.h, label: r.label, notes: r.notes, links: JSON.parse(r.links), config: JSON.parse(r.config) })
+      if (parsed.ok) tiles.push(parsed.tile)
+    }
+    return tiles
+  } catch (e: any) {
+    console.warn('[db] listDashboardTiles failed:', e.message)
+    return []
+  }
+}
+
+/** Creates or replaces one tile; the caller has already validated it with parseDashboardTile. */
+export function saveDashboardTile(tile: DashboardTile): void {
+  if (!db) throw new Error('Database not ready')
+  if (!db.query('SELECT 1 FROM dashboards WHERE id = ?').get(tile.dashboardId)) throw new Error('That dashboard no longer exists')
+  const exists = db.query('SELECT 1 FROM dashboard_tiles WHERE id = ?').get(tile.id)
+  if (!exists && (db.query('SELECT COUNT(*) AS n FROM dashboard_tiles WHERE dashboard_id = ?').get(tile.dashboardId) as { n: number }).n >= MAX_TILES) throw new Error(`At most ${MAX_TILES} tiles per dashboard`)
+  db.run('INSERT OR REPLACE INTO dashboard_tiles (id, dashboard_id, position, w, h, label, notes, links, config, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [tile.id, tile.dashboardId, tile.position, tile.w, tile.h, tile.label, tile.notes, JSON.stringify(tile.links), JSON.stringify(tile.config), Date.now()])
+}
+
+export function deleteDashboardTile(id: string): void {
+  if (!db) throw new Error('Database not ready')
+  db.run('DELETE FROM dashboard_tiles WHERE id = ?', [id])
+}
+
+/** Sets every tile's position on one dashboard in one write. `ids` must list exactly that dashboard's tiles. */
+export function reorderDashboardTiles(dashboardId: string, ids: string[]): void {
+  if (!db) throw new Error('Database not ready')
+  const current = (db.query('SELECT id FROM dashboard_tiles WHERE dashboard_id = ?').all(dashboardId) as Array<{ id: string }>).map(r => r.id)
+  if (ids.length !== current.length || new Set(ids).size !== ids.length || !ids.every(id => current.includes(id))) throw new Error('The dashboard changed; reload and try again')
+  const now = Date.now()
+  db.transaction(() => { ids.forEach((id, position) => db!.run('UPDATE dashboard_tiles SET position = ?, updated_at = ? WHERE id = ? AND dashboard_id = ?', [position, now, id, dashboardId])) })()
+}
+
+/** The saved label of a KeepKey, for naming its dashboard tile. */
+export function savedDeviceLabel(deviceId: string): string | undefined {
+  try { return getAllDeviceSnapshots().find(d => d.deviceId === deviceId)?.label || undefined } catch { return undefined }
+}
+
 /** Empty symbol removes the user's name. */
 export function setTokenName(caip: string, symbol: string) {
   try {
@@ -1198,10 +1422,63 @@ export function setTokenName(caip: string, symbol: string) {
   }
 }
 
-/** The user's name for a token replaces the provider's symbol. */
-export function withTokenName<T extends { caip?: string; symbol: string }>(token: T, names: Map<string, string> = getAllTokenNames()): T {
+// ── Real token info kept for tokens the user marked safe ──────────────
+// An unlisted token starts as SCAM with whatever the gateway says (often just the first letters of the mint). Once the user
+// marks it safe, the gateway's real name/symbol/decimals/icon are saved here whenever they arrive, and filled back in when a
+// later answer is generic or the gateway drops the token. Additive: only 'visible' tokens, nothing the gateway sent is replaced
+// by something worse.
+type TokenInfo = { symbol: string; name: string; decimals?: number; icon?: string }
+let tokenInfoCache: { visible: Set<string>; meta: Map<string, TokenInfo> } | null = null
+function tokenInfo() {
+  if (tokenInfoCache) return tokenInfoCache
+  const cache = { visible: new Set<string>(), meta: new Map<string, TokenInfo>() }
+  try {
+    if (!db) return cache // not cached: the database is not open yet
+    for (const r of db.query("SELECT caip FROM token_visibility WHERE status = 'visible'").all() as Array<{ caip: string }>) cache.visible.add(r.caip)
+    for (const r of db.query('SELECT caip, symbol, name, decimals, icon FROM token_meta').all() as Array<{ caip: string; symbol: string; name: string; decimals: number | null; icon: string | null }>) {
+      cache.meta.set(r.caip, { symbol: r.symbol, name: r.name, ...(r.decimals != null ? { decimals: r.decimals } : {}), ...(r.icon ? { icon: r.icon } : {}) })
+    }
+  } catch (e: any) { console.warn('[db] token info load failed:', e.message); return cache }
+  return tokenInfoCache = cache
+}
+function applySavedTokenInfo<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string }>(token: T, userNamed: boolean): T {
+  const key = token.caip?.toLowerCase()
+  if (!key) return token
+  const cache = tokenInfo()
+  if (!cache.visible.has(key)) return token
+  const saved = cache.meta.get(key)
+  if (!genericTokenInfo(token)) {
+    if (userNamed) return token
+    const next: TokenInfo = { symbol: token.symbol, name: token.name, decimals: token.decimals ?? saved?.decimals, icon: token.icon || saved?.icon }
+    if (!saved || saved.symbol !== next.symbol || saved.name !== next.name || saved.decimals !== next.decimals || saved.icon !== next.icon) {
+      try {
+        db?.run('INSERT OR REPLACE INTO token_meta (caip, symbol, name, decimals, icon, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [key, next.symbol, next.name, next.decimals ?? null, next.icon ?? null, Date.now()])
+        cache.meta.set(key, { symbol: next.symbol, name: next.name, ...(next.decimals != null ? { decimals: next.decimals } : {}), ...(next.icon ? { icon: next.icon } : {}) })
+      } catch (e: any) { console.warn('[db] token_meta save failed:', e.message) }
+    }
+    return next.icon && !token.icon ? { ...token, icon: next.icon } : token
+  }
+  if (!saved || userNamed) return token
+  return { ...token, symbol: saved.symbol, name: saved.name, decimals: token.decimals ?? saved.decimals, icon: token.icon || saved.icon }
+}
+
+/** The user's name for a token replaces the provider's symbol; a token the user marked safe keeps its real name and icon. */
+export function withTokenName<T extends { caip?: string; symbol: string; name: string; decimals?: number; icon?: string; customName?: boolean; providerSymbol?: string }>(
+  token: T, names: Map<string, string> = getAllTokenNames(),
+): T & { customName?: boolean; providerSymbol?: string } {
   const symbol = token.caip ? names.get(token.caip.toLowerCase()) : undefined
-  return symbol ? { ...token, symbol } : token
+  // Cached rows may already have been decorated. Restore the provider symbol
+  // before applying the current override, including when it has been removed.
+  const base = token.customName
+    ? { ...token, symbol: token.providerSymbol || token.caip?.split(':').pop()?.slice(0, 6) || '???' }
+    : token
+  if (base !== token) {
+    delete base.customName
+    delete base.providerSymbol
+  }
+  const provider = applySavedTokenInfo(base, false)
+  return symbol ? { ...provider, providerSymbol: provider.symbol, symbol, customName: true } : provider
 }
 
 /** Get all tokens with a given status */
@@ -1518,7 +1795,7 @@ export function insertClearSignObservation(
 ): ClearSignObservation {
   const componentCount = draft.chain === 'Solana' && Array.isArray(draft.shape.components)
     ? Math.max(1, draft.shape.components.length) : 1
-  const entry: ClearSignObservation = {
+  const entry: ClearSignObservation & { componentCount: number; authenticatedComponentCount: number } = {
     ...draft,
     ...context,
     id: randomUUID(),
@@ -1567,15 +1844,16 @@ export function finalizeClearSignObservation(
   }
 }
 
-/** The device refused the observation's ERC-7730 definition and the call is
- *  signed without it: no description any more, at the host level given. */
+/** The device refused the observation's description (an ERC-7730 definition
+ *  or kind-1 metadata) and the call is signed without it: no description any
+ *  more, at the host level given. */
 export function refuseClearSignObservationDefinition(id: string, protectionLevel?: ClearSignProtectionLevel): void {
   try {
     if (!db) return
     db.run(
       `UPDATE clearsign_observations
           SET definition_source = 'none', protection_level = COALESCE(?, protection_level)
-        WHERE id = ? AND outcome = 'pending' AND definition_source = 'erc7730'`,
+        WHERE id = ? AND outcome = 'pending' AND definition_source IN ('erc7730', 'certified', 'runtime')`,
       [protectionLevel ?? null, id],
     )
   } catch (e: any) {
@@ -2141,6 +2419,28 @@ export function apiLogScanTxidExists(txid: string, deviceId?: string, walletId?:
   } catch { return false }
 }
 
+/** The stored metadata of a scan row, or null. */
+export function getApiLogScanMeta(txid: string, deviceId?: string, walletId?: string): Record<string, any> | null {
+  try {
+    if (!db) return null
+    const row = (walletId
+      ? db.query("SELECT response_body FROM api_log WHERE txid = ? AND wallet_id = ? AND method = 'SCAN' LIMIT 1").get(txid, walletId)
+      : deviceId
+      ? db.query("SELECT response_body FROM api_log WHERE txid = ? AND device_id = ? AND method = 'SCAN' LIMIT 1").get(txid, deviceId)
+      : db.query("SELECT response_body FROM api_log WHERE txid = ? AND method = 'SCAN' LIMIT 1").get(txid)) as { response_body?: string } | null
+    const meta = row?.response_body ? JSON.parse(row.response_body) : null
+    return meta && typeof meta === 'object' ? meta : null
+  } catch { return null }
+}
+
+/** A Bitcoin scan row's amount is shown only once it was computed from the wallet's own side
+ *  (KEEPKEY-276); a row stored before that carries a provider total until the next rescan. */
+export function scanRowAmount(meta: any, route: string | null): string | undefined {
+  const bitcoin = meta?.chainId === 'bitcoin' || (!meta?.chainId && route === 'history/bitcoin')
+  if (bitcoin && !meta?.btcFlow) return undefined
+  return meta?.value ?? undefined
+}
+
 /** A partial (stale or degraded) history row merged into the stored one (KEEPKEY-207). The stored row wins: a
  *  degraded provider may hold an older version of the same txid, so the partial answer only fills fields the stored
  *  row lacks and can only raise confirmations / block height. Value, addresses, fee, direction and receive proofs are
@@ -2164,7 +2464,12 @@ export function updateApiLogTxMeta(
   deviceId?: string,
   walletId?: string,
   activity?: { activityType?: string; chain?: string; route?: string; timestamp?: number },
-  options?: { noRegress?: boolean },
+  options?: {
+    noRegress?: boolean
+    /** Under noRegress, these keys still come from `meta` (removed when absent there), and the activity
+     *  type is still set: values proven apart from the partial history answer (KEEPKEY-276). */
+    replace?: { keys: string[]; activityType?: string }
+  },
 ) {
   try {
     if (!db) return
@@ -2174,9 +2479,14 @@ export function updateApiLogTxMeta(
         .get(...(walletId ? [txid, walletId] : deviceId ? [txid, deviceId] : [txid])) as { response_body?: string } | null
       let stored: Record<string, any> | null = null
       try { stored = row?.response_body ? JSON.parse(row.response_body) : null } catch { stored = null }
+      const fresh = meta
       meta = mergePartialTxMeta(stored && typeof stored === 'object' ? stored : null, meta)
+      for (const key of options.replace?.keys || []) {
+        if (fresh[key] === undefined) delete meta[key]
+        else meta[key] = fresh[key]
+      }
       // A partial answer must not move the row in time or change what it is (activity_type stays with meta.direction).
-      activity = activity ? { chain: activity.chain, route: activity.route } : activity
+      activity = activity ? { chain: activity.chain, route: activity.route, activityType: options.replace?.activityType } : activity
     }
     // A failure read from the chain is final: a history rescan keeps it.
     const setSql: string[] = [`response_body = CASE WHEN json_valid(response_body) AND json_extract(response_body, '$.status') = 'failed'
@@ -2267,6 +2577,7 @@ export function mergeTxRows(a: RecentActivity, b: RecentActivity): RecentActivit
   }
   return {
     ...primary,
+    tokenTransfers: primary.tokenTransfers ?? secondary.tokenTransfers,
     confirmations: primary.confirmations ?? secondary.confirmations,
     blockHeight: primary.blockHeight || secondary.blockHeight || undefined,
     from: primary.from ?? secondary.from,
@@ -2382,11 +2693,18 @@ export function getRecentActivityFromLog(limit?: number, chainFilter?: string, d
         createdAt: r.timestamp,
         confirmations: meta?.confirmations ?? undefined,
         blockHeight: meta?.blockHeight ?? undefined,
-        amount: meta?.value ?? undefined,
+        amount: isScan ? scanRowAmount(meta, r.route) : meta?.value ?? undefined,
         fee: isScan ? scanRowFee(meta, r.activity_type, r.route) : appRowFee(meta, r.activity_type),
         to: meta?.to ?? undefined,
         from: meta?.from ?? undefined,
         asset: meta?.asset ?? undefined,
+        // KEEPKEY-305: a token row's amount is in the token's decimals, never the chain's.
+        assetCaip: typeof meta?.assetCaip === 'string' ? meta.assetCaip :
+          r.method === 'RPC' && r.route === 'broadcastTx' && typeof meta?.caip === 'string' ? meta.caip : undefined,
+        assetDecimals: Number.isInteger(meta?.assetDecimals) ? meta.assetDecimals : undefined,
+        tokenTransfers: Array.isArray(meta?.tokenTransfers) ? meta.tokenTransfers : undefined,
+        txKind: typeof meta?.txKind === 'string' ? meta.txKind : undefined,
+        nativeReceiveVerified: isScan && r.activity_type === 'receive' && meta?.nativeReceiveVerified === true,
       }
     })
 
@@ -2575,6 +2893,7 @@ export function deleteDeviceSnapshot(deviceId: string) {
   try {
     if (!db) return
     db.run('DELETE FROM device_snapshot WHERE device_id = ?', [deviceId])
+    db.run('DELETE FROM pin_history WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM cached_pubkeys WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM balances WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM reports WHERE device_id = ?', [deviceId])
@@ -3636,17 +3955,15 @@ export function getBalancesForOwnSeed(): Array<{ deviceId: string; chainId: stri
 
 // ── BIP-85 Seed Metadata ────────────────────────────────────────────
 
-export function getBip85Seeds(fingerprint?: string): Bip85SeedMeta[] {
+export function getBip85Seeds(fingerprint: string): Bip85SeedMeta[] {
   try {
     if (!db) { console.warn('[db] getBip85Seeds — db is null'); return [] }
-    const sql = fingerprint
-      ? 'SELECT wallet_fingerprint, word_count, derivation_index, derivation_path, label, created_at FROM bip85_seeds WHERE wallet_fingerprint = ? ORDER BY created_at DESC'
-      : 'SELECT wallet_fingerprint, word_count, derivation_index, derivation_path, label, created_at FROM bip85_seeds ORDER BY created_at DESC'
-    const rows = (fingerprint ? db.query(sql).all(fingerprint) : db.query(sql).all()) as Array<{
+    if (!fingerprint) return []
+    const sql = 'SELECT wallet_fingerprint, word_count, derivation_index, derivation_path, label, created_at FROM bip85_seeds WHERE wallet_fingerprint = ? ORDER BY created_at DESC'
+    const rows = db.query(sql).all(fingerprint) as Array<{
       wallet_fingerprint: string; word_count: number; derivation_index: number;
       derivation_path: string; label: string; created_at: number
     }>
-    console.log('[db] getBip85Seeds — found:', rows.length, 'rows', fingerprint ? `(fp: ${fingerprint.slice(0, 8)}...)` : '(all)')
     return rows.map(r => ({
       walletFingerprint: r.wallet_fingerprint,
       wordCount: r.word_count as 12 | 18 | 24,
@@ -3664,7 +3981,7 @@ export function getBip85Seeds(fingerprint?: string): Bip85SeedMeta[] {
 export function saveBip85Seed(meta: Bip85SeedMeta): boolean {
   try {
     if (!db) { console.error('[db] saveBip85Seed — db is null, cannot save'); return false }
-    console.log('[db] saveBip85Seed — fp:', meta.walletFingerprint, 'wc:', meta.wordCount, 'idx:', meta.index, 'label:', meta.label)
+    if (!meta.walletFingerprint) return false
     db.run(
       `INSERT OR REPLACE INTO bip85_seeds (wallet_fingerprint, word_count, derivation_index, derivation_path, label, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -3674,9 +3991,7 @@ export function saveBip85Seed(meta: Bip85SeedMeta): boolean {
     const check = db.query(
       'SELECT COUNT(*) as count FROM bip85_seeds WHERE wallet_fingerprint = ? AND word_count = ? AND derivation_index = ?'
     ).get(meta.walletFingerprint, meta.wordCount, meta.index) as { count: number } | null
-    const verified = (check?.count ?? 0) > 0
-    console.log('[db] saveBip85Seed — verified:', verified, 'total in table:', (db.query('SELECT COUNT(*) as c FROM bip85_seeds').get() as any)?.c)
-    return verified
+    return (check?.count ?? 0) > 0
   } catch (e: any) {
     console.error('[db] saveBip85Seed FAILED:', e.message, e.stack)
     return false
@@ -3684,20 +3999,14 @@ export function saveBip85Seed(meta: Bip85SeedMeta): boolean {
 }
 
 
-export function deleteBip85Seed(wordCount: number, index: number, fingerprint?: string) {
+export function deleteBip85Seed(wordCount: number, index: number, fingerprint: string) {
   try {
     if (!db) return
-    if (fingerprint) {
-      db.run(
-        'DELETE FROM bip85_seeds WHERE wallet_fingerprint = ? AND word_count = ? AND derivation_index = ?',
-        [fingerprint, wordCount, index]
-      )
-    } else {
-      db.run(
-        'DELETE FROM bip85_seeds WHERE word_count = ? AND derivation_index = ?',
-        [wordCount, index]
-      )
-    }
+    if (!fingerprint) return
+    db.run(
+      'DELETE FROM bip85_seeds WHERE wallet_fingerprint = ? AND word_count = ? AND derivation_index = ?',
+      [fingerprint, wordCount, index]
+    )
   } catch (e: any) {
     console.warn('[db] deleteBip85Seed failed:', e.message)
   }

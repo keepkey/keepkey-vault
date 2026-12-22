@@ -101,6 +101,8 @@ export interface SolanaSchemaSpec {
    * Every amount arg must appear (SRS-7.16 R-7.1/R-7.2). Its presence makes
    * the payload version 3. */
   intent?: string
+  /** v4 requires a certified lookup proof and fixes the instruction layout. */
+  guard?: { accountCount: number; suffix: Buffer }
   /** Not serialized. When the program fixes the token its TOKEN_AMOUNT args
    * are in, the clearsign Worker certifies only this identity, and only when
    * the chain reports exactly these values. */
@@ -129,13 +131,19 @@ export function serializeSolanaSchema(spec: SolanaSchemaSpec): Buffer {
   const accounts = spec.accounts || []
   if (args.length > MAX_ARGS_V2) throw new Error(`at most ${MAX_ARGS_V2} args`)
   if (accounts.length > MAX_ACCOUNTS) throw new Error(`at most ${MAX_ACCOUNTS} accounts`)
-  const version = spec.intent !== undefined
+  const { guard } = spec
+  if (guard && (spec.intent === undefined || !Number.isInteger(guard.accountCount) ||
+      guard.accountCount < 1 || guard.accountCount > 255 ||
+      guard.suffix.length < 1 || guard.suffix.length > 8)) {
+    throw new Error('guard requires an intent, an account count of 1..255, and a suffix of 1..8 bytes')
+  }
+  const version = guard ? 4 : spec.intent !== undefined
     ? 3
     : args.length > MAX_ARGS_V1
       || args.some((arg) => arg.type === ARG_TOKEN_AMOUNT || arg.type === ARG_DURATION)
       ? SCHEMA_VERSION_V2
       : SCHEMA_VERSION_V1
-  if (version === 3) validateIntent(spec.intent!, args, accounts.length)
+  if (version >= 3) validateIntent(spec.intent!, args, accounts.length)
   else if (args.some((arg) => arg.role !== undefined)) throw new Error('roles require an intent (v3)')
 
   const parts: Buffer[] = [
@@ -160,7 +168,7 @@ export function serializeSolanaSchema(spec: SolanaSchemaSpec): Buffer {
     } else if (arg.mintAccount !== undefined) {
       throw new Error('mintAccount applies only to TOKEN_AMOUNT args')
     }
-    if (version === 3) parts.push(Buffer.from([arg.role ?? 0]))
+    if (version >= 3) parts.push(Buffer.from([arg.role ?? 0]))
   }
   parts.push(Buffer.from([accounts.length]))
   for (const acct of accounts) {
@@ -169,7 +177,8 @@ export function serializeSolanaSchema(spec: SolanaSchemaSpec): Buffer {
     }
     parts.push(Buffer.from([acct.index]), lenPrefixedText(acct.label, LABEL_MAX, 'account label'))
   }
-  if (version === 3) parts.push(lenPrefixedText(spec.intent!, TEMPLATE_MAX, 'intent'))
+  if (version >= 3) parts.push(lenPrefixedText(spec.intent!, TEMPLATE_MAX, 'intent'))
+  if (guard) parts.push(Buffer.from([guard.accountCount, guard.suffix.length]), guard.suffix)
   const payload = Buffer.concat(parts)
   if (payload.length > MAX_PAYLOAD_BYTES) throw new Error(`payload ${payload.length}B exceeds the ${MAX_PAYLOAD_BYTES}B proto cap`)
   return payload
@@ -217,7 +226,7 @@ function validateIntent(intent: string, args: SolanaSchemaArg[], accountCount: n
 
 /** Bytes the schema claims to account for: discriminator + every arg width. */
 export function solanaSchemaCoverage(spec: SolanaSchemaSpec): number {
-  return spec.discriminator.length + (spec.args || []).reduce((n, a) => n + ARG_WIDTH[a.type], 0)
+  return spec.discriminator.length + (spec.args || []).reduce((n, a) => n + ARG_WIDTH[a.type], 0) + (spec.guard?.suffix.length ?? 0)
 }
 
 function hexBytes(value: string, length: number, label: string): Buffer {
@@ -395,7 +404,37 @@ const RIVERPROOF_CATALOG: Record<string, SolanaSchemaSpec> = Object.fromEntries(
       .map(([name, { intent, ...spec }]) => [`soltoshidice${name}${suffix}`,
         { ...spec, programId, ...(signedV1.includes(name) ? {} : { intent }) }])))
 
+/** paperacid (perpderp) Perpetual Reserve, issuer batch 7. Source
+ * battlejoose/perpderp f812e9f33, whose deploy matches the bytes on chain.
+ * The program is upgradeable. deposit(collateral: u8, amount: u64), sync(). */
+const PERPETUAL_RESERVE = {
+  protocol: 'Perpetual Reserve',
+  provenance: { protocol: 'https://explorer.solana.com/address/F4nzhG7BwcRgqc4ZrGc1sEREcQWQpwR3CNBsV5GEkbB1' },
+  programId: 'F4nzhG7BwcRgqc4ZrGc1sEREcQWQpwR3CNBsV5GEkbB1',
+  programName: 'Perpetual Reserve',
+}
+
 export const CERTIFIED_SOLANA_CATALOG: Record<string, SolanaSchemaSpec> = {
+  pumpSwapV3Sell: {
+    protocol: 'PumpSwap Router',
+    action: 'Sell a token for SOL through Pump AMM',
+    provenance: { protocol: 'https://github.com/pump-fun/pump-public-docs/blob/main/idl/pump_amm.json' },
+    programId: '6Vo3245eszAb5wuqEMw8mGdbfRUdKbHhDHP5LcaGuTAB',
+    discriminator: Buffer.from('af051981a0d8389d', 'hex'),
+    programName: 'PumpSwap Router',
+    instructionName: 'Sell tokens',
+    args: [
+      { type: ARG_TOKEN_AMOUNT, label: 'You sell', mintAccount: 3, role: ROLE_SPEND_EXACT },
+      { type: ARG_TOKEN_AMOUNT, label: 'Pool min out', mintAccount: 4, role: ROLE_RECEIVE_MIN },
+    ],
+    accounts: [
+      { index: 1, label: 'Trader wallet' },
+      { index: 5, label: 'Source token' },
+      { index: 6, label: 'Receive account' },
+    ],
+    intent: 'Sell {0} for at least {1} at pool',
+    guard: { accountCount: 35, suffix: Buffer.from([0, 0]) },
+  },
   pumpAmmBuy: {
     protocol: 'Pump',
     action: 'Buy tokens through Pump AMM with a maximum quote-token input',
@@ -597,4 +636,21 @@ export const CERTIFIED_SOLANA_CATALOG: Record<string, SolanaSchemaSpec> = {
     accounts: [{ index: 3, label: 'Vault' }],
   },
   ...RIVERPROOF_CATALOG,
+  perpetualReserveDeposit: {
+    ...PERPETUAL_RESERVE,
+    action: 'Deposit USDC or USDPR to your Perpetual Reserve account',
+    discriminator: Buffer.from('f223c68952e1f2b6', 'hex'),
+    instructionName: 'Deposit',
+    args: [{ type: ARG_U8, label: '0=USDC 1=USDPR' }, { type: ARG_U64, label: 'Raw units 6dp' }],
+    accounts: [{ index: 2, label: 'Credit custody' }, { index: 3, label: 'USDC from' }, { index: 6, label: 'USDPR from' }, { index: 4, label: 'USDC vault' }],
+    intent: 'Deposit {1} millionths of coin {0} (zero USDC, one USDPR) to your Reserve account',
+  },
+  perpetualReserveSync: {
+    ...PERPETUAL_RESERVE,
+    action: 'Credit new Perpetual Reserve deposits to a trading account',
+    discriminator: Buffer.from('04db28a4159dbd58', 'hex'),
+    instructionName: 'Sync',
+    accounts: [{ index: 0, label: 'Trading account' }, { index: 1, label: 'Custody' }, { index: 2, label: 'Pool ledger' }],
+    intent: 'Credit new deposits to account {a0}; deposited USDC becomes USDPR pool shares',
+  },
 }

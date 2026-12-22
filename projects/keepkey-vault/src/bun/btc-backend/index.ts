@@ -10,6 +10,7 @@
  * independent of the database and Pioneer client initialization.
  */
 import type { BtcBackend } from './types'
+import { pendingUtxos } from '../txbuilder/pending-utxos'
 import { PioneerBackend } from './pioneer'
 import { DeviceOnlyBackend } from './device-only'
 import { makeCoreBackend } from './core'
@@ -119,14 +120,15 @@ export function getBackendForNetwork(networkId: string): BtcBackend {
  *  past the node. Returns the txid. */
 export async function broadcastBtcTx(pioneer: any, networkId: string, serialized: string): Promise<string> {
   const backend = getBackendForNetwork(networkId)
-  if (backend.kind !== 'pioneer') {
-    return (await backend.broadcast({ network: networkId, rawTxHex: serialized })).txid
-  }
-  const resp = await pioneer.Broadcast({ networkId, serialized })
-  assertPioneerSuccess(resp, 'Broadcast')
-  const txid = extractTxid(resp)
-  if (!txid) throw new Error(`Broadcast failed: ${JSON.stringify(resp?.data ?? resp).slice(0, 200)}`)
-  return String(txid)
+  const sent = await pendingUtxos.submit(networkId, serialized, async () => {
+    if (backend.kind !== 'pioneer') return backend.broadcast({ network: networkId, rawTxHex: serialized })
+    const resp = await pioneer.Broadcast({ networkId, serialized })
+    assertPioneerSuccess(resp, 'Broadcast')
+    const txid = extractTxid(resp)
+    if (!txid) throw new Error(`Broadcast failed: ${JSON.stringify(resp?.data ?? resp).slice(0, 200)}`)
+    return { txid: String(txid) }
+  })
+  return sent.txid
 }
 
 export type { BtcBackend, BtcUtxo, BtcFeeRates, BtcBackendKind } from './types'

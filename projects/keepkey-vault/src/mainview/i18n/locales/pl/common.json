@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Sprawdź adres w NEAR Intents",
+		"checking": "Sprawdzanie w NEAR Intents…",
+		"verified": "Wpłata NEAR Intents",
+		"unknown": "NEAR 1Click nie rozpoznaje adresu",
+		"mismatch": "Adres lub sieć różni się od danych NEAR Intents",
+		"unverified": "Nie udało się zweryfikować w NEAR Intents",
+		"scope": "1Click podpisał ten adres. Sprawdź zlecenie osobno."
+	},
 	"cancel": "Anuluj",
 	"save": "Zapisz",
 	"back": "Wstecz",
@@ -24,7 +33,10 @@
 		"onChain": "{{chain}} · odświeżanie salda",
 		"refreshing": "Odświeżanie salda",
 		"title": "Płatność przychodząca",
-		"activityOnChain": "{{chain}} · saldo odświeżone"
+		"activityOnChain": "{{chain}} · saldo odświeżone",
+		"failedTitle": "Transakcja nie powiodła się",
+		"failedOnChain": "{{chain}} · szczegóły w Aktywności",
+		"failedSeeActivity": "Szczegóły w Aktywności"
 	},
 	"language": "Język",
 	"currency": "Waluta",
@@ -34,5 +46,21 @@
 	"reload": "Wczytaj ponownie",
 	"signingCancelled": "Transakcja anulowana na KeepKey.",
 	"signingDeviceLost": "KeepKey przestał odpowiadać. Odłącz go, podłącz ponownie, uruchom ponownie aplikację i spróbuj jeszcze raz — często jest to potrzebne zaraz po aktualizacji oprogramowania.",
-	"signingReconnectHint": "Nadal nie działa? Odłącz KeepKey, podłącz go ponownie, uruchom ponownie aplikację i spróbuj jeszcze raz."
+	"signingReconnectHint": "Nadal nie działa? Odłącz KeepKey, podłącz go ponownie, uruchom ponownie aplikację i spróbuj jeszcze raz.",
+	"supportReport": {
+		"title": "Uzyskaj pomoc",
+		"happening": "Co się dzieje?",
+		"state": "Stan urządzenia",
+		"words": "Przed udostępnieniem usuń słowa odzyskiwania.",
+		"tag": "Dołącz identyfikator łączący moje zgłoszenia",
+		"label": "Dołącz nazwę mojego KeepKey",
+		"privacy": "Diagnostyka pomija słowa odzyskiwania, kody PIN, frazy hasłowe, klucze, adresy, salda, transakcje, sparowane aplikacje i surowe dzienniki. Przed udostępnieniem sprawdź notatkę.",
+		"preview": "Podgląd raportu",
+		"copy": "Kopiuj raport",
+		"save": "Zapisz w Pobranych",
+		"open": "Otwórz pomoc z raportem",
+		"usb": "Sprawdź USB",
+		"saved": "Zapisano w Pobranych",
+		"error": "Operacja nie powiodła się. Spróbuj ponownie."
+	}
 }

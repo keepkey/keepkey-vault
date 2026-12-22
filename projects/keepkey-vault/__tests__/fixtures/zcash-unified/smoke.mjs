@@ -8,7 +8,7 @@ const page=await browser.newPage({viewport:{width:1280,height:1000}});
 const errors=[], checks={};
 page.on('pageerror',e=>errors.push(e.message));
 const base=`http://127.0.0.1:${process.env.ZCASH_UI_PORT || 5199}`;
-await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.request().resourceType()==='image'?route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="#ecb244"/><text x="32" y="44" fill="#111" text-anchor="middle" font-size="38">Z</text></svg>'}):route.abort());
+await page.route('**/*',route=>route.request().resourceType()==='image'?route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="30" fill="#ecb244"/><text x="32" y="44" fill="#111" text-anchor="middle" font-size="38">Z</text></svg>'}):route.request().url().startsWith(base+'/')?route.continue():route.abort());
 const rpc=async(method,params)=> (await (await page.request.post(base+'/__test_rpc',{data:{method,params}})).json()).payload;
 const transparent=page.getByRole('button',{name:'Transparent · public',exact:true});
 const shielded=page.getByRole('button',{name:'Shielded · private',exact:true});
@@ -16,6 +16,15 @@ const tools=page.getByRole('button',{name:/Zcash tools and details/});
 const shieldPill=page.getByRole('button',{name:'Shield',exact:true});
 const scanButton=page.getByRole('button',{name:'Scan shielded balance',exact:true});
 const refresh=page.getByRole('button',{name:'Refresh',exact:true});
+await page.route('**/__test_rpc', async route => {
+ const {method}=route.request().postDataJSON();
+ if(method==='getMarketData') return route.fulfill({json:{success:true,payload:[40]}});
+ if(method==='zcashTransparentBalance') return route.fulfill({json:{success:true,payload:{balanceZat:125000000,pendingZat:0,maxShieldZat:124975000}}});
+ return route.fallback();
+});
+const field=page.locator('.kk-amount-field');
+const amount=field.locator('input');
+const choose=label=>field.getByRole('button',{name:label,exact:true}).click();
 try {
  await rpc('testReset');await page.goto(base);
  await expect(transparent).toHaveAttribute('aria-pressed','true');
@@ -34,7 +43,7 @@ try {
  await expect(shieldPill).toBeVisible();
  await expect(scanButton).toHaveCount(0);
  await expect(refresh).toBeVisible();
- await expect(page.getByText('Recent incoming payments',{exact:true})).toBeVisible();
+ await expect(page.getByText('Recent Activity',{exact:true})).toBeVisible();
  checks.shieldedHasReceiveSendShieldPillsAndNoToolsToggleOrSecondSyncButton=true;
  await refresh.click();
  await expect.poll(async()=>(await rpc('testCalls')).includes('zcashShieldedScan')).toBe(true);
@@ -50,24 +59,70 @@ try {
  await expect(page.getByText('Unshield to a transparent recipient',{exact:true})).toBeVisible();
  await expect(page.getByText('The recipient address and amount will be public. You can pay this address directly from your shielded balance.',{exact:true})).toBeVisible();
  checks.publicRecipientWarningStaysVisibleWithDetailsCollapsed=true;
+ await choose('25%');
+ await expect(amount).toHaveValue('0.4999625');
+ await choose('50%');
+ await expect(amount).toHaveValue('0.999925');
+ await choose('USD');
+ await expect(amount).toBeFocused();
+ await expect(amount).toHaveValue('40.00');
+ await page.keyboard.type('10');
+ await expect(amount).toHaveValue('10');
+ await choose('ZEC');
+ await expect(amount).toHaveValue('0.25');
+ await field.locator('[data-amount-max]').click();
+ await expect(amount).toHaveValue('1.99985');
+ checks.publicRecipientUsesDeshieldFeesAndUsdIsEditable=true;
+ await page.screenshot({path:'zcash-send.png',fullPage:true});
  await shieldPill.click();
  await expect(page.getByText('Shield & Unshield',{exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'Shield → private',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByText('Shield → private',{exact:true})).toBeVisible();
  await expect(page.getByText('Available to shield',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Unshield',exact:true})).toHaveCount(0);
- await page.getByRole('button',{name:'Unshield → public',exact:true}).click();
+ await choose('25%');
+ await expect(amount).toHaveValue('0.3124375');
+ await choose('50%');
+ await expect(amount).toHaveValue('0.624875');
+ let finishRefresh;
+ const refreshShieldable=async route=>{
+  if(route.request().postDataJSON().method!=='zcashTransparentBalance')return route.fallback();
+  finishRefresh=route;
+ };
+ await page.route('**/__test_rpc',refreshShieldable);
+ await page.locator('.balance-row button').click();
+ await expect.poll(()=>!!finishRefresh).toBe(true);
+ await expect(page.locator('.balance-row')).toContainText('1.25 ZEC');
+ await expect(field.locator('[data-amount-max]')).toBeDisabled();
+ await finishRefresh.fulfill({json:{success:false,error:'Synthetic indexer failure'}});
+ await expect(page.locator('.balance-row')).toContainText('Cached');
+ await expect(page.locator('.balance-row')).toContainText('1.25 ZEC');
+ await expect(field.getByText('25%',{exact:true})).toBeDisabled();
+ await page.unroute('**/__test_rpc',refreshShieldable);
+ await page.locator('.balance-row button').click();
+ await expect(field.getByText('25%',{exact:true})).toBeEnabled();
+ checks.shieldRefreshDoesNotClearLastBalanceOrReuseStaleMax=true;
+ await choose('USD');
+ await amount.fill('5');
+ await choose('ZEC');
+ await expect(amount).toHaveValue('0.125');
+ await page.getByRole('button',{name:'Flip direction',exact:true}).click();
+ await expect(amount).toHaveValue('');
+ await choose('50%');
+ await expect(amount).toHaveValue('0.999925');
+ await choose('USD');
+ await amount.fill('5');
+ await expect(field.locator('.kk-amount-equivalent')).toContainText('0.125 ZEC');
+ checks.shieldAndUnshieldUseSeparateBalancesAndUsdDrafts=true;
  await expect(page.getByRole('button',{name:'Unshield',exact:true})).toBeVisible();
  await expect(page.getByText('Available to shield',{exact:true})).toHaveCount(0);
  checks.shieldAndUnshieldAreOneToggledForm=true;
  await page.getByRole('button',{name:'Receive',exact:true}).first().click();
- await page.getByRole('button',{name:/View full history/}).click();
- await expect(page.getByText('Decrypted locally with your viewing key.',{exact:true})).toBeVisible();
- await page.getByRole('button',{name:/Back to receive/}).click();
+ await expect(page.getByText('Recent Activity',{exact:true})).toBeVisible();
  await expect(page.getByLabel('Shielded receive',{exact:true})).toBeVisible();
- checks.shieldPageAndFullHistoryReachableAndReturnToReceive=true;
+ checks.shieldPageReturnsToReceiveWithActivityPreview=true;
  await page.getByTestId('toggle-privacy').click();
  await expect(shielded).toBeDisabled();
- await expect(page.getByText('Enable Zcash privacy in Settings to check shielded ZEC.',{exact:true}).last()).toBeVisible();
+ await expect(page.getByText('Shielded sync requires a KeepKey Desktop build with the Zcash helper.',{exact:true}).last()).toBeVisible();
  await expect(page.getByText('t1'+'A'.repeat(33),{exact:true})).toHaveCount(0);
  checks.liveDisableNeverFallsBackToTransparentReceive=true;
  await page.getByTestId('toggle-privacy').click();
@@ -100,9 +155,204 @@ try {
  await page.getByRole('button',{name:'Receive',exact:true}).click();
  await page.setViewportSize({width:390,height:844});
  await expect(page.getByLabel('Shielded receive',{exact:true})).toBeVisible();
+ await expect(transparent).toBeVisible();await expect(shielded).toBeVisible();
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.screenshot({path:'zcash-mobile.png',fullPage:true});
  checks.mobileReceiveFitsViewport=true;
+
+ // Hold the native response while virtual time crosses the old quick,
+ // from-height and full scan deadlines. Deliver progress and results separately.
+ await page.setViewportSize({width:1280,height:1000});
+ const emit=(id,payload)=>page.evaluate(packet=>window.__electrobun.receiveMessageFromBun(packet),{type:'message',id,payload});
+ let cached={available:325000000,pending:0};
+ const reads=[];
+ const holdBalances=async route=>{
+  const {method}=route.request().postDataJSON();
+  if(method==='zcashCachedBalance')return route.fulfill({json:{success:true,payload:cached}});
+  if(method==='zcashShieldedBalance'){reads.push(route);return;}
+  return route.fallback();
+ };
+ await page.route('**/__test_rpc',holdBalances);
+ await page.goto(base+'?cache');
+ await expect.poll(()=>reads.length).toBe(1);
+ await expect(shielded).toContainText('3.2500 ZEC');
+ await expect(shielded.locator('[data-zcash-cached]')).toBeVisible();
+ await reads[0].fulfill({json:{success:false,error:'Temporary balance failure'}});
+ await expect(page.getByText(/Private balance unavailable/)).toBeVisible();
+ await expect(shielded).toContainText('3.2500 ZEC');
+ await emit('zcash-rescan-complete',{syncedTo:3300000,notesFound:1});
+ await expect.poll(()=>reads.length).toBe(2);
+ await reads[1].fulfill({json:{success:true,payload:{confirmed:140000000,pending:0,synced_to:3300000}}});
+ await expect(shielded).toContainText('1.4000 ZEC');
+ await emit('scan-progress',{percent:50,scannedHeight:3300001,tipHeight:3300002});
+ const progress=page.getByRole('progressbar',{name:'Scanning private payments…'});
+ await expect(progress).toHaveAttribute('aria-valuenow','50');
+ await expect(page.getByText('3,300,001 / 3,300,002',{exact:true})).toBeVisible();
+ await expect(shielded.locator('[data-zcash-cached]')).toBeVisible();
+ await emit('scan-progress',{percent:100,scannedHeight:3300002,tipHeight:3300002});
+ await expect(progress).toHaveAttribute('aria-valuenow','100');
+ await expect(shielded).toContainText('1.4000 ZEC');
+ assert.equal(reads.length,2);
+ checks.lastRangeAloneDoesNotReplaceTheCachedBalance=true;
+ await emit('zcash-rescan-complete',{syncedTo:3300002,notesFound:0});
+ await expect.poll(()=>reads.length).toBe(3);
+ await expect(shielded).toContainText('1.4000 ZEC');
+ // A reply from before the terminal block cannot wipe the cached amount.
+ await reads[2].fulfill({json:{success:true,payload:{confirmed:0,pending:0,synced_to:3300000}}});
+ await expect(page.getByText(/Private balance unavailable/)).toBeVisible();
+ await expect(shielded).toContainText('1.4000 ZEC');
+ await emit('zcash-rescan-complete',{syncedTo:3300002,notesFound:0});
+ await expect.poll(()=>reads.length).toBe(4);
+ await reads[3].fulfill({json:{success:true,payload:{confirmed:0,pending:0,synced_to:3300002}}});
+ checks.staleHeightCannotClearThePrivateBalance=true;
+ await expect(shielded.getByText('0 ZEC',{exact:true})).toBeVisible();
+ await expect(shielded.locator('[data-zcash-cached]')).toHaveCount(0);
+ checks.cachedBalanceSurvivesFailureAndScanUntilVerifiedZero=true;
+ for(const label of ['Loading','Degraded']){
+  await page.getByRole('button',{name:label,exact:true}).click();
+  await expect(transparent).toContainText('1.2500 ZEC');
+ }
+ await page.getByRole('button',{name:'Confirmed zero',exact:true}).click();
+ await expect(transparent.getByText('0 ZEC',{exact:true})).toBeVisible();
+ checks.receiveRetainsPublicBalanceUntilConfirmedZero=true;
+ cached=null;
+ await emit('wallet-data-purged',{reason:'device-swap'});
+ await expect.poll(()=>reads.length).toBe(5);
+ await expect(shielded).toContainText('— ZEC');
+ await reads[4].fulfill({json:{success:false,error:'No balance for this wallet'}});
+ await page.unroute('**/__test_rpc',holdBalances);
+ checks.walletSwitchClearsCachedPrivateBalance=true;
+
+ // Device identity may arrive after mounting. Preview only the matching
+ // wallet's balance while the viewing key is being verified, never its QR.
+ let scopeReady=false, checked=false;
+ const awaitingVerification=async route=>{
+  const {method}=route.request().postDataJSON();
+  if(method==='zcashCachedBalance') return route.fulfill({json:{success:true,payload:scopeReady?{available:225000000,pending:0}:null}});
+  if(method==='zcashShieldedStatus' && !checked) return route.fulfill({json:{success:true,payload:{
+   ready:true,fvk_loaded:true,verified:false,verifying:true,synced_to:3300000,address:'u1'+'x'.repeat(140)
+  }}});
+  return route.fallback();
+ };
+ await page.route('**/__test_rpc',awaitingVerification);
+ await page.goto(base+'?shielded');
+ await expect(refresh).toBeDisabled();
+ await expect(shielded).toContainText('— ZEC');
+ scopeReady=true;
+ await emit('device-state',{state:'ready'});
+ await expect(shielded).toContainText('2.2500 ZEC');
+ await expect(page.getByLabel('Shielded receive',{exact:true})).toHaveCount(0);
+ await expect(page.getByText('Verifying your Zcash wallet…')).toBeVisible();
+ await page.screenshot({path:'zcash-cached.png',fullPage:true});
+ checked=true;
+ await emit('zcash-wallet-verified',{address:'u1'+'q'.repeat(140)});
+ await expect(page.getByLabel('Shielded receive',{exact:true})).toBeVisible();
+ await expect(shielded).toContainText('2.2500 ZEC');
+ await emit('zcash-rescan-complete',{syncedTo:3300000,notesFound:0});
+ await expect(shielded).toContainText('2.0000 ZEC');
+ await page.unroute('**/__test_rpc',awaitingVerification);
+ checks.delayedWalletIdentityUsesCacheButDoesNotExposeAnUnverifiedQr=true;
+ await page.goto(base);await expect(shielded).toBeEnabled();
+ await page.clock.install();
+ // Reopening Receive halfway through a scan restores the current block range.
+ // If a terminal notification was dropped, one passive read recovers the UI.
+ let state={scanning:true,scanProgress:{percent:50.4,scannedHeight:3482940,tipHeight:3679875}};
+ let peeks=0, balanceReads=0, transparentReads=0;
+ const recoverScan=async route=>{
+  const {method,params}=route.request().postDataJSON();
+  if(method==='zcashCachedBalance')return route.fulfill({json:{success:true,payload:{available:325000000,pending:0}}});
+  if(method==='zcashTransparentBalance')transparentReads++;
+  if(method==='zcashShieldedBalance'){
+   balanceReads++;
+   return route.fulfill({json:{success:true,payload:{confirmed:200000000,pending:0,synced_to:3679875}}});
+  }
+  if(method==='zcashShieldedStatus'){
+   assert(['summary','peek'].includes(params.mode));
+   if(params.mode==='peek')peeks++;
+   return route.fulfill({json:{success:true,payload:{ready:true,fvk_loaded:true,verified:true,synced_to:3300000,...state}}});
+  }
+  return route.fallback();
+ };
+ await page.route('**/__test_rpc',recoverScan);
+ await page.goto(base);
+ await expect(progress).toHaveAttribute('aria-valuenow','50.4');
+ await expect(page.getByText('50.4%',{exact:true})).toBeVisible();
+ await expect(shielded).toContainText('3.2500 ZEC');
+ await expect(shielded.locator('[data-zcash-cached]')).toBeVisible();
+ await expect.poll(()=>transparentReads).toBeGreaterThan(0);
+ const initialTransparent=transparentReads;
+ await page.screenshot({path:'zcash-progress.png',fullPage:true});
+ await page.setViewportSize({width:390,height:844});
+ await expect(progress).toBeVisible();
+ await page.screenshot({path:'zcash-progress-mobile.png',fullPage:true,animations:'disabled'});
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.setViewportSize({width:1280,height:1000});
+ state={scanning:false,scanFailed:true};
+ await page.clock.fastForward(16000);
+ await expect(page.getByText(/Private balance unavailable/)).toBeVisible();
+ await expect(progress).toHaveCount(0);
+ assert.equal(balanceReads,0);
+ assert.equal(peeks,1);
+ await expect(shielded).toContainText('3.2500 ZEC');
+ await emit('scan-progress',{percent:75,scannedHeight:3600000,tipHeight:3679875});
+ await expect(progress).toHaveAttribute('aria-valuenow','75');
+ state={scanning:false,scanFailed:false,synced_to:3679875};
+ await page.clock.fastForward(16000);
+ await expect(shielded).toContainText('2.0000 ZEC');
+ await expect(shielded.locator('[data-zcash-cached]')).toHaveCount(0);
+ await expect(progress).toHaveCount(0);
+ await page.clock.fastForward(60000);
+ assert.equal(peeks,2);
+ assert.equal(balanceReads,1);
+ assert.equal(transparentReads,initialTransparent);
+ await page.unroute('**/__test_rpc',recoverScan);
+ checks.summaryRecoversMissedFailureAndSuccessWithoutRestartingScan=true;
+ const scans=[];
+ let scanning=false;
+ await page.route('**/__test_rpc',async route=>{
+  const {method}=route.request().postDataJSON();
+  if(method==='zcashShieldedScan'){scans.push(route);scanning=true;return;}
+  if(method==='zcashShieldedStatus' && scanning){
+   const response=await route.fetch(), body=await response.json();
+   body.payload.scanning=true;
+   body.payload.scanProgress={percent:50.4,scannedHeight:3482940,tipHeight:3679875,blocksPerSec:500,etaSeconds:394};
+   return route.fulfill({response,json:body});
+  }
+  return route.fallback();
+ });
+ const finishScan=async(error)=>{
+  scanning=false;
+  if(error)await emit('zcash-scan-failed',{error});
+  else await emit('zcash-rescan-complete',{syncedTo:3300000,notesFound:0});
+  await scans.at(-1).fulfill({json:error?{success:false,error}:{success:true,payload:{synced_to:3300000,blocks_scanned:10000,new_notes:0}}});
+ };
+ const options=page.getByRole('button',{name:'Sync options'});
+ const full=page.getByRole('button',{name:/Full rescan/});
+ const from=page.getByRole('button',{name:'Scan from block'});
+ await shielded.click();
+ await expect.poll(()=>scans.length).toBe(1);
+ await page.clock.fastForward(310000);
+ await expect(refresh).toBeDisabled();
+ await transparent.click();await shielded.click();
+ await expect(page.getByText(/^Scanning 50%/)).toBeVisible();
+ await options.click();await page.getByRole('button',{name:'KK release'}).click();
+ await expect(from).toBeDisabled();await expect(full).toBeDisabled();
+ assert.equal(scans.length,1);
+ await emit('scan-progress',{percent:100,scannedHeight:3300000,tipHeight:3300000,blocksPerSec:500,etaSeconds:0});
+ await expect(refresh).toBeDisabled();
+ await finishScan();await expect(refresh).toBeEnabled();
+ checks.reopenedTabObservesLongQuickScanUntilNativeReply=true;
+ await from.click();await expect.poll(()=>scans.length).toBe(2);
+ await page.clock.fastForward(310000);await expect(refresh).toBeDisabled();
+ const failure='Synthetic network interruption';
+ await finishScan(failure);
+ await expect(page.getByText(failure,{exact:true})).toHaveCount(1);
+ await expect(page.getByRole('alert').filter({hasText:failure})).toBeVisible();
+ await full.click();await expect.poll(()=>scans.length).toBe(3);
+ await page.clock.fastForward(1900000);await expect(refresh).toBeDisabled();
+ await finishScan();await expect(page.getByText(/Up to date — scanned/)).toBeVisible();
+ await expect(page.getByText(failure,{exact:true})).toHaveCount(0);
+ checks.longScanFromBlockReportsOneErrorAndFullRescanRecovers=true;
  assert.deepEqual(errors,[]); checks.noPageErrors=true;
  fs.writeFileSync('zcash-ui-results.json',JSON.stringify(checks,null,2)+'\n');
  console.log(JSON.stringify(checks,null,2));

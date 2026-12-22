@@ -1,3 +1,4 @@
+import { ed25519 } from '@noble/curves/ed25519'
 /**
  * Firmware 7.17 decodes a v0 message's instructions when the host sends the
  * lookup-table accounts it resolved (SolanaSignTx.lut_account, no signature).
@@ -18,6 +19,9 @@ import type { AltAccountFetcher } from '../src/bun/solana-alt'
 
 const PATH = [0x8000002c, 0x800001f5, 0x80000000, 0x80000000]
 const message = Buffer.from(fixture.messageHex, 'hex')
+// Keep the captured lookup tables. Only the test signer changes.
+const key = new Uint8Array(32).fill(77)
+message.set(ed25519.getPublicKey(key), 5)
 const payer = bs58.encode(message.subarray(5, 37)) // v0 prefix, header, key count
 // Unsigned wire transaction: one empty signature slot, then the message.
 const rawTx = Buffer.concat([Buffer.from([1]), Buffer.alloc(64), message]).toString('base64')
@@ -32,7 +36,7 @@ async function sign(firmwareVersion: string | undefined, opts: { fetcher?: AltAc
   const fetcher = opts.fetcher === null ? undefined : (opts.fetcher ?? realFetcher)
   await signSolanaWireTransaction(
     { addressNList: PATH, rawTx, ...(opts.tx || {}) },
-    async (params) => { sent.push(params); return { signature: new Uint8Array(64) } },
+    async (params) => { sent.push(params); return { signature: ed25519.sign(Uint8Array.from(message), key) } },
     async () => payer,
     'test',
     () => firmwareVersion,
@@ -104,7 +108,7 @@ describe('Solana v0 lookup accounts sent to firmware 7.17+', () => {
     const sent: any[] = []
     await signSolanaWireTransaction(
       { addressNList: PATH, rawTx: Buffer.concat([Buffer.from([1]), Buffer.alloc(64), legacy]).toString('base64') },
-      async (p) => { sent.push(p); return { signature: new Uint8Array(64) } },
+      async (p) => { sent.push(p); return { signature: ed25519.sign(Uint8Array.from(legacy), key) } },
       async () => payer, 'test', () => '7.17.0', spy,
     )
     expect(called).toBe(false)

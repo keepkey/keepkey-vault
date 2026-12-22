@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "向 NEAR Intents 查询地址",
+		"checking": "正在向 NEAR Intents 查询…",
+		"verified": "NEAR Intents 充值地址",
+		"unknown": "NEAR 1Click 无法识别此地址",
+		"mismatch": "地址或网络与 NEAR Intents 的记录不符",
+		"unverified": "无法通过 NEAR Intents 验证",
+		"scope": "1Click 已对此地址签名。请另行核对订单。"
+	},
 	"cancel": "取消",
 	"save": "保存",
 	"back": "返回",
@@ -24,7 +33,10 @@
 		"onChain": "{{chain}} · 正在刷新余额",
 		"refreshing": "正在刷新余额",
 		"title": "收到付款",
-		"activityOnChain": "{{chain}} · 余额已刷新"
+		"activityOnChain": "{{chain}} · 余额已刷新",
+		"failedTitle": "交易失败",
+		"failedOnChain": "{{chain}} · 详情请查看活动",
+		"failedSeeActivity": "详情请查看活动"
 	},
 	"language": "语言",
 	"currency": "货币",
@@ -34,5 +46,21 @@
 	"reload": "重新加载",
 	"signingCancelled": "已在 KeepKey 上取消交易。",
 	"signingDeviceLost": "KeepKey 已停止响应。请拔下后重新插入，然后重启应用再试——固件更新后经常需要这样做。",
-	"signingReconnectHint": "仍然失败？请拔下 KeepKey 后重新连接，然后重启应用再试。"
+	"signingReconnectHint": "仍然失败？请拔下 KeepKey 后重新连接，然后重启应用再试。",
+	"supportReport": {
+		"title": "获取帮助",
+		"happening": "发生了什么？",
+		"state": "设备状态",
+		"words": "分享前请删除恢复词。",
+		"tag": "包含可关联我的支持请求的标识符",
+		"label": "包含我的 KeepKey 名称",
+		"privacy": "诊断信息不包含恢复词、PIN、密码短语、密钥、地址、余额、交易、已配对的应用或原始日志。请在分享前检查备注。",
+		"preview": "报告预览",
+		"copy": "复制报告",
+		"save": "保存到下载文件夹",
+		"open": "携带报告打开支持页面",
+		"usb": "运行 USB 检查",
+		"saved": "已保存到下载文件夹",
+		"error": "操作失败。请重试。"
+	}
 }

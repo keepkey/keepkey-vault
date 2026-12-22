@@ -7,7 +7,9 @@
  * Pattern mirrors BtcAccountManager: EventEmitter, init coalescing, settings persistence.
  */
 import { EventEmitter } from 'events'
-import { getSetting, setSetting } from './db'
+import { getSetting, setSetting, saveEvmOwnerBalance, loadEvmOwnerBalances, getCustomTokens, saveLocalTokenBalance, cachedChainRowsForAddress } from './db'
+import { withLocalTokens, savedCustomCaips } from '../shared/local-tokens'
+import { normalizeAssetCaip } from '../shared/balance-reconciliation'
 import { evmAddressPath } from '../shared/chains'
 import { isAccountIndex } from '../shared/bip32-account'
 import { OwnerBalanceWatermarks, resetOwnerChainBalances } from '../shared/evm-owner-balance'
@@ -184,16 +186,39 @@ export class EvmAddressManager extends EventEmitter {
   }
 
   /** Store the selected chain's balance for a specific EVM address. */
+  /** The owner's current row for one chain (in memory), if any. */
+  getAddressChainBalance(address: string, chainId: string): EvmAddressChainBalance | undefined {
+    const lower = address.toLowerCase()
+    return this.addresses.find(a => a.address.toLowerCase() === lower)?.chainBalances?.[chainId]
+  }
+
   setAddressChainBalance(address: string, chainId: string, balance: EvmAddressChainBalance): void {
     const lower = address.toLowerCase()
     for (const a of this.addresses) {
       if (a.address.toLowerCase() === lower) {
         if (!this.balanceWatermarks.accept(address, chainId, balance)) return
+        // Saved custom tokens are local: stamp what the gateway returned, keep what it left out.
+        const saved = savedCustomCaips(getCustomTokens())
+        if (saved.size) {
+          const previous = a.chainBalances?.[chainId]?.tokens
+          // A degraded row can include a prior value carried forward by the merge.
+          // Only an observed token may advance the custom-token cache timestamp.
+          const confirmedAt = balance.syncState === 'confirmed' ? balance.updatedAt ?? Date.now() : undefined
+          if (confirmedAt !== undefined && (!this.canPersist || this.canPersist())) {
+            for (const token of balance.tokens ?? []) {
+              if (saved.has(normalizeAssetCaip(token.caip))) saveLocalTokenBalance(address, chainId, token, confirmedAt)
+            }
+          }
+          balance = { ...balance, tokens: withLocalTokens(previous, balance.tokens, saved, confirmedAt) }
+        }
         a.chainBalances = {
           ...(a.chainBalances || {}),
           [chainId]: balance,
         }
         this.recalculateBalanceUsd(a)
+        // Only a confirmed read becomes the stored figure: a stale one may carry
+        // a provider's expired snapshot (KEEPKEY-278), and it is shown, not kept.
+        if (balance.syncState === 'confirmed' && balance.updatedAt && (!this.canPersist || this.canPersist())) saveEvmOwnerBalance(address, chainId, balance, balance.updatedAt)
         break
       }
     }
@@ -212,6 +237,12 @@ export class EvmAddressManager extends EventEmitter {
     for (const a of this.addresses) {
       this.balanceWatermarks.beginRead(a.address, chainId, readStartedAt)
       a.chainBalances = resetOwnerChainBalances(a.chainBalances, chainId, readStartedAt)
+      // A refresh that then fails must not leave the page with no number: fall back to the stored figure.
+      if (!this.canPersist || this.canPersist()) {
+        for (const { chainId: id, balance } of loadEvmOwnerBalances(a.address)) {
+          if ((chainId === undefined || id === chainId) && !a.chainBalances[id] && balance?.updatedAt) a.chainBalances[id] = { ...balance, syncState: 'stale', confirmedAssetCaips: [] }
+        }
+      }
       this.recalculateBalanceUsd(a)
     }
   }
@@ -320,7 +351,21 @@ export class EvmAddressManager extends EventEmitter {
     // Re-check after await
     if (this.addresses.some(a => a.addressIndex === index)) return
 
-    this.addresses.push({ addressIndex: index, address, balanceUsd: 0, chainBalances: {} })
+    // Last stored figures, marked stale: shown with their own timestamp until a live read confirms them. Passphrase
+    // wallets never read or write this (same gate as the saved indices).
+    const chainBalances: Record<string, EvmAddressChainBalance> = {}
+    if (!this.canPersist || this.canPersist()) {
+      for (const { chainId, balance } of loadEvmOwnerBalances(address)) {
+        if (balance?.updatedAt) chainBalances[chainId] = { ...balance, syncState: 'stale', confirmedAssetCaips: [] }
+      }
+      // Nothing stored for this owner yet: seed from the chain-level cached row for this address.
+      for (const { chainId, row } of cachedChainRowsForAddress(address)) {
+        if (!chainBalances[chainId] && row.updatedAt) chainBalances[chainId] = { ...row, syncState: 'stale', confirmedAssetCaips: [] }
+      }
+    }
+    const entry: EvmTrackedAddress = { addressIndex: index, address, balanceUsd: 0, chainBalances }
+    this.recalculateBalanceUsd(entry)
+    this.addresses.push(entry)
     // Keep sorted by index
     this.addresses.sort((a, b) => a.addressIndex - b.addressIndex)
   }

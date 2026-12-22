@@ -23,6 +23,8 @@
         "@scure/bip32": "1.7.0",
         "@scure/btc-signer": "1.8.1",
         "@ton/core": "^0.63.1",
+        "@vsc.eco/crosschain-core": "0.0.3",
+        "@vsc.eco/crosschain-sdk": "0.0.3",
         "@walletconnect/core": "^2.23.9",
         "@walletconnect/jsonrpc-utils": "^1.0.8",
         "@walletconnect/types": "^2.23.9",
@@ -52,7 +54,7 @@
       },
       "devDependencies": {
         "@types/bun": "1.3.9",
-        "@types/node": "20.5.7",
+        "@types/node": "20.19.35",
         "@types/qrcode": "1.5.6",
         "@types/react": "^18.3.12",
         "@types/react-dom": "^18.3.1",
@@ -383,7 +385,7 @@
 
     "@keepkey/hdwallet-core": ["@keepkey/hdwallet-core@file:../../modules/hdwallet/packages/hdwallet-core", { "dependencies": { "@keepkey/proto-tx-builder": "^0.9.1", "eip-712": "^1.0.0", "eventemitter2": "^5.0.1", "type-assertions": "^1.1.0" }, "devDependencies": { "@types/google-protobuf": "^3.15.1" } }],
 
-    "@keepkey/hdwallet-keepkey": ["@keepkey/hdwallet-keepkey@file:../../modules/hdwallet/packages/hdwallet-keepkey", { "dependencies": { "@ethereumjs/common": "^2.4.0", "@ethereumjs/tx": "^3.3.0", "@keepkey/device-protocol": "npm:@bithighlander/device-protocol@7.20.0", "@keepkey/hdwallet-core": "1.53.16", "@keepkey/proto-tx-builder": "^0.9.1", "@shapeshiftoss/bitcoinjs-lib": "5.2.0-shapeshift.2", "bignumber.js": "^9.0.1", "bs58": "^4.0.0", "bs58check": "^2.1.2", "crypto-js": "^4.0.0", "eip-712": "^1.0.0", "eip55": "^2.1.0", "google-protobuf": "^3.15.8", "icepick": "^2.4.0", "p-lazy": "^3.1.0", "semver": "^7.3.8", "tiny-secp256k1": "^1.1.6" }, "devDependencies": { "@cosmjs/amino": "^0.28.13", "@cosmjs/proto-signing": "^0.28.13", "@cosmjs/stargate": "^0.28.13", "@types/bs58": "^4.0.1", "@types/bs58check": "^2.1.0", "@types/create-hash": "^1.2.2", "@types/crypto-js": "^4.0.0", "@types/google-protobuf": "^3.15.1", "@types/icepick": "^2.3.0", "@types/semver": "^6.2.2", "@types/tiny-secp256k1": "^1.0.0", "typedoc": "^0.20.36" } }],
+    "@keepkey/hdwallet-keepkey": ["@keepkey/hdwallet-keepkey@file:../../modules/hdwallet/packages/hdwallet-keepkey", { "dependencies": { "@ethereumjs/common": "^2.4.0", "@ethereumjs/tx": "^3.3.0", "@keepkey/device-protocol": "https://github.com/keepkey/device-protocol.git#339fb9cf49374f5ce138b0cde9faa13f4224ca5a", "@keepkey/hdwallet-core": "1.53.16", "@keepkey/proto-tx-builder": "^0.9.1", "@shapeshiftoss/bitcoinjs-lib": "5.2.0-shapeshift.2", "bignumber.js": "^9.0.1", "bs58": "^4.0.0", "bs58check": "^2.1.2", "crypto-js": "^4.0.0", "eip-712": "^1.0.0", "eip55": "^2.1.0", "google-protobuf": "^3.15.8", "icepick": "^2.4.0", "p-lazy": "^3.1.0", "semver": "^7.3.8", "tiny-secp256k1": "^1.1.6" }, "devDependencies": { "@cosmjs/amino": "^0.28.13", "@cosmjs/proto-signing": "^0.28.13", "@cosmjs/stargate": "^0.28.13", "@types/bs58": "^4.0.1", "@types/bs58check": "^2.1.0", "@types/create-hash": "^1.2.2", "@types/crypto-js": "^4.0.0", "@types/google-protobuf": "^3.15.1", "@types/icepick": "^2.3.0", "@types/semver": "^6.2.2", "@types/tiny-secp256k1": "^1.0.0", "typedoc": "^0.20.36" } }],
 
     "@keepkey/hdwallet-keepkey-nodehid": ["@keepkey/hdwallet-keepkey-nodehid@file:../../modules/hdwallet/packages/hdwallet-keepkey-nodehid", { "dependencies": { "@keepkey/hdwallet-keepkey": "1.53.16" }, "devDependencies": { "@types/node-hid": "^1.3.1" }, "peerDependencies": { "node-hid": "^2.1.1" } }],
 
@@ -687,7 +689,7 @@
 
     "@types/minimatch": ["@types/minimatch@6.0.0", "", { "dependencies": { "minimatch": "*" } }, "sha512-zmPitbQ8+6zNutpwgcQuLcsEpn/Cj54Kbn7L5pX0Os5kdWplB7xPgEh/g+SWOB/qmows2gpuCaPyduq8ZZRnxA=="],
 
-    "@types/node": ["@types/node@20.5.7", "", {}, "sha512-dP7f3LdZIysZnmvP3ANJYTSwg+wLLl8p7RqniVlV7j+oXSXAbt9h0WIBFmJy5inWZoX9wZN6eXx+YXd9Rh3RBA=="],
+    "@types/node": ["@types/node@20.19.35", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-Uarfe6J91b9HAUXxjvSOdiO2UPOKLm07Q1oh0JHxoZ1y8HoqxDAu3gVrsrOHeiio0kSsoVBt4wFrKOm0dKxVPQ=="],
 
     "@types/node-hid": ["@types/node-hid@1.3.4", "", { "dependencies": { "@types/node": "*" } }, "sha512-0ootpsYetN9vjqkDSwm/cA4fk/9yGM/PO0X8SLPE/BzXlUaBelImMWMymtF9QEoEzxY0pnhcROIJM0CNSUqO8w=="],
 
@@ -724,6 +726,10 @@
     "@types/yargs-parser": ["@types/yargs-parser@21.0.3", "", {}, "sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ=="],
 
     "@vitejs/plugin-react": ["@vitejs/plugin-react@4.7.0", "", { "dependencies": { "@babel/core": "^7.28.0", "@babel/plugin-transform-react-jsx-self": "^7.27.1", "@babel/plugin-transform-react-jsx-source": "^7.27.1", "@rolldown/pluginutils": "1.0.0-beta.27", "@types/babel__core": "^7.20.5", "react-refresh": "^0.17.0" }, "peerDependencies": { "vite": "^4.2.0 || ^5.0.0 || ^6.0.0 || ^7.0.0" } }, "sha512-gUu9hwfWvvEDBBmgtAowQCojwZmJ5mcLn3aufeCsitijs3+f2NsrPtlAWIR6OPiqljl96GVCUbLe0HyqIpVaoA=="],
+
+    "@vsc.eco/crosschain-core": ["@vsc.eco/crosschain-core@0.0.3", "", {}, "sha512-ZumGOwoVP04etO5m/3mGd5jbb9oais1OFFMll6sj8RFlE/zfCunRwQ5N3HJS5aXPTSy3248Q4XZkQ/b157Sq8Q=="],
+
+    "@vsc.eco/crosschain-sdk": ["@vsc.eco/crosschain-sdk@0.0.3", "", { "dependencies": { "@vsc.eco/crosschain-core": "0.0.3" } }, "sha512-/8k1n4WoA2JDoKk7/dV8bj8b/DcZApDo5fPdm4HhH+pCsW3j6m8g3Hd8EW8CWGwLhruy5cCKkLZjA3XgF/wYow=="],
 
     "@walletconnect/auth-client": ["@walletconnect/auth-client@2.1.2", "", { "dependencies": { "@ethersproject/hash": "^5.7.0", "@ethersproject/transactions": "^5.7.0", "@stablelib/random": "^1.0.2", "@stablelib/sha256": "^1.0.1", "@walletconnect/core": "^2.10.1", "@walletconnect/events": "^1.0.1", "@walletconnect/heartbeat": "^1.2.1", "@walletconnect/jsonrpc-utils": "^1.0.8", "@walletconnect/logger": "^2.0.1", "@walletconnect/time": "^1.0.2", "@walletconnect/utils": "^2.10.1", "events": "^3.3.0", "isomorphic-unfetch": "^3.1.0" } }, "sha512-ubJLn+vGb8sTdBFX6xAh4kjR5idrtS3RBngQWaJJJpEPBQmxMb8pM2q0FIRs8Is4K6jKy+uEhusMV+7ZBmTzjw=="],
 
@@ -2079,6 +2085,8 @@
 
     "uncrypto": ["uncrypto@0.1.3", "", {}, "sha512-Ql87qFHB3s/De2ClA9e0gsnS6zXG27SkTiSJwjCc9MebbfapQfuPzumMIUMi38ezPZVNFcHI9sUIepeQfw8J8Q=="],
 
+    "undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
+
     "unfetch": ["unfetch@4.2.0", "", {}, "sha512-F9p7yYCn6cIW9El1zi0HI6vqpeIvBsr3dSuRO6Xuppb1u5rXpCPmMvLSyECLhybr9isec8Ohl0hPekMVrEinDA=="],
 
     "union-value": ["union-value@1.0.1", "", { "dependencies": { "arr-union": "^3.1.0", "get-value": "^2.0.6", "is-extendable": "^0.1.1", "set-value": "^2.0.1" } }, "sha512-tJfXmxMeWYnczCVs7XAEvIV7ieppALdyepWMkHkwciRpZraG/xwT+s2JN8+pr1+8jCRf80FFzvr+MpQeeoF4Xg=="],
@@ -2243,11 +2251,11 @@
 
     "@keepkey/hdwallet-keepkey/@keepkey/proto-tx-builder": ["@shapeshiftoss/proto-tx-builder@file:../../modules/proto-tx-builder", { "dependencies": { "@cosmjs/amino": "^0.29.4", "@cosmjs/crypto": "0.29.4", "@cosmjs/encoding": "^0.29.4", "@cosmjs/proto-signing": "^0.29.4", "@cosmjs/stargate": "^0.29.4", "bn.js": "^5.2.1", "cosmjs-types": "^0.5.1", "google-protobuf": "^3.17.0", "osmojs": "^0.37.0" }, "devDependencies": { "@types/bn.js": "^5.1.1", "@types/glob": "^7.2.0", "@types/google-protobuf": "^3.15.2", "@types/jest": "^26.0.22", "@types/node": "^15.0.2", "glob": "^7.2.0", "jest": "^26.6.3", "prettier": "^2.5.1", "ts-jest": "^26.5.5", "ts-proto": "^1.110.0", "typescript": "^4.2.4" } }],
 
-    "@keepkey/hdwallet-keepkey-nodehid/@keepkey/hdwallet-keepkey": ["@keepkey/hdwallet-keepkey@file:../../modules/hdwallet/packages/hdwallet-keepkey", { "dependencies": { "@ethereumjs/common": "^2.4.0", "@ethereumjs/tx": "^3.3.0", "@keepkey/device-protocol": "npm:@bithighlander/device-protocol@7.20.0", "@keepkey/hdwallet-core": "1.53.16", "@keepkey/proto-tx-builder": "^0.9.1", "@shapeshiftoss/bitcoinjs-lib": "5.2.0-shapeshift.2", "bignumber.js": "^9.0.1", "bs58": "^4.0.0", "bs58check": "^2.1.2", "crypto-js": "^4.0.0", "eip-712": "^1.0.0", "eip55": "^2.1.0", "google-protobuf": "^3.15.8", "icepick": "^2.4.0", "p-lazy": "^3.1.0", "semver": "^7.3.8", "tiny-secp256k1": "^1.1.6" }, "devDependencies": { "@cosmjs/amino": "^0.28.13", "@cosmjs/proto-signing": "^0.28.13", "@cosmjs/stargate": "^0.28.13", "@types/bs58": "^4.0.1", "@types/bs58check": "^2.1.0", "@types/create-hash": "^1.2.2", "@types/crypto-js": "^4.0.0", "@types/google-protobuf": "^3.15.1", "@types/icepick": "^2.3.0", "@types/semver": "^6.2.2", "@types/tiny-secp256k1": "^1.0.0", "typedoc": "^0.20.36" } }],
+    "@keepkey/hdwallet-keepkey-nodehid/@keepkey/hdwallet-keepkey": ["@keepkey/hdwallet-keepkey@file:../../modules/hdwallet/packages/hdwallet-keepkey", { "dependencies": { "@ethereumjs/common": "^2.4.0", "@ethereumjs/tx": "^3.3.0", "@keepkey/device-protocol": "https://github.com/keepkey/device-protocol.git#339fb9cf49374f5ce138b0cde9faa13f4224ca5a", "@keepkey/hdwallet-core": "1.53.16", "@keepkey/proto-tx-builder": "^0.9.1", "@shapeshiftoss/bitcoinjs-lib": "5.2.0-shapeshift.2", "bignumber.js": "^9.0.1", "bs58": "^4.0.0", "bs58check": "^2.1.2", "crypto-js": "^4.0.0", "eip-712": "^1.0.0", "eip55": "^2.1.0", "google-protobuf": "^3.15.8", "icepick": "^2.4.0", "p-lazy": "^3.1.0", "semver": "^7.3.8", "tiny-secp256k1": "^1.1.6" }, "devDependencies": { "@cosmjs/amino": "^0.28.13", "@cosmjs/proto-signing": "^0.28.13", "@cosmjs/stargate": "^0.28.13", "@types/bs58": "^4.0.1", "@types/bs58check": "^2.1.0", "@types/create-hash": "^1.2.2", "@types/crypto-js": "^4.0.0", "@types/google-protobuf": "^3.15.1", "@types/icepick": "^2.3.0", "@types/semver": "^6.2.2", "@types/tiny-secp256k1": "^1.0.0", "typedoc": "^0.20.36" } }],
 
     "@keepkey/hdwallet-keepkey-nodewebusb/@keepkey/hdwallet-core": ["@keepkey/hdwallet-core@file:../../modules/hdwallet/packages/hdwallet-core", { "dependencies": { "@keepkey/proto-tx-builder": "^0.9.1", "eip-712": "^1.0.0", "eventemitter2": "^5.0.1", "type-assertions": "^1.1.0" }, "devDependencies": { "@types/google-protobuf": "^3.15.1" } }],
 
-    "@keepkey/hdwallet-keepkey-nodewebusb/@keepkey/hdwallet-keepkey": ["@keepkey/hdwallet-keepkey@file:../../modules/hdwallet/packages/hdwallet-keepkey", { "dependencies": { "@ethereumjs/common": "^2.4.0", "@ethereumjs/tx": "^3.3.0", "@keepkey/device-protocol": "npm:@bithighlander/device-protocol@7.20.0", "@keepkey/hdwallet-core": "1.53.16", "@keepkey/proto-tx-builder": "^0.9.1", "@shapeshiftoss/bitcoinjs-lib": "5.2.0-shapeshift.2", "bignumber.js": "^9.0.1", "bs58": "^4.0.0", "bs58check": "^2.1.2", "crypto-js": "^4.0.0", "eip-712": "^1.0.0", "eip55": "^2.1.0", "google-protobuf": "^3.15.8", "icepick": "^2.4.0", "p-lazy": "^3.1.0", "semver": "^7.3.8", "tiny-secp256k1": "^1.1.6" }, "devDependencies": { "@cosmjs/amino": "^0.28.13", "@cosmjs/proto-signing": "^0.28.13", "@cosmjs/stargate": "^0.28.13", "@types/bs58": "^4.0.1", "@types/bs58check": "^2.1.0", "@types/create-hash": "^1.2.2", "@types/crypto-js": "^4.0.0", "@types/google-protobuf": "^3.15.1", "@types/icepick": "^2.3.0", "@types/semver": "^6.2.2", "@types/tiny-secp256k1": "^1.0.0", "typedoc": "^0.20.36" } }],
+    "@keepkey/hdwallet-keepkey-nodewebusb/@keepkey/hdwallet-keepkey": ["@keepkey/hdwallet-keepkey@file:../../modules/hdwallet/packages/hdwallet-keepkey", { "dependencies": { "@ethereumjs/common": "^2.4.0", "@ethereumjs/tx": "^3.3.0", "@keepkey/device-protocol": "https://github.com/keepkey/device-protocol.git#339fb9cf49374f5ce138b0cde9faa13f4224ca5a", "@keepkey/hdwallet-core": "1.53.16", "@keepkey/proto-tx-builder": "^0.9.1", "@shapeshiftoss/bitcoinjs-lib": "5.2.0-shapeshift.2", "bignumber.js": "^9.0.1", "bs58": "^4.0.0", "bs58check": "^2.1.2", "crypto-js": "^4.0.0", "eip-712": "^1.0.0", "eip55": "^2.1.0", "google-protobuf": "^3.15.8", "icepick": "^2.4.0", "p-lazy": "^3.1.0", "semver": "^7.3.8", "tiny-secp256k1": "^1.1.6" }, "devDependencies": { "@cosmjs/amino": "^0.28.13", "@cosmjs/proto-signing": "^0.28.13", "@cosmjs/stargate": "^0.28.13", "@types/bs58": "^4.0.1", "@types/bs58check": "^2.1.0", "@types/create-hash": "^1.2.2", "@types/crypto-js": "^4.0.0", "@types/google-protobuf": "^3.15.1", "@types/icepick": "^2.3.0", "@types/semver": "^6.2.2", "@types/tiny-secp256k1": "^1.0.0", "typedoc": "^0.20.36" } }],
 
     "@keepkey/proto-tx-builder/@cosmjs/amino": ["@cosmjs/amino@0.29.5", "", { "dependencies": { "@cosmjs/crypto": "^0.29.5", "@cosmjs/encoding": "^0.29.5", "@cosmjs/math": "^0.29.5", "@cosmjs/utils": "^0.29.5" } }, "sha512-Qo8jpC0BiziTSUqpkNatBcwtKNhCovUnFul9SlT/74JUCdLYaeG5hxr3q1cssQt++l4LvlcpF+OUXL48XjNjLw=="],
 

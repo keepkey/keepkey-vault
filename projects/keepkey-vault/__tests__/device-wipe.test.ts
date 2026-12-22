@@ -20,7 +20,7 @@ import * as core from '@keepkey/hdwallet-core'
 import * as Messages from '@keepkey/device-protocol/lib/messages_pb'
 import { Transport } from '@keepkey/hdwallet-keepkey/dist/transport'
 import {
-  wipeOwningDevice, WIPE_BUSY_MESSAGE, WIPE_AFTER_REPLUG_MESSAGE, WIPE_UNREACHABLE_MESSAGE, type WipeHost,
+  wipeOwningDevice, WIPE_BUSY_MESSAGE, WIPE_UNREACHABLE_MESSAGE, type WipeHost,
 } from '../src/bun/device-wipe'
 import { requestUnlock } from '../src/bun/pin-unlock'
 import { DEVICE_LOCKED_MESSAGE, gateRestWrites, restRequest, restWriteRefusal, type GateState } from '../src/bun/device-gate'
@@ -104,10 +104,10 @@ describe('wipeOwningDevice', () => {
   test('device counting down after wrong PINs: nothing is sent, the wipe waits for the replug', async () => {
     const { host, log } = lockedDevice('confirm', { unlock: new Promise(() => {}), matrixShown: false })
     const outcome = await Promise.race([
-      wipeOwningDevice(host, direct, async () => {}).then(() => 'wiped', (e: Error) => e.message),
+      wipeOwningDevice(host, direct, async () => {}).then((result) => result, (e: Error) => e.message),
       new Promise((r) => setTimeout(() => r('hung'), 1000)),
     ])
-    expect(outcome).toBe(WIPE_AFTER_REPLUG_MESSAGE)
+    expect(outcome).toBe('deferred') // scheduled, not a failure: the UI shows the replug step
     expect(log).toEqual([])
     expect(host.deferred).toBe(1)
     expect(host.wipeInProgress).toBe(false)
@@ -116,7 +116,7 @@ describe('wipeOwningDevice', () => {
 
   test('transport quarantined by the unlock timeout: same, wipe on the replug', async () => {
     const { host, log } = lockedDevice('confirm', { open: false })
-    await expect(wipeOwningDevice(host, direct, async () => {})).rejects.toThrow(WIPE_AFTER_REPLUG_MESSAGE)
+    await expect(wipeOwningDevice(host, direct, async () => {})).resolves.toBe('deferred')
     expect(log).toEqual([])
     expect(host.deferred).toBe(1)
   })
@@ -191,11 +191,11 @@ describe('with the real hdwallet transport', () => {
     }
     // Bounded: the 1.6.5 behaviour is a wipe that hangs behind the unlock, and a hang must fail, not stall CI.
     const outcome = await Promise.race([
-      wipeOwningDevice(host, direct, async () => {}).then(() => 'wiped', (e: Error) => e.message),
+      wipeOwningDevice(host, direct, async () => {}).then((result) => result, (e: Error) => e.message),
       new Promise((r) => setTimeout(() => r('hung behind the unlock'), 1000)),
     ])
     unplug()
-    expect(outcome).toBe(WIPE_AFTER_REPLUG_MESSAGE)
+    expect(outcome).toBe('deferred') // scheduled, not a failure: the UI shows the replug step
     expect(deferred).toBe(1)
     expect(written).toEqual([Messages.MessageType.MESSAGETYPE_GETPUBLICKEY]) // no Cancel, no WipeDevice
     await expect(unlock).rejects.toThrow('device unplugged')
@@ -384,7 +384,7 @@ describe('wiring', () => {
   })
 
   test('nothing else talks to the device during a wipe: PIN prompt, syncState, USB attach', () => {
-    const promptPin = engine.slice(engine.indexOf('  async promptPin() {'), engine.indexOf('const promise = requestUnlock('))
+    const promptPin = engine.slice(engine.indexOf('  async promptPin('), engine.indexOf('const promise = requestUnlock('))
     expect(promptPin).toContain('this.wipeInProgress')
     const sync = engine.slice(engine.indexOf('  async syncState() {'), engine.indexOf('this.syncing = true'))
     expect(sync).toContain('this.wipeInProgress')
@@ -410,7 +410,7 @@ describe('wiring', () => {
 
   test('every REST request runs tagged, the wipe runs untagged, and the engine gates the transport', () => {
     expect(rest).toMatch(/fetch\(req, server\) \{ return restRequest\.run\(\{[^}]*whileLocked: false/)
-    expect(engine).toContain('await restRequest.exit(() => wipeOwningDevice(')
+    expect(engine).toContain('return restRequest.exit(() => wipeOwningDevice(')
     expect(engine).toContain('gateRestWrites(transport, () => ({')
     // A PIN prompt the device raises on its own (auto-lock) hands the unlock to Desktop.
     const listener = engine.slice(engine.indexOf('transport.on(String(Messages.MessageType.MESSAGETYPE_PINMATRIXREQUEST)'), engine.indexOf("this.emit('pin-request'"))
@@ -425,16 +425,12 @@ describe('wiring', () => {
   test("the PIN pad is live only while the device asks for the PIN, not during its countdown (hardware test 2026-10-24)", () => {
     const listener = engine.slice(engine.indexOf('transport.on(String(Messages.MessageType.MESSAGETYPE_PINMATRIXREQUEST)'), engine.indexOf("this.emit('pin-request'") + 40)
     expect(listener).toContain('this.setPinPromptOpen(true)')
-    const failures = engine.slice(engine.indexOf('transport.on(core.Events.FAILURE'), engine.indexOf('transport.on(core.Events.FAILURE') + 500)
+    const failureStart = engine.indexOf('transport.on(core.Events.FAILURE')
+    const failures = engine.slice(failureStart, engine.indexOf('transport.on(', failureStart + 1))
     expect(failures).toContain('this.setPinPromptOpen(false)')
     const sendPin = engine.slice(engine.indexOf('  async sendPin(pin: string) {'), engine.indexOf('  async sendPin(pin: string) {') + 600)
+    expect(sendPin).toContain("if (awaitingInput((this.wallet as any).transport) !== 'pin') throw")
     expect(sendPin).toContain('this.setPinPromptOpen(false)')
-    const app = readFileSync(path.join(import.meta.dir, '../src/mainview/App.tsx'), 'utf8')
-    expect(app).toContain('deviceAsking={!!pinRequestType && (deviceState.pinPromptOpen ?? true)}')
-    const pad = readFileSync(path.join(import.meta.dir, '../src/mainview/components/device/PinEntry.tsx'), 'utf8')
-    expect(pad).toContain('if (!deviceAsking) return')
-    expect(pad).toContain('disabled={pin.length >= 9 || !deviceAsking}')
-    expect(pad).toContain('if (pin.length > 0 && deviceAsking)')
   })
 
   test('REST and UI wipes both go through the engine, never straight to wallet.wipe()', () => {

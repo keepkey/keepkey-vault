@@ -24,6 +24,7 @@ import type {
   SigningRequestInfo,
 } from '../shared/types'
 import type { EffectReport } from '../shared/transaction-effects'
+import { supportsSolanaV1 } from './solana-certified-policy'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
 import { tronShownNatively } from './tron-preview'
 
@@ -393,6 +394,31 @@ export function observeMalformedSolanaTransaction(rawTxBase64: string): ClearSig
   }
 }
 
+export function observeRestSolanaSigningPreview(
+  rawTxBase64: string, info: SigningRequestInfo,
+): ClearSignObservationDraft {
+  const report = info.clearSignReport
+  let draft: ClearSignObservationDraft
+  try {
+    draft = observeSolanaTransaction({
+      rawTxBase64,
+      source: report?.descriptor.source,
+      hostDecoded: Boolean(info.solanaDecoded),
+      simulated: report?.simulation.status === 'success',
+      simulationStatus: report?.simulation.status,
+      exposureClass: classifyEffectExposure(report?.simulation),
+      definitionResolution: report?.descriptor.resolution,
+    })
+  } catch {
+    draft = observeMalformedSolanaTransaction(rawTxBase64)
+  }
+  // The RC15 service-certified verdict predicts review. Count it once the device accepts the proof.
+  if (report && !(supportsSolanaV1(info.firmwareVersion) && report.descriptor.source === 'certified')) {
+    draft.protectionLevel = report.protectionLevel
+  }
+  return draft
+}
+
 export interface SigningRequestObservationInput {
   chain: ClearSignObservationChain
   requestKind: 'message' | 'transaction'
@@ -423,21 +449,21 @@ export function observeSigningRequest(input: SigningRequestObservationInput): Cl
 
 const CHAIN_BY_ROUTE: Record<string, ClearSignObservationChain> = {
   eth: 'Ethereum', solana: 'Solana', utxo: 'UTXO', xrp: 'XRP', tron: 'Tron', ton: 'TON', hive: 'Hive',
-  cosmos: 'Cosmos', osmosis: 'Osmosis', thorchain: 'THORChain', mayachain: 'Mayachain',
+  cosmos: 'Cosmos', osmosis: 'Osmosis', thorchain: 'THORChain', mayachain: 'Mayachain', monero: 'Monero',
 }
 const MESSAGE_ROUTE = /^\/[a-z]+\/sign(-message|-offchain-message|-typed-hash)?$/
 
 /**
  * A transaction the device shows from its own parse, by chain. UTXO outputs,
- * Cosmos-SDK amino messages, XRP payments and Hive transfers/operations have no
- * blind-sign path. Tron only for what its parser clear-signs (tronShownNatively).
+ * Cosmos-SDK amino messages, XRP payments, Hive transfers/operations and Monero
+ * sends (recipient, amount, fee on the device) have no blind-sign path. Tron only for what its parser clear-signs (tronShownNatively).
  * TON is always "TON Blind Sign" behind AdvancedMode (fsm_msg_ton.h).
  */
 export function transactionShownNatively(chain: ClearSignObservationChain, rawTx: unknown, firmwareVersion: string | undefined): boolean {
   if (chain === 'Tron') return tronShownNatively(rawTx, firmwareVersion)
   return NATIVE_TX_CHAINS.has(chain)
 }
-const NATIVE_TX_CHAINS = new Set<ClearSignObservationChain>(['UTXO', 'Zcash', 'XRP', 'Cosmos', 'Osmosis', 'THORChain', 'Mayachain', 'Hive'])
+const NATIVE_TX_CHAINS = new Set<ClearSignObservationChain>(['UTXO', 'Zcash', 'XRP', 'Cosmos', 'Osmosis', 'THORChain', 'Mayachain', 'Hive', 'Monero'])
 
 /** Hive SignMessage takes only printable ASCII (hive_message_is_printable) and
  *  pages all of it on "Sign Hive Message". */

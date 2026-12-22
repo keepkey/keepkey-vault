@@ -20,6 +20,7 @@ import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode, type
 import { Spinner } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { swapPickerConfirmLabel, swapPickerHeading } from "../lib/swap-copy"
+import { pickerRowSubtitle } from "../lib/picker-row-subtitle"
 import { AssetIcon } from "./AssetIcon"
 import { PreflightStyles } from "./preflight/PreflightConsole"
 import type { SwapAsset, ChainBalance, CustomToken } from "../../shared/types"
@@ -269,7 +270,7 @@ function FromPicker({ entries, onSelect, fmtCompact, privateModeEnabled, balance
             hint={search ? uiText("Try a different search term.") : t("emptyWalletSub", "Send some assets to your wallet first, then come back to swap.")} />
         ) : (
           <Section title={uiText("Your assets")} count={filtered.length}>
-            {filtered.map(e => <AssetRow key={e.caip} entry={e} onSelect={onSelect} onUnavailable={() => {}} money={money} />)}
+            {filtered.map(e => <AssetRow key={e.caip} entry={e} onSelect={onSelect} onUnavailable={() => {}} money={money} singleChain={!!chainFilter} />)}
           </Section>
         )}
       </div>
@@ -549,10 +550,10 @@ function AssetStep({ entries, chainCaip2, fromChainId, excludeCaip, firmwareVers
       <div className="kk-ap-body" ref={listRef} onKeyDown={moveBetweenRows}>
         {inChain.length > 0 ? <>
           {yours.length > 0 && page === 0 && <Section title={uiText("Your assets")} count={yours.length}>
-            {yours.map(e => <AssetRow key={e.caip} entry={e} onSelect={onSelect} onUnavailable={onUnavailable} />)}
+            {yours.map(e => <AssetRow key={e.caip} entry={e} onSelect={onSelect} onUnavailable={onUnavailable} singleChain />)}
           </Section>}
           {pageItems.length > 0 && <Section title={uiText("All")} count={rest.length}>
-            {pageItems.map(e => <AssetRow key={e.caip} entry={e} onSelect={onSelect} onUnavailable={onUnavailable} />)}
+            {pageItems.map(e => <AssetRow key={e.caip} entry={e} onSelect={onSelect} onUnavailable={onUnavailable} singleChain />)}
           </Section>}
         </> : addrQuery ? (
           // Pasted-address lane: resolving until the lookup for THIS address completes.
@@ -591,11 +592,13 @@ function AssetStep({ entries, chainCaip2, fromChainId, excludeCaip, firmwareVers
 
 /** One asset: official logo (a token wears its network's badge), symbol and
  *  what it is, then its amount and value — or its routes — on the right. */
-function AssetRow({ entry: e, onSelect, onUnavailable, money }: {
+function AssetRow({ entry: e, onSelect, onUnavailable, money, singleChain = false }: {
   entry: AssetEntry
   onSelect: (e: AssetEntry) => void
   onUnavailable: (e: AssetEntry) => void
   money?: (v: number) => string
+  /** The list holds one network, named in its header: rows leave the chain out. */
+  singleChain?: boolean
 }) {
   const uiText = useUiTranslation()
   const { fmtCompact, privateModeEnabled } = useFiat()
@@ -615,8 +618,7 @@ function AssetRow({ entry: e, onSelect, onUnavailable, money }: {
         {!e.balance && isTryQuote && <span className="kk-ap-tag">{uiText("TRY QUOTE")}</span>}
         {!selectable && !isTryQuote && <span className="kk-ap-tag">{uiText("Unavailable")}</span>}
       </>}
-      // "ETH · Base · native", never "Base · Base": the name is left out when it is the network's.
-      sub={[e.name !== networkDisplayName(e.chainId) ? e.name : null, networkDisplayName(e.chainId), kind].filter(Boolean).join(' · ')}
+      sub={pickerRowSubtitle({ name: e.name, chainName: networkDisplayName(e.chainId), kind, singleChain })}
       right={e.balance
         ? <>{formatBalance(e.balance.amount)}<small>{usd(e.balance.usd)}</small></>
         : <ProviderDots providers={e.availability.providers} />}

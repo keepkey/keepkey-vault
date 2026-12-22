@@ -23,6 +23,11 @@ import { assessAvailability, normalizeChainCaip2, CHAIN_CAIP2_ALIASES, isThorcha
 // the raw `/lib/...` deep path, which vite/Node now reject.
 import discoveryChainsJson from '@pioneer-platform/pioneer-discovery/chains'
 
+// Pioneer may need to register the client (10s) before the catalog read (60s).
+// Keep the RPC alive through gateway failover, but offer Retry much earlier.
+export const SWAP_ASSET_RPC_TIMEOUT_MS = 75_000
+export const SWAP_ASSET_SLOW_MS = 10_000
+
 /** Vault chain id → canonical THORChain short prefix. Built from
  *  `pioneer-coins` `COIN_MAP_LONG` (which maps THOR prefix → chain id) plus
  *  vault-specific overrides where pioneer-coins's chain id disagrees with

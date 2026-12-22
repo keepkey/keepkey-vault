@@ -9,6 +9,7 @@
 
 import * as ZcashMessages from "@keepkey/device-protocol/lib/messages-zcash_pb"
 import { getSetting, setSetting } from "../db"
+import { balanceErrorMessage } from "../../shared/send-balance-errors"
 import { sendCommand, getCachedFvk, beginZcashSend, endZcashSend } from "../zcash-sidecar"
 import { MAX_TRANSPARENT_INPUTS, shieldFee } from "./zcash-batching"
 import { deshieldZec } from "./zcash-deshield"
@@ -23,7 +24,7 @@ type TexOpts = { signWrap?: DeviceSignWrap; onProgress?: TxProgressFn }
 
 function stateKey(): string {
 	const cached = getCachedFvk()
-	if (!cached?.address) throw new Error("Zcash wallet not loaded — open the Privacy tab first")
+	if (!cached?.address) throw new Error(balanceErrorMessage('zcashWalletNotLoaded'))
 	return tex.texStateKey(cached.address)
 }
 
@@ -103,9 +104,7 @@ export async function sendTex(
 		throw new Error("Amount must be a positive integer (zatoshis)")
 	}
 	if (!texSigningSupported()) {
-		throw new Error(
-			"Paying a TEX address needs a KeepKey Desktop build whose device protocol can show tex1 outputs on the device. No funds were moved."
-		)
+		throw new Error(balanceErrorMessage('texUnsupportedBuild'))
 	}
 
 	// Size step 1 so step 2 can pay its fee: one step-2 input per step-1
@@ -118,7 +117,7 @@ export async function sendTex(
 		const n = plan.steps.length
 		if (n <= nInputs) break
 		if (n > MAX_TRANSPARENT_INPUTS) {
-			throw new Error(`This payment needs ${n} funding transactions; a TEX payment can use at most ${MAX_TRANSPARENT_INPUTS}. Send a smaller amount.`)
+			throw new Error(balanceErrorMessage('texTooManyFundingTxs', { count: n, max: MAX_TRANSPARENT_INPUTS }))
 		}
 		nInputs = n
 	}
@@ -144,7 +143,7 @@ export async function sendTex(
 			outputAddressN: path,
 			onBroadcast: f => updateRecord(index, { status: "funded", funding: [...findRecord(index).funding, f] }),
 		})
-		if (funded.unsentZat) throw new Error(`Funding stopped ${funded.unsentZat} ZAT short after ${funded.txids.length} transaction(s) (${funded.txids.join(", ")}): ${funded.unsentReason}`)
+		if (funded.unsentZat) throw new Error(balanceErrorMessage('texFundingStopped', { zat: funded.unsentZat, count: funded.txids.length, txids: funded.txids.join(", "), reason: String(funded.unsentReason) }))
 		const paid = await payTex(wallet, index, opts)
 		return { txid: paid.txid, fundingTxids: funded.txids, ephemeralIndex: index }
 	} catch (e: any) {
@@ -158,7 +157,7 @@ export async function sendTex(
 export async function payTex(wallet: any, index: number, opts?: TexOpts): Promise<{ txid: string; fee: number }> {
 	const record = findRecord(index)
 	if (record.status !== "funded") throw new Error(`TEX payment #${index} is ${record.status}, not waiting to be paid`)
-	if (!texSigningSupported()) throw new Error("This build cannot show tex1 outputs on the device")
+	if (!texSigningSupported()) throw new Error(balanceErrorMessage('texNoDeviceDisplay'))
 	const hash = tex.decodeTexAddress(record.tex)
 	const path = tex.ephemeralPath(record.account, index)
 	const { value, fee } = tex.texPayout(record)
@@ -199,10 +198,7 @@ export async function payTex(wallet: any, index: number, opts?: TexOpts): Promis
 	} catch (e: any) {
 		const msg = e?.message ?? String(e)
 		updateRecord(index, { error: msg })
-		throw new Error(
-			`The payment is waiting at your one-time address #${index}: ${msg}. ` +
-			`Complete it or shield it back from the pending TEX payments list.`
-		)
+		throw new Error(balanceErrorMessage('texPaymentWaiting', { index, reason: msg }))
 	} finally {
 		endZcashSend()
 	}
@@ -216,7 +212,7 @@ export async function shieldBackTex(wallet: any, index: number, opts?: TexOpts):
 	const path = tex.ephemeralPath(record.account, index)
 	const total = record.funding.reduce((s, f) => s + f.value, 0)
 	const fee = shieldFee(record.funding.length)
-	if (total <= fee) throw new Error("One-time address holds less than the shielding fee")
+	if (total <= fee) throw new Error(balanceErrorMessage('texBelowShieldFee'))
 
 	beginZcashSend()
 	try {

@@ -31,7 +31,7 @@ function moneroSettingsFixture(enabled: boolean, hidden: boolean, readiness: { w
     supportedLanguage: () => 'en', validNumberLocale: () => 'en-US', isMoneroSidecarAvailable: () => readiness.worker ?? true,
     hasMoneroSigningTools: () => readiness.tools ?? true, createMoneroCoreVerifier: () => ({ available: () => readiness.verifier ?? true }),
     MONERO_DEFAULT_NODE: 'http://127.0.0.1:18081', moneroNodeMode: () => 'local', storedRestoreHeight: () => 0,
-    addressBookCertifyUnsupported: () => false, getEvmSimulationRpcUrls: () => ({}),
+    addressBookCertifyUnsupported: () => false, addressBookCertificationStale: () => false, getEvmSimulationRpcUrls: () => ({}),
     engine: { isPassphraseWallet: hidden, getDeviceState: () => ({ isHiddenWallet: hidden }) },
     assertMoneroStandardWallet, moneroHiddenWallet, invalidateMoneroWallet() {}, moneroWallet: null,
     getMoneroWallet: () => { walletReads++; if (hidden) throw new Error(MONERO_STANDARD_WALLET_REQUIRED); return { pendingCount: () => 3 } },
@@ -137,7 +137,7 @@ describe('Monero preview gates', () => {
 		expect(dashboard).toContain('<MoneroChainRow chain={moneroChain}')
 		expect(dashboard).toContain('onOpen={() => openChainPage(moneroChain)}')
 		const page = src('src/mainview/components/AssetPage.tsx')
-		expect(page).toContain('? <MoneroSendSection monero={monero} client={rpcMoneroClient} privateMode={privateModeEnabled} />')
+		expect(page).toContain('? <MoneroSendSection monero={monero} priceUsd={xmrPrice} client={rpcMoneroClient} privateMode={privateModeEnabled} />')
 		expect(page).toContain(': <MoneroReceiveSection chain={chain} monero={monero}')
 	})
 

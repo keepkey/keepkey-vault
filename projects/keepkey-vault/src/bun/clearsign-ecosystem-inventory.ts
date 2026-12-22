@@ -43,8 +43,8 @@ export function inventoryDiscovery(input: EcosystemInventoryInput) {
       if (!firmwareTokenSymbol(asset?.symbol)) blockers.push('firmware-symbol-format')
       if (!input.rpcChains.includes(String(chain))) blockers.push('verification-rpc-missing')
       if (!input.certificateChains.includes(chain)) blockers.push('chain-certificate-missing')
-      if (identity && !Object.hasOwn(input.tokens, identity)) blockers.push('not-in-reviewed-token-snapshot')
-      if (identity && Object.hasOwn(input.tokens, identity) &&
+      if (identity && !Object.prototype.hasOwnProperty.call(input.tokens, identity)) blockers.push('not-in-reviewed-token-snapshot')
+      if (identity && Object.prototype.hasOwnProperty.call(input.tokens, identity) &&
         (input.tokens[identity].symbol !== asset?.symbol || input.tokens[identity].decimals !== asset?.decimals)) blockers.push('snapshot-identity-mismatch')
     } else if (standard === 'slip44') {
       const slip44 = caip.slice(caip.indexOf('/slip44:') + '/slip44:'.length)

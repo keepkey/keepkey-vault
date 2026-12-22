@@ -1,7 +1,21 @@
-import {paidProviderRefreshOptions,type ProviderRefreshReason} from '../shared/provider-refresh'
+import {paidProviderRefreshOptions,isColdProviderCache,createColdCacheEscalation,type ProviderRefreshReason} from '../shared/provider-refresh'
+
+const coldCacheEscalation = createColdCacheEscalation()
 import { withTimeout } from './engine-controller'
 import { getPioneer } from './pioneer'
-import { apiLogScanTxidExists, insertApiLog, updateApiLogTxMeta } from './db'
+import { apiLogScanTxidExists, getApiLogScanMeta, insertApiLog, updateApiLogTxMeta } from './db'
+import { btcFlowMissingSummary, btcOwnershipKey, pioneerBtcFlowSources, resolveBtcFlows, type BtcFlowCandidate, type BtcFlowResolution } from './btc-history-flow'
+
+/** Lookups a Bitcoin scan left over its cap, for the caller to continue in the background
+ *  (continueBtcFlows). `write` stores one proven amount the way the scan does (RAM row only
+ *  for a hidden wallet) and returns its row. */
+export type BtcFlowContinuationJob = {
+  candidates: BtcFlowCandidate[]
+  own: Map<string, string>
+  owners: string
+  lookup: (txid: string) => Promise<any | null>
+  write: (txid: string, resolution: BtcFlowResolution) => RecentActivity | undefined
+}
 import { btcTaprootSupported, type ChainDef } from '../shared/chains'
 import { isHistoryScanChain } from './history-scan-eligibility'
 import { utxoAccountScriptPaths } from './chain-scan'
@@ -23,6 +37,8 @@ export type ActivityHistoryRebuildOptions = {
   includeHidden?: boolean
   dryRun?: boolean
   accountIndex?: number
+  /** Bitcoin: scan these accounts (every one loaded for balances and Send), not only accountIndex. */
+  accountIndices?: number[]
   /** Collect normalized RecentActivity rows into result.rows. Used with dryRun
    *  by hidden (passphrase) sessions: fetch live, return rows, write nothing. */
     collectRows?: boolean
@@ -207,7 +223,55 @@ export function normalizeMeta(tx: any, activityType = normalizeActivityType(tx),
     // historical/received txs showed no addresses in the detail panel.
     to: normalizeAddressField(tx.to),
     from: normalizeAddressField(tx.from),
+    ...tokenTransferMeta(tx, chain),
   }
+}
+
+/**
+ * KEEPKEY-305: what a token transfer moved. The gateway's history row keeps the
+ * queried (native) caip and puts the token in assetCaip/contract/symbol/decimals,
+ * with `value` in the token's own units. Stored so Activity never reads those
+ * units as the chain coin. `txKind` keeps the provider's type, so a token row
+ * from an older gateway (no token info) is still recognisably not native.
+ */
+export function tokenTransferMeta(tx: any, chain?: ChainDef): { txKind?: string; assetCaip?: string; contract?: string; asset?: string; assetDecimals?: number } {
+  const txKind = typeof tx?.type === 'string' && tx.type ? tx.type : undefined
+  const assetCaip = typeof tx?.assetCaip === 'string' && tx.assetCaip.includes('/') ? tx.assetCaip : undefined
+  const token = !!assetCaip && (!chain || assetCaip.toLowerCase() !== chain.caip.toLowerCase())
+  const value = tx?.decimals
+  const decimals = typeof value === 'number' ? value
+    : typeof value === 'string' && /^(0|[1-9][0-9]?)$/.test(value) ? Number(value) : NaN
+  return {
+    ...(txKind ? { txKind } : {}),
+    ...(token ? {
+      assetCaip,
+      ...(typeof tx.contract === 'string' && tx.contract ? { contract: assetCaip?.startsWith('eip155:') ? tx.contract.toLowerCase() : tx.contract } : {}),
+      ...(typeof tx.symbol === 'string' && tx.symbol.trim() ? { asset: tx.symbol.trim().slice(0, 16) } : {}),
+      ...(Number.isInteger(decimals) && decimals >= 0 && decimals <= 36 ? { assetDecimals: decimals } : {}),
+    } : {}),
+  }
+}
+
+const historyTxId = (tx: any) => String(tx.txid || tx.hash || tx.txHash || '').trim()
+
+/** Keep the wallet's token movements alongside the transaction even when the
+ * provider returns the native transfer and each ERC-20 log as separate rows. */
+export function historyTokenTransfers(txs: any[], chain: ChainDef, own: string) {
+  const groups = new Map<string, NonNullable<RecentActivity['tokenTransfers']>>()
+  if (chain.chainFamily !== 'evm') return groups
+  for (const tx of txs) {
+    const id = historyTxId(tx)
+    const token = tokenTransferMeta(tx, chain)
+    if (!id || !token.assetCaip || !/^\d+$/.test(String(tx.value ?? ''))) continue
+    const fromOwn = addressList(tx.from).some(a => sameAccountAddress(a, own))
+    const toOwn = addressList(tx.to).some(a => sameAccountAddress(a, own))
+    if (!fromOwn && !toOwn) continue
+    const transfers = groups.get(id) ?? []
+    transfers.push({ assetCaip: token.assetCaip, asset: token.asset, assetDecimals: token.assetDecimals,
+      amount: String(tx.value), direction: fromOwn ? 'send' : 'receive' })
+    groups.set(id, transfers)
+  }
+  return groups
 }
 
 /** The error a caller gets for partial history: distinct from HISTORY_INCOMPLETE in the logs. */
@@ -350,6 +414,12 @@ export async function rebuildActivityHistory(params: {
     *  wallet's addresses — nothing derived or fetched then may be cached or
     *  written. Not part of options: REST passes options straight from the body. */
     isCurrent?: () => boolean
+    /** Every Bitcoin xpub of the wallet (discovery key, account path when known), or null while a saved
+     *  account failed to load. A Bitcoin amount is shown only when the scan covered all of them;
+     *  without this list (or with part of it) ownership is not proven and amounts stay empty. */
+    btcWalletXpubs?: () => Array<{ pubkey: string; path?: string }> | null
+    /** Receives the lookups left over the per-scan cap. Without it they wait for the next scan. */
+    btcContinue?: (job: BtcFlowContinuationJob) => void
   }): Promise<ActivityHistoryRebuildResult> {
   const options = params.options || {}
   const dryRun = !!options.dryRun
@@ -391,21 +461,121 @@ export async function rebuildActivityHistory(params: {
       skippedDuplicate: 0,
     }
     const seenTxids = new Set<string>()
+    // Bitcoin: every xpub's rows first, then one amount per txid from the wallet's own side (KEEPKEY-276).
+    const btcRows: Array<{ tx: any; txid: string; partial: boolean; queryPubkey: string }> | null = chain.id === 'bitcoin' ? [] : null
+
+    const writeRow = (tx: any, txid: string, partial: boolean, queryPubkey: string, {
+      flow, continuation = false, tokenTransfers,
+    }: { flow?: BtcFlowResolution; continuation?: boolean; tokenTransfers?: RecentActivity['tokenTransfers'] }): RecentActivity => {
+      const ownAddress = historyOwnAddress(chain, queryPubkey)
+      let { type: activityType, walletPaidFee } = classifyHistoryTx(tx, ownAddress, chain.caip)
+      let source = tx
+      if (flow?.kind === 'flow') {
+        activityType = flow.activityType
+        walletPaidFee = flow.walletPaidFee
+        source = { ...tx, value: flow.value, fee: flow.fee }
+      }
+      const timestamp = normalizeTimestamp(tx)
+      const route = `history/${chain.id}`
+      const meta: Record<string, any> = {
+        ...normalizeMeta(source, activityType, chain, walletPaidFee),
+        tokenTransfers,
+        nativeReceiveVerified: verifiedNativeReceive(tx, chain.caip),
+        chainId: chain.id,
+        chainSymbol: chain.symbol,
+        networkId: chain.networkId,
+      }
+      if (flow?.kind === 'unknown') meta.value = undefined
+      else if (flow) meta.btcFlow = flow.marker
+      const exists = apiLogScanTxidExists(txid, params.scope.deviceId, params.scope.walletId)
+      // Same shape getRecentActivityFromLog produces for SCAN rows, so
+      // the frontend renders session rows identically to persisted ones.
+      const row: RecentActivity = {
+          id: `live-${chain.id}-${txid}`,
+          deviceId: params.scope.deviceId,
+          walletId: params.scope.walletId,
+          txid,
+          chain: chain.symbol,
+          chainId: chain.id,
+          type: activityType,
+          nativeReceiveVerified: meta.nativeReceiveVerified,
+          source: 'scan',
+          status: 'broadcast',
+          createdAt: timestamp,
+          confirmations: meta.confirmations,
+          blockHeight: meta.blockHeight,
+          amount: meta.value,
+          fee: meta.fee,
+          to: meta.to,
+          from: meta.from,
+          asset: meta.asset,
+          assetCaip: meta.assetCaip,
+          assetDecimals: meta.assetDecimals,
+          txKind: meta.txKind,
+          tokenTransfers,
+      }
+      if (collected && !continuation) collected.push(row)
+      if (!dryRun) {
+        if (params.isCurrent && !params.isCurrent()) throw new Error('Wallet session changed during scan')
+        if (exists) {
+          // A partial answer keeps the stored row, but a Bitcoin amount is replaced by this scan's
+          // proof, or removed without one: a stored figure is never left looking proven.
+          const replace = !flow ? undefined : flow.kind === 'flow'
+            ? { keys: ['value', 'btcFlow', 'fee', 'walletPaidFee', 'direction'], activityType }
+            : { keys: ['value', 'btcFlow'] }
+          updateApiLogTxMeta(txid, meta, params.scope.deviceId, params.scope.walletId, {
+            activityType,
+            chain: chain.symbol,
+            route,
+            timestamp,
+          }, { noRegress: partial, replace })
+        } else {
+          insertApiLog({
+            ...params.scope,
+            method: 'SCAN',
+            route,
+            timestamp,
+            durationMs: 0,
+            status: 200,
+            appName: 'vault',
+            txid,
+            chain: chain.symbol,
+            activityType,
+            responseBody: meta,
+          })
+        }
+      }
+      if (!continuation) {
+        if (exists) chainResult.updated++
+        else chainResult.inserted++
+      }
+      return row
+    }
 
     try {
-      const cacheKey = `${params.scope.walletId}|${chain.id}|${accountIndex}`
-      let queries = params.cachedQueries ? (params.cachedQueries[chain.id] || []) : queryCache.get(cacheKey)
+      let queries = params.cachedQueries ? (params.cachedQueries[chain.id] || []) : undefined
       if (!queries) {
-        queries = await deriveHistoryQueries(params.wallet, chain, accountIndex)
-        if (params.isCurrent && !params.isCurrent()) throw new Error('Wallet session changed during scan')
-        if (queries.length) queryCache.set(cacheKey, queries)
+        // One cache entry per account: a newly added account is derived, never hidden by an older list.
+        const indices = chain.id === 'bitcoin' && options.accountIndices?.length ? [...new Set(options.accountIndices)] : [accountIndex]
+        queries = []
+        for (const index of indices) {
+          const cacheKey = `${params.scope.walletId}|${chain.id}|${index}`
+          let accountQueries = queryCache.get(cacheKey)
+          if (!accountQueries) {
+            accountQueries = await deriveHistoryQueries(params.wallet, chain, index)
+            if (params.isCurrent && !params.isCurrent()) throw new Error('Wallet session changed during scan')
+            if (accountQueries.length) queryCache.set(cacheKey, accountQueries)
+          }
+          queries.push(...accountQueries)
+        }
       }
       result.totals.queries += queries.length
 
+      const btcBackend = btcRows ? getBtcBackend() : null
+      let blockbookAddresses: Map<string, string> | null = new Map()
       for (const query of queries) {
         let txs: any[]
         let partial = false
-        const btcBackend = chain.id === 'bitcoin' ? getBtcBackend() : null
         if (btcBackend && btcBackend.kind !== 'pioneer') {
           if (!btcBackend.transactionHistory) {
             throw new Error('Bitcoin Core provides balances and spendable outputs, but not full wallet history. Switch to Blockbook to import historical transactions.')
@@ -415,15 +585,32 @@ export async function rebuildActivityHistory(params: {
             PIONEER_TIMEOUT_MS,
             `BlockbookHistory(${query.label})`,
           )
+          // Blockbook shares the queried account's address map across its rows.
+          // Keep it even when every transaction is also listed by an earlier account.
+          if (blockbookAddresses && txs.length) {
+            const addresses = txs[0].ownAddresses
+            if (!(addresses instanceof Map)) blockbookAddresses = null
+            else for (const [address, path] of addresses) blockbookAddresses.set(address, path)
+          }
         } else {
-          const resp = await withTimeout(
+          const readHistory = (reason: ProviderRefreshReason) => withTimeout(
             pioneer.GetTransactionHistory(
-              { queries: [{ pubkey: query.pubkey, caip: query.caip }], ...paidProviderRefreshOptions(options.refreshReason ?? 'manual') },
+              { queries: [{ pubkey: query.pubkey, caip: query.caip }], ...paidProviderRefreshOptions(reason) },
               options.forceRefresh ? { forceRefresh: true } : undefined,
             ),
             PIONEER_TIMEOUT_MS,
             `GetTransactionHistory(${chain.symbol}:${query.label})`,
           )
+          let resp: any
+          try {
+            resp = await readHistory(options.refreshReason ?? 'manual')
+          } catch (error) {
+            // An automatic read finds the gateway's snapshot expired. A pushed deposit must not wait for the user to
+            // open the wallet: do the one open the server asks for (bounded per wallet), then read as before.
+            if (!isColdProviderCache(error) || (options.refreshReason ?? 'manual') !== 'automatic' || !coldCacheEscalation(`${params.scope.deviceId}:${params.scope.walletId}`)) throw error
+            console.log(`[history] ${chain.id}: provider snapshot expired, opening the wallet once to refresh it`)
+            resp = await readHistory('wallet-open')
+          }
           ;({ txs, partial } = unwrapHistory(resp))
           if (partial) chainResult.partial = true
         }
@@ -436,8 +623,20 @@ export async function rebuildActivityHistory(params: {
         })
         chainResult.txs += txs.length
 
+        const transfers = historyTokenTransfers(txs, chain, query.pubkey)
+        // A token log can arrive before the native transaction. Its sender
+        // isn't necessarily the fee payer. Keep the native row in either order.
+        const nativeRows = new Map<string, any>()
+        if (transfers.size) {
+          for (const tx of txs) {
+            const id = historyTxId(tx)
+            if (transfers.has(id) && !nativeRows.has(id) && tx.type !== 'token_transfer' && !tokenTransferMeta(tx, chain).assetCaip) {
+              nativeRows.set(id, tx)
+            }
+          }
+        }
         for (const tx of txs) {
-          const txid = String(tx.txid || tx.hash || tx.txHash || '').trim()
+          const txid = historyTxId(tx)
           if (!txid) {
             chainResult.skippedNoTxid++
             continue
@@ -447,69 +646,47 @@ export async function rebuildActivityHistory(params: {
             continue
           }
           seenTxids.add(txid)
+          if (btcRows) btcRows.push({ tx, txid, partial, queryPubkey: query.pubkey })
+          else writeRow(nativeRows.get(txid) ?? tx, txid, partial, query.pubkey, { tokenTransfers: transfers.get(txid) })
+        }
+      }
 
-          const ownAddress = historyOwnAddress(chain, query.pubkey)
-          const { type: activityType, walletPaidFee } = classifyHistoryTx(tx, ownAddress, chain.caip)
-          const timestamp = normalizeTimestamp(tx)
-          const route = `history/${chain.id}`
-          const meta = {
-            ...normalizeMeta(tx, activityType, chain, walletPaidFee),
-            nativeReceiveVerified: verifiedNativeReceive(tx, chain.caip),
-            chainId: chain.id,
-            chainSymbol: chain.symbol,
-            networkId: chain.networkId,
-          }
-          const exists = apiLogScanTxidExists(txid, params.scope.deviceId, params.scope.walletId)
-          if (collected) {
-            // Same shape getRecentActivityFromLog produces for SCAN rows, so
-            // the frontend renders session rows identically to persisted ones.
-            collected.push({
-              id: `live-${chain.id}-${txid}`,
-              deviceId: params.scope.deviceId,
-              walletId: params.scope.walletId,
-              txid,
-              chain: chain.symbol,
-              chainId: chain.id,
-              type: activityType,
-              nativeReceiveVerified: meta.nativeReceiveVerified,
-              source: 'scan',
-              status: 'broadcast',
-              createdAt: timestamp,
-              confirmations: meta.confirmations,
-              blockHeight: meta.blockHeight,
-              amount: meta.value,
-              fee: meta.fee,
-              to: meta.to,
-              from: meta.from,
-            })
-          }
-          if (!dryRun) {
-            if (params.isCurrent && !params.isCurrent()) throw new Error('Wallet session changed during scan')
-            if (exists) {
-              updateApiLogTxMeta(txid, meta, params.scope.deviceId, params.scope.walletId, {
-                activityType,
-                chain: chain.symbol,
-                route,
-                timestamp,
-              }, { noRegress: partial })
-            } else {
-              insertApiLog({
-                ...params.scope,
-                method: 'SCAN',
-                route,
-                timestamp,
-                durationMs: 0,
-                status: 200,
-                appName: 'vault',
-                txid,
-                chain: chain.symbol,
-                activityType,
-                responseBody: meta,
-              })
-            }
-          }
-          if (exists) chainResult.updated++
-          else chainResult.inserted++
+      if (btcRows?.length) {
+        const pioneerSources = btcBackend?.kind === 'pioneer' ? pioneerBtcFlowSources(pioneer, chain.networkId) : null
+        const walletXpubs = params.btcWalletXpubs?.() ?? null
+        const scanned = new Set(queries.map(query => utxoDiscoveryKey(query.pubkey, query.scriptType)))
+        const { resolutions, deferred, deferredCandidates, own, missing } = await resolveBtcFlows({
+          candidates: btcRows.map(({ tx, txid }) => ({
+            txid,
+            confirmed: typeof tx.confirmations === 'number' && tx.confirmations > 0,
+            serverProof: verifiedNativeReceive(tx, chain.caip),
+            detail: tx.detail,
+            recency: Number(tx.blockHeight || tx.block_height || tx.height) || normalizeTimestamp(tx),
+          })),
+          // Unknown xpubs (none passed, or a saved account failed to load): stored proofs are kept as they are.
+          owners: walletXpubs?.length ? btcOwnershipKey(walletXpubs.map(xpub => xpub.pubkey)) : null,
+          accountsComplete: !!walletXpubs?.length && walletXpubs.every(xpub => scanned.has(xpub.pubkey)),
+          ownership: async () => pioneerSources ? pioneerSources.ownership(walletXpubs!) : blockbookAddresses,
+          lookup: pioneerSources?.lookup,
+          stored: dryRun ? undefined : txid => getApiLogScanMeta(txid, params.scope.deviceId, params.scope.walletId),
+          isCurrent: params.isCurrent,
+        })
+        const missingLine = btcFlowMissingSummary(missing)
+        if (missingLine) console.warn(`[history] bitcoin: ${missingLine}`)
+        if (deferred) console.log(`[history] bitcoin: ${deferred} transaction amount(s) left for the next scan (lookup limit)`)
+        for (const { tx, txid, partial, queryPubkey } of btcRows) writeRow(tx, txid, partial, queryPubkey, { flow: resolutions.get(txid) || { kind: 'unknown' } })
+        if (deferredCandidates.length && own && pioneerSources && params.btcContinue && walletXpubs?.length) {
+          const byTxid = new Map(btcRows.map(row => [row.txid, row]))
+          params.btcContinue({
+            candidates: deferredCandidates,
+            own,
+            owners: btcOwnershipKey(walletXpubs.map(xpub => xpub.pubkey)),
+            lookup: pioneerSources.lookup,
+            write: (txid, resolution) => {
+              const row = byTxid.get(txid)
+              return row ? writeRow(row.tx, txid, row.partial, row.queryPubkey, { flow: resolution, continuation: true }) : undefined
+            },
+          })
         }
       }
     } catch (err: any) {

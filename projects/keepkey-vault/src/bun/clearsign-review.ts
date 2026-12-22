@@ -103,7 +103,7 @@ export function verifyPublishedReview(review: any, shape: { chainId: number; con
   const semantics = roles.get('semantics-review'), security = roles.get('security-review')
   if (!semantics || !security || semantics === security) throw new Error('ClearSign review lacks two distinct approvals')
   const approversPinned = Boolean(pinned[semantics]?.includes('semantics-review') && pinned[security]?.includes('security-review'))
-  if (Object.keys(pinned).length && !approversPinned) throw new Error('ClearSign review is signed by approvers this Vault does not trust')
+  if (Object.keys(pinned).length && !approversPinned) throw new Error('ClearSign review is signed by approvers KeepKey Desktop does not trust')
 
   const spec = evidence.definition?.schema as EvmSchemaSpec | undefined
   if (evidence.definition?.version !== 1 || !spec || spec.chainId !== shape.chainId

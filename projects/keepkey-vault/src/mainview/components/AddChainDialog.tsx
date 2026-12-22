@@ -1,6 +1,7 @@
 import { useUiTranslation } from "../i18n/ui"
 import { useState, useEffect, useCallback, useRef } from "react"
-import { Box, Flex, Text, Button, Input, Spinner, Image } from "@chakra-ui/react"
+import { ChainImage } from "./ChainImage"
+import { chakra, Box, Flex, Text, Button, Input, Spinner, Image } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { rpcRequest } from "../lib/rpc"
 import { Z } from "../lib/z-index"
@@ -52,7 +53,6 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 	const [name, setName] = useState('')
 	const [symbol, setSymbol] = useState('')
 	const [rpcUrl, setRpcUrl] = useState('')
-	const [explorerUrl, setExplorerUrl] = useState('')
 	const [explorerAddressLink, setExplorerAddressLink] = useState('')
 	const [explorerTxLink, setExplorerTxLink] = useState('')
 	const [saving, setSaving] = useState(false)
@@ -138,7 +138,6 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 		setChainId(String(chain.chainId))
 		setName(chain.name)
 		setSymbol(chain.symbol)
-		setExplorerUrl(chain.explorer || '')
 		setExplorerAddressLink(chain.explorerAddressLink || '')
 		setExplorerTxLink(chain.explorerTxLink || '')
 		setRpcUrl(chain.rpcUrl || '')
@@ -175,7 +174,6 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 		setName('')
 		setSymbol('')
 		setRpcUrl('')
-		setExplorerUrl('')
 		setExplorerAddressLink('')
 		setExplorerTxLink('')
 		setTested(false)
@@ -352,7 +350,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 									value={query}
 									onChange={(e) => setQuery(e.target.value)}
 									size="sm"
-									variant="unstyled"
+									unstyled
 									bg="transparent"
 									color="white"
 									py="2"
@@ -419,7 +417,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 										_hover={isAdded ? {} : { bg: "#1A1A1A" }}
 										onClick={() => !isAdded && handleSelectChain(chain)}
 									>
-										<Image
+										<ChainImage
 											src={chain.icon}
 											alt={chain.symbol}
 											w="28px"
@@ -508,7 +506,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 					<Box px="5" py="4" display="flex" flexDirection="column" gap="3">
 						{/* Chain identity badge */}
 						<Flex align="center" gap="3" p="3" bg="var(--ink-2)" borderRadius="lg" border="1px solid" borderColor="kk.border">
-							<Image
+							<ChainImage
 								src={selectedChain.icon}
 								alt={selectedChain.symbol}
 								w="36px"
@@ -602,7 +600,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								<Flex align="center" gap="2" px="3" py="2" bg="rgba(239,68,68,0.08)" border="1px solid" borderColor="rgba(239,68,68,0.2)" borderRadius="lg" mb="2">
 									<Text fontSize="xs" color="red.300">
 										{t('addChain.noWorkingNodes', { defaultValue: 'No working RPC nodes found. Find one at' })}{' '}
-										<Box as="a" href="https://chainlist.org" onClick={(e: React.MouseEvent) => { e.preventDefault(); rpcRequest("openUrl", { url: "https://chainlist.org" }).catch(() => {}) }} color="kk.gold" textDecoration="underline" _hover={{ color: "white" }}>{uiText("chainlist.org")}</Box>
+										<chakra.a href="https://chainlist.org" onClick={(e: React.MouseEvent) => { e.preventDefault(); rpcRequest("openUrl", { url: "https://chainlist.org" }).catch(() => {}) }} color="kk.gold" textDecoration="underline" _hover={{ color: "white" }}>{uiText("chainlist.org")}</chakra.a>
 									</Text>
 								</Flex>
 							)}

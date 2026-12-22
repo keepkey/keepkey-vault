@@ -14,7 +14,7 @@
 
 import thorIcon from "../assets/providers/thorchain.png"
 import mayaIcon from "../assets/providers/mayachain.png"
-import nearIcon from "../assets/providers/near.svg"
+import nearIcon from "../assets/providers/near.png"
 
 export type ProviderTracker = {
   url: string

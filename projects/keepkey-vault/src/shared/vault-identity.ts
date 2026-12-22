@@ -127,7 +127,7 @@ export function assertVaultDestination(
     !available.some((v) => v.supportedAssets.some((a) => a.caip.toLowerCase() === assetCaip.toLowerCase()))
   ) {
     throw new Error(
-      `This asset is not supported for this vault in Vault. Expected ${available
+      `This asset is not supported for this vault in KeepKey Desktop. Expected ${available
         .flatMap((v) => v.supportedAssets.map((a) => a.caip))
         .join(' or ')}.`
     )

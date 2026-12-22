@@ -50,6 +50,7 @@ export function createEventStreamClient(options: {
   function status(session: Session, value: ConnectionStatus): void {
     if (!isCurrent(session)) return
     session.status = value
+    console.log(`[event-stream] ${value.connected ? `Connected, watching ${value.watching} addresses` : 'Disconnected, will retry'}`)
     session.onStatus?.(value)
   }
   function retry(session: Session): void {
@@ -75,6 +76,7 @@ export function createEventStreamClient(options: {
     if (Number.isSafeInteger(parsed.cursor) && parsed.cursor > 0) session.cursor = Math.max(session.cursor || 0, parsed.cursor)
     if (name === 'connected') status(session, { connected: true, watching: parsed.watching ?? session.addresses.length,
       sessionId: parsed.sessionId, ...(session.cursor ? { cursor: session.cursor } : {}) })
+    if (name !== 'connected' && name !== 'block:height') console.log(`[event-stream] ${name}${typeof parsed.txid === 'string' ? ` ${parsed.txid}` : ''}`)
     if (isCurrent(session)) session.onEvent({ type: name, data: parsed } as StreamEvent)
   }
   async function connect(session: Session): Promise<void> {
@@ -90,6 +92,7 @@ export function createEventStreamClient(options: {
       if (!isCurrent(session)) { await response.body?.cancel().catch(() => {}); return }
       if (!response.ok || !response.body) {
         await response.body?.cancel().catch(() => {})
+        console.warn(`[event-stream] subscribe refused: HTTP ${response.status}`)
         if (response.status === 404) session.delay = Math.max(session.delay, 60_000)
         status(session, { connected: false, watching: 0 }); retry(session); return
       }

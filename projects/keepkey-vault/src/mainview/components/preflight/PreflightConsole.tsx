@@ -137,7 +137,9 @@ const CSS = `
 /* One column: the whole dialog scrolls and the decision row sticks to its bottom. */
 @media (max-width: 760px) {
   .kk-pf.kk-pf-fit { display: flex; flex-direction: column; overflow-y: auto; }
-  .kk-pf-fit > .kk-pf-left.kk-pf-split { display: contents; }
+  /* Both split columns: a sticky foot stays in view only as a direct child of the scroller. */
+  .kk-pf-fit > .kk-pf-left.kk-pf-split, .kk-pf-fit > .kk-pf-right.kk-pf-split { display: contents; }
+  .kk-pf-fit > .kk-pf-right.kk-pf-split::before { display: none; }
   .kk-pf-fit .kk-pf-split > .kk-pf-body { flex: none; overflow: visible; }
   .kk-pf-fit > .kk-pf-right, .kk-pf-fit > .kk-pf-left { flex: none; overflow: visible; }
   .kk-pf-fit .kk-pf-split > .kk-pf-foot { order: 1; position: sticky; bottom: 0; z-index: 1; background: var(--ink-0); }
@@ -195,6 +197,18 @@ const CSS = `
 .kk-pf-fold > summary::after { content: "+"; font-family: var(--font-mono); color: var(--gold); }
 .kk-pf-fold[open] > summary::after { content: "–"; }
 .kk-pf-fold[open] > summary { margin-bottom: 12px; }
+/* A small dialog over the console (swap provider status, route details, add token): kicker, title, body, quiet foot. */
+.kk-sd-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(11,11,14,.72); backdrop-filter: blur(20px) saturate(140%); }
+.kk-sd-panel { display: flex; flex-direction: column; width: min(640px, 100%); max-height: calc(100vh - 32px); border-radius: 18px; overflow: hidden; color: var(--text-0); font-family: var(--font-ui-sans);
+  background-color: #0b0b0e; background-image: radial-gradient(120% 80% at 0% 0%, rgba(233,196,106,.10), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.07), transparent 60%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), 0 30px 80px -30px rgba(0,0,0,.8); }
+.kk-sd-panel.kk-sd-narrow { width: min(420px, 100%); }
+.kk-sd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 24px 12px; flex: none; }
+.kk-sd-head h2 { margin: 6px 0 0; font-size: 18px; font-weight: 600; }
+.kk-sd-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); cursor: pointer; font-size: 18px; line-height: 1; }
+.kk-sd-x:hover { color: var(--text-0); background: rgba(255,255,255,.05); }
+.kk-sd-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 24px 18px; }
+.kk-sd-foot { flex: none; padding: 10px 24px 16px; box-shadow: 0 -1px 0 rgba(255,255,255,.06); font-size: 11px; color: var(--text-2); }
 /* Short windows (KeepKey Desktop opens at 1200×800): tighter rhythm, smaller print. */
 @media (max-height: 820px) {
   .kk-pf-left:not(.kk-pf-split) { padding: 18px 22px 16px; gap: 12px; }

@@ -9,6 +9,7 @@ import {
   type CertifiedSolanaProof,
 } from '../src/bun/solana-certified-registry'
 import { solanaFirmwareRequiresAdvancedMode } from '../src/bun/solana-consent'
+import { CAPABILITY_SOLANA_CERTIFIED_LUT_20 } from '../src/bun/solana-certified-policy'
 import { CERTIFIED_SOLANA_CATALOG, serializeSolanaSchema } from '../src/bun/solana-certified-schema'
 import { buildSolanaDecodedInfo } from '../src/bun/solana-clearsign'
 import { editSolanaTx } from '../scripts/fixtures/solana-message'
@@ -68,6 +69,42 @@ describe('routeExternalSolanaTransaction (REST pre-approval auto-lookup)', () =>
     expect(route.certifiedProof?.schema.payload).toBe(joinPayload)
     expect(route.certifiedProof?.certificate).toHaveLength(278)
     expect(route.certifiedProof?.tokenInfo?.[0].symbol).toBe('SDICE')
+  })
+
+  test('requires the device capability before requesting an extended lookup proof', async () => {
+    const rawTx = editSolanaTx(joinRawTx, (message) => {
+      message.version = 'v0'
+      message.altEntries = [{
+        accountKey: Buffer.alloc(32, 0x71),
+        writableIndices: Array.from({ length: 20 }, (_, index) => index),
+        readonlyIndices: [],
+      }]
+      message.instructions[2].accountIndices[1] = message.staticAccounts.length
+    })
+    const accounts = Array.from({ length: 20 }, (_, index) => Buffer.alloc(32, index + 1).toString('base64'))
+    const requests: unknown[] = []
+    globalThis.fetch = (async (_input: any, init: any) => {
+      requests.push(JSON.parse(init.body))
+      return certifiedJoinResponse((body) => {
+        body.lutProof = { accounts, signature: '44'.repeat(64), signerKeyId: 0x80 }
+      })
+    }) as unknown as typeof fetch
+
+    expect(await routeExternalSolanaTransaction(undefined, { raw_tx: rawTx }, '7.17.0'))
+      .toEqual({ requiresBlindSigningConsent: true })
+    expect(requests).toHaveLength(0)
+    const route = await routeExternalSolanaTransaction(
+      undefined, { raw_tx: rawTx }, '7.17.0', undefined, [CAPABILITY_SOLANA_CERTIFIED_LUT_20],
+    )
+    const { GUARDED_SOLANA_ISSUER } = await import('../src/shared/flags')
+    if (!GUARDED_SOLANA_ISSUER) {
+      expect(requests).toHaveLength(0)
+      expect(route).toEqual({ requiresBlindSigningConsent: true })
+      return
+    }
+    expect(requests).toEqual([{ rawTx, catalogKey: 'soltoshidiceBlackjackJoin', maxLutAccounts: 20 }])
+    expect(route.requiresBlindSigningConsent).toBe(false)
+    expect(route.certifiedProof?.lutProof?.accounts).toHaveLength(20)
   })
 
   test('REST gates judge AdvancedMode on the certified envelope when one routes', async () => {
@@ -305,12 +342,16 @@ describe('swap.ts: a Relay certified proof is attached only when the device will
   test('swap.ts drops a fetched proof the device would not apply before attaching it', () => {
     const swap = readFileSync(new URL('../src/bun/swap.ts', import.meta.url), 'utf8')
     const fetched = swap.indexOf('certifiedProof = await findCertifiedSolanaProof(rawTx, catalogKey)')
-    const guard = swap.indexOf('if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof)) {')
+    const guard = swap.indexOf('if (certifiedProof && !certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof,')
     const attached = swap.indexOf('schema: certifiedProof.schema, certificate: certifiedProof.certificate')
     expect(fetched).toBeGreaterThan(-1)
     expect(guard).toBeGreaterThan(fetched)
     expect(swap.slice(guard, guard + 400)).toContain('certifiedProof = undefined')
     expect(attached).toBeGreaterThan(guard)
+    // The check uses the swap's own signing address, and only when the device derived it.
+    expect(swap).toContain('certifiedSolanaProofApplies(rawTx, catalogKey, certifiedProof, { firmwareVersion, signerAddress })')
+    expect(swap).toContain('{ signerAddress: derivedFromAddress, freshBlockhashEndpoint:')
+    expect(swap).toContain('resolveRelayCertifiedProof(params, rawTx, firmwareVersion, signing.signerAddress)')
   })
 
   test('a consented retry carries no schema or certificate, so a refused proof cannot loop', async () => {

@@ -186,6 +186,38 @@ describe('saved directory restoration and owner discovery', () => {
   const snapshot = (): SafeAccount => ({ address: SAFE, name: 'Saved on another wallet',
     owners: [owner.address, coowner.address], threshold: 2, nonce: '0', deployed: true,
     safeVersion: '1.4.1', reviewedAt: 1234 })
+  test('local browsing is immediate during a device prompt and cannot authorize a fresh operation', async () => {
+    const session = { key: 'verified', owner: owner.address, scope: 'one', sessionOnly: false, nestedClearSign: true }
+    let key = session.key
+    let deviceCalls = 0
+    let directory = [snapshot()]
+    const reads: string[] = []
+    const service = new SafeMultisigService({
+      session: async () => { deviceCalls++; throw new Error('Device busy') },
+      currentKey: () => key,
+      read: scope => {
+        reads.push(scope)
+        return JSON.stringify({ accounts: [], proposals: [{ safe: SAFE }, { safe: outsider.address }] })
+      },
+      write: () => { throw new Error('Unexpected write') },
+      rpc: async () => { throw new Error('Unexpected RPC') },
+      registeredAccounts: () => directory,
+    })
+    const view = service.listSaved(session)
+    expect(view.accounts.map(a => a.address)).toEqual([SAFE])
+    expect(view.proposals.map(p => p.safe)).toEqual([SAFE])
+    expect(reads).toEqual(['one'])
+    expect(deviceCalls).toBe(0)
+    expect(service.listSaved({ ...session, sessionOnly: true }).proposals).toEqual([])
+    expect(reads).toEqual(['one'])
+    directory = [{ ...snapshot(), owners: [outsider.address, coowner.address] }]
+    expect(service.listSaved(session).accounts).toEqual([])
+    await expect(service.list()).rejects.toThrow('Device busy')
+    await expect(service.discover()).rejects.toThrow('Device busy')
+    expect(deviceCalls).toBe(2)
+    key = 'switched'
+    expect(() => service.listSaved(session)).toThrow('Wallet changed')
+  })
   test('restores a reviewed directory Safe into the connected cosigner wallet without another import', async () => {
     let directory = [safeAccountFromVault(safeVaultIdentity(snapshot(), false))]
     const h = harness(false, undefined, {

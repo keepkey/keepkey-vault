@@ -14,6 +14,7 @@ import { openMoneroWallet, prepareMoneroSend, verifyMoneroBalance } from "../lib
 import { useMoneroStatus, type MoneroStatusState } from "../hooks/useMoneroStatus"
 import { useMoneroBalanceVerification } from "../hooks/useMoneroBalanceVerification"
 import { MoneroConnectionDetails, moneroWalletOpenError } from "./MoneroConnectionInfo"
+import { AmountField } from './AmountControls'
 import { ReceiveView } from "./ReceiveView"
 import { MONERO_STANDARD_WALLET_REQUIRED } from "../../shared/monero-wallet-policy"
 import { getDateLocale } from '../lib/date-locale'
@@ -208,7 +209,7 @@ export function MoneroConnectCard({ client, monero, privateMode = false }: { cli
 				{!error && !remoteWaiting && !walletOpenError && <Spinner size="sm" />}
 				<Text fontSize="15px" color="var(--text-0)" fontWeight="500">{checkingNode ? uiText("Connecting to a remote node") : remoteWaiting ? uiText('Node unreachable') : error || walletOpenError ? uiText("Monero couldn't open") : nodeWaiting ? uiText('Waiting for your node') : openingWallet ? uiText('Opening Monero wallet') : uiText("Confirm on KeepKey")}</Text>
 			</Flex>
-			<Text role={walletOpenError ? "alert" : undefined} fontSize="13px" color="var(--text-2)">{walletOpenError || (checkingNode ? uiText("Vault is checking remote nodes and will reconnect using your saved monitoring access.") : remoteWaiting ? uiText('No remote node is responding. Automatic retry is scheduled.') : nodeWaiting ? uiText('Your wallet will connect when your node is fully synced. You can follow its progress above.') : openingWallet ? uiText('KeepKey approved access. Preparing your local watch wallet; no further device confirmation is needed.') : error ? uiText('Access did not finish. Try again to reconnect your wallet.') : uiText("Approve access on your KeepKey to see your Monero balance and receive payments."))}</Text>
+			<Text role={walletOpenError ? "alert" : undefined} fontSize="13px" color="var(--text-2)">{walletOpenError || (checkingNode ? uiText("KeepKey Desktop is checking remote nodes and will reconnect using your saved monitoring access.") : remoteWaiting ? uiText('No remote node is responding. Automatic retry is scheduled.') : nodeWaiting ? uiText('Your wallet will connect when your node is fully synced. You can follow its progress above.') : openingWallet ? uiText('KeepKey approved access. Preparing your local watch wallet; no further device confirmation is needed.') : error ? uiText('Access did not finish. Try again to reconnect your wallet.') : uiText("Approve access on your KeepKey to see your Monero balance and receive payments."))}</Text>
 			{error && !walletOpenError && <Text role="alert" color="var(--rose)" fontSize="13px" mt="3">{error}</Text>}
 			{(error || walletOpenError) && <Button data-monero-connect-button="" mt="3" size="sm" disabled={connecting} onClick={() => { void connect() }}>{uiText("Try again")}</Button>}
 			<details data-monero-connection-details="" style={{ marginTop: 20, color: "var(--text-3)", fontSize: 12 }}>
@@ -307,7 +308,7 @@ function useProblemText() {
 	}
 }
 
-export function MoneroSendSection({ monero, client, privateMode = false }: { monero: MoneroStatusState; client: MoneroClient; privateMode?: boolean }) {
+export function MoneroSendSection({ monero, client, priceUsd = 0, privateMode = false }: { priceUsd?: number; monero: MoneroStatusState; client: MoneroClient; privateMode?: boolean }) {
 	const uiText = useUiTranslation()
 	const problemText = useProblemText()
 	const view = useMoneroView(monero)
@@ -376,7 +377,7 @@ export function MoneroSendSection({ monero, client, privateMode = false }: { mon
 			{wallet.unrelayedTxid && (
 				<Box role="alert" mb="4" {...cardProps} borderColor="var(--gold)">
 					{wallet.unrelayedProofNotSaved
-						? <Text data-monero-proof-not-saved="" fontSize="13px" color="var(--gold)">{uiText("Your last transaction was sent, but its payment proof could not be saved, so new sends are paused until the proof is saved. Check free disk space and the KeepKey Vault data folder's permissions, or update the app if a newer version was used on this computer, then select Check again. Nothing can be paid twice.")}</Text>
+						? <Text data-monero-proof-not-saved="" fontSize="13px" color="var(--gold)">{uiText("Your last transaction was sent, but its payment proof could not be saved, so new sends are paused until the proof is saved. Check free disk space and the KeepKey Desktop data folder's permissions, or update the app if a newer version was used on this computer, then select Check again. Nothing can be paid twice.")}</Text>
 						: <Text fontSize="13px" color="var(--gold)">{uiText("Your last send is still being checked. New sends are paused. Checking again resends the same transaction and cannot pay twice.")}</Text>}
 					{wallet.unrelayedProofNotSaved && proofRetriedFor === wallet.unrelayedTxid && (
 						<Text data-monero-proof-still-unsaved="" mt="2" fontSize="12px" color="var(--text-2)" role="status">{uiText("Checked again: the payment proof still could not be saved.")}</Text>
@@ -422,14 +423,12 @@ export function MoneroSendSection({ monero, client, privateMode = false }: { mon
 							<Text fontSize="11px" color="var(--text-3)" mb="1">{uiText("Recipient address")}</Text>
 							<Input data-monero-send-address="" disabled={!!busy} value={recipient} onChange={e => setRecipient(e.target.value)} placeholder={uiText("Monero address or subaddress")} spellCheck={false} size="sm" fontFamily="mono" className="electrobun-webkit-app-region-no-drag" />
 							{problems.address && <Text data-monero-problem="address" mt="1" fontSize="12px" color="var(--rose)">{problemText(problems.address, privateMode ? null : view.unlockedAtomic)}</Text>}
-							<Flex align="center" justify="space-between" mt="3" mb="1">
-								<Text fontSize="11px" color="var(--text-3)">{uiText("Amount (XMR)")}</Text>
-								<Text fontSize="11px" color="var(--text-3)">{uiText("Unlocked")}: {!view.spendVerified || view.unlockedAtomic === null ? "—" : privateMode ? "••••••" : `${formatXmr(view.unlockedAtomic)} XMR`}</Text>
-							</Flex>
-							<Flex gap="2">
-								<Input data-monero-send-amount="" value={max ? uiText("Max") : amount} disabled={max || !!busy} onChange={e => setAmount(e.target.value)} placeholder="0.000000000000" inputMode="decimal" size="sm" fontFamily="mono" className="electrobun-webkit-app-region-no-drag" />
-								<Button data-monero-max="" disabled={!!busy} size="sm" variant={max ? "solid" : "outline"} onClick={() => setMax(m => !m)} className="electrobun-webkit-app-region-no-drag">{uiText("Max")}</Button>
-							</Flex>
+							<Text fontSize="11px" color="var(--text-3)" mt="3">{uiText("Unlocked")}: {!view.spendVerified || view.unlockedAtomic === null ? "—" : privateMode ? "••••••" : `${formatXmr(view.unlockedAtomic)} XMR`}</Text>
+							<AmountField label={uiText("Amount")} symbol="XMR" decimals={12} priceUsd={priceUsd}
+								amount={amount} onAmountChange={v => { setMax(false); setAmount(v) }} disabled={!!busy}
+								maxAmount={view.spendVerified && view.unlockedAtomic !== null ? formatXmr(view.unlockedAtomic) : null}
+								maxActive={max} maxLabel={uiText("Max")} onMax={() => { setAmount(''); setMax(m => !m) }}
+								inputProps={{ 'data-monero-send-amount': '', placeholder: "0.000000000000" }} />
 							{problems.amount && <Text data-monero-problem="amount" mt="1" fontSize="12px" color="var(--rose)">{problemText(problems.amount, privateMode ? null : view.unlockedAtomic)}</Text>}
 							<Text mt="2" fontSize="11px" color="var(--text-3)">{max
 								? uiText("Sends your available balance minus the network fee and a small amount kept for change.")

@@ -1,3 +1,4 @@
+import { gatewayProviderMessage } from './swap-provider-reasons'
 /**
  * Pure parsing functions for Pioneer swap API responses.
  *
@@ -13,9 +14,10 @@ import bs58 from 'bs58'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
 import { COIN_MAP_LONG } from '@pioneer-platform/pioneer-coins'
 import { parseSwapFeeDisclosure } from './swap-fees'
-import { isPlainSwapDeposit, ZCASH_SWAP_MEMO_UNSUPPORTED } from '../shared/swap-deposit-routing'
+import { isNearIntentsRoute, isPlainSwapDeposit, ZCASH_SWAP_MEMO_UNSUPPORTED } from '../shared/swap-deposit-routing'
 import { extractRelayRequestId } from '../shared/relay-utils'
 import { sameAddress } from '../shared/address-validation'
+import { sameNearDeposit } from '../shared/near-deposit'
 import { nativeSwapAssetDecimals } from '../shared/swap-amount'
 
 const TAG = '[swap]'
@@ -29,7 +31,7 @@ export function parseSwapQuoteError(error: any): string | null {
       try { body = JSON.parse(body) } catch { return body }
     }
     const message = body?.error?.message || body?.message
-    if (typeof message === 'string' && message.trim()) return message
+    if (typeof message === 'string' && message.trim()) return gatewayProviderMessage(message, body?.error?.details ?? body?.details)
     if (typeof body === 'string' && body.trim()) return body
   }
   return null
@@ -351,8 +353,9 @@ function parseSingleQuote(
   // Prebuilt deposit-channel transactions use this path for EVM sources. For
   // Bitcoin sources (Chainflip / NEAR Intents), txParams.to is a Bitcoin address
   // and the normal UTXO builder uses inboundAddress (isMemolessTransfer below).
-  const DEPOSIT_CHANNEL_SWAPPERS = new Set(['Chainflip', 'NEAR Intents'])
-  const isDepositChannel = !hasRealCalldata && params.fromCaip.startsWith('eip155:') && !!txParams.to && DEPOSIT_CHANNEL_SWAPPERS.has(swapper ?? '')
+  const near = isNearIntentsRoute({ swapper, integration })
+  const fromEvm = params.fromCaip.startsWith('eip155:')
+  const isDepositChannel = !hasRealCalldata && fromEvm && !!txParams.to && (swapper === 'Chainflip' || near)
   // Solana prebuilt tx: Relay SOL→EVM bridge ships serializedTx (base64 wire tx) instead
   // of EVM calldata. No `data` or `to` field — detected by serializedTx presence.
   const hasSolanaPrebuiltTx = !!txParams.serializedTx && params.fromCaip.startsWith('solana:')
@@ -410,8 +413,10 @@ function parseSingleQuote(
   // Relay quotes don't use memos — the calldata IS the swap instruction
   const memo = txParams.memo || quote.memo || raw.memo || ''
   assertSwapMemoFitsSource(memo, params.fromCaip)
-  // Router: raw.router or txParams.recipientAddress (Pioneer sets recipient = router for EVM)
-  const router = raw.router || quote.router || txParams.recipientAddress
+  // On NEAR EVM deposits recipientAddress is the deposit itself. Treating
+  // it as a router rejects a valid 1Click payment. Preserve explicit routers
+  // so the signed-order verifier still rejects routed transactions.
+  const router = raw.router || quote.router || (near && fromEvm ? undefined : txParams.recipientAddress)
   // Vault/inbound address — check both snake_case and camelCase across all layers
   let inboundAddress = quote.inbound_address || quote.inboundAddress
     || raw.inbound_address || raw.inboundAddress
@@ -419,7 +424,7 @@ function parseSingleQuote(
     || txParams.to
     || best.inbound_address || best.inboundAddress
 
-  if (!inboundAddress && swapper === 'NEAR Intents') {
+  if (!inboundAddress && near) {
     inboundAddress = txParams.recipientAddress
       || (quote.meta as any)?.depositAddress
       || raw.quote?.depositAddress
@@ -524,14 +529,14 @@ function parseSingleQuote(
   // txParams.recipientAddress (same as quote.meta.depositAddress). This is the
   // address funds are actually sent to — distinct from inboundAddress which may
   // resolve to the token contract for relay routes.
-  const nearIntentsDepositAddress = swapper === 'NEAR Intents'
+  const nearIntentsDepositAddress = near
     ? (txParams.recipientAddress || (quote.meta as any)?.depositAddress || undefined)
     : undefined
 
   // For NEAR Intents UTXO/Solana swaps, Pioneer sets refundTo = senderAddress and
   // includes it in txParams.senderAddress. Extracting it here lets swap.ts verify
   // the refund destination before the user signs (Layer 1 of the refund-safety check).
-  const nearIntentsRefundTo = swapper === 'NEAR Intents'
+  const nearIntentsRefundTo = near
     ? (txParams.senderAddress as string | undefined) || quote.meta?.refundTo || undefined
     : undefined
 
@@ -548,7 +553,14 @@ function parseSingleQuote(
     .flatMap((step: any) => Array.isArray(step.items) ? step.items : [])
     .map((item: any) => item?.data)
     .filter((data: any) => Array.isArray(data?.instructions)) : []
-  const relayOrder = /^relay$/i.test(String(integration ?? '')) ? {
+  const isRelayOrder = /^relay$/i.test(String(integration ?? ''))
+  // Desktop binds only an EVM or a Solana deposit to Relay's order. From any
+  // other source (Bitcoin, TRON, …) nothing would compare the signed deposit's
+  // address and amount with the order, so the route is refused (Audit v10 V10-2).
+  if (isRelayOrder && !/^(eip155|solana):/.test(params.fromCaip)) {
+    throw new Error(`Desktop cannot check a Relay deposit from ${params.fromCaip.split(':')[0]} against Relay's order, so this route is refused. Choose another route or source asset.`)
+  }
+  const relayOrder = isRelayOrder ? {
     requestId: typeof raw.requestId === 'string' ? raw.requestId : typeof quote.relayRequestId === 'string' ? quote.relayRequestId : undefined,
     recipient: typeof raw.details?.recipient === 'string' ? raw.details.recipient : undefined,
     // undefined is the legacy shape with no transaction body. A present but
@@ -559,15 +571,14 @@ function parseSingleQuote(
         to: relayDeposits[0].to, data: relayDeposits[0].data,
         value: relayDeposits[0].value, chainId: relayDeposits[0].chainId,
       } : null }
-      : params.fromCaip.startsWith('solana:') ? { solanaDeposit: relaySolanaDeposits.length === 1 ? {
+      : { solanaDeposit: relaySolanaDeposits.length === 1 ? {
         instructions: relaySolanaDeposits[0].instructions,
         addressLookupTableAddresses: Array.isArray(relaySolanaDeposits[0].addressLookupTableAddresses)
           ? relaySolanaDeposits[0].addressLookupTableAddresses : [],
-      } : null }
-      : {}),
+      } : null }),
   } : undefined
 
-  const nearIntentsTracking = swapper === 'NEAR Intents' ? {
+  const nearIntentsTracking = near ? {
     depositAddress: nearIntentsDepositAddress,
     refundTo: nearIntentsRefundTo,
     recipient: quote.meta?.recipient,
@@ -734,13 +745,14 @@ type SwapReportLines = { findings: SwapReportLine[]; limitations: SwapReportLine
  * contract and no coin moves; anything else is not a simple deposit.
  */
 export function swapDepositAddressFromTx(tx: { to?: string; data?: string; value?: string } | undefined, fromCaip: string): string | undefined {
-  if (!tx?.to) return undefined
+  if (typeof tx?.to !== 'string' || !/^0x[0-9a-fA-F]{40}$/.test(tx.to)) return undefined
+  if (tx.data != null && typeof tx.data !== 'string') return undefined
   const data = String(tx.data || '0x').toLowerCase()
   const { isToken, contractAddress } = parseCaip(fromCaip)
   if (!isToken) return data === '0x' ? tx.to : undefined
   let movesCoin = true
   try { movesCoin = BigInt(tx.value || 0) !== 0n } catch { /* unreadable value: not a simple deposit */ }
-  return !movesCoin && data.startsWith('0xa9059cbb') && data.length === 138 && contractAddress?.toLowerCase() === tx.to.toLowerCase()
+  return !movesCoin && /^0xa9059cbb0{24}[0-9a-f]{104}$/.test(data) && contractAddress?.toLowerCase() === tx.to.toLowerCase()
     ? `0x${data.slice(34, 74)}` : undefined
 }
 
@@ -762,8 +774,10 @@ export function swapDepositFindings(provider: string | undefined): SwapReportLin
 
 /** 1Click's "no such deposit address" answer. Any other 404 (a moved or
  *  retired endpoint) is not an answer about the address. */
-export function nearIntentsSaysUnknownAddress(httpStatus: number, body: any): boolean {
-  return httpStatus === 404 && /^Deposit address \S+ not found$/.test(String(body?.message))
+export function nearIntentsSaysUnknownAddress(httpStatus: number, body: any, expected?: { address: string; network: string }): boolean {
+  if (httpStatus !== 404 || typeof body?.message !== 'string') return false
+  const match = /^Deposit address (\S+) not found$/.exec(body.message)
+  return !!match && (!expected || sameNearDeposit(expected.network, match[1], expected.address))
 }
 
 /**
@@ -825,7 +839,7 @@ export function nearIntentsDepositFindings(
  * routes loads some from lookup tables, which only the tables Relay named
  * may supply. Anything unreadable does not match.
  */
-export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null | undefined, serializedTx: string | undefined): boolean {
+export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null | undefined, serializedTx: string | undefined, resolvedAccounts?: readonly string[]): boolean {
   if (!deposit || !Array.isArray(deposit.instructions) || deposit.instructions.length === 0 || !serializedTx) return false
   try {
     const wire = Uint8Array.from(Buffer.from(serializedTx, 'base64'))
@@ -834,6 +848,38 @@ export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null |
     const tables = new Set(deposit.addressLookupTableAddresses ?? [])
     if (!message.altEntries.every(entry => tables.has(bs58.encode(entry.accountKey)))) return false
     const loaded = message.altEntries.reduce((n, entry) => n + entry.writableIndices.length + entry.readonlyIndices.length, 0)
+    // The quote-time check may only know the table IDs. At review, match
+    // each actual loaded key from the device-verifiable LUT proof as well.
+    if (resolvedAccounts) {
+      if (resolvedAccounts.length !== loaded) return false
+      for (const account of resolvedAccounts) {
+        const key = Buffer.from(account, 'base64')
+        if (key.length !== 32 || key.toString('base64') !== account) return false
+        keys.push(bs58.encode(Uint8Array.from(key)))
+      }
+      // A compiler merges every use of a key, including the writable fee
+      // payer. Compare effective privileges, even for repeated accounts.
+      const privileges = new Map<string, { signer: boolean; writable: boolean }>()
+      privileges.set(keys[0], { signer: true, writable: true })
+      for (const ix of deposit.instructions) {
+        if (!privileges.has(ix.programId)) privileges.set(ix.programId, { signer: false, writable: false })
+        for (const key of ix.keys ?? (ix as any).accounts) {
+          if (typeof key.isSigner !== 'boolean' || typeof key.isWritable !== 'boolean') return false
+          const prior = privileges.get(key.pubkey)
+          privileges.set(key.pubkey, { signer: !!prior?.signer || key.isSigner, writable: !!prior?.writable || key.isWritable })
+        }
+      }
+      const { numRequiredSignatures, numReadonlySignedAccounts, numReadonlyUnsignedAccounts } = message.header
+      const count = message.staticAccounts.length
+      const writableLoaded = message.altEntries.reduce((n, entry) => n + entry.writableIndices.length, 0)
+      if (keys.length !== privileges.size || new Set(keys).size !== keys.length || keys.some((key, i) => {
+        const want = privileges.get(key)
+        const signer = i < numRequiredSignatures
+        const writable = signer ? i < numRequiredSignatures - numReadonlySignedAccounts
+          : i < count ? i < count - numReadonlyUnsignedAccounts : i < count + writableLoaded
+        return !want || want.signer !== signer || want.writable !== writable
+      })) return false
+    }
     if (message.instructions.length !== deposit.instructions.length) return false
     return message.instructions.every((ix, i) => {
       const want = deposit.instructions[i]
@@ -846,7 +892,7 @@ export function relaySolanaTxMatchesDeposit(deposit: RelaySolanaDeposit | null |
         && ix.accountIndices.length === wantKeys.length
         && ix.accountIndices.every((index, j) => index < keys.length
           ? keys[index] === wantKeys[j]?.pubkey
-          : index < keys.length + loaded)
+          : !resolvedAccounts && index < keys.length + loaded)
     })
   } catch {
     return false

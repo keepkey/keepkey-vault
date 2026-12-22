@@ -48,3 +48,12 @@ test('invalid URLs cannot be persisted before validation', async () => {
   const h = setup(); await expect(h.change('https://')).rejects.toThrow('valid API server URL')
   expect(h.calls).toEqual([]); expect(h.value()).toBe('https://oracles.cc')
 })
+
+test('a remote server requires HTTPS before any live or persistent state changes', async () => {
+  const h = setup()
+  for (const url of ['http://pioneer.example', 'http://localhost.example', 'http://127.0.0.1.example']) {
+    await expect(h.change(url)).rejects.toThrow('HTTPS')
+    expect(h.calls).toEqual([])
+    expect(h.value()).toBe('https://oracles.cc')
+  }
+})

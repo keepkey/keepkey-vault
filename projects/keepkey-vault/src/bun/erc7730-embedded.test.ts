@@ -14,13 +14,18 @@ import {
   isErc7730Refusal, readErc7730Envelope, resolveErc7730ForCall, resolveErc7730InnerDefinition, signWithErc7730Fallback,
 } from './erc7730-resolver'
 import { evmCallRequiresAdvancedMode } from './evm-signing-policy'
+import { createHash } from 'node:crypto'
+import { utils as ethersUtils } from 'ethers'
 import { describeErc7730Call, planErc7730EmbeddedCalls } from './erc7730-describe'
 import { makeErc7730DefinitionChunk } from '@keepkey/hdwallet-keepkey/dist/ethereum'
 import * as Erc7730Proto from '@keepkey/hdwallet-keepkey/dist/ethereum-erc7730-proto'
 import { ERC7730_EMBEDDED_MIN_FW, supportsErc7730EmbeddedCalls } from '../shared/erc7730-support'
 import fixtures from './erc7730-embedded.fixtures.json'
-import { trustTestRoot } from '../../__tests__/support/clearsign-test-root'
+import { TEST_ROOT_PUBLIC_KEY, testErc7730Envelope, trustTestRoot } from '../../__tests__/support/clearsign-test-root'
 import { PRODUCTION_ROOT_PUBLIC_KEY } from './clearsign-alpha-ceremony'
+import { attachErc7730Definition } from './evm-signing-preview'
+import { assessSigningRisk } from '../shared/clearsign-risk'
+import type { SigningRequestInfo } from '../shared/types'
 
 type Def = (typeof fixtures.definitions)[keyof typeof fixtures.definitions]
 const defs = fixtures.definitions
@@ -287,6 +292,138 @@ describe('attached only when the device will clear-sign it (7.17)', () => {
     for (const tx of [modules[0], modules[2], modules[3]]) {
       expect(planErc7730EmbeddedCalls(defs.safe_factory.envelope, tx, Object.values(defs) as any).refused).toBe('DELEGATECALL cannot be clear-signed')
     }
+  })
+
+  describe('a Safe DELEGATECALL to a pinned MultiSend', () => {
+    const MULTISEND = '0xa238cbeb142c10ef7ad8442c6d1f9e89e07e7761'
+    const SAFE_ABI = new ethersUtils.Interface([
+      'function execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)',
+      'function setup(address[],uint256,address,bytes,address,address,uint256,address)',
+      'function createProxyWithNonce(address,bytes,uint256)',
+    ])
+    type Entry = { to: string; data?: string; value?: number; operation?: number }
+    const pack = (entries: Entry[]) => '0x8d80ff0a' + ethersUtils.defaultAbiCoder.encode(['bytes'], [ethersUtils.hexConcat(entries.map((e) => ethersUtils.hexConcat([
+      ethersUtils.hexZeroPad(ethersUtils.hexlify(e.operation ?? 0), 1), e.to, ethersUtils.hexZeroPad(ethersUtils.hexlify(e.value ?? 0), 32),
+      ethersUtils.hexZeroPad(ethersUtils.hexlify(ethersUtils.arrayify(e.data ?? '0x').length), 32), e.data ?? '0x'])))]).slice(2)
+    const base = txs.safe_exec_transfer
+    const args = SAFE_ABI.decodeFunctionData('execTransaction', base.data)
+    const transfer: Entry = { to: args[0].toLowerCase(), data: args[2] }
+    const send: Entry = { to: `0x${'33'.repeat(20)}`, value: 1 }
+    const exec = (data: string, to = MULTISEND) => ({ ...base, data: SAFE_ABI.encodeFunctionData('execTransaction', [to, 0, data, 1, ...[...args].slice(4)]) })
+    const creation = (data: string) => {
+      const outer = SAFE_ABI.decodeFunctionData('createProxyWithNonce', txs.safe_create_l2_setup.data)
+      const setup = SAFE_ABI.decodeFunctionData('setup', outer[1])
+      const initializer = SAFE_ABI.encodeFunctionData('setup', [setup[0], setup[1], MULTISEND, data, setup[4], setup[5], setup[6], setup[7]])
+      return { ...txs.safe_create_l2_setup, data: SAFE_ABI.encodeFunctionData('createProxyWithNonce', [outer[0], initializer, outer[2]]) }
+    }
+    const lines = async (tx: any) => (await card(tx))!.fields.map((f) => `${'>'.repeat(f.depth ?? 0)}${f.label}: ${f.value.replace(/\n/g, ' / ')}`)
+
+    it('execTransaction: carries the inner definitions and lists every call', async () => {
+      const tx = exec(pack([transfer, send, transfer]))
+      const catalog = await attach717(tx, service().impl)
+      expect(catalog?.definitions.map((d) => d.definitionId.slice(2))).toEqual([defs.safe_exec_a.definitionId, defs.token_transfer.definitionId])
+      expect(evmCallRequiresAdvancedMode(tx.to, tx.data, tx.chainId, false, undefined, catalog, '7.17.0', tx.value, CAPS)).toBe(false)
+      const out = await lines(tx)
+      expect(out).toContain("DELEGATECALL: Runs the contract in 'to' as the Safe, with its full authority.")
+      // The caller is the Safe, whatever the definition says.
+      expect(out.filter((l) => l.startsWith('Transaction:')).every((l) => l.endsWith(`As ${ethersUtils.getAddress(base.to)}`))).toBe(true)
+      expect(out.filter((l) => l.startsWith('Safe batch:'))).toEqual(['Safe batch: Call 1 of 3', 'Safe batch: Call 2 of 3', 'Safe batch: Call 3 of 3'])
+      expect(out.filter((l) => l === '>Inner action: Send')).toHaveLength(2)
+      expect(out.some((l) => l.startsWith(`Transaction: To ${ethersUtils.getAddress(send.to)} / No data / Value 1 Wei`))).toBe(true)
+    })
+
+    it('setup(): the module batch is listed under the new Safe', async () => {
+      const out = await lines(creation(pack([transfer, transfer])))
+      expect(out.filter((l) => l.endsWith('Call 2 of 2'))).toEqual(['>Safe batch: Call 2 of 2'])
+      expect(out.filter((l) => l === '>>Inner action: Send')).toHaveLength(2)
+    })
+
+    it('an inner approval gets the device allowance screen before the call', async () => {
+      const approve = (selector: string, amount: string) => ({ to: transfer.to, data: `${selector}${word(`0x${'44'.repeat(20)}`)}${amount}` })
+      // The fixtures' transfer program (address, uint256) under each approval's selector, all re-signed.
+      const signed = (d: Def, selector = d.selectorOrTypeHash) => {
+        const envelope = testErc7730Envelope(d.envelope, (program) => program.write(selector.slice(2), 38, 'hex'))
+        return { ...d, selectorOrTypeHash: selector, envelope, definitionId: createHash('sha256').update(Uint8Array.from(Buffer.from(envelope, 'hex'))).digest('hex') }
+      }
+      const served = [signed(defs.safe_exec_a), signed(defs.token_transfer), signed(defs.token_transfer, '0x095ea7b3'), signed(defs.token_transfer, '0x39509351')]
+      const impl = (async (url: any) => {
+        const q = new URL(String(url)).searchParams
+        const hit = served.find((d) => d.contractAddress === q.get('contract') && d.selectorOrTypeHash === q.get('selector'))
+        return hit ? Response.json(hit) : new Response(null, { status: 422 })
+      }) as unknown as typeof fetch
+      restoreRoot()
+      restoreRoot = trustTestRoot()
+      // The verdict scores each inner approval as a top-level one; the worst drives it.
+      const verdict = async (calls: Entry[]) => {
+        const tx = exec(pack(calls))
+        const info: SigningRequestInfo = { id: 'a', method: '/eth/sign-transaction', appName: 'Safe', chain: 'eth', chainId: 1,
+          from: ME, to: tx.to, data: tx.data, value: '0', firmwareVersion: '7.17.0', needsBlindSigning: true }
+        const real = globalThis.fetch
+        globalThis.fetch = impl
+        try { expect(await attachErc7730Definition(info, tx.to, tx.data, '7.17.0', CAPS)).toBe(true) } finally { globalThis.fetch = real }
+        return assessSigningRisk(info)!
+      }
+      const unlimited = await verdict([transfer, approve('0x095ea7b3', 'f'.repeat(64))])
+      expect(unlimited.level).toBe('critical')
+      expect(unlimited.reasons.some((r) => r.text.startsWith('Inside this call: Lets '))).toBe(true)
+      expect((await verdict([approve('0x095ea7b3', word('0x0')), transfer])).level).not.toBe('critical')
+      const tx = exec(pack([approve('0x095ea7b3', 'f'.repeat(64)), approve('0x39509351', word('0x5')), transfer]))
+      const catalog = (await attach717(tx, impl))!
+      expect(catalog.definitions).toHaveLength(4)
+      const d = describeErc7730Call(catalog.definitions[0].envelope, { ...tx, from: ME, firmwareVersion: '7.17.0' }, catalog.definitions, TEST_ROOT_PUBLIC_KEY)!
+      const spender = ethersUtils.getAddress(`0x${'44'.repeat(20)}`)
+      const token = ethersUtils.getAddress(transfer.to)
+      const at = d.fields.findIndex((f) => f.label === 'UNLIMITED approval')
+      expect(d.fields[at].value).toBe(`Allow ${spender} to spend ALL your ${token}`)
+      expect(d.fields[at - 1].value).toBe('Call 1 of 3')
+      expect(d.fields[at + 1].label).toBe('Transaction')
+      expect(d.fields.find((f) => f.label === 'Token approval')?.value).toBe(`Contract ${token}\nSpender ${spender}\nIncrease in base units: 5`)
+      // A dirty spender word is refused.
+      const dirty = approve('0x095ea7b3', word('0x5'))
+      dirty.data = `${dirty.data.slice(0, 10)}01${dirty.data.slice(12)}`
+      expect(await attach717(exec(pack([dirty])), impl)).toBeUndefined()
+      restoreRoot()
+      restoreRoot = trustTestRoot(fixtures.testRootPubkey)
+    })
+
+    it("the call shown is the signed one: another callee or value is not the definition's to say", async () => {
+      const other = exec(pack([transfer]))
+      expect(planErc7730EmbeddedCalls(defs.safe_exec_a.envelope, { ...other, data: `${other.data.slice(0, 10)}01${other.data.slice(12)}` }, []).refused).toBeTruthy()
+      const paid = { ...base, data: withWord(base.data, 1, '0x7') }
+      expect((await lines(paid)).find((l) => l.startsWith('Transaction:'))).toContain('Value 7 Wei')
+    })
+
+    it('a Safe exec definition that leaves out the call is not attached', async () => {
+      // The transfer program under execTransaction's selector: it shows the first two arguments only.
+      const envelope = testErc7730Envelope(defs.token_transfer.envelope, (program) => program.write(`${base.to.slice(2)}6a761202`, 18, 'hex'))
+      expect(planErc7730EmbeddedCalls(envelope, base, []).refused).toBe('Safe call or refund not shown')
+      const impl = (async () => Response.json({ envelope, definitionId: createHash('sha256').update(envelope, 'hex').digest('hex') })) as unknown as typeof fetch
+      restoreRoot()
+      restoreRoot = trustTestRoot()
+      expect(await attach717(base, impl)).toBeUndefined()
+      expect(isErc7730Refusal(new Error('Safe call not shown'))).toBe(true)
+      expect(isErc7730Refusal(new Error("Not the Safe's call"))).toBe(true)
+      restoreRoot()
+      restoreRoot = trustTestRoot(fixtures.testRootPubkey)
+    })
+
+    it('anything the device refuses is not attached', async () => {
+      const good = pack([transfer])
+      for (const tx of [
+        exec(good, `0x${'99'.repeat(20)}`), // not a pinned MultiSend
+        exec(pack([transfer, { ...transfer, operation: 1 }])), // inner delegatecall
+        exec(good.slice(0, -64)), // bad packing
+        exec(pack(Array.from({ length: 65 }, () => transfer))),
+        exec(pack([transfer, { to: send.to, data: '0x12345678' }])), // no definition
+        exec(pack([{ to: base.to, data: exec(good).data }])), // a batch within a batch
+        creation(pack([send])), // setup() moves no value: an empty call is not clear-signed
+        exec(pack([{ to: `0x${'0'.repeat(40)}`, value: 1 }])), // MultiSend 1.5.0 reads address zero as the Safe
+      ]) expect(await attach717(tx, service().impl)).toBeUndefined()
+    })
+
+    it('firmware before 7.17 gets nothing', async () => {
+      expect(await resolveErc7730ForCall({ ...exec(pack([transfer])), firmwareVersion: '7.16.0', capabilities: CAPS }, service().impl)).toBeUndefined()
+    })
   })
 
   it("Safe{Wallet}'s creation (setup() delegatecalls the pinned SafeToL2Setup with a pinned SafeL2) is attached and said as the device says it", async () => {

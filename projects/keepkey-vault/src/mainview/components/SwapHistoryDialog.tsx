@@ -281,7 +281,6 @@ function HistoryCard({ record, onResume }: { record: SwapHistoryRecord; onResume
   const [expanded, setExpanded] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
   const color = getStatusColor(record.status)
-  const isFinal = record.status === 'completed' || record.status === 'failed' || record.status === 'refunded'
 
   const copyValue = (val: string, label: string) => {
     navigator.clipboard.writeText(val)
@@ -359,7 +358,7 @@ function HistoryCard({ record, onResume }: { record: SwapHistoryRecord; onResume
       )}
 
       {record.error && (
-        <Text fontSize="10px" color="var(--rose)" mt="1" noOfLines={expanded ? undefined : 1}>{record.error}</Text>
+        <Text fontSize="10px" color="var(--rose)" mt="1" lineClamp={expanded ? undefined : 1}>{record.error}</Text>
       )}
       {/* Structured recovery guidance from Pioneer (failed/timed-out swaps).
           Only shown when expanded — keeps collapsed cards compact. */}
@@ -714,7 +713,6 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
 
   if (!open) return null
 
-  const hasActive = activeSwaps.length > 0 || pendingSwaps.some(s => s.status === 'completed' || s.status === 'failed' || s.status === 'refunded')
 
   return (
     <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" onClick={onClose}>

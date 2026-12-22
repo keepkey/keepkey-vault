@@ -140,8 +140,10 @@ export function guardInputWait(transport: any) {
     if (!debugLink) {
       const type = (buf[3] << 8) | buf[4]
       transport.lastReadType = type
+      transport.buttonAckSent = false
       transport.awaitingInput = type === T.MESSAGETYPE_PINMATRIXREQUEST ? 'pin'
         : type === T.MESSAGETYPE_PASSPHRASEREQUEST ? 'passphrase' : null
+      if (transport.awaitingInput) deviceOperationContext.getStore()?.onPromptReady?.()
     }
     return buf
   }
@@ -183,7 +185,9 @@ export function gateRestWrites(transport: any, state: () => GateState) {
   const ownRequest = <T>(run: () => T): T => {
     const rest = restRequest.getStore()
     const operation = deviceOperationContext.getStore()
-    const runOwned = () => operation ? deviceOperationContext.run({ assertCurrent: operation.assertCurrent }, run) : run()
+    const runOwned = () => operation ? deviceOperationContext.run({
+      assertCurrent: operation.assertCurrent, onPromptReady: operation.onPromptReady,
+    }, run) : run()
     return rest ? restRequest.run({ whileLocked: rest.whileLocked, cachedOnly: rest.cachedOnly, assertCurrent: rest.assertCurrent, onDeviceWrite: rest.onDeviceWrite }, runOwned) : runOwned()
   }
   const call = transport.call.bind(transport)
@@ -206,6 +210,13 @@ export function gateRestWrites(transport: any, state: () => GateState) {
     // a new exchange in a cancelled action's context.
     if (operation && !reply) operation.admitted = true
     if (rest) { rest.admitted = true; rest.onDeviceWrite?.() }
-    return write(buf, debugLink)
+    const result = await write(buf, debugLink)
+    // The transport emits BUTTON_REQUEST *before* sending the automatic ack.
+    // A Cancel racing it must be written after that ack, never alongside it.
+    if (!debugLink && messageType === T.MESSAGETYPE_BUTTONACK) {
+      transport.buttonAckSent = true
+      operation?.onPromptReady?.()
+    }
+    return result
   }
 }

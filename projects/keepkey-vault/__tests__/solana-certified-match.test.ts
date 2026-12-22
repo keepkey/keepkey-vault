@@ -73,6 +73,30 @@ describe('certifiedSolanaSchemaApplies (firmware schema_applies, certified)', ()
     expect(applies(withMemos(10))).toBeUndefined() // 13 instructions
   })
 
+  test('RC15 exposes 24 instructions and requires the actual ATA owner signer', () => {
+    const context = { firmwareVersion: '7.17.0' }
+    const message = parseSolanaWireMessage(editJoin((m) => {
+      const memo = addStaticAccount(m, 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr')
+      for (let i = m.instructions.length; i < 24; i++) m.instructions.push({ programIdIndex: memo, accountIndices: [], data: Buffer.from('memo') })
+    }))
+    expect(certifiedSolanaSchemaApplies(message, JOIN)).toBeUndefined()
+    expect(certifiedSolanaSchemaApplies(message, JOIN, 0, context)).toBe(JOIN_INDEX)
+    message.instructions.push(message.instructions[23])
+    expect(certifiedSolanaSchemaApplies(message, JOIN, 0, context)).toBeUndefined()
+
+    const ataMessage = parseSolanaWireMessage(editJoin((m) => {
+      const ata = addStaticAccount(m, 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL')
+      m.header[0] = 2
+      m.instructions.splice(JOIN_INDEX, 0, { programIdIndex: ata, accountIndices: [0, 6, 0, 8, 7, 12], data: Buffer.of(1) })
+    }))
+    expect(certifiedSolanaSchemaApplies(ataMessage, JOIN, 0, {
+      ...context, signerAddress: bs58.encode(ataMessage.staticAccounts[0]),
+    })).toBe(JOIN_INDEX + 1)
+    expect(certifiedSolanaSchemaApplies(ataMessage, JOIN, 0, {
+      ...context, signerAddress: bs58.encode(ataMessage.staticAccounts[1]),
+    })).toBeUndefined()
+  })
+
   test('ComputeBudget companions only in their exact firmware encodings', () => {
     // Replaces the join's own SetComputeUnitLimit, so no field is duplicated.
     const withCompanion = (hex: string) => applies(editJoin((m) => { m.instructions[0] = computeBudget(hex) }))

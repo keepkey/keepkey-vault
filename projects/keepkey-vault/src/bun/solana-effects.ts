@@ -3,7 +3,7 @@ import bs58 from 'bs58'
 
 import type { EffectAssetChange, EffectAuthorityChange, EffectCodeIdentity, EffectReport } from '../shared/transaction-effects'
 import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
-import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
+import { parseSolanaMessage, parseSolanaTx, replaceSolanaBlockhash, solanaMessageSlice, startsWithAdvanceNonce } from './solana-tx'
 
 interface SolanaTokenBalance {
   accountIndex: number
@@ -36,12 +36,13 @@ const SEMANTICALLY_BOUNDED_PROGRAMS = new Set([
   'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
 ])
 
-async function rpc(endpoint: string, method: string, params: unknown[]): Promise<any> {
+export async function solanaRpc(endpoint: string, method: string, params: unknown[], timeoutMs = 5_000): Promise<any> {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
+    redirect: 'error',
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(5_000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (!response.ok) throw new Error(`RPC ${method} HTTP ${response.status}`)
   const payload: any = await response.json()
@@ -106,15 +107,17 @@ export function normalizeSolanaSimulation(
   const messageBytes = solanaMessageSlice(raw, tx)
   const message = parseSolanaMessage(messageBytes)
   const staticAddresses = message.staticAccounts.map((key) => bs58.encode(key))
-  const loaded = [...(value.loadedAddresses?.writable || []), ...(value.loadedAddresses?.readonly || [])]
+  const loaded = message.version === 'v1' ? [] : [...(value.loadedAddresses?.writable || []), ...(value.loadedAddresses?.readonly || [])]
   const addresses = [...staticAddresses, ...loaded]
   const ownerIndex = addresses.indexOf(owner)
   const assetChanges: EffectAssetChange[] = []
   const unknowns: EffectReport['unknowns'] = []
 
-  if (ownerIndex >= 0 && value.preBalances && value.postBalances) {
-    const before = BigInt(value.preBalances[ownerIndex] ?? 0)
-    const after = BigInt(value.postBalances[ownerIndex] ?? 0)
+  if (ownerIndex >= 0 && value.preBalances && value.postBalances &&
+      Number.isSafeInteger(value.preBalances[ownerIndex]) && Number.isSafeInteger(value.postBalances[ownerIndex]) &&
+      value.preBalances[ownerIndex] >= 0 && value.postBalances[ownerIndex] >= 0) {
+    const before = BigInt(value.preBalances[ownerIndex])
+    const after = BigInt(value.postBalances[ownerIndex])
     if (before !== after) assetChanges.push({
       asset: { kind: 'native', id: 'solana:native', symbol: 'SOL', decimals: 9 },
       account: owner,
@@ -196,21 +199,59 @@ export function normalizeSolanaSimulation(
   }
 }
 
+/** The transaction (base64) with a blockhash fetched now, so its ~60 s lifetime starts when the device starts signing, not at
+ * quote time. Unchanged when the message has more than one required signer, already uses a durable nonce, or the fetch
+ * fails (the original stays valid until it expires). */
+export async function withFreshBlockhash(rawTxBase64: string, endpoint = DEFAULT_SOLANA_RPC_ENDPOINT): Promise<string> {
+  try {
+    const result = await solanaRpc(endpoint, 'getLatestBlockhash', [{ commitment: 'confirmed' }])
+    const original = Buffer.from(rawTxBase64, 'base64')
+    const fresh = replaceSolanaBlockhash(original, bs58.decode(result.value.blockhash))
+    if (!fresh) {
+      let why = 'unparseable message'
+      try {
+        const message = parseSolanaMessage(solanaMessageSlice(original, parseSolanaTx(original)))
+        why = startsWithAdvanceNonce(message)
+          ? 'durable-nonce transaction (its blockhash is the nonce value)'
+          : `${message.header.numRequiredSignatures} required signatures (only a single-signer message can be refreshed)`
+      } catch { /* keep the generic reason */ }
+      console.warn(`[solana] blockhash NOT refreshed, keeping the quoted one: ${why}`)
+      return rawTxBase64
+    }
+    console.info(`[solana] blockhash refreshed before signing: ${result.value.blockhash} (slot ${result.context?.slot}, valid to block ${result.value.lastValidBlockHeight})`)
+    return Buffer.from(fresh).toString('base64')
+  } catch (error: any) {
+    console.warn(`[solana] fresh blockhash unavailable, keeping the quoted one: ${error?.message || error}`)
+    return rawTxBase64
+  }
+}
+
 export async function simulateSolanaEffects(
   rawTxBase64: string,
   owner: string,
   endpoint = DEFAULT_SOLANA_RPC_ENDPOINT,
+  replaceRecentBlockhash = true,
+  expectedLookupAccounts?: string[],
 ): Promise<EffectReport> {
   const fingerprint = createHash('sha256').update(Buffer.from(rawTxBase64, 'base64')).digest('hex')
   try {
-    const result = await rpc(endpoint, 'simulateTransaction', [rawTxBase64, {
+    const result = await solanaRpc(endpoint, 'simulateTransaction', [rawTxBase64, {
       encoding: 'base64',
       sigVerify: false,
-      replaceRecentBlockhash: true,
+      replaceRecentBlockhash,
       commitment: 'confirmed',
       innerInstructions: true,
     }])
     if (!result?.value) throw new Error('simulation returned no value')
+    if (expectedLookupAccounts) {
+      const { loadedAddresses, preBalances, postBalances, err } = result.value
+      const loaded = [...(loadedAddresses?.writable ?? []), ...(loadedAddresses?.readonly ?? [])]
+      if (err !== null || !Number.isSafeInteger(preBalances?.[0]) || !Number.isSafeInteger(postBalances?.[0]) ||
+        loaded.length !== expectedLookupAccounts.length ||
+        loaded.some((key, index) => key !== bs58.encode(Uint8Array.from(Buffer.from(expectedLookupAccounts[index], 'base64'))))) {
+        throw new Error('Could not reconcile the simulation with the reviewed Solana accounts')
+      }
+    }
     return normalizeSolanaSimulation(rawTxBase64, owner, endpoint, result.context?.slot, result.value)
   } catch (error: any) {
     return {

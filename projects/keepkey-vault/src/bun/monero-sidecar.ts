@@ -1,5 +1,5 @@
 /** Managed, watch-only Monero CLI worker. Private IPC payloads are never logged. */
-import { MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from '../shared/monero-sidecar-error'
+import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from '../shared/monero-sidecar-error'
 import { lstatSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { verifiedHostAdapterIn } from '../../monero-cli/src/host-adapter'
@@ -85,6 +85,7 @@ export function createMoneroSidecarManager(options: {
   let status: MoneroSidecarStatus = { state: 'stopped', configured: false, version: SIDECAR_VERSION, binaryVersion: MONERO_VERSION }
 
   const fail = (current: Runtime, message: string) => {
+    if (!current.stopped) console.warn('[monero] Sidecar failed:', message)
     clearTimeout(current.startupTimer)
     current.readyReject(new Error(message))
     for (const pending of current.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(message)) }
@@ -131,8 +132,8 @@ export function createMoneroSidecarManager(options: {
         }
         if (Buffer.byteLength(buffer) > MAX_IPC_LINE) throw new Error('bound')
       }
-      if (!current.stopped) fail(current, 'The Monero sidecar stopped')
-    } catch { if (!current.stopped) fail(current, 'The Monero sidecar returned invalid data') }
+      if (!current.stopped) fail(current, MONERO_SIDECAR_RUNTIME_ERRORS.stopped)
+    } catch { if (!current.stopped) fail(current, MONERO_SIDECAR_RUNTIME_ERRORS.invalidData) }
     finally { reader.releaseLock() }
   }
 
@@ -157,7 +158,7 @@ export function createMoneroSidecarManager(options: {
       const current: Runtime = { proc, pending: new Map(), readyResolve: resolveReady, readyReject: rejectReady,
         startupTimer: undefined as any, stopped: false, receivedReady: false }
       runtime = current
-      current.startupTimer = setTimeout(() => fail(current, 'The Monero sidecar did not become ready'), options.startupTimeoutMs ?? 20000)
+      current.startupTimer = setTimeout(() => fail(current, MONERO_SIDECAR_RUNTIME_ERRORS.notReady), options.startupTimeoutMs ?? 20000)
       void consume(current)
       // Drain diagnostics without retaining or forwarding private child output.
       void (async () => {
@@ -165,7 +166,7 @@ export function createMoneroSidecarManager(options: {
         try { while (!(await reader.read()).done) { /* intentionally discarded */ } } catch {}
         finally { reader.releaseLock() }
       })()
-      void proc.exited.then(() => { if (!current.stopped) fail(current, 'The Monero sidecar exited') })
+      void proc.exited.then(() => { if (!current.stopped) fail(current, MONERO_SIDECAR_RUNTIME_ERRORS.exited) })
       await ready
     })()
     initializing = operation
@@ -177,8 +178,8 @@ export function createMoneroSidecarManager(options: {
     status = { state: 'stopped', configured: false, version: SIDECAR_VERSION, binaryVersion: MONERO_VERSION }
     if (!current) return
     current.stopped = true; clearTimeout(current.startupTimer)
-    current.readyReject(new Error('The Monero sidecar was stopped'))
-    for (const pending of current.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error('The Monero sidecar was stopped')) }
+    current.readyReject(new Error(MONERO_SIDECAR_RUNTIME_ERRORS.wasStopped))
+    for (const pending of current.pending.values()) { clearTimeout(pending.timer); pending.reject(new Error(MONERO_SIDECAR_RUNTIME_ERRORS.wasStopped)) }
     current.pending.clear()
     try { current.proc.stdin.write('{"cmd":"quit"}\n'); current.proc.stdin.flush?.() } catch {}
     const force = setTimeout(() => { try { current.proc.kill('SIGKILL') } catch {} }, 5000)

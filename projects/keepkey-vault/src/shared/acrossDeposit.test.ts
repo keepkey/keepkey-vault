@@ -68,7 +68,7 @@ describe('decodeAcrossDepositV3 — real Base → Ethereum deposit', () => {
     const all = r.reasons.map((x) => x.text).join('\n')
     expect(all).toContain('Across bridge deposit to the Across SpokePool on Base, a contract KeepKey knows')
     expect(all).toContain('cannot show Across deposits on the device yet')
-    expect(all).not.toContain('signing blind')
+    expect(all).not.toContain('Nobody can check it for you')
     expect(r.tier).toBe('yellow')
     expect(all).not.toContain('can use any token permission you already gave')
     expect(all).not.toContain('NOT the account signing')
@@ -110,7 +110,7 @@ describe('decodeAcrossDepositV3 — flags and refusals', () => {
     for (const data of bad) {
       expect(decodeAcrossDepositV3(POOL, data, 8453)).toBeNull()
       expect((await decodeCalldata(POOL, data, 8453))?.dappName).not.toBe('Across')
-      expect(texts(req({ data })).some((x) => x.includes('You would be signing blind'))).toBe(true)
+      expect(texts(req({ data })).some((x) => x.includes('Nobody can check it for you'))).toBe(true)
     }
   })
 

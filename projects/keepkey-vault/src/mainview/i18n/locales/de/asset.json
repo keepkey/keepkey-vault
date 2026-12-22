@@ -126,5 +126,6 @@
   "multisig": "Multisig",
   "cached": "Zwischengespeichert",
   "defiManagePosition": "Auf {{protocol}} verwalten",
-  "defiFindPool": "Diesen Pool auf {{protocol}} finden"
+  "defiFindPool": "Diesen Pool auf {{protocol}} finden",
+  "zcashEnablePrivacy": "Die abgeschirmte Synchronisierung erfordert eine Version von KeepKey Desktop mit dem Zcash-Hilfsprogramm."
 }

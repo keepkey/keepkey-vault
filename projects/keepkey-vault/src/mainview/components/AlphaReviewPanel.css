@@ -1,0 +1,55 @@
+.kk-alpha {
+  width: 100%;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line, #393838);
+  border-radius: 14px;
+  background: var(--ink-0, #111113);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-1, #e6e4df);
+  overflow-wrap: anywhere;
+}
+.kk-alpha strong { color: var(--text-0, #f6f5ef); font-size: 13px; }
+.kk-alpha span, .kk-alpha p, .kk-alpha small { color: var(--text-2, #b4b3ab); }
+.kk-alpha small { display: block; font-size: 11px; margin-top: 3px; }
+.kk-alpha p { margin: 5px 0 10px; }
+.kk-alpha [role="alert"], .kk-alpha [data-warning="true"] { color: #ffb19b; }
+.kk-alpha button, .kk-alpha select {
+  appearance: auto;
+  font: inherit;
+  border-radius: 7px;
+  border: 1px solid var(--line, #393838);
+  background: var(--ink-1, #17171b);
+  padding: 7px 10px;
+  cursor: pointer;
+  color: var(--text-0, #f6f5ef);
+  max-width: 100%;
+}
+.kk-alpha button { font-weight: 600; color: var(--gold, #e9c46a); }
+.kk-alpha button:hover:enabled { border-color: var(--gold, #e9c46a); }
+.kk-alpha button:disabled { cursor: default; opacity: 0.45; }
+.kk-alpha :focus-visible { outline: 2px solid var(--gold, #e9c46a); outline-offset: 2px; }
+.kk-alpha select { min-width: 0; text-overflow: ellipsis; }
+.kk-alpha progress { width: 100%; height: 5px; accent-color: var(--gold, #e9c46a); }
+.kk-alpha summary { color: var(--gold, #e9c46a); padding: 7px 0; cursor: pointer; }
+.kk-alpha details { border-top: 1px solid var(--line, #393838); margin-top: 6px; }
+.kk-alpha details details { padding-left: 12px; }
+.kk-alpha pre, .kk-alpha code { font: 11px/1.6 var(--font-mono, monospace); white-space: pre-wrap; }
+.kk-alpha-line, .kk-alpha-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.kk-alpha-line > :first-child { min-width: 0; }
+.kk-alpha-line b { color: var(--text-0, #f6f5ef); }
+.kk-alpha-actions { flex-wrap: wrap; justify-content: flex-start; }
+.kk-alpha-actions button { background: var(--gold, #e9c46a); color: #18140a; border: 0; }
+.kk-alpha-screens, .kk-alpha-history { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line, #393838); }
+.kk-alpha-screens select { margin-top: 4px; width: 100%; }
+.kk-alpha-screens canvas {
+  display: block;
+  width: min(100%, 512px);
+  height: auto;
+  image-rendering: pixelated;
+  margin: 10px auto;
+  background: #000;
+  border: 8px solid #000;
+  border-radius: 8px;
+}

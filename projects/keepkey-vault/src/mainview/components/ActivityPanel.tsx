@@ -1,3 +1,4 @@
+import { normalizeAssetCaip } from '../../shared/balance-reconciliation'
 import i18n from '../i18n'
 import { formatBalance } from "../lib/formatting"
 import { useUiTranslation } from "../i18n/ui"
@@ -8,7 +9,8 @@ import { useUiTranslation } from "../i18n/ui"
  * enable the refresh/scan button. Each tx row shows chain icon + symbol.
  */
 import { useState, useEffect, useMemo, useCallback, useRef } from "react"
-import { Box, Text, Flex, VStack, HStack, Image } from "@chakra-ui/react"
+import { ChainImage } from "./ChainImage"
+import { Box, Text, Flex, VStack, HStack } from "@chakra-ui/react"
 import { rpcRequest } from "../lib/rpc"
 import { Z } from "../lib/z-index"
 import { DocsLink } from "./DocsLink"
@@ -230,9 +232,61 @@ export function formatNativeValue(raw: string | undefined, chainDef: { decimals:
   return { amount, usd }
 }
 
+export function activityAssetLabel(activity: RecentActivity, chain: { coin: string; symbol: string; caip: string } | undefined, unknownToken: string) {
+  const network = chain?.coin || activity.chain
+  const symbol = chain?.symbol || activity.chain
+  const legs = activity.tokenTransfers ?? []
+  const tokens = [...new Set(legs.map(t => t.asset || unknownToken))]
+  if (tokens.length) return `${tokens.join(' / ')} · ${network}`
+  const token = activity.txKind === 'token_transfer' || (activity.assetCaip && normalizeAssetCaip(activity.assetCaip) !== normalizeAssetCaip(chain?.caip))
+  if (token || (activity.asset && activity.asset !== symbol && (activity.type === 'send' || activity.type === 'receive'))) {
+    return `${activity.asset || unknownToken} · ${network}`
+  }
+  return `${network} (${symbol})`
+}
+
+/**
+ * The amount of an activity row, in the asset it moved (KEEPKEY-305).
+ * - A token row (assetCaip other than the chain's) uses the row's own decimals and
+ *   symbol, priced only by that token's price (or not at all) — never the chain coin's.
+ * - A token transfer without token info (older gateway) shows no amount: `token` is
+ *   set so the row reads "Token transfer" instead of a native figure.
+ * - Anything else is the native amount, as before.
+ */
+export function activityAmount(activity: Pick<RecentActivity, 'amount' | 'source' | 'asset' | 'assetCaip' | 'assetDecimals' | 'txKind' | 'tokenTransfers'>,
+  chainDef: { caip?: string; decimals: number; symbol: string } | undefined, prices: Record<string, number>, chainId?: string):
+  { amount: string; usd: string | null; symbol: string } | { token: true } | null {
+  const assetCaip = normalizeAssetCaip(activity.assetCaip)
+  // A scan can store both the top-level token amount and the individual logs.
+  // Show that token once and keep any separate native payment visible.
+  if (assetCaip && activity.tokenTransfers?.some(t => normalizeAssetCaip(t.assetCaip) === assetCaip)) return null
+  const tokenRow = !!assetCaip && assetCaip !== normalizeAssetCaip(chainDef?.caip)
+  const legacyToken = !assetCaip && activity.asset && chainDef && activity.asset !== chainDef.symbol
+  if (activity.source !== 'scan' && (tokenRow || legacyToken)) {
+    // Desktop logs its send amount in display units. A missing token price is unknown.
+    const value = formatNativeValue(activity.amount, undefined, activity.source, assetCaip ? prices[assetCaip] : undefined)
+    return value && activity.asset ? { ...value, symbol: activity.asset } : { token: true }
+  }
+  if (tokenRow) {
+    if (typeof activity.assetDecimals !== 'number' || !Number.isInteger(activity.assetDecimals)
+      || activity.assetDecimals < 0 || activity.assetDecimals > 36 || !activity.amount) return { token: true }
+    const value = formatNativeValue(activity.amount, { decimals: activity.assetDecimals, symbol: activity.asset || '' }, activity.source, prices[assetCaip!])
+    return value && activity.asset ? { ...value, symbol: activity.asset } : { token: true }
+  }
+  if (activity.txKind === 'token_transfer' && activity.source === 'scan') return { token: true }
+  const native = formatNativeValue(activity.amount, chainDef, activity.source, chainId ? prices[chainId] : undefined)
+  return native ? { ...native, symbol: activity.asset || chainDef?.symbol || '' } : null
+}
+
 export function nativePriceByChain(balances: ChainBalance[]): Record<string, number> {
   const prices: Record<string, number> = {}
   for (const b of balances) {
+    // Token prices by lowercased CAIP (no clash with chain ids): an activity row for a token
+    // is priced by its own price, and only a counted one (indicative/unpriced rows carry 0).
+    for (const t of b.tokens || []) {
+      const price = Number(t.priceUsd)
+      if (t.caip && Number.isFinite(price) && price > 0) prices[normalizeAssetCaip(t.caip)] = price
+    }
     const balance = Number(b.balance)
     const tokenUsd = b.tokens?.reduce((sum, t) => sum + (t.balanceUsd || 0), 0) || 0
     const nativeUsd = Number(b.nativeBalanceUsd ?? Math.max((b.balanceUsd || 0) - tokenUsd, 0))
@@ -334,7 +388,7 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
     const chainDef = CHAINS.find(c => a.chainId && c.id === a.chainId) || CHAINS.find(c => c.symbol === a.chain || c.id === a.chain)
     const chainSymbol = chainDef?.symbol || a.chain
     const nativePrice = chainDef ? nativePrices[chainDef.id] : undefined
-    const amountValue = formatNativeValue(a.amount, chainDef, a.source, nativePrice)
+    const amountValue = activityAmount(a, chainDef, nativePrices, chainDef?.id)
     const feeValue = formatNativeValue(a.fee, chainDef, a.source, nativePrice)
     const explorerUrl = a.txid && chainDef ? getExplorerTxUrl(chainDef.id, a.txid) : null
     // Only build address explorer links for a single address (not "addr +N" fan-out summaries).
@@ -378,7 +432,7 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
               <Text fontSize="11px" color="kk.textMuted" minW="100px" flexShrink={0}>{uiText("Chain")}</Text>
               <HStack gap="2">
                 {chainDef && (
-                  <Image src={caipToIcon(chainDef.caip)} w="16px" h="16px" borderRadius="full"
+                  <ChainImage src={caipToIcon(chainDef.caip)} w="16px" h="16px" borderRadius="full"
                     fallback={<Box w="16px" h="16px" borderRadius="full" bg={chainDef.color} />}
                   />
                 )}
@@ -387,7 +441,8 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
             </Flex>
 
             {/* Amount */}
-            {amountValue && <TxDetailRow label={uiText("Amount")} value={`${amountValue.amount} ${a.asset || chainSymbol}${amountValue.usd ? ` (${amountValue.usd})` : ''}`} />}
+            {a.tokenTransfers?.length ? <TransferLines activity={a} prices={nativePrices} /> : null}
+            {amountValue && <TxDetailRow label={uiText("Amount")} value={'token' in amountValue ? (a.asset || uiText("Token transfer")) : `${amountValue.amount} ${amountValue.symbol}${amountValue.usd ? ` (${amountValue.usd})` : ''}`} />}
 
             {/* Received (swap output, when this activity is a swap) */}
             {a.type === 'swap' && a.outAmount && <TxDetailRow label={uiText("Received")} value={`${a.outAmount} ${a.outAsset || ''}`.trim()} color="var(--teal)" />}
@@ -481,7 +536,6 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
   const settlementVerified = isSwapFullySettled({ status: s.status, integration: s.integration, swapper: s.swapper,
     payouts: s.payouts, receivedOutput: s.receivedOutput, minimumOutput: s.minimumOutput })
   const displayStatus = s.status === 'completed' && !settlementVerified ? 'output_confirming' : s.status
-  const isFinal = settlementVerified || s.status === 'failed' || s.status === 'refunded'
   const showReceived = s.receivedOutput && (!/thor|maya/i.test(`${s.integration || ''} ${s.swapper || ''}`) || !!s.payouts?.length)
 
   return (
@@ -565,6 +619,40 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
   )
 }
 
+function TransferLines({ activity, prices }: { activity: RecentActivity; prices: Record<string, number> }) {
+  const uiText = useUiTranslation()
+  const anchor = useRef<HTMLDivElement>(null)
+  const [receipt, setReceipt] = useState<{ key: string; lines: TxDetailLine[] }>()
+  const { walletId, txid } = activity
+  const networkId = activity.chainId === 'base' ? 'eip155:8453' : activity.chainId === 'ethereum' ? 'eip155:1' : undefined
+  // Older scans only stored the native call or an unnamed token transfer.
+  // Read its mined receipt when the row becomes visible, using Desktop's cache.
+  const legacy = !activity.tokenTransfers?.length && !activity.assetCaip && activity.source === 'scan' &&
+    (activity.txKind === 'token_transfer' || activity.amount === '0')
+  const key = JSON.stringify([walletId, networkId, txid])
+  useEffect(() => {
+    if (!legacy || !walletId || !networkId || !txid || !anchor.current || typeof IntersectionObserver === 'undefined') return
+    let active = true
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      observer.disconnect()
+      rpcRequest<TxDetailLine[] | null>('getTxDetails', { networkId, txid, walletId }).then(lines => {
+        if (active) setReceipt({ key, lines: (lines ?? []).filter(l => l.label === 'Sent' || l.label === 'Received') })
+      }).catch(() => {})
+    })
+    observer.observe(anchor.current)
+    return () => { active = false; observer.disconnect() }
+  }, [legacy, walletId, networkId, txid, key])
+  if (legacy && networkId && walletId) return <Box ref={anchor} minH="1px">
+    {receipt?.key === key && receipt.lines.map((line, index) => <Text key={index} fontSize="xs" color="var(--text-1)">{uiText(line.label)} {line.value}</Text>)}
+  </Box>
+  return <>{activity.tokenTransfers?.map((transfer, index) => {
+    const value = activityAmount({ ...transfer, source: 'scan' }, undefined, prices)
+    const amount = value && 'amount' in value ? `${value.amount} ${value.symbol}${value.usd ? ` (${value.usd})` : ''}` : transfer.asset || uiText("Token transfer")
+    return <Text key={index} fontSize="xs" color="var(--text-1)">{transfer.direction === 'send' ? uiText("Sent") : uiText("Received")} {amount}</Text>
+  })}</>
+}
+
 export function ActivityRow({ activity, onSelect, nativePrices }: { activity: RecentActivity; onSelect: (a: RecentActivity) => void; nativePrices: Record<string, number> }) {
   const uiText = useUiTranslation()
 
@@ -583,13 +671,13 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
   const explorerUrl = activityExplorerUrl(activity.chainId || activity.chain, activity.txid)
 
   const isUnconfirmed = activity.confirmations !== undefined && activity.confirmations === 0
-  const chainLabel = `${chainDef?.coin || activity.chain} (${chainSymbol})`
-  const nativeAmount = formatNativeValue(activity.amount, chainDef, activity.source, nativePrice)
+  const chainLabel = activityAssetLabel(activity, chainDef, uiText("Token transfer"))
+  const nativeAmount = activityAmount(activity, chainDef, nativePrices, chainDef?.id)
   const nativeFee = formatNativeValue(activity.fee, chainDef, activity.source, nativePrice)
   const amountLine = activity.type === 'swap' && (activity.amount || activity.outAmount)
     ? `${activity.amount ? `${activity.amount} ${activity.asset || activity.chain}` : ''}${activity.amount || activity.outAmount ? ' \u2192 ' : ''}${activity.outAmount ? `${activity.swapStatus === 'completed' ? '' : '~'}${activity.outAmount} ${activity.outAsset || ''}` : activity.outAsset || '?'}`
     : nativeAmount || nativeFee
-      ? `${nativeAmount ? `${nativeAmount.amount} ${activity.asset || chainSymbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}` : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
+      ? `${nativeAmount ? ('token' in nativeAmount ? (activity.asset || uiText("Token transfer")) : `${nativeAmount.amount} ${nativeAmount.symbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}`) : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
       : null
 
   return (
@@ -606,7 +694,7 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
       <Flex justify="space-between" align="flex-start" gap="2">
         <HStack gap="2" minW="0" flex="1" align="flex-start">
           {chainDef ? (
-            <Image src={caipToIcon(chainDef.caip)} w="16px" h="16px" mt="1px" borderRadius="full" flexShrink={0}
+            <ChainImage src={caipToIcon(chainDef.caip)} w="16px" h="16px" mt="1px" borderRadius="full" flexShrink={0}
               fallback={<Box w="16px" h="16px" mt="1px" borderRadius="full" bg={chainDef.color} flexShrink={0} />}
             />
           ) : (
@@ -620,6 +708,7 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
                 <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg="rgba(130,71,229,0.15)" color="#8247E5" flexShrink={0}>API</Box>
               )}
             </HStack>
+            <TransferLines activity={activity} prices={nativePrices} />
             {amountLine && <Text fontSize="2xs" color="whiteAlpha.500" mt="0.5" truncate>{amountLine}</Text>}
           </Box>
         </HStack>
@@ -657,12 +746,12 @@ export function ActivityTableRow({ activity, onSelect, nativePrices }: { activit
   const chainSymbol = chainDef?.symbol || activity.chain
   const nativePrice = chainDef ? nativePrices[chainDef.id] : undefined
   const explorerUrl = activityExplorerUrl(activity.chainId || activity.chain, activity.txid)
-  const nativeAmount = formatNativeValue(activity.amount, chainDef, activity.source, nativePrice)
+  const nativeAmount = activityAmount(activity, chainDef, nativePrices, chainDef?.id)
   const nativeFee = formatNativeValue(activity.fee, chainDef, activity.source, nativePrice)
   const amountLine = activity.type === 'swap' && (activity.amount || activity.outAmount)
     ? `${activity.amount ? `${activity.amount} ${activity.asset || activity.chain}` : ''}${activity.amount || activity.outAmount ? ' → ' : ''}${activity.outAmount ? `${activity.swapStatus === 'completed' ? '' : '~'}${activity.outAmount} ${activity.outAsset || ''}` : activity.outAsset || '?'}`
     : nativeAmount || nativeFee
-      ? `${nativeAmount ? `${nativeAmount.amount} ${activity.asset || chainSymbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}` : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
+      ? `${nativeAmount ? ('token' in nativeAmount ? (activity.asset || uiText("Token transfer")) : `${nativeAmount.amount} ${nativeAmount.symbol}${nativeAmount.usd ? ` (${nativeAmount.usd})` : ''}`) : ''}${nativeAmount && nativeFee ? '  ' : ''}${nativeFee ? uiText("fee: {{amount}}", { amount: `${nativeFee.amount} ${chainSymbol}${nativeFee.usd ? ` (${nativeFee.usd})` : ''}` }) : ''}`
       : (activity.txid ? activity.txid : null)
 
   return (
@@ -674,19 +763,20 @@ export function ActivityTableRow({ activity, onSelect, nativePrices }: { activit
       onClick={() => onSelect(activity)}
     >
       {chainDef ? (
-        <Image src={caipToIcon(chainDef.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
+        <ChainImage src={caipToIcon(chainDef.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
           fallback={<Box w="18px" h="18px" borderRadius="full" bg={chainDef.color} flexShrink={0} />}
         />
       ) : (
         <Box w="18px" h="18px" borderRadius="full" bg="whiteAlpha.200" flexShrink={0} />
       )}
       <HStack gap="1.5" w="170px" flexShrink={0} minW="0">
-        <Text fontSize="xs" fontWeight="600" color="white" truncate>{chainDef?.coin || activity.chain} ({chainSymbol})</Text>
+        <Text fontSize="xs" fontWeight="600" color="white" truncate>{activityAssetLabel(activity, chainDef, uiText("Token transfer"))}</Text>
         <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg={`${typeConf.color}22`} color={typeConf.color} flexShrink={0}>{typeLabel(activity.type, uiText)}</Box>
       </HStack>
-      <Text flex="1" fontSize="xs" color="whiteAlpha.500" truncate minW="0" fontFamily={amountLine && activity.txid && !nativeAmount ? 'mono' : undefined}>
+      <Box flex="1" minW="0"><TransferLines activity={activity} prices={nativePrices} />
+      <Text fontSize="xs" color="whiteAlpha.500" truncate minW="0" fontFamily={amountLine && activity.txid && !nativeAmount ? 'mono' : undefined}>
         {amountLine || '—'}
-      </Text>
+      </Text></Box>
       <Box flexShrink={0} w="90px" display="flex" justifyContent="flex-end">
         {activity.type === 'swap' && activity.swapStatus ? (
           <SwapStatusBadge status={activity.swapStatus} />
@@ -810,7 +900,7 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
         onClick={() => setDropdownOpen(!dropdownOpen)}
       >
         {selectedDef ? (
-          <Image src={caipToIcon(selectedDef.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
+          <ChainImage src={caipToIcon(selectedDef.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
             fallback={<Box w="18px" h="18px" borderRadius="full" bg={selectedDef.color} flexShrink={0} />}
           />
         ) : (
@@ -890,7 +980,7 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
                   transition="background 0.1s"
                   onClick={() => { onSelect(c.id); setDropdownOpen(false) }}
                 >
-                  <Image src={caipToIcon(c.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
+                  <ChainImage src={caipToIcon(c.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
                     fallback={<Box w="18px" h="18px" borderRadius="full" bg={c.color} flexShrink={0} />}
                   />
                   <Text fontSize="xs" fontWeight="600" color="white">{c.symbol}</Text>

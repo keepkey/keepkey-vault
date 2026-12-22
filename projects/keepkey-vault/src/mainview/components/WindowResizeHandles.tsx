@@ -96,7 +96,7 @@ export function WindowResizeHandles() {
           style={{
             ...style,
             cursor: CURSOR_MAP[edge],
-            zIndex: Z.nav + 2,
+            zIndex: Z.windowResize,
           }}
           onMouseDown={(e: React.MouseEvent) => onMouseDown(edge, e)}
         />

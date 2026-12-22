@@ -38,7 +38,7 @@ const settle = async () => { await React.act(async () => { await new Promise(r =
 const noop = () => {}
 let n = 0
 const render = async (phase: 'approve' | 'device-confirm', devicePrompts = 0) => {
-  await React.act(async () => root.render(<SigningApproval key={++n} request={vote} phase={phase} devicePrompts={devicePrompts} onApprove={noop} onReject={noop} onCancel={noop} />))
+  await React.act(async () => root.render(<SigningApproval startExpanded key={++n} request={vote} phase={phase} devicePrompts={devicePrompts} onApprove={noop} onReject={noop} onCancel={noop} />))
   await settle()
 }
 const vote = { id: 'v1', method: '/hive/sign-operations', appName: 'PeakD', appPaired: true,

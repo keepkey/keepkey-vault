@@ -1,31 +1,35 @@
+import type { DashboardTile } from './dashboard-tiles'
+import type { DashboardGroup } from '../bun/dashboard-snapshot'
 import type { SyncProgress } from './sync-progress'
 import type { NftView } from './nfts'
 import type { MoneroSendReview, MoneroStatus, EmulatorBuildInfo, EmulatorNextBuild } from './types'
 import type { MultisigPolicyPreview,MultisigCosignerExport,BtcPsbtSigned } from "./multisig-policy"
-import type { PasswordBankView } from './password-bank'
-import type { VolumeDeleteTarget, VolumeDestination, VolumeDeviceStatus, VolumeImage, VolumeImageTarget, VolumeInventory, VolumeProgress } from './volumes'
-import type { ElectrobunRPCSchema } from 'electrobun/main'
+import type { PasswordBankView, PasswordRiskFinding, PasswordRiskKind } from './password-bank'
+import type { FileVaultAction, FileVaultResult } from './file-vault'
 import type { SafeAccount, SafeContext, SafeCreateParams, SafeProposal, SafeTransfer, SafeTxReview, VaultAddParams, VaultAddReview } from './safe-multisig'
 import type { VaultIdentity } from './vault-identity'
 import type { MoneroNodeStatus } from './monero-node'
 import type { VaultPortfolio } from './vault-portfolio'
 import type {ProviderRefreshReason} from './provider-refresh'
 import type { VaultAssetRequest, VaultAssetAccount } from './vault-asset-account'
-import type { ZcashShieldedBalance } from './zcash-privacy'
+import type { ZcashScanProgress, ZcashShieldedBalance } from './zcash-privacy'
 import type { ClearSignReport } from './clearsign-report'
+import type { NearDepositIdentity } from './near-deposit'
 import type { TxDetailLine } from './tx-clearsign'
 import type { ClearSignCentralAssetAuditHistory, ClearSignCentralAssetReview, ClearSignCentralAssetReviewResult, ClearSignCentralContractAudit, ClearSignCentralContractReview, ClearSignCentralStatus, ClearSignProtectionCaseStudy, RuntimeProviderNamed } from './types'
-import type { DeviceStateInfo, FirmwareProgress, FirmwareAnalysis, FatalEvent, PinRequest, CharacterRequest, ChainBalance, BuildTxParams, BuildTxResult, BroadcastResult, BtcAccountSet, BtcScriptType, EvmAddressSet, CustomToken, CustomChain, AppSettings, PasskeyStatus, PasskeyResetResult, PasskeyInventoryView, PioneerServer, BtcGetAddressParams, EthGetAddressParams, EthSignTxParams, BtcSignTxParams, GetPublicKeysParams, UpdateInfo, UpdateStatus, TokenVisibilityStatus, PairingRequestInfo, PairedAppInfo, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, ReportMeta, ReportData, AuditReport, AuditPortfolioSnapshot, AuditMode, AuditDerivedAddress, AuditInspectResult, SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, SwapHealth, PendingSwap, SwapStatusUpdate, SwapHistoryRecord, SwapHistoryFilter, SwapHistoryStats, SwapUiState, SwapUiCommand, RecentActivity, BuildStakingTxParams, StakingPosition, DefiPosition, NameInfo, NameQuote, BuildNameRegTxParams, ZcashTransaction, ZcashTxBatch, ZcashTexPayment, EmulatorStatus, EmulatorWalletInfo, RegisteredDevice, WcSessionInfo, AddressBookEntry, AddressBookFilter, AddressBookTx, UsbDiagnosticReport, ClearSignEvent, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignSolanaSchemaArtifact, ClearSignSolanaSchemaDraft, ClearSignEvmSchemaDraft, ClearSignEvmSchemaArtifact, ClearSignEvmSignedEntry, ClearSignProviderBundle, RngAuditReport, ClearSignProvider, ClearSignProviderInput, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyPsbt, BtcBroadcastReview, BtcWatchOnlyImport, BtcWatchOnlyReceive, SafeInfo, PendingSafeTx } from './types'
+import type { TokenBalance, DeviceStateInfo, FirmwareProgress, FirmwareAnalysis, FatalEvent, PinRequest, CharacterRequest, ChainBalance, BuildTxParams, BuildTxResult, BroadcastResult, BtcAccountSet, BtcScriptType, EvmAddressSet, CustomToken, CustomChain, AppSettings, PasskeyStatus, PasskeyResetResult, PasskeyInventoryView, UpdateInfo, UpdateStatus, TokenVisibilityStatus, PairingRequestInfo, PairedAppInfo, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, ReportMeta, ReportData, AuditReport, AuditPortfolioSnapshot, AuditMode, AuditDerivedAddress, AuditInspectResult, SwapAsset, SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, SwapHealth, PendingSwap, SwapStatusUpdate, SwapHistoryRecord, SwapHistoryFilter, SwapHistoryStats, SwapUiState, SwapUiCommand, RecentActivity, BuildStakingTxParams, StakingPosition, DefiPosition, NameInfo, NameQuote, BuildNameRegTxParams, ZcashTransaction, ZcashTxBatch, ZcashTexPayment, EmulatorStatus, EmulatorWalletInfo, RegisteredDevice, WcSessionInfo, AddressBookEntry, AddressBookFilter, AddressBookTx, UsbDiagnosticReport, ClearSignEvent, ClearSignCoverageSummary, ClearSignAuditJob, ClearSignSolanaSchemaArtifact, ClearSignSolanaSchemaDraft, ClearSignEvmSchemaDraft, ClearSignEvmSchemaArtifact, ClearSignEvmSignedEntry, ClearSignProviderBundle, RngAuditReport, ClearSignProvider, ClearSignProviderInput, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyPsbt, BtcBroadcastReview, BtcWatchOnlyImport, BtcWatchOnlyReceive, SafeInfo, PendingSafeTx, SolanaNonceInfo, SolanaNonceSetupResult } from './types'
 
 /**
  * RPC Schema for Bun ↔ WebView communication.
  *
  * - bun.requests: Methods the WebView can call on Bun (incoming to Bun)
- * - bun.messages: Messages Bun sends to the WebView (outgoing from Bun)
+ * - bun.messages: Messages received by Bun
  * - webview.requests: Methods Bun can call on WebView (incoming to WebView)
- * - webview.messages: Messages WebView sends to Bun (outgoing from WebView)
+ * - webview.messages: Messages received by the WebView (rpc.send from Bun)
  */
-export type VaultRPCSchema = ElectrobunRPCSchema & {
+// BrowserView.defineRPC checks this schema. Keep the exact method names and
+// parameter types instead of adding a catch-all request for unknown payloads.
+export type VaultRPCSchema = {
   bun: {
     requests: {
       // ── Device lifecycle ──────────────────────────────────────────
@@ -73,6 +77,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       clearsignAttestorSign: { params: { payload: string }; response: { payload: string; signature: string; publicKey: string; fingerprint: string; eventId: string } }
       clearsignLoadSessionSigner: { params: { keyId: number; publicKey: string; alias: string }; response: { ok: true; keyId: number; alias: string; fingerprint: string; eventId: string } }
       clearsignListEvents: { params: { limit?: number; outcome?: ClearSignEvent['outcome']; scope?: 'current-device' | 'all' } | void; response: ClearSignEvent[] }
+      clearsignAlphaReview: { params: import('./alpha-review').AlphaReviewCommand; response: import('./alpha-review').AlphaReviewStatus }
       clearsignGetCoverage: { params: void; response: ClearSignCoverageSummary }
       clearsignListAuditJobs: { params: { limit?: number } | void; response: ClearSignAuditJob[] }
       clearsignGetCentralStatus: { params: void; response: ClearSignCentralStatus }
@@ -111,7 +116,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       // passphrase prompt is on screen and frees the transport lock so the
       // user can back out of an in-flight signing flow without unplugging.
       cancelDeviceSigning: { params: void; response: { ok: boolean } }
-      cancelForegroundDeviceOperation: { params: void; response: { ok: boolean } }
+      cancelForegroundDeviceOperation: { params: void | { swapQuoteId: string }; response: { ok: boolean } }
       // Types defined in types.ts: GetPublicKeysParams, BtcGetAddressParams, EthGetAddressParams, EthSignTxParams, BtcSignTxParams
       getPublicKeys: { params: any; response: any }
 
@@ -177,6 +182,18 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       hiveShowRoleKey: { params: { role: 'owner' | 'active' | 'posting' | 'memo'; accountIndex?: number }; response: { publicKey: string } }
       hiveCreateAccount: { params: { username: string; accountIndex?: number }; response: { status: number; success?: boolean; txid?: string; username?: string; error?: string; retryAfter?: number } }
       hiveSignTx: { params: any; response: any }
+      // ── Magi (VSC) swaps: HIVE / HBD / BTC ─────────────────────────────
+      // Quotes stay in Bun; the webview executes a quoteId, never operations.
+      magiCapability: { params: void; response: { capability: import('./magi-config').HiveOpsCapability } }
+      magiQuote: { params: { from: 'HIVE' | 'HBD'; to: import('./magi-config').MagiAsset; amount: string; btcAddress?: string }; response: import('./magi-config').MagiQuoteView }
+      magiExecute: { params: { quoteId: string }; response: import('./magi-config').MagiSwapRecord }
+      magiRecords: { params: void; response: import('./magi-config').MagiSwapRecord[] }
+      magiReviewRetry: { params: { id: string }; response: import('./magi-config').MagiRetryView }
+      magiRetry: { params: { reviewId: string }; response: import('./magi-config').MagiSwapRecord }
+      magiBalance: { params: void; response: { username: string; hive: string; hbd: string } }
+      magiWithdraw: { params: { asset: 'HIVE' | 'HBD'; amount?: string }; response: { txid: string; amount: string; asset: 'HIVE' | 'HBD' } }
+      /** BTC → HIVE/HBD. Creates a mapping at Magi: call only when the user continues. */
+      magiBtcDepositAddress: { params: { assetOut: 'HIVE' | 'HBD' }; response: { address: string; username: string; assetOut: 'HIVE' | 'HBD' } }
 
       // ── Pioneer integration ─────────────────────────────────────────
       getBalances: { params: { forceRefresh?: boolean; swapDestCaips?: string[]; userInitiated?: boolean; refreshReason?: ProviderRefreshReason }; response: ChainBalance[] }
@@ -225,13 +242,19 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       // Persist a discovered account's xpubs to the device-scoped pubkey cache
       // so funds beyond account 0 show + spend across reconnect. Non-BTC only
       // (Bitcoin uses the in-memory BtcAccountManager).
-      addUtxoAccount: { params: { chainId: string; level: number }; response: { saved: number; account: number } }
+      addUtxoAccount: {
+        // `find`: a single funded address from Audit. `covered` says whether the
+        // provider's address list for that account key includes it (null: the
+        // lookup failed). A branch total alone cannot prove it is counted.
+        params: { chainId: string; level: number; auditId?: string; find?: { addressNList: number[]; scriptType: string } }
+        response: { saved: number; account: number; refreshed?: Array<{ pathStr: string; scriptType: string; balance: string }> | null; covered?: boolean | null }
+      }
       // Tracked account indices for a non-BTC UTXO chain: 0 plus anything
       // persisted via addUtxoAccount (asset-page "+" or audit "track").
       getUtxoAccounts: { params: { chainId: string }; response: { accounts: number[] } }
 
       // ── EVM multi-address ──────────────────────────────────────────────
-      safeList: { params: void; response: SafeContext }
+      safeList: { params: void | { saved?: boolean }; response: SafeContext }
       safeDiscover: { params: { force?: boolean }; response: import('./safe-multisig').SafeDiscoveryResult }
       listVaults: { params: void; response: VaultIdentity[] }
       listSavedVaults: { params: void; response: VaultIdentity[] }
@@ -241,6 +264,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       safeOpenVaultAccount: { params: VaultAssetRequest; response: VaultAssetAccount }
       vaultAddPreview: { params: VaultAddParams; response: VaultAddReview }
       vaultAddConfirm: { params: { reviewId: string }; response: VaultIdentity }
+      checkNearDepositAddress: { params: { chainId: string; address: string }; response: NearDepositIdentity }
+      recheckNearSwapDeposit: { params: { quoteId: string }; response: NearDepositIdentity }
       checkVaultDestination: { params: { networkId: string; address: string; assetCaip: string }; response: { allowed: boolean } }
       safePrepareCreate: { params: SafeCreateParams; response: SafeTxReview }
       safeSaveSetup: { params: { reviewId: string }; response: SafeAccount }
@@ -264,7 +289,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       browseChains: { params: { query?: string; page?: number; pageSize?: number }; response: { chains: PioneerChainInfo[]; total: number; page: number; pageSize: number } }
 
       // ── Custom tokens & chains ──────────────────────────────────────────
-      addCustomToken: { params: { chainId: string; contractAddress: string }; response: CustomToken }
+      getLocalTokens: { params: { chainId: string; owner: string }; response: TokenBalance[] }
+      addCustomToken: { params: { chainId: string; contractAddress: string }; response: CustomToken & { holdings?: Array<{ address: string; balance: string }> } }
       removeCustomToken: { params: { chainId: string; contractAddress: string }; response: void }
       getCustomTokens: { params: void; response: CustomToken[] }
       setCustomTokenIcon: { params: { chainId: string; contractAddress: string; iconUrl: string }; response: CustomToken }
@@ -276,11 +302,37 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       setTokenVisibility: { params: { caip: string; status: TokenVisibilityStatus }; response: void }
       /** The user's name for a token (shown in place of its symbol); empty removes it. */
       setTokenName: { params: { caip: string; symbol: string }; response: void }
+      /** Shared dashboard grid (every wallet sees the same tiles). Each entry carries its last known value. */
+      getDashboard: { params: void; response: DashboardGroup[] }
+      /** What a tile can point at: saved KeepKeys (label, last total) and saved vaults. */
+      getDashboardSources: { params: void; response: { devices: Array<{ deviceId: string; label: string; totalUsd: number | null; updatedAt: number }>; vaults: Array<{ id: string; name: string; address: string; chainId: string }> } }
+      saveDashboardTile: { params: DashboardTile; response: void }
+      deleteDashboardTile: { params: { id: string }; response: void }
+      /** New order of one dashboard's tiles, all ids in one call. */
+      reorderDashboardTiles: { params: { dashboardId: string; ids: string[] }; response: void }
+      createDashboard: { params: { name: string }; response: { id: string } }
+      renameDashboard: { params: { id: string; name: string }; response: void }
+      deleteDashboard: { params: { id: string }; response: void }
+      /** One dashboard as a shareable file. Accounts, KeepKeys and vaults are left out unless includePrivate. */
+      exportDashboard: { params: { dashboardId: string; includePrivate: boolean }; response: string }
+      /** One tile as a shareable file (the person asked for exactly this tile). */
+      exportDashboardTile: { params: { id: string }; response: string }
+      /** A file with a dashboard name becomes a new dashboard; a tile file is added to `dashboardId`. */
+      importDashboard: { params: { json: string; dashboardId: string }; response: { added: number; skipped: string[]; dashboardId: string } }
       removeTokenVisibility: { params: { caip: string }; response: void }
       getTokenVisibilityMap: { params: void; response: Record<string, TokenVisibilityStatus> }
 
       // ── Zcash Shielded (Orchard) ──────────────────────────────────────
-      zcashShieldedStatus: { params: void; response: { ready: boolean; fvk_loaded: boolean; address: string | null; fvk: { ak: string; nk: string; rivk: string } | null; synced_to: number | null; keepkey_release_block: number | null; verified: boolean; synced: boolean; verifying: boolean } }
+      zcashCachedBalance: { params: void; response: { available: number; pending: number } | null }
+      // Summary omits the wallet address and viewing key. Peek also avoids
+      // starting a helper, verification or scan when checking a quiet scan.
+      zcashShieldedStatus: { params: void | { mode: 'summary' | 'peek' }; response: {
+        ready: boolean; fvk_loaded: boolean; address: string | null
+        fvk: { ak: string; nk: string; rivk: string } | null
+        synced_to: number | null; keepkey_release_block: number | null
+        verified: boolean; synced: boolean; verifying: boolean
+        scanning: boolean; scanProgress: ZcashScanProgress | null; scanFailed: boolean
+      } }
       zcashShieldedInit: { params: { account?: number }; response: { fvk: { ak: string; nk: string; rivk: string }; address: string } }
       zcashShieldedScan: { params: { startHeight?: number; fullRescan?: boolean; quick?: boolean }; response: { balance: number; notes_found: number; synced_to: number } }
       // max_send / max_deshield: the most one payment can move, across as many
@@ -360,23 +412,16 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       passkeysDelete: { params: { pin: string; credentialId: string }; response: { ok: true } }
       passkeysSetLabel: { params: { rpHash: string; label: string }; response: { ok: true } }
       passwordBankStatus: { params: void; response: PasswordBankView }
-      getVolumeInventory: { params: void; response: VolumeInventory }
-      volumeDeviceStatus: { params: void; response: VolumeDeviceStatus }
-      listVolumeImages: { params: void; response: VolumeImage[] }
-      createVolumeImage: { params: { name: string; sizeMiB: number; destination?: VolumeDestination; operationId?: string }; response: void }
-      unlockVolumeImage: { params: VolumeImageTarget & { operationId?: string }; response: void }
-      openVolumeImage: { params: VolumeImageTarget; response: void }
-      lockVolumeImage: { params: VolumeImageTarget; response: void }
-      deleteVolumeImage: { params: VolumeDeleteTarget; response: void }
-      openExternalVolume: { params: { id: string; uuid: string | null }; response: void }
-      openVolumeEncryptionSettings: { params: void; response: void }
+      fileVault: { params: { action: FileVaultAction }; response: FileVaultResult }
       passwordBankUnlock: { params: { create?: boolean; recoverLegacy?: boolean }; response: PasswordBankView }
       passwordBankLock: { params: void; response: PasswordBankView }
       passwordBankGenerate: { params: { count: number; ttlMinutes: number }; response: PasswordBankView }
       passwordBankAssign: { params: { origin: string; account: string; reviewDays: number }; response: PasswordBankView }
-      passwordBankRehydrate: { params: { id: string; ttlMinutes: number }; response: PasswordBankView }
-      passwordBankReveal: { params: { id: string }; response: { password: string; expiresAt: number } }
-      passwordBankCopy: { params: { id: string }; response: void }
+      passwordBankRehydrate: { params: { id: string; pending?: boolean; ttlMinutes: number }; response: PasswordBankView }
+      passwordBankReveal: { params: { id: string; pending?: boolean }; response: { password: string; expiresAt: number } }
+      passwordBankCopy: { params: { id: string; pending?: boolean }; response: void }
+      passwordBankRotate: { params: { id: string; action: 'prepare' | 'submitted' | 'verify' | 'cancel'; confirmed?: boolean }; response: PasswordBankView }
+      passwordBankReportRisk: { params: { id: string; kind: PasswordRiskKind; source: PasswordRiskFinding['source'] }; response: PasswordBankView }
       passwordBankChange: { params: { id: string }; response: PasswordBankView }
       passwordBankImport: { params: { json: string }; response: PasswordBankView }
       passwordBankSaveBackup: { params: void; response: { filePath: string } }
@@ -420,7 +465,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
 
       // ── Swap ──────────────────────────────────────────────────────────
       getSwappableChainIds: { params: void; response: string[] }
-      getSwapAssets: { params: void; response: SwapAsset[] }
+      getSwapAssets: { params: { retry?: boolean } | void; response: SwapAsset[] }
       /** Search Pioneer's full asset discovery DB — includes tokens not in swap pools.
        *  Frontend uses this as a fallback when the in-chain list returns no results. */
       searchSwapAssets: { params: { query: string }; response: SwapAsset[] }
@@ -436,11 +481,15 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       getSwapHealth: { params: void; response: SwapHealth }
       getSwapQuote: { params: SwapQuoteParams; response: SwapQuote }
       executeSwap: { params: ExecuteSwapParams; response: SwapResult }
+      /** One-time Solana durable-nonce account setup. One blind-signed device
+       *  signature; the UI must have shown the rent and got consent first. */
+      setupSolanaNonce: { params: { rentLamports: string }; response: SolanaNonceSetupResult }
       /** Build the unsigned swap tx(s) without signing — used to surface the
        *  hdwallet payload on the Confirm Quote screen for auditing. Returns
        *  `approveTx` only when an ERC-20 allowance bump is required, and
        *  `resetApproveTx` (approve 0, signed first) when a smaller allowance is left over. */
       previewSwapBuild: { params: ExecuteSwapParams; response: {
+        nearDepositIdentity?: NearDepositIdentity
         resetApproveTx?: any
         approveTx?: any
         unsignedTx: any
@@ -448,6 +497,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
         balance?: { current: string; required: string; sufficient: boolean; tokenContract?: string }
         clearSignReports?: { approval?: ClearSignReport; transaction?: ClearSignReport }
         runtimeProvider?: RuntimeProviderNamed
+        solanaNonce?: SolanaNonceInfo
       } }
       getPendingSwaps: { params: void; response: PendingSwap[] }
       dismissSwap: { params: { txid: string }; response: void }
@@ -504,7 +554,7 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       // True while the engine's startup/background bulk history scan is in flight,
       // so the activity UI can show "Syncing…" instead of a false "no activity".
       getActivityScanState: { params: void; response: { running: boolean } }
-      getTxDetails: { params: { networkId: string; txid: string }; response: TxDetailLine[] | null }
+      getTxDetails: { params: { networkId: string; txid: string; walletId?: string }; response: TxDetailLine[] | null }
       dismissActivity: { params: { id: string }; response: void }
       clearRecentActivity: { params: void; response: void }
 
@@ -606,6 +656,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       wcRejectPair: { params: { id: string }; response: void }
 
       // ── Utility ───────────────────────────────────────────────────────
+      getSupportReport: { params: import('./support-report-schema').SupportOptions & {deviceView?: string; appPhase?: string}; response: import('./support-report-schema').SupportPreview }
+      saveSupportReport: { params: {json: import('./support-report-schema').SupportReport}; response: void }
       openUrl: { params: { url: string }; response: void }
       getPendingDeepLink: { params: void; response: string | null }
       consumePendingDeepLink: { params: void; response: void }
@@ -644,6 +696,10 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       windowSetPosition: { params: { x: number; y: number }; response: void }
       windowSetFrame: { params: { x: number; y: number; width: number; height: number }; response: void }
     }
+    messages: Record<string, never>
+  }
+  webview: {
+    requests: Record<string, never>
     messages: {
       'balance-sync-progress': SyncProgress
       'device-state': DeviceStateInfo
@@ -684,9 +740,10 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       'pair-dismissed': Record<string, never>
       'signing-request': SigningRequestInfo
       'signing-dismissed': { id: string }
+      /** The approved card (same id), redescribed while the device signs: phase unchanged. */
+      'signing-updated': SigningRequestInfo
       'api-log': ApiLogEntry
       'report-progress': { id: string; message: string; percent: number }
-      'volume-progress': VolumeProgress
       // Live per-path progress for the audit "unusual paths" (sweep) scan, so the
       // panel can stream what it's checking. scanId scopes it to one scan.
       'audit-sweep-progress': {
@@ -716,7 +773,8 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
        *  swap-broadcast. Without this signal the UI shows "Approving token…
        *  1/2 Waiting on KeepKey" for the entire flow including the swap step.
        *  Stages match the SwapSubStage type in src/bun/swap.ts. */
-      'swap-substage': { stage: 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-broadcasting'
+      'swap-substage': { stage: 'approve-signing' | 'approve-broadcasting' | 'approve-waiting-receipt' | 'swap-signing' | 'swap-signing-nonce' | 'swap-broadcasting'
+        quoteId?: string
         /** At approve-signing / swap-signing: the EVM transaction the device signs now. */
         tx?: { chainId: number; to?: string; value?: string; data?: string; gasLimit?: string; gasPrice?: string; maxFeePerGas?: string; clearSign: boolean } }
       /** REST → SwapDialog command. Lets external clients drive the dialog
@@ -724,14 +782,14 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
        *  re-quote, or close it. Signing/broadcast are NEVER triggered this
        *  way — the user must press Sign in the dialog. */
       'swap-cmd': SwapUiCommand
-      'scan-progress': { percent: number; scannedHeight: number; tipHeight: number; blocksPerSec: number; etaSeconds: number }
+      'scan-progress': ZcashScanProgress
       'balance-updated': ChainBalance
       /** A broadcast or swap settlement made this chain's shown balance out of date. */
       'balance-stale': { chainId: string }
-      /** A scheduled post-tx Orchard rescan finished (shield/deshield/z2z).
-       *  Frontend should re-pull the zcash chain balance so the dashboard
-       *  reconciles spent notes / new outputs without user action. */
+      /** Terminal scan results also reach tabs opened while a scan was running. */
       'zcash-rescan-complete': { syncedTo: number | null; notesFound: number }
+      'zcash-scan-failed': { error: string }
+      'zcash-wallet-verified': { address: string }
       /** The engine's background history scan (fired on every device-ready)
        *  finished. The activity UI refetches on this so freshly-indexed txs
        *  replace the "No indexed activity yet" placeholder without a manual
@@ -758,6 +816,9 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
        *  Frontend resyncs the affected chain (matched by networkId) regardless of
        *  direction, and shows a toast only for inbound payments (type === 'incoming').
        *  `chain` is CAIP-19, `networkId` is CAIP-2 — networkId is the reliable key. */
+      /** KEEPKEY-233: a watched tx the chain rejected after broadcast (Cosmos code != 0,
+       *  XRP tec*, Tron revert, Solana err, EVM receipt status 0). Sent once per tx. */
+      'tx-failed': { chainId: string; txid: string }
       'tx-push-received': { chain?: string; networkId?: string; address?: string; txid?: string; type?: 'incoming' | 'outgoing' | 'confirmed' | 'activity'; balanceRefreshHandled?: boolean }
       'pioneer-server-changed': AppSettings
       /** The backend changed a setting on its own (Zcash/Hive follow the connected firmware). The UI re-reads its settings. */
@@ -785,9 +846,5 @@ export type VaultRPCSchema = ElectrobunRPCSchema & {
       'fatal': FatalEvent
       'window-focus-changed': { refs: number; alwaysOnTop: boolean }
     }
-  }
-  webview: {
-    requests: Record<string, never>
-    messages: Record<string, never>
   }
 }

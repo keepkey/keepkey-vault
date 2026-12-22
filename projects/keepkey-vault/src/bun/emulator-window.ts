@@ -88,6 +88,10 @@ export interface EmulatorConfirmDetails {
 let bridgeServer: ReturnType<typeof Bun.serve> | null = null
 let bridgePort = 0
 
+// BIP-85 pages are for the live emulator display only. Never put them in the
+// signing mirror, the reopen cache, the integration tape or the capture RPC.
+let privateDisplay: { generation: number; drawn: boolean } | null = null
+
 /** Pending confirm — resolved when the webview POSTs to the bridge */
 let pendingConfirm: {
   id: string
@@ -98,7 +102,7 @@ let pendingConfirm: {
  * process explicitly enables its REST route. This advances the same pending
  * decision as the visible Confirm/Reject buttons. */
 export function decidePendingEmulatorConfirm(approved: boolean): boolean {
-  if (!pendingConfirm) return false
+  if (!pendingConfirm || privateDisplay) return false
   pendingConfirm.resolve(approved)
   pendingConfirm = null
   return true
@@ -125,6 +129,7 @@ let pendingSeedAck: {
 let pendingCapture: {
   id: string
   resolve: (dataUrl: string) => void
+  cancel: () => void
 } | null = null
 
 /**
@@ -159,18 +164,18 @@ function startBridge(generation: number): number {
 
       if (url.pathname === '/_emu/confirm' && req.method === 'POST') {
         return req.json().then((body: any) => {
-          console.log(`${TAG} Bridge: confirm id=${body.id}, approved=${body.approved}`)
+          if (generation !== windowGeneration || typeof body?.approved !== 'boolean' || !pendingConfirm || pendingConfirm.id !== body.id) {
+            return new Response('stale decision', { status: 409, headers: { 'Access-Control-Allow-Origin': '*' } })
+          }
           // Integration captures must advance one firmware prompt at a time via
           // the authenticated REST control. Ignore stale mouse/keyboard events
           // from the visible emulator window while that control is enabled.
-          if (process.env.KEEPKEY_TEST_EMULATOR_CONTROL === '1') {
+          if (!privateDisplay && process.env.KEEPKEY_TEST_EMULATOR_CONTROL === '1') {
             console.log(`${TAG} Bridge: ignored UI decision while test control is enabled`)
             return new Response('ignored', { headers: { 'Access-Control-Allow-Origin': '*' } })
           }
-          if (pendingConfirm && pendingConfirm.id === body.id) {
-            pendingConfirm.resolve(body.approved)
-            pendingConfirm = null
-          }
+          pendingConfirm.resolve(body.approved)
+          pendingConfirm = null
           return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*' } })
         })
       }
@@ -223,6 +228,11 @@ function startBridge(generation: number): number {
     },
   })
 
+  if (!bridgeServer.port) {
+    bridgeServer.stop(true)
+    bridgeServer = null
+    throw new Error('Emulator bridge did not receive a loopback port')
+  }
   bridgePort = bridgeServer.port
   console.log(`${TAG} Bridge server on port ${bridgePort}`)
   return bridgePort
@@ -297,7 +307,7 @@ export function openEmulatorWindow(): void {
     stopViewRecovery?.(); stopViewRecovery = null
     console.log(`${TAG} Emulator window closed`)
     // The emulator keeps running: keep its screen for the EMU badge's reopen.
-    retainedFrame = latestFrame
+    retainedFrame = privateDisplay ? null : latestFrame
     emuWindow = null
     viewReady = false
     windowGeneration++
@@ -459,6 +469,7 @@ const CAPTURE_TIMEOUT_MS = 5_000
  * window would see (including the "no real display yet" idle placeholder).
  */
 export async function captureCurrentFrame(requireVisible = false): Promise<string> {
+  if (privateDisplay) throw new Error('Capture is unavailable during a private display')
   if (!emuWindow || !viewReady) {
     throw new Error(`Emulator window not ready (emuWindow=${!!emuWindow} viewReady=${viewReady}) — cannot capture`)
   }
@@ -475,6 +486,7 @@ export async function captureCurrentFrame(requireVisible = false): Promise<strin
     pendingCapture = {
       id,
       resolve: (dataUrl: string) => { clearTimeout(timer); resolve(dataUrl) },
+      cancel: () => { clearTimeout(timer); reject(new Error('Capture cancelled for a private display')) },
     }
 
     const delivered = sendToWindow('capture-request', { id, requireVisible })
@@ -495,7 +507,8 @@ const CONFIRM_TIMEOUT_MS = 120_000 // 2 minutes — reject if emulator window is
 // spuriously rejecting a confirm (e.g. a swap) before the window is up.
 const EMU_VIEW_READY_TIMEOUT_MS = 20_000
 
-async function requestUserConfirm(details: EmulatorConfirmDetails & { id: string }): Promise<boolean> {
+async function requestUserConfirm(details: EmulatorConfirmDetails & { id: string }, isActive: () => boolean): Promise<boolean> {
+  if (privateDisplay && privateDisplay.generation !== windowGeneration) return false
   if (!emuWindow) {
     // Window may have been dismissed (user clicked the OS close button) but
     // the engine is still connected — re-open it so signing can proceed.
@@ -509,12 +522,14 @@ async function requestUserConfirm(details: EmulatorConfirmDetails & { id: string
   // window or it was already up. A window can exist with viewReady=false
   // immediately after open (HTML hasn't loaded yet) — sendToWindow would
   // silently no-op and the user would never see the prompt.
-  if (!viewReady) {
+  const generation = windowGeneration
+  if (!viewReady || (privateDisplay && !privateDisplay.drawn)) {
     const deadline = Date.now() + EMU_VIEW_READY_TIMEOUT_MS
-    while (Date.now() < deadline && !viewReady && emuWindow) {
+    while (Date.now() < deadline && (!viewReady || (privateDisplay && !privateDisplay.drawn)) && emuWindow && isActive() && generation === windowGeneration) {
       await new Promise(r => setTimeout(r, 50))
     }
-    if (!emuWindow || !viewReady) {
+    if (!isActive() || generation !== windowGeneration) return false
+    if (!emuWindow || !viewReady || (privateDisplay && !privateDisplay.drawn)) {
       console.error(`${TAG} Emulator window not ready (emuWindow=${!!emuWindow} viewReady=${viewReady}) — rejecting`)
       return false
     }
@@ -550,10 +565,14 @@ async function requestUserConfirm(details: EmulatorConfirmDetails & { id: string
     }
 
     console.log(`${TAG} Sending confirm-request: op=${details.operation}`)
-    sendToWindow('confirm-request', details)
+    if (!sendToWindow('confirm-request', details)) {
+      pendingConfirm.resolve(false)
+      pendingConfirm = null
+      return
+    }
     sendToWindow('emu-state', { state: 'confirming' })
     // Test tape: let the held frame land, record it, then press for the driver.
-    if (process.env.KEEPKEY_TEST_EMULATOR_CONTROL === '1' && reviewTapeRecording()) {
+    if (!privateDisplay && process.env.KEEPKEY_TEST_EMULATOR_CONTROL === '1' && reviewTapeRecording()) {
       setTimeout(() => {
         if (pendingConfirm?.id !== details.id || !reviewTapeRecording()) return
         recordReviewScreen(details.operation, latestFrame)
@@ -603,7 +622,7 @@ const playbackQueue: Uint8Array[] = []
 let latestFrame: Uint8Array | null = null
 /** A read-only copy of the newest captured firmware frame; no USB request. */
 export function signingReviewFrame(): string | null {
-  return latestFrame?.length === 2048 ? Buffer.from(latestFrame).toString('base64') : null
+  return !privateDisplay && latestFrame?.length === 2048 ? Buffer.from(latestFrame).toString('base64') : null
 }
 const PLAYBACK_QUEUE_CAP = 90 // ~6s at 15fps; older frames dropped
 const PLAYBACK_TICK_MS = 66 // ~15fps normal/idle cadence
@@ -630,6 +649,21 @@ export function startDisplayPoll(): void {
       // playback queue (capped, oldest dropped) and start emitting as soon
       // as the webview is up — without this hold, setup-period OLED frames
       // (boot, wipe, recovery cipher prompts) were silently lost.
+      // Leave the first held screen in the ring until the new webview is
+      // ready. Once ready, private pages go straight to that window, never
+      // through the queue that replays ordinary signing animations.
+      if (privateDisplay) {
+        if (viewReady && privateDisplay.generation === windowGeneration) {
+          const frames = cachedPopFrames()
+          const page = frames[frames.length - 1]
+          if (page?.length === 2048 && page.some(Boolean)) {
+            privateDisplay.drawn = sendToWindow('display-update', { fb: Buffer.from(page.buffer, page.byteOffset, page.byteLength).toString('base64'), w: 256, h: 64 })
+          }
+          for (const frame of frames) frame.fill(0)
+        }
+        displayPollTimer = setTimeout(tick, PLAYBACK_TICK_MS)
+        return
+      }
       const fresh = cachedPopFrames()
       if (fresh.length > 0) {
         latestFrame = fresh[fresh.length - 1]
@@ -698,11 +732,18 @@ export async function emuGatedConfirm(
   delegate: ConfirmDelegate | null,
   opts: { interactive: true; details: EmulatorConfirmDetails } | { interactive: false },
 ): Promise<any> {
-  const { saveEmulatorState } = await import('./emulator')
+  const { saveEmulatorState, getEmulatorInstance, emuPopFrames } = await import('./emulator')
   const { writeDecision } = await import('./emulator-transport')
 
-  let rejected = false
+  const bip85 = opts.interactive && opts.details.operation === 'bip85GetMnemonic'
+  const instance = getEmulatorInstance()
   const prevHandler = delegate ? delegate.onButtonRequest : null
+  if (privateDisplay || (bip85 && (pendingConfirm || prevHandler))) throw new Error('Finish the current emulator request first')
+  if (bip85 && !delegate) throw new Error('Reconnect the emulator before displaying a BIP-85 seed')
+  let active = true
+  let rejected = false
+  let promptId = ''
+  const isActive = () => active && instance === getEmulatorInstance()
 
   if (delegate) {
     delegate.onButtonRequest = () => {
@@ -716,14 +757,23 @@ export async function emuGatedConfirm(
       // Hold it and gate on the user's click. Fire-and-forget: hdwallet still
       // gets its ButtonRequest back and sends the ButtonAck; the DLD we write
       // on click is what releases confirm_helper.
-      requestUserConfirm({ id: crypto.randomUUID(), ...opts.details })
+      const firstPage = !promptId
+      const id = promptId = randomUUID()
+      const details = bip85
+        ? { operation: 'bip85GetMnemonic', firstPage, opLabel: firstPage ? 'BIP-85 · Check the word count and index' : 'BIP-85 · Record these words before continuing' }
+        : opts.details
+      const current = () => isActive() && promptId === id
+      requestUserConfirm({ ...details, id }, current)
         .then((approved) => {
+          if (!current()) return
+          if (privateDisplay) privateDisplay.drawn = false
           if (!approved) rejected = true
           writeDecision(approved)
         })
         .catch((e: any) => {
           // A failed prompt must not strand confirm_helper waiting forever —
           // reject so the firmware aborts cleanly.
+          if (!current()) return
           console.warn(`${TAG} confirm prompt failed — rejecting:`, e?.message)
           rejected = true
           writeDecision(false)
@@ -731,20 +781,41 @@ export async function emuGatedConfirm(
     }
   }
 
-  // Open the window up front (interactive) so the confirm frame is visible the
-  // moment confirm_helper renders it, not after the first click.
-  if (opts.interactive && !emuWindow) openEmulatorWindow()
-
   try {
+    if (opts.interactive && !emuWindow) openEmulatorWindow()
+    if (bip85) {
+      pendingCapture?.cancel()
+      pendingCapture = null
+      privateDisplay = { generation: windowGeneration, drawn: false }
+      playbackQueue.length = 0
+      latestFrame = retainedFrame = null
+      // Drop the preceding operation's idle screen before waiting for the
+      // first actual BIP-85 frame. This is the OLED ring only, never USB.
+      emuPopFrames()
+      sendToWindow('display-lost', {})
+    }
     const result = await fn()
-    await saveEmulatorState()
+    if (!bip85) await saveEmulatorState()
     return result
   } catch (e) {
     // If the user rejected, surface a clean message rather than the raw
     // firmware Failure that bubbled up through hdwallet.
+    if (rejected && bip85) throw new Error('BIP-85 display cancelled on emulator')
     if (rejected) throw new Error('Transaction rejected by user on emulator')
     throw e
   } finally {
+    active = false
+    if (pendingConfirm?.id === promptId) {
+      pendingConfirm.resolve(false)
+      pendingConfirm = null
+    }
+    if (bip85) {
+      if (instance === getEmulatorInstance()) {
+        for (const frame of emuPopFrames()) frame.fill(0)
+        sendToWindow('display-lost', {})
+      }
+      privateDisplay = null
+    }
     if (delegate) delegate.onButtonRequest = prevHandler
     // Do not drain the transport here. fn() owns its complete request/response
     // exchange and releases hdwallet's transport lock before this finally runs.
@@ -752,7 +823,7 @@ export async function emuGatedConfirm(
     // in this gap; draining globally would steal that response and strand the
     // queued call until its read timeout. This happened when a background
     // getFeatures followed an EIP-712 sign, blocking the next sign for 240s.
-    sendDismiss()
+    if (instance === getEmulatorInstance()) sendDismiss()
   }
 }
 
@@ -1005,6 +1076,7 @@ function buildEmulatorHTML(bridgePort: number, loadId: string): string {
 
   function onDisplayLost() {
     hasRealDisplay = false;
+    oledCtx.clearRect(0, 0, oledCanvas.width, oledCanvas.height);
     oled.style.display = '';
   }
 
@@ -1025,6 +1097,9 @@ function buildEmulatorHTML(bridgePort: number, loadId: string): string {
   function onConfirmRequest(details) {
     console.log('[emu-ui] Confirm request: op=' + details.operation + ' id=' + details.id);
     currentConfirmId = details.id;
+    var privatePage = details.operation === 'bip85GetMnemonic';
+    confirmBtn.textContent = privatePage ? (details.firstPage ? 'Derive seed' : 'Continue') : 'Confirm';
+    rejectBtn.textContent = privatePage ? 'Cancel' : 'Reject';
     var opName = details.opLabel || details.operation
       .replace(/([A-Z])/g, ' $1').replace(/^ /, '')
       .replace('Sign Tx', 'Sign Transaction')
@@ -1061,7 +1136,7 @@ function buildEmulatorHTML(bridgePort: number, loadId: string): string {
     var heading = data.type === 'new-first' ? 'Create PIN (1 of 2)'
       : data.type === 'new-second' ? 'Confirm PIN (2 of 2)' : 'Enter current PIN';
     confirmMeta.innerHTML = '<div class="op-label">' + heading + '</div>'
-      + '<div class="detail">Use the numbers on this screen to select the matching positions in KeepKey Vault.</div>';
+      + '<div class="detail">Use the numbers on this screen to select the matching positions in KeepKey Desktop.</div>';
     confirmMeta.classList.add('visible');
   }
 
@@ -1118,6 +1193,7 @@ function buildEmulatorHTML(bridgePort: number, loadId: string): string {
     if (!currentConfirmId) return;
     console.log('[emu-ui] CONFIRM clicked');
     postBridge('/_emu/confirm', { id: currentConfirmId, approved: true });
+    currentConfirmId = null;
     confirmMeta.innerHTML = '<div class="op-label" style="color:#4fc3f7">Processing…</div>';
     buttons.classList.remove('visible');
   });
@@ -1126,9 +1202,11 @@ function buildEmulatorHTML(bridgePort: number, loadId: string): string {
     if (!currentConfirmId) return;
     console.log('[emu-ui] REJECT clicked');
     postBridge('/_emu/confirm', { id: currentConfirmId, approved: false });
+    currentConfirmId = null;
     confirmMeta.innerHTML = '<div class="op-label" style="color:#e57373">Rejected</div>';
     buttons.classList.remove('visible');
     setTimeout(function() {
+      if (currentConfirmId) return;
       confirmMeta.innerHTML = '';
       confirmMeta.classList.remove('visible');
     }, 1200);

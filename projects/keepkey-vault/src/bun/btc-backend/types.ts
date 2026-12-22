@@ -51,6 +51,10 @@ export interface BtcHistoryTx {
   direction: 'sent' | 'received'
   from?: string[]
   to?: string[]
+  /** The full transaction (vin/vout), and the queried xpub's used addresses (address -> path).
+   *  `value` counts only this xpub; History combines every xpub's addresses (KEEPKEY-276). */
+  detail?: unknown
+  ownAddresses?: ReadonlyMap<string, string>
 }
 
 export interface BtcAccountInfo {

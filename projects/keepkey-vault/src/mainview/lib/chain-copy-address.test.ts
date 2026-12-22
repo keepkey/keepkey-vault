@@ -22,4 +22,11 @@ describe('chain menu "Copy address" (Audit v9 V9-10)', () => {
     expect(menu).toContain('copyableAddress(chain, bal?.address')
     expect(dashboard).toContain('"hiveGetAccount"')
   })
+  test('the menu offers Receive, which opens the Receive flow to verify the address on the KeepKey (KEEPKEY-234)', () => {
+    const dashboard = readFileSync(new URL('../components/Dashboard.tsx', import.meta.url), 'utf8')
+    const menu = dashboard.slice(dashboard.indexOf('const chainMenuItems ='), dashboard.indexOf('const openChainMenu ='))
+    expect(menu).toContain(`{ key: 'receive', label: uiText("Receive"), onSelect: () => openChainPage(chain, "receive") }`)
+    // Offered for every chain, before Copy address, and Copy address stays.
+    expect(menu.indexOf("key: 'receive'")).toBeLessThan(menu.indexOf("key: 'copy'"))
+  })
 })

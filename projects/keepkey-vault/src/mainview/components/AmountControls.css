@@ -1,0 +1,79 @@
+.kk-amount-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 5px;
+  color: var(--text-2, #a6a4a0);
+  font-size: 12px;
+}
+
+.kk-amount-controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 8px;
+  margin-left: auto;
+  font: 500 11px/1.2 var(--font-mono, monospace);
+}
+.kk-amount-controls > span { display: inline-flex; gap: 2px; }
+.kk-amount-controls > span + span { position: relative; }
+.kk-amount-controls > span + span::before {
+  content: '';
+  position: absolute;
+  inset: 6px auto 6px -4px;
+  border-left: 1px solid var(--line-2, #38383b);
+}
+.kk-amount-controls button,
+.kk-amount-field .kk-amount-equivalent {
+  appearance: none;
+  background: transparent;
+  color: var(--text-2, #a6a4a0);
+  border: 0;
+  padding: 0 5px;
+  min-height: 26px;
+  position: relative;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.kk-amount-controls button:hover:enabled,
+.kk-amount-field .kk-amount-equivalent:hover:enabled {
+  color: var(--gold, #e9c46a);
+  background: rgba(233, 196, 106, 0.08);
+}
+.kk-amount-controls button:focus-visible,
+.kk-amount-field .kk-amount-equivalent:focus-visible {
+  outline: 2px solid var(--gold, #e9c46a);
+  outline-offset: 1px;
+}
+.kk-amount-controls button:disabled { opacity: .44; cursor: default; }
+.kk-amount-controls [data-amount-max] { color: var(--gold, #e9c46a); text-transform: uppercase; }
+.kk-amount-controls button[aria-pressed="true"] { color: var(--text-0, #fafafa); }
+.kk-amount-controls button[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  inset: auto 5px 2px;
+  border-bottom: 1px solid var(--gold, #e9c46a);
+}
+.kk-amount-field { min-width: 0; }
+.kk-amount-field input[inputmode="decimal"] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 12px;
+  font: 500 14px/1.4 var(--font-mono, monospace);
+  color: var(--text-0, #fafafa);
+  border: 1px solid var(--line-2, #38383b);
+  border-radius: 9px;
+  background: var(--ink-0, #0b0b0e);
+}
+.kk-amount-field input[inputmode="decimal"]:focus { border-color: var(--gold, #e9c46a); outline: none; }
+.kk-amount-field .kk-amount-equivalent {
+  font: 11px/1.4 var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+  text-align: left;
+}

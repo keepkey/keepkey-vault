@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Consultar la dirección en NEAR Intents",
+		"checking": "Consultando NEAR Intents…",
+		"verified": "Depósito de NEAR Intents",
+		"unknown": "NEAR 1Click no reconoce esta dirección",
+		"mismatch": "La dirección o la red no coincide con NEAR Intents",
+		"unverified": "No se pudo verificar con NEAR Intents",
+		"scope": "1Click firmó esta dirección. Revisa la orden por separado."
+	},
 	"cancel": "Cancelar",
 	"save": "Guardar",
 	"back": "Atrás",
@@ -24,7 +33,10 @@
 		"onChain": "{{chain}} · actualizando saldo",
 		"refreshing": "Actualizando saldo",
 		"title": "Pago entrante",
-		"activityOnChain": "{{chain}} · saldo actualizado"
+		"activityOnChain": "{{chain}} · saldo actualizado",
+		"failedTitle": "Transacción fallida",
+		"failedOnChain": "{{chain}} · consulta Actividad para ver detalles",
+		"failedSeeActivity": "Consulta Actividad para ver detalles"
 	},
 	"language": "Idioma",
 	"currency": "Moneda",
@@ -34,5 +46,21 @@
 	"reload": "Recargar",
 	"signingCancelled": "Transacción cancelada en tu KeepKey.",
 	"signingDeviceLost": "Tu KeepKey dejó de responder. Desconéctalo, vuelve a conectarlo, reinicia la app e inténtalo de nuevo; suele ser necesario justo después de una actualización de firmware.",
-	"signingReconnectHint": "¿Sigue fallando? Desconecta tu KeepKey, vuelve a conectarlo, reinicia la app e inténtalo de nuevo."
+	"signingReconnectHint": "¿Sigue fallando? Desconecta tu KeepKey, vuelve a conectarlo, reinicia la app e inténtalo de nuevo.",
+	"supportReport": {
+		"title": "Obtener ayuda",
+		"happening": "¿Qué ocurre?",
+		"state": "Estado del dispositivo",
+		"words": "Elimina las palabras de recuperación antes de compartir.",
+		"tag": "Incluir un ID que vincule mis solicitudes de soporte",
+		"label": "Incluir el nombre de mi KeepKey",
+		"privacy": "El diagnóstico excluye palabras de recuperación, PIN, frases de contraseña, claves, direcciones, saldos, transacciones, aplicaciones vinculadas y registros sin procesar. Revisa tu nota antes de compartirla.",
+		"preview": "Vista previa del informe",
+		"copy": "Copiar informe",
+		"save": "Guardar en Descargas",
+		"open": "Abrir soporte con el informe",
+		"usb": "Comprobar USB",
+		"saved": "Guardado en Descargas",
+		"error": "No se pudo completar la acción. Inténtalo de nuevo."
+	}
 }

@@ -42,7 +42,7 @@ include .env
 export ELECTROBUN_DEVELOPER_ID ELECTROBUN_TEAMID ELECTROBUN_APPLEID ELECTROBUN_APPLEIDPASS
 endif
 
-.PHONY: FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle release-sums monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements publish release upload-dmg upload-all-dmgs sign-release sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
+.PHONY: test-emu-device-state-7142 FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle release-sums monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements publish release upload-dmg upload-all-dmgs sign-release sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-solana test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
 
 # --- Submodules (auto-init on fresh worktrees/clones) ---
 
@@ -88,8 +88,8 @@ $(PROTO_BUILD_STAMP): $(PROTO_BUILD_INPUTS) $(PROTO_INSTALL_STAMP) | $(STAMP_DIR
 	@test -f modules/proto-tx-builder/dist/index.js || (echo "ERROR: proto-tx-builder/dist/index.js missing after build"; exit 1)
 	@touch $@
 
-$(HDWALLET_INSTALL_STAMP): modules/hdwallet/package.json modules/hdwallet/yarn.lock $(SUBMODULES_STAMP) | $(STAMP_DIR)
-	cd modules/hdwallet && yarn install
+$(HDWALLET_INSTALL_STAMP): modules/hdwallet/package.json modules/hdwallet/packages/hdwallet-keepkey/package.json modules/hdwallet/yarn.lock $(SUBMODULES_STAMP) | $(STAMP_DIR)
+	cd modules/hdwallet && yarn install --frozen-lockfile
 	@touch $@
 
 modules-install: $(PROTO_INSTALL_STAMP) $(HDWALLET_INSTALL_STAMP)
@@ -459,17 +459,82 @@ test-monero-stream:
 	cd $(PROJECT_DIR) && bun test src/bun/monero-stream-signer.test.ts
 
 test-monero:
-	cd $(PROJECT_DIR) && bun test src/bun/monero-*.test.ts monero-cli/src src/shared/monero-asset.test.ts __tests__/monero-preview-gates.test.ts __tests__/monero-node-ui.test.ts __tests__/monero-asset-ui.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/monero-*.test.ts monero-cli/src src/shared/monero-asset.test.ts __tests__/monero-opt-in.test.ts __tests__/monero-preview-gates.test.ts __tests__/monero-node-ui.test.ts __tests__/monero-asset-ui.test.ts
 
 test-i18n:
 	cd $(PROJECT_DIR) && bun scripts/check-i18n.ts && bun test __tests__/i18n-safety.test.ts __tests__/report-fonts.test.ts
 
-test-unit:
+.PHONY: test-solana-v1
+test-solana-v1:
+	cd $(PROJECT_DIR) && bun test __tests__/solana-v1.test.ts __tests__/solana-rc15-replay.test.ts
+
+test-solana:
+	cd $(PROJECT_DIR) && bun test __tests__/rest-solana-jupiterz.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-jupiterz.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-token-balance.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-transfer-fee.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-tx.test.ts __tests__/solana-nonce-rewrite.test.ts __tests__/solana-nonce-swap.test.ts __tests__/solana-message-parser.test.ts __tests__/solana-instruction-decoder.test.ts __tests__/solana-alt.test.ts __tests__/solana-certified-match.test.ts __tests__/solana-certified-routing.test.ts __tests__/solana-simulated-outflow.test.ts __tests__/swap-parsing.test.ts src/bun/solana-outflow.test.ts src/bun/solana-nonce.test.ts src/bun/solana-blockhash.test.ts src/bun/solana-certified-schema.test.ts __tests__/rest-tx-build-solana.test.ts
+	# own process: mock.module in this file must not leak into the others
+	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-execute.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/solana-two-step.test.ts src/bun/solana-two-step-swap.test.ts src/bun/solana-native-send.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-two-step-swap.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/rest-solana-two-step.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-two-step-swap-rest.test.ts
+
+test-unit: test-solana-v1
+	cd $(PROJECT_DIR) && bun test __tests__/wallet-result.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/swap-erc20-allowance-reset.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/audit10-swaps.test.ts
+	# Run separately to isolate wallet, device, database and network mocks.
+	cd $(PROJECT_DIR) && bun test __tests__/addressbook-local.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/alpha-review.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/amount-panels.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/bip85-metadata.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/clearsign-artifact-resolver.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/device-timeout-recovery.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/evm-rpc-receipt.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/file-vault.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/magi-runtime.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/magi-swap-ui.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/magi-swap.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/market-price.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-deposit-identity.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-oneclick.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-swap-order.test.ts src/bun/near-swap-order-wire.test.ts
+	# Routing suites install different device and provider mocks.
+	cd $(PROJECT_DIR) && bun test __tests__/near-eth-swap-routing.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/swap-litecoin-funding.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/near-zcash-routing.test.ts
+	cd projects/keepkey-sdk && bun run test:near-clearsign:offline
+	cd $(PROJECT_DIR) && bun test __tests__/swap-provider-reasons.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/opolis-clearsign.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/opolis-issuer.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/password-backup.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/zcash-scan.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/hive-posting-authority.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/monero-remote-failover.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/monero-opt-in.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/swap-approve-gate.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/vault-membership.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/signing-review-ui.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/send-form-review-recipient.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/evm-owner-balance-persist.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-signing.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/support-interactions.test.tsx
+	cd $(PROJECT_DIR) && bun test __tests__/device-status-card.test.tsx
+	cd $(PROJECT_DIR) && bun test __tests__/device-view.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/monero-stream-signer.test.ts __tests__/monero-core-verifier-artifact.test.ts __tests__/platform-policy.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/vault-data-permissions.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/log-path.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-zcash-admission.test.ts
+	# own process: mocks the electrobun paths for a scratch database
+	cd $(PROJECT_DIR) && bun test __tests__/dashboard-db.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-hive-sign-operations.test.ts
+	# own process: mocks the pioneer and db modules
+	cd $(PROJECT_DIR) && bun test __tests__/pinned-proxy-pioneer-measure.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/hive-device-screens.test.ts __tests__/hive-mirror-wire.test.ts __tests__/signing-device-mirror-ui.test.ts __tests__/signing-console-fit-ui.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/broadcast-provider-error.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/pending-utxos.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-nu7-admission.test.ts __tests__/zcash-nu7-binary.test.ts __tests__/zcash-tex-admission.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-nu7-physical.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-nu7-transparent.test.ts
@@ -481,6 +546,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/release-artifact-isolation.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/provider-refresh.test.ts __tests__/evm-confirmation-watch.test.ts __tests__/connectivity.test.ts __tests__/cosmos-max-send.test.ts src/bun/txbuilder/account-send-safety.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/build-electrobun.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/firmware-drop-linux.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/offline-asset-icons.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/add-address-dialog-zcash.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/ton-address-checksum.test.ts __tests__/address-unsupported-formats.test.ts __tests__/empty-balance-i18n.test.ts
@@ -498,21 +564,38 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test src/mainview/components/ClearSignReportCard.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/passkeys-i18n.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/password-device.test.ts __tests__/password-bank.test.ts __tests__/password-bank-storage.test.ts __tests__/password-order.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/evm-signer-verify.test.ts __tests__/evm-balance-fetch.test.ts __tests__/swap-parsing.test.ts __tests__/engine-state-machine.test.ts __tests__/device-switch.test.ts __tests__/wizard-messaging.test.ts __tests__/update-safety.test.ts __tests__/solana-tx.test.ts __tests__/solana-message-parser.test.ts __tests__/solana-instruction-decoder.test.ts __tests__/solana-alt.test.ts __tests__/solana-spl-decimals.test.ts __tests__/ton-build.test.ts __tests__/audit-coverage.test.ts __tests__/chain-scan.test.ts __tests__/pairing-pubkeys.test.ts __tests__/watch-only-portfolio.test.ts __tests__/watch-only-history.test.ts __tests__/balance-display-state.test.ts __tests__/balance-reconciliation.test.ts __tests__/failed-fetch-not-zero.test.ts __tests__/advanced-mode-routing.test.ts __tests__/solana-advanced-mode.test.ts __tests__/clearsign-provider-key.test.ts __tests__/firmware-clearsign-gate.test.ts __tests__/clearsign-risk.test.ts __tests__/taproot-host.test.ts __tests__/device-protocol-install.test.ts __tests__/solana-hdwallet-contract.test.ts __tests__/solana-host-lut.test.ts __tests__/recovery-ownership.test.ts __tests__/evm-x402.test.ts __tests__/eip712-permit2.test.ts __tests__/solana-x402.test.ts __tests__/tx-watch.test.ts __tests__/signed-tx-registry.test.ts src/bun/emulator-library.test.ts src/bun/mcp.test.ts src/bun/rng-audit.test.ts src/shared/zcash-maturity.test.ts src/shared/zcash-pending.test.ts src/bun/zcash-capability.test.ts src/bun/zcash-sidecar-path.test.ts src/bun/txbuilder/utxo-zcash.test.ts src/bun/txbuilder/zcash-shielded.test.ts src/bun/txbuilder/zcash-batching.test.ts src/bun/txbuilder/zcash-tex.test.ts src/bun/txbuilder/utxo-taproot.test.ts src/mainview/lib/date-locale.test.ts src/bun/txbuilder/hive-ops.test.ts src/bun/clearsign-studio.test.ts src/bun/solana-outflow.test.ts src/bun/solana-certified-schema.test.ts __tests__/solana-certified-match.test.ts src/bun/solana-certified-registry.test.ts __tests__/solana-certified-routing.test.ts __tests__/solana-decode-risk.test.ts __tests__/solana-certified-copy.test.ts __tests__/solana-simulated-outflow.test.ts __tests__/evm-max-send.test.ts __tests__/address-checksum-validation.test.ts __tests__/address-recipient-checks.test.ts __tests__/add-address-dialog.test.ts __tests__/send-balance-errors.test.ts src/mainview/lib/signing-errors.test.ts src/mainview/lib/monero-toggle-error.test.ts __tests__/tron-max-send.test.ts __tests__/tron-token-send-gates.test.ts src/bun/tron-preview.test.ts __tests__/arbitrum-broadcast.test.ts src/bun/wallet-session-cache.test.ts __tests__/pin-unlock-timeout.test.ts __tests__/device-wipe.test.ts __tests__/network-load.test.ts __tests__/firmware-authenticity-verdict.test.ts __tests__/app-phase.test.ts __tests__/connect-flow.test.ts __tests__/window-frame.test.ts __tests__/flash-wipe.test.ts __tests__/firmware-install.test.ts __tests__/webusb-recovery.test.ts src/bun/evm-certified-schema.test.ts src/bun/evm-certified-registry.test.ts src/bun/evm-runtime-metadata.test.ts src/bun/load-signer-schema.test.ts src/bun/clearsign-providers.test.ts src/bun/evm-schema-registry.test.ts __tests__/clearsign-production-catalog.test.ts __tests__/permit2-spender-name.test.ts __tests__/approve-spender-name.test.ts __tests__/aggregator-spenders.test.ts src/bun/evm-signing-preview.test.ts src/bun/contract-facts.test.ts src/bun/evm-presign-report.test.ts __tests__/transaction-effects.test.ts src/bun/uniswap-ur.test.ts __tests__/uniswap-ur-firmware-parity.test.ts src/bun/thor-swap-preview.test.ts src/shared/evmFeePreview.test.ts src/shared/acrossDeposit.test.ts src/bun/clearsign-review.test.ts src/shared/erc7730-support.test.ts src/bun/erc7730-resolver.test.ts src/bun/erc7730-signing.test.ts src/bun/erc7730-describe.test.ts src/bun/erc7730-rest.test.ts src/bun/pubkeys-batch-setup.test.ts src/bun/bitcoin-only-boundary.test.ts __tests__/preflight-ci-status.test.ts src/bun/firmware-signature.test.ts __tests__/addressbook-clearsign.test.ts src/bun/ui-watchdog.test.ts __tests__/linux-apprun.test.ts src/bun/device-refusal.test.ts src/shared/cosmosTxPreview.test.ts src/shared/typedDataRows.test.ts src/shared/emulatorWallets.test.ts __tests__/asset-catalog-sync.test.ts __tests__/swap-settlement.test.ts __tests__/clearsign-production-root.test.ts __tests__/clearsign-artifact-import.test.ts src/bun/clearsign-alpha-ceremony.test.ts src/bun/solana-certified-lut.test.ts src/bun/clearsign-studio-evm.test.ts src/bun/features-format.test.ts src/bun/signed-tx-review.test.ts src/bun/btc-psbt/psbt.test.ts src/bun/btc-psbt/codec.test.ts src/shared/psbt-sniff.test.ts src/bun/btc-master-fingerprint.test.ts src/bun/btc-psbt/watch-only-build.test.ts src/bun/btc-backend/watch-only-node.test.ts src/bun/btc-psbt/watch-only-import.test.ts src/shared/bitcoin-qr.test.ts src/bun/btc-psbt/multisig-relay.test.ts src/bun/btc-psbt/multisig-cosign.test.ts src/bun/btc-psbt/multisig-device.test.ts src/bun/btc-psbt/multisig-feature.test.ts __tests__/clearsign-chain-advice.test.ts __tests__/clearsign-observation-coverage.test.ts __tests__/thorchain-deposit-risk.test.ts src/bun/swap-decoders.test.ts __tests__/clearsign-typed-descriptors.test.ts __tests__/seaport-wc-item-contracts.test.ts __tests__/seaport-device-screen.test.ts __tests__/safe-tx-clearsign.test.ts __tests__/advanced-mode-truth.test.ts src/shared/address-lookalike.test.ts src/bun/erc7730-typed-data.test.ts src/bun/erc7730-typed-rest.test.ts src/bun/typed-data-sign.test.ts src/bun/rest-eth-fee.test.ts __tests__/clearsign-card-truth.test.ts __tests__/safe-message-original.test.ts src/bun/erc7730-embedded.test.ts __tests__/test-servers-loopback.test.ts __tests__/multisig-off-regressions.test.ts __tests__/safe-core.test.ts __tests__/safe-vet.test.ts __tests__/safe-create.test.ts __tests__/addressbook-cosigner.test.ts __tests__/send-form-fee-usd.test.ts src/shared/fee-fiat.test.ts src/bun/txbuilder/utxo-dust.test.ts src/bun/relay-fees.test.ts src/bun/swap-gas-floor.test.ts __tests__/psbt-dialog-i18n.test.ts __tests__/activity-i18n.test.ts __tests__/addressbook-ens-label.test.ts __tests__/addressbook-tab-labels.test.ts __tests__/addressbook-zcash-unified.test.ts src/mainview/lib/addressbook-label.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/evm-signer-verify.test.ts __tests__/evm-balance-fetch.test.ts __tests__/swap-parsing.test.ts __tests__/engine-state-machine.test.ts __tests__/device-switch.test.ts __tests__/wizard-messaging.test.ts __tests__/update-safety.test.ts __tests__/solana-tx.test.ts __tests__/solana-nonce-rewrite.test.ts __tests__/solana-message-parser.test.ts __tests__/solana-instruction-decoder.test.ts __tests__/solana-alt.test.ts __tests__/solana-spl-decimals.test.ts __tests__/ton-build.test.ts __tests__/audit-coverage.test.ts __tests__/chain-scan.test.ts __tests__/pairing-pubkeys.test.ts __tests__/watch-only-portfolio.test.ts __tests__/watch-only-history.test.ts __tests__/balance-display-state.test.ts __tests__/balance-reconciliation.test.ts __tests__/failed-fetch-not-zero.test.ts __tests__/advanced-mode-routing.test.ts __tests__/solana-advanced-mode.test.ts __tests__/clearsign-provider-key.test.ts __tests__/firmware-clearsign-gate.test.ts __tests__/clearsign-risk.test.ts __tests__/taproot-host.test.ts __tests__/device-protocol-install.test.ts __tests__/solana-hdwallet-contract.test.ts __tests__/solana-host-lut.test.ts __tests__/recovery-ownership.test.ts __tests__/evm-x402.test.ts __tests__/eip712-permit2.test.ts __tests__/solana-x402.test.ts __tests__/tx-watch.test.ts __tests__/signed-tx-registry.test.ts src/bun/emulator-library.test.ts src/bun/mcp.test.ts src/bun/rng-audit.test.ts src/shared/zcash-maturity.test.ts src/shared/zcash-pending.test.ts src/bun/zcash-capability.test.ts src/bun/zcash-sidecar-path.test.ts src/bun/txbuilder/utxo-zcash.test.ts src/bun/txbuilder/zcash-shielded.test.ts src/bun/txbuilder/zcash-batching.test.ts src/bun/txbuilder/zcash-tex.test.ts src/bun/txbuilder/utxo-taproot.test.ts src/mainview/lib/date-locale.test.ts src/mainview/lib/relative-time.test.ts src/mainview/lib/dashboard-layout.test.ts src/bun/txbuilder/hive-ops.test.ts src/bun/clearsign-studio.test.ts src/bun/solana-outflow.test.ts src/bun/solana-nonce.test.ts src/bun/solana-blockhash.test.ts src/bun/solana-certified-schema.test.ts __tests__/solana-certified-match.test.ts src/bun/solana-certified-registry.test.ts __tests__/solana-certified-routing.test.ts __tests__/solana-decode-risk.test.ts __tests__/solana-certified-copy.test.ts __tests__/solana-simulated-outflow.test.ts __tests__/evm-max-send.test.ts __tests__/address-checksum-validation.test.ts __tests__/address-recipient-checks.test.ts __tests__/add-address-dialog.test.ts __tests__/send-balance-errors.test.ts src/mainview/lib/signing-errors.test.ts src/mainview/lib/monero-toggle-error.test.ts __tests__/tron-max-send.test.ts __tests__/tron-token-send-gates.test.ts src/bun/tron-preview.test.ts __tests__/arbitrum-broadcast.test.ts src/bun/wallet-session-cache.test.ts __tests__/pin-unlock-timeout.test.ts __tests__/device-wipe.test.ts __tests__/network-load.test.ts __tests__/firmware-authenticity-verdict.test.ts __tests__/app-phase.test.ts __tests__/connect-flow.test.ts __tests__/window-frame.test.ts __tests__/flash-wipe.test.ts __tests__/firmware-install.test.ts __tests__/webusb-recovery.test.ts src/bun/evm-certified-schema.test.ts src/bun/evm-certified-registry.test.ts src/bun/evm-runtime-metadata.test.ts src/bun/load-signer-schema.test.ts src/bun/clearsign-providers.test.ts src/bun/evm-schema-registry.test.ts __tests__/clearsign-production-catalog.test.ts __tests__/certified-evm-flat-entries.test.ts __tests__/permit2-spender-name.test.ts __tests__/approve-spender-name.test.ts __tests__/aggregator-spenders.test.ts src/bun/evm-signing-preview.test.ts src/bun/contract-facts.test.ts src/bun/evm-presign-report.test.ts __tests__/transaction-effects.test.ts src/bun/uniswap-ur.test.ts __tests__/uniswap-ur-firmware-parity.test.ts src/bun/thor-swap-preview.test.ts src/shared/evmFeePreview.test.ts src/shared/acrossDeposit.test.ts src/bun/clearsign-review.test.ts src/shared/erc7730-support.test.ts src/shared/unverified-tx.test.ts src/shared/approval-summary.test.ts src/bun/erc7730-resolver.test.ts src/bun/erc7730-signing.test.ts src/bun/erc7730-describe.test.ts src/bun/erc7730-rest.test.ts src/bun/pubkeys-batch-setup.test.ts src/bun/bitcoin-only-boundary.test.ts __tests__/preflight-ci-status.test.ts src/bun/firmware-signature.test.ts __tests__/addressbook-clearsign.test.ts src/bun/ui-watchdog.test.ts __tests__/linux-apprun.test.ts src/bun/device-refusal.test.ts src/shared/cosmosTxPreview.test.ts src/shared/typedDataRows.test.ts src/shared/emulatorWallets.test.ts __tests__/asset-catalog-sync.test.ts __tests__/swap-settlement.test.ts __tests__/clearsign-production-root.test.ts __tests__/clearsign-artifact-import.test.ts src/bun/clearsign-alpha-ceremony.test.ts src/bun/solana-certified-lut.test.ts src/bun/clearsign-studio-evm.test.ts src/bun/features-format.test.ts src/bun/signed-tx-review.test.ts src/bun/btc-psbt/psbt.test.ts src/bun/btc-psbt/codec.test.ts src/shared/psbt-sniff.test.ts src/bun/btc-master-fingerprint.test.ts src/bun/btc-psbt/watch-only-build.test.ts src/bun/btc-backend/watch-only-node.test.ts src/bun/btc-psbt/watch-only-import.test.ts src/shared/bitcoin-qr.test.ts src/bun/btc-psbt/multisig-relay.test.ts src/bun/btc-psbt/multisig-cosign.test.ts src/bun/btc-psbt/multisig-device.test.ts src/bun/btc-psbt/multisig-feature.test.ts __tests__/clearsign-chain-advice.test.ts __tests__/clearsign-observation-coverage.test.ts __tests__/thorchain-deposit-risk.test.ts src/bun/swap-decoders.test.ts __tests__/clearsign-typed-descriptors.test.ts __tests__/seaport-wc-item-contracts.test.ts __tests__/seaport-device-screen.test.ts __tests__/safe-tx-clearsign.test.ts __tests__/advanced-mode-truth.test.ts src/shared/address-lookalike.test.ts src/bun/erc7730-typed-data.test.ts src/bun/erc7730-typed-rest.test.ts src/bun/typed-data-sign.test.ts src/bun/rest-eth-fee.test.ts __tests__/clearsign-card-truth.test.ts __tests__/safe-message-original.test.ts src/bun/erc7730-embedded.test.ts __tests__/test-servers-loopback.test.ts __tests__/multisig-off-regressions.test.ts __tests__/safe-core.test.ts __tests__/safe-vet.test.ts __tests__/safe-create.test.ts __tests__/addressbook-cosigner.test.ts __tests__/send-form-fee-usd.test.ts src/shared/fee-fiat.test.ts src/bun/txbuilder/utxo-dust.test.ts src/bun/relay-fees.test.ts src/bun/swap-gas-floor.test.ts __tests__/psbt-dialog-i18n.test.ts __tests__/activity-i18n.test.ts __tests__/addressbook-ens-label.test.ts __tests__/addressbook-tab-labels.test.ts __tests__/addressbook-zcash-unified.test.ts src/mainview/lib/addressbook-label.test.ts __tests__/approval-summary-review.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-swap.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-execute.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/release-sums.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/btc-psbt/multisig-feature-rest.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-retry.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-swap-approval.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/passkeys.test.ts src/bun/passkeys-manage.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/pt-keepkey-gender.test.ts
 	cd $(PROJECT_DIR) && bun test src/shared/utxoPreview.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/hive-onboarding.test.ts __tests__/hive-sponsor-conflict.test.ts
 	cd $(PROJECT_DIR) && bun test src/shared/spamFilter.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/token-names.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/token-price-state.test.ts __tests__/token-price-state-ui.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/nfts.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/defi-mark-safe.test.ts
 	cd $(PROJECT_DIR) && bun run monero:test && bun test __tests__/monero-preview-gates.test.ts src/shared/monero-asset.test.ts && bun test __tests__/monero-asset-ui.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/monero-pending.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-transport-abort.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/emulator-countdown.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/pin-wait-guard.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/pin-wait-guard.test.ts __tests__/pair-countdown-retry.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/support-report.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/support-dialog.test.tsx
+	# Device-state slice 1: engine messages classified by identity, no replug advice during a PIN countdown,
+	# a wipe scheduled for the replug is not "Wipe failed", and the product is KeepKey Desktop, never Vault.
+	cd $(PROJECT_DIR) && bun test __tests__/usb-connection-error.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/device-error-copy.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/pin-entry-deferred-wipe.test.tsx
+	cd $(PROJECT_DIR) && bun test __tests__/product-name.test.ts
+	# Device-state slice 2: bootloader mode shows what is installed (official, developer build, unrecognised, none).
+	cd $(PROJECT_DIR) && bun test __tests__/bootloader-state.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/bootloader-mode-view.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/device-operation.test.ts __tests__/device-rpc.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/desktop-operation-cancellation.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/walletconnect-session.test.ts
@@ -520,23 +603,30 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/rest-health-privacy.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/window-approval-focus.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/device-access-error.test.ts __tests__/dashboard-device-errors.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/settings-pin-ownership.test.ts __tests__/emulator-pin-prompt.test.ts src/bun/emulator-window-lifecycle.test.ts src/bun/erc7730-safe.test.ts src/bun/safe-multisig.test.ts src/bun/swap-account-balances.test.ts src/bun/vault-addressbook.test.ts src/bun/vault-asset-account.test.ts src/bun/vault-import.test.ts src/bun/vault-portfolio.test.ts src/bun/vault-wallet-links.test.ts src/bun/report-btc-flow.test.ts __tests__/report-shared-export.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/settings-pin-ownership.test.ts __tests__/emulator-pin-prompt.test.ts src/bun/emulator-window-lifecycle.test.ts src/bun/erc7730-safe.test.ts src/bun/erc7730-any-address.test.ts src/bun/safe-multisig.test.ts src/bun/swap-account-balances.test.ts src/bun/vault-addressbook.test.ts src/bun/vault-asset-account.test.ts src/bun/vault-import.test.ts src/bun/vault-portfolio.test.ts src/bun/vault-wallet-links.test.ts src/bun/report-btc-flow.test.ts __tests__/report-shared-export.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/defi-position-details.test.ts __tests__/retry-on-timeout.test.ts __tests__/swap-health.test.ts __tests__/swap-preflight.test.ts __tests__/swap-route-selection.test.ts __tests__/pioneer-evm.test.ts __tests__/relay-status.test.ts __tests__/zcash-privacy.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-classify.test.ts __tests__/swap-discovery.test.ts __tests__/swap-revert.test.ts __tests__/swap-risk.test.ts __tests__/swap-tracker-guards.test.ts __tests__/swap-warnings.test.ts src/shared/slippage.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-tracking-context.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-progress-polling.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-tracking.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/swap-asset-loading.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-device-wait.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-review.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-amount-precision.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-swap-memo.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-amount-precision.test.ts
+	# KEEPKEY-294: amount entry while the price moves, and the shown/built/reviewed matrix
+	cd $(PROJECT_DIR) && bun test __tests__/send-form-amount-price.test.ts __tests__/swap-dialog-amount-price.test.ts __tests__/amount-field-price.test.ts __tests__/staking-amount-price.test.ts __tests__/send-form-amount-matrix.test.ts
+	# KEEPKEY-306: staking fields lock during a build; the review shows what was built
+	cd $(PROJECT_DIR) && bun test __tests__/staking-lock-fields.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/amount-signed-units.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-recipient-guard.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-execution-service.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-ui-control.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-api-assets.test.ts __tests__/swap-quote-lease.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-rest-approval.test.ts
-	cd $(PROJECT_DIR) && bun test src/bun/rest-tx-build.test.ts __tests__/rest-tx-build-http.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/rest-amino-deposit-compat.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/rest-tx-build.test.ts __tests__/rest-tx-build-http.test.ts __tests__/rest-tx-build-solana.test.ts __tests__/rest-monero.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/bip32-account.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-utxo-sign-preapproval.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/rest-utxo-p2wsh.test.ts
@@ -562,7 +652,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test src/mainview/lib/effective-balance.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/balance-tx-mark.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/balance-cache-policy.test.ts __tests__/balance-observation.test.ts __tests__/dashboard-balance-policy.test.ts __tests__/evm-autodiscovery-policy.test.ts __tests__/wallet-watch-cache-integration.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/dashboard-balance-ui.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/dashboard-balance-ui.test.ts __tests__/audit-utxo-ui.test.ts __tests__/audit-utxo-address.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-synced.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-native-proof.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/app-view-only-locked.test.ts
@@ -573,9 +663,17 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/swap-support-matrix.test.ts __tests__/swap-support-matrix-transition.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/portfolio-owner-confidence.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/activity-history-accounts.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/btc-saved-accounts.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/btc-history-accounts.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/btc-history-flow.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/btc-history-amounts.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/partial-history.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/selected-token-balance.test.ts __tests__/evm-owner-balance.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/evm-addresses-loading.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/evm-addresses-loading.test.ts __tests__/evm-stale-owner-row.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/macos-quit.test.ts __tests__/macos-menu-roles.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/solana-usdc-retain.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/activity-token-transfers.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/token-change-rescan.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-loading.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-requests.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-safety.test.ts
@@ -586,7 +684,7 @@ test-unit:
 	cd $(PROJECT_DIR) && bun test __tests__/device-state-resync.test.tsx
 	cd $(PROJECT_DIR) && bun test __tests__/route-map.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/eth-device-screens.test.ts __tests__/preflight-css-classes.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-preflight.test.ts __tests__/asset-picker-stable.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/swap-dialog-preflight.test.ts __tests__/asset-picker-stable.test.ts __tests__/bsc-known-asset.test.ts __tests__/asset-icon-round.test.ts __tests__/picker-row-subtitle.test.ts __tests__/token-rename-visibility.test.ts __tests__/asset-header-fiat.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/swap-network-identity.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/single-instance.test.ts __tests__/emulator-build-unavailable.test.ts __tests__/emulator-session.test.ts __tests__/emulator-selection-ui.test.ts
 	cd modules/hdwallet && bun test packages/hdwallet-keepkey/src/multisig.test.ts packages/hdwallet-keepkey/src/transport-timeout.test.ts
@@ -699,6 +797,11 @@ test-emu-pin:
 	cd $(PROJECT_DIR) && KK_EMU_DYLIB="$(KK_EMU_DYLIB)" bun test tests/emulator/12-pin-setup.test.ts
 	cd $(PROJECT_DIR) && KK_EMU_DYLIB="$(KK_EMU_DYLIB)" bun test tests/emulator/13-pin-prompt-traffic.test.ts
 
+# Standalone, release-tagged 7.14.2 debug-link executable. Uses fresh temporary flash.
+test-emu-device-state-7142:
+	@test -x "$(KKEMU_7142)" || (echo "Set KKEMU_7142 to the v7.14.2 kkemu executable"; exit 1)
+	cd $(PROJECT_DIR) && KKEMU_7142="$(abspath $(KKEMU_7142))" bun test tests/emulator/15-device-state-7142.test.ts
+
 # --- Emulator (developer feature) ---
 # Build the native emulator from the firmware submodule on the current
 # checkout. Two DIFFERENT artifacts come out of this target — keep them
@@ -797,10 +900,13 @@ build-emulator-macos-release:
 build-emulator-release:
 	bash scripts/build-alpha-emulator.sh
 
+stage-pinned-emulator:
+	node scripts/stage-pinned-emulator.mjs
+
 refresh-alpha-emulator:
 	node scripts/refresh-alpha-emulator.mjs
 
-.PHONY: refresh-alpha-emulator
+.PHONY: stage-pinned-emulator refresh-alpha-emulator
 
 # Run python-keepkey consistency tests against the locally-built kkemu binary.
 test-emu-python:
@@ -1048,7 +1154,7 @@ sign-release-intel: notary-check
 	@# CI's SHA256SUMS.txt still lists the unsigned x64 bundle: regenerate it.
 	@$(MAKE) -f "$(RELEASE_TOOLING_MAKEFILE)" release-sums
 
-# Regenerate SHA256SUMS.txt + SHA256SUMS-macos.txt from the release's own bytes,
+# Regenerate SHA256SUMS.txt and the per-platform SHA256SUMS files from the release's own bytes,
 # verified against GitHub's digests. Re-run after the Windows installer lands.
 release-sums:
 	@scripts/release-sums.sh v$(VERSION) $(GITHUB_REPO)
@@ -1215,22 +1321,23 @@ preflight: submodules
 	@echo "1. SUBMODULE PINS"
 	@fail=0; \
 	for mod in modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun; do \
-		pinned=$$(git ls-tree HEAD "$$mod" | awk '{print substr($$3,1,12)}'); \
-		actual=$$(cd "$$mod" && git rev-parse --short=12 HEAD 2>/dev/null); \
-		if [ "$$pinned" = "$$actual" ]; then echo "   ✅ $$mod"; \
+		pinned=$$(git ls-tree HEAD "$$mod" | awk '$$1 == "160000" && $$2 == "commit" {print $$3}'); \
+		actual=$$(git -C "$$mod" rev-parse HEAD 2>/dev/null); \
+		if [ -n "$$pinned" ] && [ "$$pinned" = "$$actual" ]; then echo "   ✅ $$mod"; \
 		else echo "   ❌ $$mod DRIFT (pin=$$pinned actual=$$actual)"; fail=1; fi; \
 	done; \
 	echo ""; \
 	echo "2. CERTIFIED EMULATOR ARTIFACTS"; \
 	if node scripts/verify-certified-emulator.mjs >/dev/null 2>&1; then echo "   ✅ certified emulator 7.17.0 hashes and ABI"; \
-	else echo "   ❌ certified emulator artifacts missing or invalid — run scripts/stage-certified-emulator.sh <artifact-dir>"; fail=1; fi; \
+	else echo "   ❌ certified emulator artifacts missing or invalid — run make stage-pinned-emulator"; fail=1; fi; \
 	echo ""; \
 	echo "3. CANONICAL BRANCHES"; \
-	for spec in "modules/hdwallet|https://github.com/keepkey/hdwallet|master" "modules/proto-tx-builder|https://github.com/BitHighlander/proto-tx-builder|main" "modules/device-protocol|https://github.com/keepkey/device-protocol|master" "modules/electrobun|https://github.com/keepkey/electrobun|keepkey/2.x"; do \
+	node scripts/preflight-protocol.mjs || fail=1; \
+	for spec in "modules/hdwallet|https://github.com/keepkey/hdwallet|master" "modules/proto-tx-builder|https://github.com/BitHighlander/proto-tx-builder|main" "modules/electrobun|https://github.com/keepkey/electrobun|keepkey/2.x"; do \
 		mod=$$(echo "$$spec" | cut -d'|' -f1); url=$$(echo "$$spec" | cut -d'|' -f2); br=$$(echo "$$spec" | cut -d'|' -f3); \
 		tip=$$(git -C "$$mod" fetch -q "$$url" "$$br" 2>/dev/null && git -C "$$mod" rev-parse FETCH_HEAD); \
 		behind=$$( [ -n "$$tip" ] && git -C "$$mod" rev-list --count HEAD.."$$tip" || echo "?"); \
-		if [ "$$behind" = "0" ]; then echo "   ✅ $$mod (on $$br)"; \
+		if [ "$$behind" = "0" ]; then echo "   ✅ $$mod (includes $$br tip)"; \
 		else echo "   ⚠️  $$mod: $$behind behind $$url $$br"; fi; \
 	done; \
 	echo ""; \
@@ -1240,14 +1347,17 @@ preflight: submodules
 		repo=$$(echo "$$pair" | cut -d'|' -f2); \
 		fork=$$(echo "$$pair" | cut -d'|' -f3); \
 		sha=$$(cd "$$mod" && git rev-parse HEAD); \
-		query='[.total_count, ([.check_runs[] | select(.status != "completed" or (.conclusion != "success" and .conclusion != "neutral" and .conclusion != "skipped"))] | length), (.check_runs | length)] | @tsv'; \
-		checks=$$(gh api "repos/$$repo/commits/$$sha/check-runs?per_page=100" --jq "$$query" 2>/dev/null) || checks=""; \
-		if { [ -z "$$checks" ] || [ "$$(echo "$$checks" | cut -f1)" = "0" ]; } && [ "$$repo" != "$$fork" ]; then \
-			checks=$$(gh api "repos/$$fork/commits/$$sha/check-runs?per_page=100" --jq "$$query" 2>/dev/null) || checks=""; \
-		fi; \
+		for candidate in "$$repo" "$$fork"; do \
+			checks=$$(node scripts/preflight-ci.mjs "$$candidate" "$$sha" 2>/dev/null) || checks=""; \
+			if [ -n "$$checks" ]; then \
+				set -- $$checks; total=$$1; unready=$$2; listed=$$3; \
+				if [ "$$4" -gt 0 ]; then echo "   ⚠️  $$candidate: $$5/$$4 Dependabot update jobs failed or incomplete (separate from CI)"; fi; \
+				if [ "$$total" -gt 0 ]; then break; fi; \
+			fi; \
+			if [ "$$repo" = "$$fork" ]; then break; fi; \
+		done; \
 		if [ -z "$$checks" ]; then echo "   ❌ $$mod: CI unavailable"; fail=1; \
 		else \
-			set -- $$checks; total=$$1; unready=$$2; listed=$$3; \
 			if [ "$$total" = "0" ] && echo " $(PREFLIGHT_NO_CI_OK) " | grep -q " $$mod "; then echo "   ⚠️  $$mod: no CI on the pin (accepted, see PREFLIGHT_NO_CI_OK)"; \
 			elif [ "$$total" = "0" ]; then echo "   ❌ $$mod: no CI evidence"; fail=1; \
 			elif [ "$$total" != "$$listed" ]; then echo "   ❌ $$mod: incomplete CI evidence ($$listed/$$total checks)"; fail=1; \
@@ -1265,6 +1375,11 @@ preflight: submodules
 		|| { echo "   ❌ device-protocol pin is missing Ironwood fields 19/20"; fail=1; }; \
 	echo ""; \
 	echo "6. HOST/SUBMODULE CONTRACT TESTS"; \
+	if (cd $(PROJECT_DIR) && bun test __tests__/device-protocol-install.test.ts >/dev/null 2>&1); then \
+		echo "   ✅ Vault and HDWallet protocol bindings"; \
+	else \
+		echo "   ❌ protocol binding contract failed — run: cd $(PROJECT_DIR) && bun test __tests__/device-protocol-install.test.ts"; fail=1; \
+	fi; \
 	if (cd $(PROJECT_DIR) && bun test __tests__/taproot-host.test.ts >/dev/null 2>&1); then \
 		echo "   ✅ Bitcoin account + pinned hdwallet Taproot contract"; \
 	else \

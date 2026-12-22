@@ -2,6 +2,7 @@
  * Hive tx builder — fetches block ref from Pioneer, resolves account name
  * from STM public key, builds HiveSignTx params, and broadcasts via Pioneer.
  */
+import { balanceErrorMessage } from '../../shared/send-balance-errors'
 
 const HIVE_DECIMALS = 3
 const HIVE_API_TIMEOUT_MS = 20_000
@@ -44,9 +45,7 @@ export async function buildHiveTransfer(params: {
 
   if (!txParamsResp.success) throw new Error(`Hive tx-params failed: ${txParamsResp.error || 'unknown'}`)
   if (!accountResp.success || accountResp.noAccount) {
-    throw new Error(
-      'No Hive account found for this key. Hive accounts must be created externally (e.g. via hive.blog) before sending.'
-    )
+    throw new Error(balanceErrorMessage('hiveNoAccount'))
   }
 
   const fromAccount: string = accountResp.account?.name
@@ -57,14 +56,14 @@ export async function buildHiveTransfer(params: {
   if (params.isMax) {
     const balanceStr: string = accountResp.account?.hive || '0.000'
     const parsed = parseFloat(balanceStr)
-    if (!isFinite(parsed) || parsed <= 0) throw new Error('HIVE balance is zero — cannot send max')
+    if (!isFinite(parsed) || parsed <= 0) throw new Error(balanceErrorMessage('hiveMaxZero'))
     amountBase = Math.round(parsed * 1000)
   } else {
     const parsed = parseFloat(params.amount)
-    if (!isFinite(parsed) || parsed <= 0) throw new Error('Amount must be greater than zero')
+    if (!isFinite(parsed) || parsed <= 0) throw new Error(balanceErrorMessage('amountNotPositive'))
     amountBase = Math.round(parsed * 1000)
   }
-  if (amountBase <= 0) throw new Error('Resolved HIVE amount is zero')
+  if (amountBase <= 0) throw new Error(balanceErrorMessage('hiveAmountZero'))
 
   const amountStr = (amountBase / 1000).toFixed(HIVE_DECIMALS) + ' HIVE'
 

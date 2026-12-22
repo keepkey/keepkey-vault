@@ -98,6 +98,21 @@ describe('recovery auto-lock', () => {
   }, 10_000)
 })
 
+describe('seed verification auto-lock', () => {
+  test('a dry run never changes the stored auto-lock, and always releases the device', async () => {
+    for (const error of [undefined, 'Action cancelled', 'Invalid mnemonic']) {
+      const { engine, internal, calls } = fixture({ initialized: true })
+      internal.wallet.getFeatures = async () => ({ initialized: true, autoLockDelayMs: 60_000 })
+      internal.wallet.transport.call = async () => {
+        calls.push(['dryRun'])
+        if (error) throw new Error(error)
+      }
+      const outcome = await engine.verifySeed({ wordCount: 24 }).then(() => 'ok', (e: Error) => e.message)
+      expect({ outcome, calls, busy: internal.verifyInProgress }).toEqual({ outcome: error ?? 'ok', calls: [['dryRun']], busy: false })
+    }
+  })
+})
+
 describe('REST recover-device', () => {
   // The REST route drives the wallet directly (no engine harness): check the
   // order in its source.

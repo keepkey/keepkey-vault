@@ -4,7 +4,8 @@
  * connected firmware claims instead of inferring them from behaviour.
  */
 import { describe, expect, test } from 'bun:test'
-import { formatFeatures } from './features-format'
+import { readFileSync } from 'node:fs'
+import { deviceModel, formatFeatures } from './features-format'
 
 describe('formatFeatures', () => {
   test('passes Features.capabilities through as a plain array', () => {
@@ -43,5 +44,26 @@ describe('formatFeatures', () => {
     const out = formatFeatures({ bootloaderHash: asciiHash, firmwareHash: asciiHash })
     expect(out.bootloader_hash).toBe(asciiHash.toString('hex'))
     expect(out.firmware_hash).toBe(asciiHash.toString('hex'))
+  })
+})
+
+// KEEPKEY-239: firmware answers "Unknown" when no model number was written to OTP.
+describe('device model', () => {
+  test('"Unknown" and empty mean not set; the REST body leaves model out', () => {
+    for (const m of ['Unknown', 'unknown', ' Unknown ', '', '  ', undefined, null, 7]) expect(deviceModel(m)).toBeUndefined()
+    expect(formatFeatures({ model: 'Unknown' }).model).toBeUndefined()
+    expect(formatFeatures({ model: '' }).model).toBeUndefined()
+  })
+
+  test('a real model number passes through unchanged', () => {
+    expect(deviceModel('K1-14AM')).toBe('K1-14AM')
+    expect(formatFeatures({ model: 'K1-14AM' }).model).toBe('K1-14AM')
+    expect(formatFeatures({ model: 'KeepKey' }).model).toBe('KeepKey')
+  })
+
+  test('the device report uses the same rule, so it never prints "Model: Unknown"', () => {
+    const reports = readFileSync(new URL('./reports.ts', import.meta.url), 'utf8')
+    expect(reports).toContain('const model = deviceModel(features.model)')
+    expect(reports).not.toContain('Model: ${features.model}')
   })
 })

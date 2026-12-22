@@ -1,0 +1,36 @@
+{
+  "timestamp": "2026-12-20T19:20:08.915Z",
+  "signature": "ed25519:2nGZWujwgy2aTA41XY7nFVmY4VskZLoGxxVKfy1s3NCqJFCAtDXgMHVyAMCzcwyi39NqrAjDDXSmMHCTx9vegPXU",
+  "quoteRequest": {
+    "dry": false,
+    "swapType": "EXACT_INPUT",
+    "depositMode": "SIMPLE",
+    "slippageTolerance": 100,
+    "originAsset": "nep141:ltc.omft.near",
+    "depositType": "ORIGIN_CHAIN",
+    "destinationAsset": "nep141:btc.omft.near",
+    "amount": "25000000",
+    "refundTo": "LKVsu3q4F1qVREZ4mxMgL5ZcCH88KhzivD",
+    "refundType": "ORIGIN_CHAIN",
+    "recipient": "bc1qqyqszqgpqyqszqgpqyqszqgpqyqszqgpyfl4f3",
+    "recipientType": "DESTINATION_CHAIN",
+    "deadline": "2026-12-20T19:50:08.759Z",
+    "referral": "keepkey"
+  },
+  "quote": {
+    "amountIn": "25000000",
+    "amountInFormatted": "0.25",
+    "amountInUsd": "11.045000000000",
+    "minAmountIn": "25000000",
+    "amountOut": "21569",
+    "amountOutFormatted": "0.00021569",
+    "amountOutUsd": "10.100547010000",
+    "minAmountOut": "21353",
+    "timeWhenInactive": "2026-12-23T19:50:08.759Z",
+    "depositAddress": "LgECMGVtfhW5NwEBhM7564Eqs3BgjLHUFE",
+    "deadline": "2026-12-23T19:50:08.759Z",
+    "timeEstimate": 572,
+    "refundFee": "500",
+    "withdrawFee": "1900"
+  }
+}

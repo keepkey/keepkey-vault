@@ -127,5 +127,6 @@
   "multisig": "멀티시그",
   "cached": "캐시됨",
   "defiManagePosition": "{{protocol}}에서 관리",
-  "defiFindPool": "{{protocol}}에서 이 풀 찾기"
+  "defiFindPool": "{{protocol}}에서 이 풀 찾기",
+  "zcashEnablePrivacy": "보호 동기화에는 Zcash 도우미가 포함된 KeepKey Desktop이 필요합니다."
 }

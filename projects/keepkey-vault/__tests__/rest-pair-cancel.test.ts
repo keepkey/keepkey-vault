@@ -1,5 +1,5 @@
 /** Audit v9 V9-14: a pairing prompt whose client went away is withdrawn, so it
- *  no longer blocks every other app with 429 for up to 10 minutes; and the
+ *  no longer blocks every other app with 429 until it expires; and the
  *  POST /auth/pair socket is not closed by the server's idle timeout while
  *  the user decides. */
 import { afterAll, afterEach, beforeAll, expect, mock, test } from 'bun:test'
@@ -12,7 +12,7 @@ const dir = mkdtempSync(join(tmpdir(), 'vault-pair-cancel-'))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: dir } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('../src/bun/db')
-const { AuthStore } = await import('../src/bun/auth')
+const { AuthStore, PAIR_TIMEOUT_MS } = await import('../src/bun/auth')
 const { startRestApi } = await import('../src/bun/rest-api')
 
 let stop: (() => void) | undefined
@@ -51,6 +51,24 @@ test('one of two coalesced waiters going away keeps the prompt for the other', a
   expect(auth.getPendingPair()?.name).toBe('same')
   auth.approvePairing()
   expect(typeof (await staying).apiKey).toBe('string')
+})
+
+test('KEEPKEY-237: an unanswered prompt expires after 2 minutes and frees the slot', async () => {
+  expect(PAIR_TIMEOUT_MS).toBe(120_000)
+  const realSetTimeout = globalThis.setTimeout
+  const timers: { fn: () => void, ms: number }[] = []
+  globalThis.setTimeout = ((fn: () => void, ms: number) => { timers.push({ fn, ms }); return 0 }) as any
+  const auth = new AuthStore()
+  let abandoned: Promise<unknown>
+  try { abandoned = auth.requestPair(appInfo('abandoned')) } finally { globalThis.setTimeout = realSetTimeout }
+  expect(timers.map(t => t.ms)).toEqual([120_000])
+  expect(() => auth.requestPair(appInfo('other'))).toThrow('already pending')
+  timers[0].fn()
+  await expect(abandoned!).rejects.toThrow('Pairing request timed out')
+  expect(auth.getPendingPair()).toBeNull()
+  const other = auth.requestPair(appInfo('other'))
+  auth.approvePairing()
+  expect((await other).reused).toBe(false)
 })
 
 test('a request already cancelled never opens a prompt', () => {

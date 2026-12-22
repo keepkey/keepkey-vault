@@ -1,3 +1,5 @@
+import { MAGI_SWAPS } from "../../shared/flags"
+import { nativePriceFromBalance } from '../hooks/useMarketPrice'
 import { getNumberLocale } from "../lib/number-locale"
 import { useUiTranslation } from "../i18n/ui"
 import { MULTISIG_POLICY_EVENT } from "../../shared/multisig-policy"
@@ -5,16 +7,19 @@ import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { NftSection } from "./NftSection"
-import { IlliquidMark, illiquidValue } from "./IlliquidMark"
-import { Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
+import { IlliquidMark, illiquidValue, NoPrice } from "./IlliquidMark"
+import { hasNoPrice } from "../../shared/price-state"
+import { canRenameToken, displayTokenSymbol } from "../../shared/token-identity"
+import { assetHeaderFiat } from "../lib/asset-header-fiat"
+import { chakra, Box, Flex, Text, Button, Image, VStack, HStack, IconButton, Spinner, Input } from "@chakra-ui/react"
 import { FaPlus, FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaCopy, FaTag, FaChevronDown, FaChevronUp, FaPen } from "react-icons/fa"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { useAppSettingsLoader } from "../hooks/useAppSettingsLoader"
 import type { ChainDef } from "../../shared/chains"
-import { CHAINS, btcScriptTypeConfig, btcAccountPath, evmAddressPath, isChainSupported } from "../../shared/chains"
+import { CHAINS, LTC_SCRIPT_TYPES, btcScriptTypeConfig, btcAccountPath, evmAddressPath, isChainSupported } from "../../shared/chains"
 import { hardenedAccount, isAccountIndex } from "../../shared/bip32-account"
 import type { ChainBalance, TokenBalance, TokenVisibilityStatus, AppSettings, SwapAsset, BtcWatchOnlyReceive } from "../../shared/types"
-import { VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
+import { SWAP_ASSET_RPC_TIMEOUT_MS, VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
 import { getAssetIcon } from "../../shared/assetLookup"
 import { AnimatedUsd } from "./AnimatedUsd"
 import { AssetIcon } from "./AssetIcon"
@@ -33,6 +38,7 @@ import { rpcMoneroClient } from "../lib/monero-client"
 
 // Lazy-load optional feature components — defers module evaluation to avoid
 // bundler TDZ issues when these heavy modules are statically imported.
+const MagiSwapDialog = lazy(() => import("./MagiSwapDialog").then(m => ({ default: m.MagiSwapDialog })))
 const SwapDialog = lazy(() => import("./SwapDialog").then(m => ({ default: m.SwapDialog })).catch(err => { console.error("[SwapDialog lazy] TDZ or load error:", err, err?.stack); throw err }))
 const MultisigPanel = lazy(() => import("./MultisigPanel").then(m => ({ default: m.MultisigPanel })))
 const ZcashPrivacyTab = lazy(() => import("./ZcashPrivacyTab").then(m => ({ default: m.ZcashPrivacyTab })))
@@ -77,13 +83,6 @@ type BtcAddressIndexResult = {
 	warning?: string
 }
 
-// Litecoin script types — same trio as Bitcoin, standard purpose per type.
-const LTC_SCRIPT_TYPES = [
-	{ scriptType: 'p2pkh', purpose: 44, label: 'Legacy', prefix: 'L' },
-	{ scriptType: 'p2sh-p2wpkh', purpose: 49, label: 'SegWit', prefix: 'M' },
-	{ scriptType: 'p2wpkh', purpose: 84, label: 'Native SegWit', prefix: 'ltc1' },
-]
-
 class SwapErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
 	state = { error: null as Error | null }
 	static getDerivedStateFromError(error: Error) { return { error } }
@@ -97,6 +96,7 @@ class SwapErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 }
 
 interface AssetPageProps {
+	xmrPrice?: number
 	vault?: VaultIdentity
 	chain: ChainDef
 	balance?: ChainBalance
@@ -129,7 +129,7 @@ export function AssetPage(props: AssetPageProps) {
 	return <PersonalAssetPage {...props} />
 }
 
-function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack }: AssetPageProps) {
+function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack }: AssetPageProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("asset")
@@ -187,6 +187,12 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	// or a balance push). Mount-time data is of unknown age, so no stamp then —
 	// the Synced badge only shows a time it can vouch for.
 	const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
+	const [walletRevision, setWalletRevision] = useState(0)
+	useEffect(() => onRpcMessage('wallet-data-purged', () => {
+		setWalletRevision(n => n + 1)
+		setLastSyncedAt(null)
+		setZcashScanning(false)
+	}), [])
 	// Bumped on every manual refresh so chain-specific panels that fetch their own
 	// data (HiveAccountPanel) re-fetch too.
 	const [refreshNonce, setRefreshNonce] = useState(0)
@@ -243,7 +249,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	}, 30000)
 	const refreshFeatureFlags = useCallback(() => {
 		loadSettings()
-		rpcRequest<string[]>("getSwappableChainIds", undefined, 20000)
+		rpcRequest<string[]>("getSwappableChainIds", undefined, SWAP_ASSET_RPC_TIMEOUT_MS)
 			.then(ids => setSwappableChainIds(new Set(ids)))
 			.catch(() => {})
 	}, [loadSettings])
@@ -318,7 +324,6 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		setNativeProofEpoch(n => n + 1)
 	}), [chain.id])
 	const balanceReadPending = balanceLoading || refreshing || (isEvm && !watchOnly && !evmInitialLoaded)
-	const headerBalanceKnown = !isBalanceUnverified(activeBalance, chain.caip)
 	const selectedTokenOwner = isEvm && !watchOnly ? selectedEvmAddress?.address : activeBalance?.address || address
 	// The aggregate balance prop can contain tokens summed across EVM owners.
 	// It must never fill an absent selected-owner cache or prove token absence.
@@ -359,9 +364,6 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	const showEvmMultiTotal = evmAddressesWithChainBalance.length > 1
 	const evmTotalChainBalance = showEvmMultiTotal
 		? evmAddressesWithChainBalance.reduce((sum, a) => sum + parseFloat(a.chainBalances![chain.id]!.balance), 0)
-		: 0
-	const evmTotalChainUsd = showEvmMultiTotal
-		? evmAddressesWithChainBalance.reduce((sum, a) => sum + (ownerUsdAtAggregatePrice(balance, a.chainBalances![chain.id]!).balanceUsd || 0), 0)
 		: 0
 
 	// BTC address index state: change (0=receive, 1=change) and address index
@@ -689,7 +691,22 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	// ── Token spam filter ──────────────────────────────────────────────
 	// The private pool is a balance selector on Zcash's account, not another
 	// token detail page. Preserve existing dashboard deep links to that pool.
-	const tokens = useMemo(() => (activeBalance?.tokens || []).filter(token => chain.id !== 'zcash' || token.type !== 'shielded'), [activeBalance?.tokens, chain.id])
+	// Custom tokens are local data: their stored balance shows whatever the gateway returned last, with its own time.
+	const localOwner = isEvm && !watchOnly ? selectedEvmAddress?.address : undefined
+	const [localTokens, setLocalTokens] = useState<TokenBalance[]>([])
+	useEffect(() => {
+		if (!localOwner) { setLocalTokens([]); return }
+		let alive = true
+		rpcRequest<TokenBalance[]>("getLocalTokens", { chainId: chain.id, owner: localOwner }, 10000)
+			.then(rows => { if (alive) setLocalTokens(Array.isArray(rows) ? rows : []) }).catch(() => { if (alive) setLocalTokens([]) })
+		return () => { alive = false }
+	}, [localOwner, chain.id, refreshNonce, activeBalance?.updatedAt, activeBalance?.tokens?.length])
+	const tokens = useMemo(() => {
+		const live = (activeBalance?.tokens || []).filter(token => chain.id !== 'zcash' || token.type !== 'shielded')
+		const have = new Set(live.map(token => token.caip.toLowerCase()))
+		return [...live.map(token => (localTokens.find(l => l.caip.toLowerCase() === token.caip.toLowerCase())?.local ? { ...token, local: true, localUpdatedAt: token.localUpdatedAt ?? localTokens.find(l => l.caip.toLowerCase() === token.caip.toLowerCase())?.localUpdatedAt } : token)),
+			...localTokens.filter(l => !have.has(l.caip.toLowerCase()))]
+	}, [activeBalance?.tokens, chain.id, localTokens])
 	const [visibilityMap, setVisibilityMap] = useState<Record<string, TokenVisibilityStatus>>({})
 	const [showHidden, setShowHidden] = useState(false)
 
@@ -705,7 +722,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		return onRpcMessage('token-visibility-changed', refetch)
 	}, [])
 
-	const { cleanTokens, spamTokens, zeroValueTokens, spamResults } = useMemo(() => {
+	const { cleanTokens, listedTokens, spamTokens, zeroValueTokens, reviewTokens, spamResults } = useMemo(() => {
 		const overrides = new Map(
 			Object.entries(visibilityMap).map(([k, v]) => [k.toLowerCase(), v] as const),
 		)
@@ -717,30 +734,51 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 			results.set(t.caip, result)
 			console.log(`[spamFilter] ${t.symbol} caip="${t.caip}" contract="${t.contractAddress}" qty=${t.balance} usd=${t.balanceUsd} override=${override} → ${result.isSpam ? `SPAM(${result.level})` : 'clean'} — ${result.reason}`)
 		}
-		const { clean, spam, zeroValue } = categorizeTokens(tokens, overrides)
+		const { clean, spam, zeroValue, indicative, unpriced, review } = categorizeTokens(tokens, overrides)
+		const cleanSorted = clean.sort((a, b) => (b.balanceUsd || 0) - (a.balanceUsd || 0))
 		return {
-			cleanTokens: clean.sort((a, b) => (b.balanceUsd || 0) - (a.balanceUsd || 0)),
+			cleanTokens: cleanSorted,
+			// Listed rows: counted ones first, then "≈ $X" and "No price" rows (never counted).
+			listedTokens: [...cleanSorted, ...indicative, ...unpriced],
 			spamTokens: spam,
 			zeroValueTokens: zeroValue,
+			reviewTokens: review,
 			spamResults: results,
 		}
 	}, [tokens, visibilityMap])
 
 	const hiddenCount = spamTokens.length + zeroValueTokens.length
 	const tokenTotalUsd = useMemo(() => cleanTokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0), [cleanTokens])
-	const spamTotalUsd = useMemo(() => spamTokens.reduce((sum, t) => sum + (t.balanceUsd || 0), 0), [spamTokens])
-	const cleanBalanceUsd = chain.id === 'zcash' ? activeBalance?.nativeBalanceUsd ?? 0 : (activeBalance?.balanceUsd || 0) - spamTotalUsd
+	// Value outside the total: spam and review rows (D13) are in the chain's balanceUsd.
+	const spamTotalUsd = useMemo(() => [...spamTokens, ...reviewTokens].reduce((sum, t) => sum + (t.balanceUsd || 0), 0), [spamTokens, reviewTokens])
+	// Receive can outlive a partial refresh. Preserve only this owner's last
+	// trusted display values. Send, Swap and Max still read activeBalance.
+	const ownerScope = JSON.stringify([walletRevision, chain.caip, watchOnly, watchOnlyDeviceId, isHiddenWallet,
+		isEvm && !watchOnly ? selectedEvmAddress?.address : undefined])
+	const lastHeader = useRef<{ scope: string; balance: ChainBalance; spamUsd: number }>()
+	const trusted = !isBalanceUnverified(activeBalance, chain.caip)
+	useEffect(() => {
+		if (trusted && activeBalance) lastHeader.current = { scope: ownerScope, balance: activeBalance, spamUsd: spamTotalUsd }
+		else if (lastHeader.current?.scope !== ownerScope) lastHeader.current = undefined
+	}, [trusted, activeBalance, ownerScope, spamTotalUsd])
+	const fallback = !trusted && view === 'receive' && lastHeader.current?.scope === ownerScope ? lastHeader.current : undefined
+	const displayed = trusted ? activeBalance : fallback?.balance
+	const headerBalanceKnown = !!displayed
+	const cleanBalanceUsd = chain.id === 'zcash' ? displayed?.nativeBalanceUsd ?? 0 : (displayed?.balanceUsd || 0) - (fallback?.spamUsd ?? spamTotalUsd)
 	// zZEC is the chain's own coin in the shielded pool, and the USD above
 	// already counts it. Fold it into the header amount too, as the Dashboard
 	// does, so "0 ZEC" never sits next to a nonzero USD total.
 	const shieldedAmount = tokens.reduce((sum, t) => t.type === 'shielded' ? sum + parseFloat(t.balance || '0') : sum, 0)
 	const pendingAmount = tokens.reduce((sum, t) => t.type === 'shielded' ? sum + parseFloat(t.pendingBalance || '0') : sum, 0)
-	const headerBalance = chain.id !== 'zcash' && activeBalance && shieldedAmount + pendingAmount > 0
-		? String(parseFloat(activeBalance.balance || '0') + shieldedAmount + pendingAmount)
-		: activeBalance?.balance ?? '0'
+	const headerBalance = chain.id !== 'zcash' && displayed && shieldedAmount + pendingAmount > 0
+		? String(parseFloat(displayed.balance || '0') + shieldedAmount + pendingAmount)
+		: displayed?.balance ?? '0'
 	const headerBalanceTitle = chain.id === 'zcash' ? t('zcashTransparentOnly') : shieldedAmount + pendingAmount > 0
 		? `${shieldedAmount} shielded + ${activeBalance?.balance ?? '0'} transparent${pendingAmount > 0 ? ` + ${pendingAmount} pending` : ''} ${chain.symbol}`
 		: headerBalanceKnown ? `${headerBalance} ${chain.symbol}` : uiText("Balance unverified")
+
+	// The native amount gets the native value; the chain total (tokens included) only labelled as the total.
+	const headerFiat = assetHeaderFiat({ nativeBalanceUsd: activeBalance?.nativeBalanceUsd, chainTotalUsd: cleanBalanceUsd, tokensUsd: tokenTotalUsd })
 
 	const [showAddToken, setShowAddToken] = useState(false)
 	const [showWatchOnlyExport, setShowWatchOnlyExport] = useState(false)
@@ -748,6 +786,13 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	// triggered (initialAction prop, action-row button, hotkey, dApp request).
 	const [showSwapDialog, setShowSwapDialogRaw] = useState(initialAction === "swap" && !watchOnly)
 	const setShowSwapDialog = (open: boolean) => { if (open && watchOnly) return; setShowSwapDialogRaw(open) }
+	// Magi (VSC) swaps: HIVE/HBD from the Hive page, BTC in from the Bitcoin swap dialog.
+	const [magiFrom, setMagiFromRaw] = useState<null | "HIVE" | "BTC">(null)
+	const setMagiFrom = (from: null | "HIVE" | "BTC") => { if (from && (!MAGI_SWAPS || watchOnly)) return; setMagiFromRaw(from) }
+	// BTC send prefilled with a Magi deposit address.
+	const [sendPrefill, setSendPrefill] = useState("")
+	// SendForm takes the initial value on mount. Future sends must start empty.
+	useEffect(() => { if (sendPrefill) setSendPrefill("") }, [sendPrefill])
 	const [showSweep, setShowSweepRaw] = useState(false)
 	const setShowSweep = (open: boolean) => { if (open && watchOnly) return; setShowSweepRaw(open) }
 	const [showNameReg, setShowNameRegRaw] = useState(false)
@@ -828,7 +873,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		setRenaming(null)
 		try {
 			await rpcRequest('setTokenName', { caip: renaming.caip, symbol }, 5000)
-			if (symbol) setTokenNames(prev => ({ ...prev, [renaming.caip.toLowerCase()]: symbol }))
+			setTokenNames(prev => ({ ...prev, [renaming.caip.toLowerCase()]: symbol }))
 		} catch (e: any) {
 			console.warn('[AssetPage] setTokenName failed:', e.message)
 		}
@@ -887,7 +932,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 		...(isZcash && !watchOnly && zcashPrivacyEnabled && zcashShieldedSupported && (!selectedToken || isShieldedToken) ? [{ id: "privacy" as const, label: t("zcashShield", { defaultValue: "Shield" }), icon: (
 			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
 		) }] : []),
-		...(!watchOnly && swappableChainIds.has(chain.id) && !shieldedSelected ? [{ id: "swap" as const, label: t("swap"), icon: (
+		...(!watchOnly && (isHive ? MAGI_SWAPS : swappableChainIds.has(chain.id)) && !shieldedSelected ? [{ id: "swap" as const, label: t("swap"), icon: (
 			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg>
 		) }] : []),
 		// Multisig: Safe on supported EVM chains; Bitcoin co-signing when enabled.
@@ -955,16 +1000,18 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 								) : (
 									<>
 										<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2">
-											{tokenNames[tok.caip?.toLowerCase()] ?? tok.symbol}
+											{displayTokenSymbol(tok, tokenNames[tok.caip?.toLowerCase()])}
 										</Text>
-										<IconButton
+										{/* Only a token the providers can't name (e.g. a mint shown as "2kma6V"),
+										    or one the user already named, so the name can be changed or cleared. */}
+										{canRenameToken(tok, tokenNames[tok.caip?.toLowerCase()]) && <IconButton
 											aria-label={t("renameToken")} title={t("renameToken")}
 											size="2xs" variant="ghost" color="kk.textMuted" minW="auto" h="auto" p="0.5"
 											_hover={{ color: "white" }}
-											onClick={(e) => { e.stopPropagation(); setRenaming({ caip: tok.caip, value: tokenNames[tok.caip?.toLowerCase()] ?? tok.symbol }) }}
+											onClick={(e) => { e.stopPropagation(); setRenaming({ caip: tok.caip, value: displayTokenSymbol(tok, tokenNames[tok.caip?.toLowerCase()]) }) }}
 										>
 											<FaPen size={8} />
-										</IconButton>
+										</IconButton>}
 									</>
 								)}
 								{opts?.showSpamBadge && spamResult?.level === 'confirmed' && (
@@ -1019,7 +1066,18 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							)}
 							{illiquidValue(tok) !== null && (
 								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
-									{fmtCompact(illiquidValue(tok)!)}<IlliquidMark />
+									≈ {fmtCompact(illiquidValue(tok)!)}<IlliquidMark />
+								</Text>
+							)}
+							{hasNoPrice(tok) && (
+								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
+									<NoPrice />
+								</Text>
+							)}
+							{tok.local && (
+								<Text fontSize="9px" fontFamily="mono" color="kk.textMuted" lineHeight="1.2"
+									title={uiText("A custom token you added. Its balance is kept on this computer, whatever the server returns.")}>
+									{uiText("Local")}{tok.localUpdatedAt ? ` · ${uiText("last updated {{time}}", { time: new Date(tok.localUpdatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" }) })}` : ''}
 								</Text>
 							)}
 						</Box>
@@ -1103,12 +1161,20 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 	}
 	const bitcoinAccountControls = !watchOnly && isBtc && (
 							btcAccounts.accounts.length > 0 ? (
-								<BtcXpubSelector
-									btcAccounts={btcAccounts}
-									onSelectXpub={selectXpub}
-									onAddAccount={addAccount}
-									addingAccount={btcLoading}
-								/>
+								<>
+									{btcAccounts.restoreIncomplete && (
+										<Flex role="status" align="center" gap="2" mb="2">
+											<Text color="var(--gold)" fontSize="12px">{uiText("Some Bitcoin accounts haven’t loaded. Refresh Bitcoin to see your full balance.")}</Text>
+											<Button size="xs" variant="outline" disabled={btcLoading} onClick={() => void refreshBtcAccounts()}>{uiText("Retry")}</Button>
+										</Flex>
+									)}
+									<BtcXpubSelector
+										btcAccounts={btcAccounts}
+										onSelectXpub={selectXpub}
+										onAddAccount={addAccount}
+										addingAccount={btcLoading}
+									/>
+								</>
 							) : btcLoading ? (
 								<Flex align="center" gap="2" minH="38px" color="var(--text-2)">
 									<Spinner size="xs" color="var(--gold)" />
@@ -1127,7 +1193,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 									<Box flex="1" minW="0">
 										<Text fontSize="12px" fontWeight="600" color="red.300">{uiText("Bitcoin account types unavailable")}</Text>
 										<Text fontSize="10px" color="var(--text-2)" title={btcAccountsError || undefined} truncate>
-											{btcAccountsError || uiText("Vault did not receive the required Bitcoin xpubs.")}
+											{btcAccountsError || uiText("KeepKey Desktop did not receive the required Bitcoin xpubs.")}
 										</Text>
 									</Box>
 									<Button size="xs" variant="outline" color="red.200" borderColor="rgba(245,101,101,0.45)" onClick={() => void refreshBtcAccounts()}>{uiText("Retry")}</Button>
@@ -1155,6 +1221,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 				<Flex
 					align="center"
 					justify="space-between"
+					flexWrap={isZcash ? { base: "wrap", md: "nowrap" } : undefined}
 					gap={{ base: "3", md: "4" }}
 					mb="6"
 					className="v3-glass-card"
@@ -1278,14 +1345,14 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 											<Spinner size="xs" color="var(--gold)" aria-label={uiText("Refreshing balance")} />
 											<Text fontSize="10px" fontFamily="mono">{uiText("Refreshing balance")}</Text>
 										</Flex>
-										) : activeBalance?.syncState === "stale" ? (
+										) : fallback || displayed?.syncState === "stale" ? (
 											// Cache (watch-only, or older than this chain's last tx): never "Synced".
 											// Say it is cached and how old it is (audit v4 H3).
 											<Flex align="center" gap="1" color="var(--gold)" className="v3-glass-chip" px="2" py="0.5"
-												title={activeBalance.updatedAt ? `${t("cached", { defaultValue: "Cached" })} · ${new Date(activeBalance.updatedAt).toLocaleString(getDateLocale())}` : undefined}>
+												title={displayed?.updatedAt ? `${t("cached", { defaultValue: "Cached" })} · ${new Date(displayed.updatedAt).toLocaleString(getDateLocale())}` : undefined}>
 												<Box w="6px" h="6px" borderRadius="full" bg="var(--gold)" />
 												<Text fontSize="10px" fontFamily="mono" fontWeight="500" letterSpacing="0.02em">
-													{t("cached", { defaultValue: "Cached" })}{activeBalance.updatedAt ? ` · ${new Date(activeBalance.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" })}` : ""}
+													{t("cached", { defaultValue: "Cached" })}{displayed?.updatedAt ? ` · ${new Date(displayed.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" })}` : ""}
 												</Text>
 											</Flex>
 										) : chain.id === 'zcash' ? (
@@ -1330,8 +1397,8 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						)}
 					</Flex>
 
-					{isZcash ? ((!selectedToken || isShieldedToken) ? <Box flexShrink={0} display={{ base: "none", sm: "block" }}><ZcashBalanceSummary
-					transparent={activeBalance?.balance} enabled={zcashPrivacyEnabled} supported={!!zcashShieldedSupported}
+					{isZcash ? ((!selectedToken || isShieldedToken) ? <Box flexShrink={0} maxW="100%" w={{ base: "full", md: "auto" }} order={{ base: 1, md: 0 }}><ZcashBalanceSummary
+					key={ownerScope} transparent={displayed?.balance} enabled={zcashPrivacyEnabled} supported={!!zcashShieldedSupported}
 					watchOnly={watchOnly} refreshNonce={refreshNonce}
 					pool={shieldedSelected ? 'shielded' : 'transparent'}
 					hideScanHint={shieldedSelected && !watchOnly && zcashPrivacyEnabled && !!zcashShieldedSupported}
@@ -1370,45 +1437,44 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							{/* Balance display (only when available) */}
 							{(
 								<>
-									{/* Primary row: native balance + symbol AND USD value on
-									    one line. There's room horizontally, and the
-									    side-by-side reads as one composite figure rather
-									    than a stacked column. */}
-									<Flex align="baseline" gap="3">
-										<Flex align="baseline" gap="1.5">
-											<Text
-												fontFamily="mono"
-												fontSize={{ base: "20px", md: "26px" }}
-												fontWeight="600"
-												color="var(--text-0)"
-												letterSpacing="-0.01em"
-												lineHeight="1.05"
-												title={headerBalanceTitle}
-												cursor="help"
-											>
-												{headerBalanceKnown ? formatBalance(headerBalance) : '—'}
-											</Text>
-											<Text
-												fontFamily="mono"
-												fontSize={{ base: "12px", md: "14px" }}
-												fontWeight="500"
-												color="var(--text-3)"
-												letterSpacing="0.04em"
-											>
-												{chain.symbol}
-											</Text>
-										</Flex>
-										{headerBalanceKnown && cleanBalanceUsd > 0 && (
-											<AnimatedUsd
-												value={cleanBalanceUsd}
-												prefix="≈ "
-												fontSize="14px"
-												fontFamily="mono"
-												color="var(--text-2)"
-												fontWeight="400"
-											/>
-										)}
+									{/* The page's main number: the native amount and symbol, large;
+									    under it, secondary, its own value and — when tokens make it
+									    differ — the chain total, labelled as such. */}
+									<Flex align="baseline" gap="2" data-asset-header-balance>
+										<Text
+											fontFamily="mono"
+											fontSize={{ base: "26px", md: "34px" }}
+											fontWeight="600"
+											color="var(--text-0)"
+											letterSpacing="-0.02em"
+											lineHeight="1.05"
+											title={headerBalanceTitle}
+											cursor="help"
+										>
+											{headerBalanceKnown ? formatBalance(headerBalance) : '—'}
+										</Text>
+										<Text
+											fontFamily="mono"
+											fontSize={{ base: "15px", md: "18px" }}
+											fontWeight="500"
+											color="var(--text-2)"
+											letterSpacing="0.02em"
+										>
+											{chain.symbol}
+										</Text>
 									</Flex>
+									{headerBalanceKnown && (headerFiat.nativeUsd !== null || headerFiat.totalUsd !== null) && (
+										<Flex align="baseline" gap="2" mt="1" fontFamily="mono" data-asset-header-fiat>
+											{headerFiat.nativeUsd !== null && (
+												<AnimatedUsd value={headerFiat.nativeUsd} prefix="≈ " fontSize="14px" fontFamily="mono" color="var(--text-2)" fontWeight="400" />
+											)}
+											{headerFiat.totalUsd !== null && (
+												<Box data-asset-header-total>
+													<AnimatedUsd value={headerFiat.totalUsd} prefix={`${headerFiat.nativeUsd !== null ? '· ' : ''}${uiText("Total")} `} fontSize="12px" fontFamily="mono" color="var(--text-3)" fontWeight="400" />
+												</Box>
+											)}
+										</Flex>
+									)}
 
 									{/* Multi-address total — only when funds are spread across
 									    >1 address on this chain. */}
@@ -1423,8 +1489,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 
 					{/* Refresh needs a connected device (bun getBalance derives on-device) —
 					    hide in watch-only mode like the other device-gated actions. */}
-					{!watchOnly && (!shieldedSelected || (zcashPrivacyEnabled && !!zcashShieldedSupported)) && <Box
-						as="button"
+					{!watchOnly && (!shieldedSelected || (zcashPrivacyEnabled && !!zcashShieldedSupported)) && <chakra.button
 						onClick={(shieldedSelected ? zcashScanning : refreshing) ? undefined : shieldedSelected ? () => setZcashScanRequest(n => n + 1) : handleRefresh}
 						disabled={shieldedSelected ? zcashScanning : refreshing}
 						className="electrobun-webkit-app-region-no-drag"
@@ -1449,7 +1514,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 								<path d="M3 22v-6h6" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
 							</svg>
 						)}
-					</Box>}
+					</chakra.button>}
 				</Flex>
 
 				{/* Mobile-only balance row */}
@@ -1468,12 +1533,15 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 				) : (
 					<>
 						<Flex display={{ base: "flex", sm: "none" }} align="baseline" justify="space-between" mb="1" gap="3">
-							<Text fontFamily="mono" fontSize="18px" fontWeight="500" color="var(--text-0)" letterSpacing="0.01em" title={headerBalanceTitle}>
+							<Text fontFamily="mono" fontSize="24px" fontWeight="600" color="var(--text-0)" letterSpacing="-0.01em" title={headerBalanceTitle}>
 								{headerBalanceKnown ? formatBalance(headerBalance) : '—'}
-								<Box as="span" color="var(--text-3)" ml="1.5" fontSize="13px">{chain.symbol}</Box>
+								<Box as="span" color="var(--text-2)" ml="1.5" fontSize="15px" fontWeight="500">{chain.symbol}</Box>
 							</Text>
-							{headerBalanceKnown && cleanBalanceUsd > 0 && (
-								<AnimatedUsd value={cleanBalanceUsd} prefix="≈ " fontSize="13px" fontFamily="mono" color="var(--text-2)" fontWeight="400" />
+							{headerBalanceKnown && (headerFiat.nativeUsd !== null || headerFiat.totalUsd !== null) && (
+								<Flex direction="column" align="flex-end" fontFamily="mono">
+									{headerFiat.nativeUsd !== null && <AnimatedUsd value={headerFiat.nativeUsd} prefix="≈ " fontSize="13px" fontFamily="mono" color="var(--text-2)" fontWeight="400" />}
+									{headerFiat.totalUsd !== null && <AnimatedUsd value={headerFiat.totalUsd} prefix={`${uiText("Total")} `} fontSize="11px" fontFamily="mono" color="var(--text-3)" fontWeight="400" />}
+								</Flex>
 							)}
 						</Flex>
 						{showEvmMultiTotal && (
@@ -1543,7 +1611,8 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						)}
 					</Box>
 
-					<Flex gap="2px" p="3px" className="v3-glass-pill">
+					<Flex gap="2px" p="3px" className="v3-glass-pill" maxW="100%" wrap="wrap" justify="center"
+						w={{ base: PILLS.length > 3 ? "full" : "auto", sm: "auto" }}>
 						{PILLS.map((p) => {
 							// Zcash pages share one view: Shield is active on the Shield page, Receive also covers the history page.
 							const isActive = p.id === 'privacy' ? view === 'privacy' && zcashPrivacyAction === 'shield'
@@ -1555,15 +1624,18 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 									as="button"
 									className="electrobun-webkit-app-region-no-drag"
 									onClick={() => {
-										if (p.id === 'swap') { setShowSwapDialog(true); return }
+										if (p.id === 'swap') { if (isHive) setMagiFrom('HIVE'); else setShowSwapDialog(true); return }
 										if (p.id === 'multisig' && isBtc) { window.dispatchEvent(new Event(MULTISIG_POLICY_EVENT)); return }
 										if (p.id === 'privacy') { setZcashPool('shielded'); setSelectedToken(null); setZcashPrivacyAction('shield') }
 										setView(p.id as AssetView); if (p.id === 'receive' && !isShieldedToken) setSelectedToken(null)
 									}}
 									display="flex"
 									alignItems="center"
-									gap="1.5"
-									px="4"
+									flex={{ base: PILLS.length > 3 ? "1 1 0" : "0 1 auto", sm: "0 1 auto" }}
+									flexDirection={{ base: PILLS.length > 3 ? "column" : "row", sm: "row" }}
+									overflowWrap="anywhere"
+									gap={{ base: "1", sm: "1.5" }}
+									px={{ base: "1", sm: "4" }}
 									py="2"
 									borderRadius="999px"
 									fontSize="13px"
@@ -1576,7 +1648,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 									_hover={{ bg: "rgba(255,255,255,0.04)", color: "var(--text-0)" }}
 									transition="all 0.15s"
 									cursor="pointer"
-									minW="100px"
+									minW={{ base: "0", sm: "100px" }}
 									justifyContent="center"
 								>
 									{p.icon}
@@ -1598,12 +1670,14 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						// Monero's standard Receive/Send: connect (view-key consent), key-image sync and the
 						// device review are Monero-specific steps inside them.
 						view === "send"
-							? <MoneroSendSection monero={monero} client={rpcMoneroClient} privateMode={privateModeEnabled} />
+							? <MoneroSendSection monero={monero} priceUsd={xmrPrice} client={rpcMoneroClient} privateMode={privateModeEnabled} />
 							: <MoneroReceiveSection chain={chain} monero={monero} client={rpcMoneroClient} privateMode={privateModeEnabled} />
 					) : shieldedSelected ? (
 						!watchOnly && zcashPrivacyEnabled && zcashShieldedSupported ? (
 						<Suspense fallback={<Spinner size="sm" color="kk.gold" />}>
-							<ZcashPrivacyTab embedded scanRequest={zcashScanRequest} onScanningChange={setZcashScanning} initialPage={view === 'send' ? 'send' : view === 'privacy' ? zcashPrivacyAction : 'receive'}
+							<ZcashPrivacyTab key={ownerScope} embedded
+								priceUsd={activeBalance?.tokens?.find(t => t.type === 'shielded')?.priceUsd || nativePriceFromBalance(activeBalance)}
+								scanRequest={zcashScanRequest} onScanningChange={setZcashScanning} initialPage={view === 'send' ? 'send' : view === 'privacy' ? zcashPrivacyAction : 'receive'}
 								onPageChange={page => { setZcashPrivacyAction(page); setView(page === 'send' || page === 'receive' ? page : 'privacy') }} />
 						</Suspense>
 						) : <Text role="status" fontSize="sm" color="var(--text-2)">{watchOnly ? t('zcashConnectForPrivacy') : !zcashPrivacyEnabled ? t('zcashEnablePrivacy') : t('zcashPrivacyFirmware')}</Text>
@@ -1612,7 +1686,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							<MultisigPanel chainId={Number(chain.chainId)} chainName={chain.coin} symbol={chain.symbol} />
 						</Suspense>
 					) : view === "psbt" ? (
-						<CreatePsbtPanel deviceId={watchOnlyDeviceId} />
+						<CreatePsbtPanel deviceId={watchOnlyDeviceId} balance={headerBalanceKnown ? activeBalance : undefined} />
 					) : view === "send" ? (
 						isBtc && !btcSelected?.xpubData ? (
 							<Flex align="center" justify="center" minH="200px">
@@ -1621,6 +1695,8 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							</Flex>
 						) : (
 						<SendForm
+							key="send"
+							initialRecipient={MAGI_SWAPS && isBtc ? sendPrefill : ""}
 							chain={chain}
 							address={isEvm ? selectedEvmAddress?.address ?? null : address}
 							balanceLoading={balanceReadPending}
@@ -1698,6 +1774,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 					<Box mt="5" bg="linear-gradient(180deg, var(--ink-2), var(--ink-1))" border="1px solid var(--line)" borderRadius="var(--r-lg)" p={{ base: "4", md: "6" }}>
 						<Suspense fallback={<Spinner size="sm" color="kk.gold" />}>
 							<StakingPanel
+								priceUsd={nativePriceFromBalance(activeBalance)}
 								chain={chain}
 								address={address}
 								availableBalance={activeBalance?.balance || '0'}
@@ -1716,7 +1793,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 							w="100%"
 							align="center"
 							justify="space-between"
-							onClick={() => setShowNameReg((v) => !v)}
+							onClick={() => setShowNameReg(!showNameReg)}
 							cursor="pointer"
 						>
 							<HStack gap="2">
@@ -1750,7 +1827,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 					<Box mt="6" className="v3-glass-card" p={{ base: "3", md: "4" }}>
 						<Flex align="center" justify="space-between" mb="3" px="1">
 							<Text fontSize="11px" fontWeight="500" color="var(--text-3)" textTransform="uppercase" letterSpacing="0.18em">
-								{t("tokens")}{cleanTokens.length > 0 && ` · ${cleanTokens.length}`}
+								{t("tokens")}{listedTokens.length > 0 && ` · ${listedTokens.length}`}
 							</Text>
 							<HStack gap="2">
 								{tokenTotalUsd > 0 && (
@@ -1772,8 +1849,17 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						</Flex>
 
 						<VStack gap="0" align="stretch">
-							{cleanTokens.map((tok) => renderTokenRow(tok, { showSpamBadge: true }))}
+							{listedTokens.map((tok) => renderTokenRow(tok, { showSpamBadge: true, showActions: true }))}
 						</VStack>
+
+						{reviewTokens.length > 0 && (
+							<VStack gap="1.5" mt="3" align="stretch">
+								<Text fontSize="10px" color="orange.400" w="100%" px="1">
+									{t("reviewTokens", { count: reviewTokens.length })}
+								</Text>
+								{reviewTokens.map((tok) => renderTokenRow(tok, { showSpamBadge: true, showActions: true }))}
+							</VStack>
+						)}
 
 						{hiddenCount > 0 && (
 							<Box mt="3">
@@ -1943,6 +2029,7 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 						<SwapDialog
 							open={showSwapDialog}
 							onClose={() => setShowSwapDialog(false)}
+							onMagiBtc={MAGI_SWAPS && isBtc && !watchOnly ? () => { setShowSwapDialog(false); setMagiFrom('BTC') } : undefined}
 							chain={chain}
 							balance={isBtc && btcSelected?.xpubData ? {
 								...activeBalance!,
@@ -1957,6 +2044,18 @@ function PersonalAssetPage({ chain, balance, balanceLoading = false, onBack, fir
 									? selectedToken.caip
 									: chain.caip
 							}
+						/>
+					</Suspense>
+				</SwapErrorBoundary>
+			)}
+			{MAGI_SWAPS && !watchOnly && magiFrom && (
+				<SwapErrorBoundary>
+					<Suspense fallback={null}>
+						<MagiSwapDialog
+							open
+							initialFrom={magiFrom}
+							onClose={() => setMagiFrom(null)}
+							onSendBtc={isBtc ? (address) => { setSendPrefill(address); setSelectedToken(null); setMagiFrom(null); setView('send') } : undefined}
 						/>
 					</Suspense>
 				</SwapErrorBoundary>

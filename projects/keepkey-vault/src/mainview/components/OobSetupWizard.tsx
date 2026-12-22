@@ -1,7 +1,7 @@
 import { useUiTranslation, firmwareProgressText } from "../i18n/ui"
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, Text, VStack, HStack, Flex, Button, Spinner, Input } from '@chakra-ui/react'
+import { chakra, Box, Text, VStack, HStack, Flex, Button, Spinner, Input } from '@chakra-ui/react'
 import {
   FaDownload,
   FaWallet,
@@ -34,7 +34,7 @@ import { CoinChoice } from './CoinChoice'
 import { LanguagePicker } from '../i18n/LanguageSelector'
 import { NAV_HEIGHT } from '../layout'
 import { BITCOIN_ONLY_ONBOARDING } from '../../shared/flags'
-import { stepAfterAuthenticity, wizardCoinMode, type CoinVariant as CoinMode } from '../../shared/firmware-install'
+import { firmwareVersionShown, stepAfterAuthenticity, wizardCoinMode, type CoinVariant as CoinMode } from '../../shared/firmware-install'
 
 // The Bitcoin-only / Multi-chain choice outlives the wizard component: the OOB
 // replugs can unmount and remount it (oob-bootloader-flow), and the variant
@@ -139,6 +139,7 @@ const stepToVisibleId: Record<WizardStep, string | null> = {
 // ── Props ───────────────────────────────────────────────────────────────────
 
 interface OobSetupWizardProps {
+  statusCard?: React.ReactNode
   onComplete: () => void
   /** A new seed was just generated on the device: its balances are known to be zero. */
   onWalletCreated?: () => void
@@ -147,6 +148,8 @@ interface OobSetupWizardProps {
   onSkipFirmware?: () => void
   onSetupInProgress?: (inProgress: boolean) => void
   onWordCountChange?: (count: 12 | 18 | 24) => void
+  /** Opened from the bootloader screen: go straight to reinstalling the official firmware. */
+  reinstallOfficial?: boolean
 }
 
 // ── Confetti pieces ─────────────────────────────────────────────────────────
@@ -161,10 +164,10 @@ const confettiPieces = Array.from({ length: 50 }, (_, i) => ({
 
 // ── Main Wizard ─────────────────────────────────────────────────────────────
 
-export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, onSkipFirmware, onSetupInProgress, onWordCountChange }: OobSetupWizardProps) {
+export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalletCreated, onSkipFirmware, onSetupInProgress, onWordCountChange, reinstallOfficial }: OobSetupWizardProps) {
   const uiText = useUiTranslation()
 
-  const [step, setStep] = useState<WizardStep>('authenticity')
+  const [step, setStep] = useState<WizardStep>(reinstallOfficial ? 'firmware' : 'authenticity')
   useEffect(() => {
     rpcRequest('logOnboarding', { event: `wizard step=${step}` }).catch(() => {})
   }, [step])
@@ -190,7 +193,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   const [coinReturnStep, setCoinReturnStep] = useState<WizardStep | null>(null)
   // An explicit reinstall must remain available even when a custom build's
   // version is the same as, or newer than, the official release.
-  const [officialFirmwareRequested, setOfficialFirmwareRequested] = useState(false)
+  const [officialFirmwareRequested, setOfficialFirmwareRequested] = useState(!!reinstallOfficial)
   // Wipe/lock acknowledgement for the official install (see installWipeReason).
   const [installWipeAcknowledged, setInstallWipeAcknowledged] = useState(false)
   const [setupType, setSetupType] = useState<'create' | 'recover' | null>(null)
@@ -286,28 +289,11 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   const [customFwProgress, setCustomFwProgress] = useState<FirmwareProgress | null>(null)
   const [customFwAcknowledged, setCustomFwAcknowledged] = useState(false)
 
-  // Reboot phase: after BL/FW flash, wait for device to reconnect with fresh features.
-  // Bootloader flash: OLD bootloader doesn't auto-reboot → user must unplug.
-  // Firmware flash: NEW bootloader calls board_reset() → device auto-reboots.
+  // After either upload, the on-device prompt tells the user when to replug.
   const [rebootPhase, setRebootPhase] = useState<'idle' | 'bootloader-rebooting' | 'firmware-rebooting'>('idle')
   const isRebooting = rebootPhase !== 'idle'
   // Post-flash: firmware was just flashed, waiting for user to confirm on device
   const [firmwareJustFlashed, setFirmwareJustFlashed] = useState(false)
-  // Tracks elapsed time during reboot for progressive user messaging
-  const [rebootElapsedMs, setRebootElapsedMs] = useState(0)
-
-  // Tick reboot elapsed timer while waiting for device reconnection
-  useEffect(() => {
-    if (rebootPhase === 'idle') {
-      setRebootElapsedMs(0)
-      return
-    }
-    const timer = setInterval(() => {
-      setRebootElapsedMs(prev => prev + 1000)
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [rebootPhase])
-
   // "I have my recovery phrase" gate before any flash. An interrupted upload
   // wipes the seed, so an initialized device must not be flashed without it.
   const [backupConfirmed, setBackupConfirmed] = useState(false)
@@ -721,7 +707,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     if (step !== 'bootloader') return
     if (rebootPhase !== 'bootloader-rebooting') return
     // Wait until engine has re-paired and fetched real features
-    if (!deviceStatus.firmwareVersion) return
+    if (deviceStatus.updatePhase !== 'idle' || !deviceStatus.firmwareVersion) return
     // Ignore transitional states
     const s = deviceStatus.state
     if (s === 'disconnected' || s === 'connected_unpaired' || s === 'error') return
@@ -741,7 +727,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     } else {
       onComplete()
     }
-  }, [step, rebootPhase, deviceStatus.firmwareVersion, deviceStatus.state, needsBootloader, needsFirmware, needsInit, inBootloader, onComplete])
+  }, [step, rebootPhase, deviceStatus.updatePhase, deviceStatus.firmwareVersion, deviceStatus.state, needsBootloader, needsFirmware, needsInit, inBootloader, onComplete])
 
   // Backstop: the device entered updater mode while the wizard was already on a
   // wallet-setup step (post-flash reboot, manual BL entry, replug). Nothing else
@@ -852,7 +838,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   useEffect(() => {
     if (step !== 'firmware') return
     if (rebootPhase !== 'firmware-rebooting') return
-    if (!deviceStatus.firmwareVersion) return
+    if (deviceStatus.updatePhase !== 'idle' || !deviceStatus.firmwareVersion) return
     const s = deviceStatus.state
     if (s === 'disconnected' || s === 'connected_unpaired' || s === 'error') return
 
@@ -863,8 +849,9 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     // update. Landing on that screen unannounced reads as "my KeepKey was wiped"
     // even when nothing happened to the seed. Always stop on the neutral
     // update-done card; the user clicks through from there.
+    setOfficialFirmwareRequested(false)
     setStep('update-done')
-  }, [step, rebootPhase, deviceStatus.firmwareVersion, deviceStatus.state])
+  }, [step, rebootPhase, deviceStatus.updatePhase, deviceStatus.firmwareVersion, deviceStatus.state])
 
   // Post-flash auto-advance: after firmware was just flashed and device confirms
   // (user presses button on "unofficial firmware" screen), detect ready/needs_init
@@ -877,6 +864,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
     // Device is now past bootloader. Stop on update-done rather than routing by
     // needsInit — see the reboot effect above.
     setFirmwareJustFlashed(false)
+    setOfficialFirmwareRequested(false)
     setStep('update-done')
   }, [step, firmwareJustFlashed, rebootPhase, deviceStatus.state])
 
@@ -1223,6 +1211,13 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
   const footerHasContent = showPrevious || showNext || !!stepDocsUrl[step]
     || (step === 'init-choose' && offerBitcoinOnly) || footerHasLabel
 
+  const postFlashInstructions = (
+    <Box role="status" w="100%" p={3} bg="kk.cardBg" borderRadius="md" borderWidth="1px" borderColor="kk.cardBgHover">
+      <Text fontWeight="600" fontSize="sm">{t('status.waitToReplug', { ns: 'nav', defaultValue: 'Keep your KeepKey connected until its screen asks you to unplug it.' })}</Text>
+      <Text mt="2" fontSize="sm">{t('status.replugWhenAsked', { ns: 'nav', defaultValue: 'When prompted, unplug it and plug it back in without holding the button.' })}</Text>
+    </Box>
+  )
+
   // ── Render ─────────────────────────────────────────────────────────────
 
   return (
@@ -1263,6 +1258,8 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
           </Text>
           <LanguagePicker />
         </Flex>
+
+        {statusCard}
 
         {/* ── Progress as text over a hairline; done steps carry a gold ✓ ── */}
         <Box px={{ base: 4, md: 6 }} pb={3}>
@@ -1380,7 +1377,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                   <Flex justify={{ base: 'center', md: 'flex-start' }}>
                     {/* Decorative hero: turns slowly, like the dashboard loader. */}
                     <SpinningDevice durationSeconds={18} scale={1.1}
-                      screen={<OledText kicker="KEEPKEY" headline={deviceStatus.firmwareVersion ? `v${deviceStatus.firmwareVersion}` : undefined} />} />
+                      screen={<OledText kicker="KEEPKEY" headline={firmwareVersionShown(deviceStatus) ? `v${firmwareVersionShown(deviceStatus)}` : undefined} />} />
                   </Flex>
                   <Flex direction="column" gap={5}>
                     <Box>
@@ -1608,52 +1605,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                   </>
                 )}
 
-                {/* Bootloader reboot: OLD bootloader doesn't auto-reboot — user must unplug */}
-                {rebootPhase === 'bootloader-rebooting' && (
-                  <VStack gap={2} w="100%">
-                    <Box w="100%" p={3} bg="yellow.900" borderRadius="md" borderWidth="2px" borderColor="yellow.500">
-                      <VStack gap={2} align="start">
-                        <HStack gap={2}>
-                          <FaExclamationTriangle color="var(--gold)" size={16} />
-                          <Text fontSize="sm" color="yellow.200" fontWeight="bold">
-                            {t('bootloader.followDeviceTitle', { defaultValue: 'Follow the instructions on your KeepKey' })}
-                          </Text>
-                        </HStack>
-                        {/* The upload ending is not the install ending: the KeepKey keeps
-                            installing on its own, then its screen asks for the unplug and
-                            replug. Desktop can't see that finish, so the device screen is the
-                            one instruction to follow; the warning is only about unplugging early. */}
-                        <Text fontSize="xs" color="yellow.300">
-                          {t('bootloader.followDeviceBody', { defaultValue: 'Your KeepKey finishes the update on its own, then its screen asks you to unplug it and plug it back in. Do that when it asks, not before: unplugging while it is still updating can leave it unusable.' })}
-                        </Text>
-                        <Text fontSize="xs" color="yellow.300">
-                          {t('bootloader.reconnectNoButton', { defaultValue: "When you plug it back in, don't hold the button: that puts it back into bootloader mode." })}
-                        </Text>
-                      </VStack>
-                    </Box>
-
-                    {rebootElapsedMs >= 90000 && (
-                      <Box w="100%" p={3} bg="rgba(233,196,106,0.12)" borderRadius="md" borderWidth="2px" borderColor="kk.gold">
-                        <VStack gap={1.5} align="start">
-                          <HStack gap={2}>
-                            <FaExclamationTriangle color="var(--teal-2)" size={14} />
-                            <Text fontSize="sm" fontWeight="bold" color="kk.gold">
-                              {t('firmware.manualReconnectTitle', { defaultValue: 'Device not reconnecting?' })}
-                            </Text>
-                          </HStack>
-                          <VStack align="start" gap={0.5} pl={5}>
-                            <Text fontSize="xs" color="kk.gold">{t('bootloader.manualReconnectIfAsked', { defaultValue: '1. If your KeepKey is asking to be reconnected, unplug it' })}</Text>
-                            <Text fontSize="xs" color="kk.gold">{t('firmware.manualReconnectStep2', { defaultValue: '2. Wait 5 seconds' })}</Text>
-                            <Text fontSize="xs" color="kk.gold">{t('firmware.manualReconnectStep3', { defaultValue: '3. Plug it back in' })}</Text>
-                          </VStack>
-                          <Text fontSize="2xs" color="kk.gold" pl={5}>
-                            {t('firmware.manualReconnectNote', { defaultValue: 'Setup will continue automatically when the device is detected.' })}
-                          </Text>
-                        </VStack>
-                      </Box>
-                    )}
-                  </VStack>
-                )}
+                {rebootPhase === 'bootloader-rebooting' && postFlashInstructions}
 
                 {updateState === 'updating' && (
                   <VStack gap={2} w="100%">
@@ -1744,7 +1696,9 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                         {t('firmware.title')}
                       </Text>
                       <Text fontSize="sm" color="kk.textSecondary" textAlign="center">
-                        {isOobDevice ? t('firmware.oobDescription') : t('firmware.description')}
+                        {inBootloader && isOobDevice
+                          ? t('firmware.noFirmwareDescription', { defaultValue: 'No firmware is installed. Installing erases any wallet still on this KeepKey, so have your recovery sentence ready.' })
+                          : isOobDevice ? t('firmware.oobDescription') : t('firmware.description')}
                       </Text>
                     </VStack>
 
@@ -1793,6 +1747,10 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                 )}
 
                 {/* In bootloader — show firmware install options (user must click) */}
+                {reinstallOfficial && updateState === 'idle' && !isRebooting && !firmwareJustFlashed && (
+                  <Button size="sm" variant="ghost" color="kk.textMuted" onClick={onComplete}>{uiText("Cancel")}</Button>
+                )}
+
                 {updateState === 'idle' && inBootloader && !isRebooting && customFwPhase === 'idle' && (
                   <>
                     {/* Device status, not a second success check: the step
@@ -1808,7 +1766,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                     {/* Upgrade preview — show new features coming with this firmware */}
                     {installVersion && (
                       <FirmwareUpgradePreview
-                        currentVersion={deviceStatus.resolvedFwVersion?.replace(/^v/, '').replace(/-.*$/, '') || deviceStatus.firmwareVersion || null}
+                        currentVersion={firmwareVersionShown(deviceStatus) || null}
                         targetVersion={installVersion}
                         isBitcoinOnly={coinMode === 'bitcoin-only'}
                       />
@@ -1957,7 +1915,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                     {customFwAnalysis.imageKind !== 'firmware' && (
                       <Text fontSize="xs" color="kk.error" w="100%">
                         {customFwAnalysis.imageKind === 'bootloader-updater'
-                          ? uiText("This is a bootloader updater, not firmware. Drop it on the Vault window to review and install it there.")
+                          ? uiText("This is a bootloader updater, not firmware. Drop it on the KeepKey Desktop window to review and install it there.")
                           : uiText("This is not a KeepKey firmware image, so it cannot be flashed.")}
                       </Text>
                     )}
@@ -1995,7 +1953,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                     {/* Release notes for custom firmware */}
                     {customFwAnalysis.detectedVersion && (
                       <FirmwareUpgradePreview
-                        currentVersion={deviceStatus.resolvedFwVersion?.replace(/^v/, '').replace(/-.*$/, '') || deviceStatus.firmwareVersion || null}
+                        currentVersion={firmwareVersionShown(deviceStatus) || null}
                         targetVersion={customFwAnalysis.detectedVersion}
                       />
                     )}
@@ -2188,7 +2146,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                 {updateState === 'idle' && !inBootloader && !isRebooting && customFwPhase === 'idle' && !firmwareJustFlashed && (
                   <>
                     {showCoinPicker && coinSummary}
-                    <Box maxW="100px" mx="auto" opacity={0.85} dangerouslySetInnerHTML={{ __html: holdAndConnectRaw }} sx={{ '& svg': { width: '100%', height: '100%' } }} />
+                    <Box maxW="100px" mx="auto" opacity={0.85} dangerouslySetInnerHTML={{ __html: holdAndConnectRaw }} css={{ '& svg': { width: '100%', height: '100%' } }} />
                     <Box w="100%" p={3} bg="kk.cardBg" borderRadius="lg" borderWidth="1px" borderColor="kk.cardBgHover">
                       <VStack align="start" gap={1}>
                         <Text fontSize="xs" fontWeight="bold" color="white">
@@ -2261,40 +2219,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                   </VStack>
                 )}
 
-                {/* Firmware reboot: NEW bootloader calls board_reset() — device auto-reboots */}
-                {rebootPhase === 'firmware-rebooting' && (
-                  <VStack gap={2} w="100%">
-                    <Box w="100%" p={3} bg="rgba(233,196,106,0.12)" borderRadius="md" borderWidth="2px" borderColor="kk.gold">
-                      <VStack gap={2} align="center">
-                        <Spinner size="md" color="kk.gold" />
-                        <Text fontSize="sm" color="kk.gold" fontWeight="bold">
-                          {t('firmware.autoRebooting', { defaultValue: 'Your device is restarting...' })}
-                        </Text>
-                        <Text fontSize="xs" color="kk.gold">
-                          {t('firmware.autoRebootingDetail', { defaultValue: 'Your KeepKey will restart automatically with the new firmware. This usually takes a few seconds.' })}
-                        </Text>
-                      </VStack>
-                    </Box>
-
-                    {rebootElapsedMs >= 30000 && (
-                      <Box w="100%" p={3} bg="yellow.900" borderRadius="md" borderWidth="2px" borderColor="yellow.500">
-                        <VStack gap={1.5} align="start">
-                          <HStack gap={2}>
-                            <FaExclamationTriangle color="var(--gold)" size={14} />
-                            <Text fontSize="sm" fontWeight="bold" color="yellow.300">
-                              {t('firmware.manualReconnectTitle', { defaultValue: 'Taking longer than expected?' })}
-                            </Text>
-                          </HStack>
-                          <VStack align="start" gap={0.5} pl={5}>
-                            <Text fontSize="xs" color="yellow.200">{t('firmware.manualReconnectStep1', { defaultValue: '1. Unplug your KeepKey' })}</Text>
-                            <Text fontSize="xs" color="yellow.200">{t('firmware.manualReconnectStep2', { defaultValue: '2. Wait 5 seconds' })}</Text>
-                            <Text fontSize="xs" color="yellow.200">{t('firmware.manualReconnectStep3', { defaultValue: '3. Plug it back in' })}</Text>
-                          </VStack>
-                        </VStack>
-                      </Box>
-                    )}
-                  </VStack>
-                )}
+                {rebootPhase === 'firmware-rebooting' && postFlashInstructions}
 
                 {updateState === 'error' && (
                   <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
@@ -2498,15 +2423,14 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                 {wordCount !== 12 && (
                   <Text w="100%" fontSize="12px" color="kk.textMuted" lineHeight="tall" mt={-1}>
                     {t('initChoose.entropyNote', { defaultValue: "Bitcoin's core standard is 128-bit (12 words). 256-bit seeds are supported but not recommended." })}{' '}
-                    <Text
-                      as="a"
+                    <chakra.a
                       href={DOCS_LINKS.seedLengthEntropy}
                       color={HIGHLIGHT}
                       textDecoration="underline"
                       onClick={(e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); rpcRequest('openUrl', { url: DOCS_LINKS.seedLengthEntropy }).catch(() => {}) }}
                     >
                       {t('initChoose.learnMore', { defaultValue: 'Learn more' })}
-                    </Text>
+                    </chakra.a>
                   </Text>
                 )}
 
@@ -3371,8 +3295,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
                 bg={devAcknowledged ? 'whiteAlpha.50' : 'transparent'}
                 _hover={{ bg: 'whiteAlpha.50' }}
               >
-                <Box
-                  as="input"
+                <chakra.input
                   type="checkbox"
                   checked={devAcknowledged}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDevAcknowledged(e.target.checked)}
@@ -3385,8 +3308,7 @@ export function OobSetupWizard({ onComplete: onCompleteProp, onWalletCreated, on
               {/* Seed input */}
               <Box mb={4}>
                 <Text fontSize="xs" color="kk.textSecondary" mb={1}>{uiText("BIP-39 Mnemonic (12, 18, or 24 words)")}</Text>
-                <Box
-                  as="textarea"
+                <chakra.textarea
                   value={devSeed}
                   onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setDevSeed(e.target.value)}
                   placeholder={uiText("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about")}

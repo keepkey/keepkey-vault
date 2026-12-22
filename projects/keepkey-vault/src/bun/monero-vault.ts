@@ -35,7 +35,7 @@ const BLOCKER_MESSAGES: Record<MoneroSendBlocker, string> = {
   unrelayed: 'A signed transaction may already be broadcast: retry broadcasting that same transaction first',
   firmware: 'Monero hardware signing is not available for this firmware in this build',
   emulator: 'Sending needs the Monero signing (research) emulator build',
-  adapter: 'This Vault build is missing required Monero wallet tools',
+  adapter: 'This KeepKey Desktop build is missing required Monero wallet tools',
   syncing: 'Wait for the watch wallet to finish syncing',
   'key-images': 'Sync key images on KeepKey before sending',
 }
@@ -145,6 +145,7 @@ function empty(enabled: boolean, deviceReady: boolean, error?: string): MoneroVa
 }
 /** Safe polling result: never retain another wallet's address/balance while hidden. */
 export const moneroHiddenWalletStatus = (enabled: boolean): MoneroVaultStatus => empty(enabled, false, MONERO_STANDARD_WALLET_REQUIRED)
+export const moneroDisabledStatus = (): MoneroVaultStatus => empty(false, false)
 function checkedAddress(value: unknown, minor = 0): string {
   const valid = typeof value === 'string' && (minor === 0 ? PRIMARY_ADDRESS.test(value) : moneroAddressKind(value) === 'subaddress')
   if (!valid) throw new MoneroError('The device returned an invalid Monero mainnet address')
@@ -172,9 +173,9 @@ function deviceFailure(body: Uint8Array, request: number): MoneroError {
     if (values?.length === 1 && typeof values[0] === 'bigint') code = values[0]
   } catch { /* Malformed Failure remains a fixed, scrubbed diagnostic. */ }
   const messages: Record<string, string> = {
-    '1': `The KeepKey firmware does not recognize Monero request ${request}; update Vault and firmware together`,
+    '1': `The KeepKey firmware does not recognize Monero request ${request}; update KeepKey Desktop and firmware together`,
     '2': 'The KeepKey expected a button acknowledgement for the Monero request',
-    '3': 'The KeepKey received an invalid Monero request; update Vault and firmware together',
+    '3': 'The KeepKey received an invalid Monero request; update KeepKey Desktop and firmware together',
     '4': 'The KeepKey cancelled the Monero request',
     '5': 'Unlock the KeepKey wallet first, then connect Monero again',
     '6': 'KeepKey PIN entry was cancelled; unlock the wallet and try Monero again',

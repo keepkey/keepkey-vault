@@ -11,13 +11,20 @@
  *   - a valid request still opens the card exactly once;
  *   - an empty body still gets the gate's probe error (rest-sign-gating.test.ts relies on it).
  *
- * The wallet is in memory: nothing reaches a device. The card is rejected, so nothing is signed.
+ * The wallet and device transport are in memory.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { btcSignTx } from '@keepkey/hdwallet-keepkey/dist/bitcoin'
+import type { BTCSignTxKK, BTCWallet } from '@keepkey/hdwallet-core'
+import type { Transport } from '@keepkey/hdwallet-keepkey/dist/transport'
+import { MessageType, TxAck, TxRequest } from '@keepkey/device-protocol/lib/messages_pb'
+import { RequestType, OutputScriptType, TxOutputType, TxRequestDetailsType, TxRequestSerializedType } from '@keepkey/device-protocol/lib/types_pb'
+import { utxoPreview } from '../src/shared/utxoPreview'
+
 
 mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: class {} }))
 const dir = mkdtempSync(join(tmpdir(), 'vault-utxo-preapproval-'))
@@ -41,13 +48,14 @@ afterEach(() => { db.setSetting(BTC_MULTISIG_SETTING, '0') })
 const multisigOn = () => db.setSetting(BTC_MULTISIG_SETTING, '1')
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
 
-async function post(body: unknown, { locked = false } = {}) {
-  const state = { approvals: 0, signed: 0 }
+type Sign = (tx: BTCSignTxKK) => Promise<{ serializedTx: string; signatures: string[] }>
+async function post(body: unknown, { locked = false, sign }: { locked?: boolean; sign?: Sign } = {}) {
+  const state = { approvals: 0, signed: 0, card: undefined as ReturnType<typeof utxoPreview> }
   const engine: any = Object.assign(new EventEmitter(), {
     isEmulator: false, isPassphraseWallet: false, isLocked: locked,
-    getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.17.0', deviceId: 'utxo-preapproval' }),
+    getDeviceState: () => ({ state: 'ready', firmwareVersion: '7.14.2', deviceId: 'utxo-preapproval' }),
     getCachedFeaturesSnapshot: () => undefined,
-    wallet: { btcSignTx: async () => { state.signed++; return { serializedTx: '00', signatures: [] } } },
+    wallet: { btcSignTx: async (tx: BTCSignTxKK) => { state.signed++; return sign!(tx) } },
   })
   const auth: any = {
     requireAuth: (req: Request) => {
@@ -60,7 +68,11 @@ async function post(body: unknown, { locked = false } = {}) {
   }
   const server = startRestApi(engine, auth, 0, {
     onApiLog: () => {}, onPairRequest: () => {}, getVersion: () => 'test',
-    onSigningRequest: async () => { state.approvals++; return { approved: false } },
+    onSigningRequest: async (request: { rawRequestBody: unknown }) => {
+      state.approvals++
+      state.card = utxoPreview(request.rawRequestBody)
+      return { approved: !!sign }
+    },
     onSigningDismissed: () => {},
   } as any, '127.0.0.1')
   try {
@@ -81,6 +93,9 @@ describe('POST /utxo/sign-transaction before the approval card', () => {
     ['multisig on, a 9-level cosigner suffix', { coin: 'Bitcoin', inputs: [input({ scriptType: 'p2wsh', multisig: multisig([0, 0, 0, 0, 0, 0, 0, 0, 0]) })], outputs: [output] }, true],
     ['multisig on, a bad cosigner suffix on a change output', { coin: 'Bitcoin', inputs: [input()], outputs: [{ ...output, multisig: multisig([H]) }] }, true],
     ['an input path element of 2^32', { coin: 'Bitcoin', inputs: [input({ addressNList: [H + 84, H, H, 0, 2 ** 32] })], outputs: [output] }],
+    ['a memo with a payment address', { inputs: [input()], outputs: [{ ...output, amount: '0', opReturnData: btoa('invoice') }] }],
+    ['a payment with a derivation path', { inputs: [input()], outputs: [{ ...output, addressNList: BIP84 }] }],
+    ['an amount that would lose precision on the wire', { inputs: [input()], outputs: [{ ...output, amount: '9007199254740993' }] }],
     ['no outputs', { coin: 'Bitcoin', inputs: [input()], outputs: [] }],
     ['inputs that are not a list', { coin: 'Bitcoin', inputs: 'all of them', outputs: [output] }],
   ]
@@ -105,6 +120,63 @@ describe('POST /utxo/sign-transaction before the approval card', () => {
     expect(r.data.error).toBe('Signing rejected by user')
     expect(r.signed).toBe(0)
   })
+
+  for (const coin of [undefined, 'BitcoinCash']) {
+    test(`the approval card lists every encoded payment and the memo (${coin ?? 'default coin'})`, async () => {
+      const addresses = coin === 'BitcoinCash'
+        ? ['qpm2qsznhks23z7629mms6s4cwef74vcwvy22gdx6a', 'qr95sy3j9xwd2ap32xkykttr4cvcu7as4y0qverfuy']
+        : [output.address, '1BoatSLRHtKNngkdXEeobR76b53LETtpyT']
+      const account = coin ? [H + 44, H + 145, H] : BIP84.slice(0, 3)
+      const scriptType = coin ? 'p2pkh' : 'p2wpkh'
+      const body = { coin, inputs: [input({ scriptType, addressNList: [...account, 0, 0] })], outputs: [
+        { address: addresses[0], amount: '1000', opReturnData: null },
+        { amount: '0', opReturnData: btoa('invoice 42') },
+        { address: addresses[1], amount: '2000' },
+        { addressNList: [...account, 1, 0], amount: '1800', scriptType, isChange: true },
+      ] }
+      // Request each current output from the pinned adapter just as a device
+      // does. Decode its protobuf bytes independently of Vault's classifier.
+      const outputs: TxOutputType[] = []
+      const transport = {
+        lockDuring: (fn: () => Promise<unknown>) => fn(),
+        call: (messageType: number, message: TxAck) => {
+          if (messageType === MessageType.MESSAGETYPE_TXACK) {
+            const ack = TxAck.deserializeBinary(message.serializeBinary())
+            outputs.push(...ack.getTx()!.getOutputsList())
+          }
+          const request = new TxRequest()
+          if (outputs.length < body.outputs.length) {
+            const details = new TxRequestDetailsType()
+            details.setRequestIndex(outputs.length)
+            request.setRequestType(RequestType.TXOUTPUT)
+            request.setDetails(details)
+          } else {
+            request.setRequestType(RequestType.TXFINISHED)
+            const serialized = new TxRequestSerializedType()
+            serialized.setSignatureIndex(0)
+            serialized.setSignature(Uint8Array.of(1))
+            request.setSerialized(serialized)
+          }
+          return { message_enum: MessageType.MESSAGETYPE_TXREQUEST, proto: request }
+        },
+      }
+      const supportedWallet = { btcSupportsCoin: () => true } as unknown as BTCWallet
+      const r = await post(body, { sign: tx => btcSignTx(supportedWallet, transport as unknown as Transport, tx) })
+      expect(r.status).toBe(200)
+      expect(r.signed).toBe(1)
+      expect(r.approvals).toBe(1)
+      const payments = outputs.filter(out => out.getScriptType() === OutputScriptType.PAYTOADDRESS && out.hasAddress())
+      expect(payments).toHaveLength(2)
+      const ticker = coin ? 'BCH' : 'BTC'
+      expect(r.card?.sends).toEqual(payments.map(payment => ({
+        address: payment.getAddress(), amount: `${(payment.getAmount()! / 1e8).toFixed(8)} ${ticker}`,
+      })))
+      const memos = outputs.filter(out => out.getScriptType() === OutputScriptType.PAYTOOPRETURN)
+      expect(memos).toHaveLength(1)
+      expect(r.card?.memo).toBe(new TextDecoder().decode(memos[0].getOpReturnData_asU8()))
+      expect(r.card?.change).toEqual([`0.00001800 ${ticker}`])
+    })
+  }
 
   test('multisig on, a valid multisig request still opens the card once', async () => {
     multisigOn()

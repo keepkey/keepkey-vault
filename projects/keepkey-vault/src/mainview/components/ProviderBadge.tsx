@@ -1,3 +1,4 @@
+import type { SwapProviderKey } from "../../shared/docs-links"
 import { useUiTranslation } from "../i18n/ui"
 // Single source of truth for "what swap provider is this and how do we show it?"
 //
@@ -26,7 +27,7 @@ import logoLifi from "../assets/providers/lifi.svg"
 import logoChainflip from "../assets/providers/chainflip.svg"
 import logoAcross from "../assets/providers/across.svg"
 import logoCurve from "../assets/providers/curve.svg"
-import logoNear from "../assets/providers/near.svg"
+import logoNear from "../assets/providers/near.png"
 
 export type ProviderInfo = {
   key: string        // canonical lowercase id
@@ -53,11 +54,11 @@ function normalize(raw: string | undefined | null): string {
   return (raw || "").toLowerCase().replace(/[\s_.-]/g, "")
 }
 
-const REGISTRY: Array<{ match: (s: string) => boolean; info: ProviderInfo }> = [
+const REGISTRY: Array<{ match: (s: string) => boolean; info: ProviderInfo & { key: SwapProviderKey } }> = [
   { match: (s) => s.includes("thor"), info: { key: "thorchain", label: "THORChain", icon: logoThorchain, color: "#33ff99" } },
   { match: (s) => s.includes("maya"), info: { key: "mayachain", label: "Maya", icon: logoMayachain, color: "#15c6c2" } },
   { match: (s) => s === "relay" || s === "relaylink" || s === "relayexchange", info: { key: "relay", label: "Relay", icon: logoRelay, color: "#ff5b22" } },
-  { match: (s) => s === "shapeshift" || s === "ss" || s === "ssquote", info: { key: "shapeshift", label: "ShapeShift", icon: logoShapeshift, color: "#386ff9" } },
+  { match: (s) => s === "shapeshift" || s === "shapeshiftswap" || s === "ss" || s === "ssquote", info: { key: "shapeshift", label: "ShapeShift", icon: logoShapeshift, color: "#386ff9" } },
   { match: (s) => s === "0x" || s === "zeroex", info: { key: "0x", label: "0x", icon: logo0x, color: "#000000" } },
   { match: (s) => s === "uniswap" || s.startsWith("univ"), info: { key: "uniswap", label: "Uniswap", icon: logoUniswap, color: "#ff007a" } },
   { match: (s) => s === "oneinch" || s === "1inch", info: { key: "1inch", label: "1inch", icon: logo1inch, color: "#1f2937" } },
@@ -68,7 +69,7 @@ const REGISTRY: Array<{ match: (s: string) => boolean; info: ProviderInfo }> = [
   { match: (s) => s === "curve" || s === "curvefi", info: { key: "curve", label: "Curve", icon: logoCurve, color: "#a4c8ff" } },
   { match: (s) => s === "balancer", info: { key: "balancer", label: "Balancer", icon: logoBalancer, color: "#536dfe" } },
   { match: (s) => s === "sushi" || s === "sushiswap", info: { key: "sushi", label: "Sushi", icon: logoSushi, color: "#fa52a0" } },
-  { match: (s) => s.includes("near"), info: { key: "near", label: "NEAR Intents", icon: logoNear, color: "#00ec97" } },
+  { match: (s) => s === "near" || s === "nearintents" || s === "near1click", info: { key: "near", label: "NEAR Intents", icon: logoNear, color: "#00ec97" } },
 ]
 
 /**
@@ -112,26 +113,7 @@ export function ProviderBadge({
 }: ProviderBadgeProps) {
   const uiText = useUiTranslation()
 
-  // Native vault routes (mayachain, thorchain) ARE the swapper — there is no
-  // underlying executor to discover. Pioneer historically wrote
-  // swapper='thorchain' even on Maya pools (Maya forks Thor's protocol naming),
-  // and stale DB rows can still carry it. Prefer integration in that case so
-  // the badge stays truthful without depending on the upstream cleanup landing.
-  const integrationKey = integration?.toLowerCase().replace(/[\s_.-]/g, "")
-  const isNativeVaultIntegration = integrationKey === "mayachain" || integrationKey === "thorchain"
-
-  // Prefer swapper (the actual executor); fall back to integration so we still
-  // render *something* on legacy quote shapes that only carry one of the two.
-  const primary = isNativeVaultIntegration
-    ? resolveProvider(integration)
-    : resolveProvider(swapper || integration)
-  const integrationInfo = integration ? resolveProvider(integration) : null
-  const showIntegrationSuffix =
-    !isNativeVaultIntegration &&
-    showVia &&
-    integrationInfo &&
-    integrationInfo.key !== primary.key &&
-    integrationInfo.key !== "unknown"
+  const { primary, via } = resolveSwapRoute(swapper, integration)
 
   if (variant === "compact") {
     return (
@@ -155,8 +137,8 @@ export function ProviderBadge({
           <Text fontSize="11px" fontWeight="700" color="kk.textPrimary" lineHeight="1.2">
             {primary.label}
           </Text>
-          {showIntegrationSuffix && (
-            <Text fontSize="10px" color="kk.textMuted" lineHeight="1.2">{uiText("via")}{" "}{integrationInfo!.label}
+          {showVia && via && (
+            <Text fontSize="10px" color="kk.textMuted" lineHeight="1.2">{uiText("via")}{" "}{via.label}
             </Text>
           )}
         </Box>
@@ -171,11 +153,22 @@ export function ProviderBadge({
       <Text fontSize="11px" fontWeight="600" color="kk.textPrimary">
         {primary.label}
       </Text>
-      {showIntegrationSuffix && (
-        <Text fontSize="10px" color="kk.textMuted">{uiText("via")}{" "}{integrationInfo!.label}</Text>
+      {showVia && via && (
+        <Text fontSize="10px" color="kk.textMuted">{uiText("via")}{" "}{via.label}</Text>
       )}
     </HStack>
   )
+}
+
+// Use the same identity on the quote, the review, the details and the receipt.
+// Historical Maya quotes can carry a stale THORChain swapper name.
+export function resolveSwapRoute(swapper?: string | null, integration?: string | null) {
+  const source = resolveProvider(integration)
+  const native = ["mayachain", "thorchain"].includes(normalize(integration))
+  const primary = native || !swapper?.trim() || normalize(swapper) === "unknown"
+    ? source : resolveProvider(swapper)
+  const via = source.key !== primary.key && source.key !== "unknown" ? source : undefined
+  return { primary, via }
 }
 
 export type ProverChipProps = {
@@ -190,7 +183,7 @@ export type ProverChipProps = {
  * name, and an ⓘ indicator when a click handler is provided.
  */
 export function ProverChip({ swapper, integration, onClick }: ProverChipProps) {
-  const provider = resolveProvider(swapper || integration)
+  const { primary: provider } = resolveSwapRoute(swapper, integration)
   // On the preflight console: the provider's own logo and name, no chip box.
   return (
     <Flex
@@ -207,8 +200,8 @@ export function ProverChip({ swapper, integration, onClick }: ProverChipProps) {
       _hover={onClick ? { opacity: 0.85 } : undefined}
       _focusVisible={{ outline: "2px solid var(--gold)", outlineOffset: "3px", borderRadius: "4px" }}
     >
-      <Image src={provider.icon} alt={provider.label} w="18px" h="18px" borderRadius="full" flexShrink={0} />
-      <Text fontSize="11px" fontWeight="700" color="kk.textPrimary" lineHeight="1">
+      <Image src={provider.icon} alt={provider.label} w="22px" h="22px" borderRadius="full" flexShrink={0} />
+      <Text fontSize="13px" fontWeight="700" color="kk.textPrimary" lineHeight="1">
         {provider.label}
       </Text>
       {onClick && (

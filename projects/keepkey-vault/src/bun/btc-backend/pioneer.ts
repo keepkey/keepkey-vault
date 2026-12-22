@@ -13,6 +13,7 @@ import {
   normalizeFeeRates,
   extractTxid,
   extractRawTxHex,
+  normalizeUtxoLookupTx,
 } from './normalize'
 import { addressIndicesFromTokens } from './address-discovery'
 import { publicBitcoinTxDetail } from '../bitcoin-explorer'
@@ -76,7 +77,10 @@ export const PioneerBackend: BtcBackend = {
       const outer = resp?.data ?? resp
       const tx = outer?.data ?? outer
       if (!Array.isArray(tx?.vin) || !Array.isArray(tx?.vout)) throw new Error(`LookupUtxoTx returned no vin/vout for ${txid}`)
-      return tx
+      // Inputs can come in BTC or sats depending on the API key: only exact sats that add up are returned.
+      const exact = normalizeUtxoLookupTx(tx)
+      if (!exact) throw new Error(`LookupUtxoTx values do not add up for ${txid}`)
+      return exact
     })
   },
 

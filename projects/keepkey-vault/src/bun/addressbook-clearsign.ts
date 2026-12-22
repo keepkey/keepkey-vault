@@ -40,6 +40,12 @@ export function certificateForDevice(cert: AddressBookCertification | undefined,
   return cert?.deviceId && cert.deviceId === deviceId ? cert : undefined
 }
 
+/** A certificate saved before deviceId was recorded (1.7.4) is never used again,
+ *  so the address book asks for a new certification instead of going quiet. */
+export function certificateNeedsRecertify(cert: AddressBookCertification | undefined): boolean {
+  return !!cert && !cert.deviceId
+}
+
 const u32 = (value: number) => {
   const out = Buffer.alloc(4)
   out.writeUInt32BE(value >>> 0)

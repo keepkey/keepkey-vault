@@ -39,3 +39,24 @@ export function prepareProviderRequestBody(body:any,spec:any,operationId='GetPor
  const {providerRefreshPolicy:_policy,refreshReason:_reason,...legacy}=body
  return legacy
 }
+
+/** The gateway refuses a cache-only history read when its provider snapshot has expired (HTTP 409, "No cached
+ *  provider snapshot; open the wallet or refresh explicitly"). */
+export function isColdProviderCache(error:any):boolean{
+ const status=error?.status??error?.statusCode??error?.response?.status
+ const message=String(error?.response?.body?.error?.message??error?.body?.error?.message??error?.message??'')
+ return status===409 && /No cached provider snapshot/i.test(message)
+}
+
+/** One paid "wallet-open" read warms the wallet-wide snapshot for every chain, so a cold cache may escalate at most
+ *  once per wallet per window. Chains that lose the race fail as before and retry on their own backoff, by which
+ *  time the snapshot is warm. */
+export function createColdCacheEscalation(now:()=>number=Date.now,windowMs=10*60_000){
+ const last=new Map<string,number>()
+ return (walletKey:string):boolean=>{
+  const at=last.get(walletKey)
+  if(at!==undefined&&now()-at<windowMs)return false
+  last.set(walletKey,now())
+  return true
+ }
+}

@@ -320,7 +320,7 @@ for (const state of ['waiting', 'failed', 'checking']) {
 
 // A healthy daemon can answer even when opening the local watch wallet fails.
 {
- const error='A remote Monero node responded, but Vault could not open the local watch wallet. Vault will try again automatically.'
+ const error='A remote Monero node responded, but KeepKey Desktop could not open the local watch wallet. KeepKey Desktop will try again automatically.'
  const client=fakeClient({...notConnected,error,connection:{preferredNode:'https://first.example',activeNode:'https://second.example',automaticFailover:true,state:'failed',
   retryAt:'2026-11-08T12:01:00Z',attempts:[{url:'https://second.example',state:'responding',height:3801979,lastResponseAt:'2026-11-08T12:00:10Z'}]}})
  client.holdConnect=true
@@ -388,6 +388,13 @@ for (const [name, overrides, Section] of [
 // ── Send: key-image gate, form checks, Max, unknown broadcast ──
 {
   const client = fakeClient(connected())
+  client.syncKeyImages = async () => { throw new Error('Verification cancelled') }
+  const { container, unmount } = await render(<Host Section={MoneroSendSection} client={client} />)
+  out.unverifiedQuarterDisabled = (q(container, '.kk-amount-controls > span + span button') as HTMLButtonElement).disabled
+  await unmount()
+}
+{
+  const client = fakeClient(connected())
   const { container, unmount } = await render(React.createElement(Host, { Section: MoneroSendSection, client }))
   out.sendBlockedBefore = q(container, '[data-monero-send-blocked]')?.getAttribute('data-monero-send-blocked')
   out.syncDetailsClosed = !(q(container, '[data-monero-send-details]') as HTMLDetailsElement | null)?.open
@@ -399,7 +406,7 @@ for (const [name, overrides, Section] of [
   await type(q(container, '[data-monero-send-amount]'), '1')
   out.moreThanUnlocked = text(q(container, '[data-monero-problem="amount"]'))
   out.reviewDisabledOverBalance = (q(container, '[data-monero-review-send]') as HTMLButtonElement).disabled
-  await click(q(container, '[data-monero-max]'))
+  await click(q(container, '[data-amount-max]'))
   await click(q(container, '[data-monero-review-send]'))
   out.maxPrepare = client.calls.filter(c => c[0] === 'prepare').at(-1)
   out.syncPrepareOrder = client.calls.filter(c => c[0] === 'sync' || c[0] === 'prepare').map(c => c[0])
@@ -410,9 +417,19 @@ for (const [name, overrides, Section] of [
   const client = fakeClient(connected({ canSend: true, keyImagesSynced: true, spendStateKnown: true, sendBlocked: undefined }))
   let state: any, finish: ((value: {txid: string}) => void) | undefined
   client.send = () => new Promise(resolve => { finish = resolve })
-  const { container, unmount } = await render(React.createElement(Host, { Section: MoneroSendSection, client, onState: (next: any) => { state=next } }))
+  const { container, unmount } = await render(React.createElement(Host, { Section: MoneroSendSection, client, extra: { priceUsd: 200 }, onState: (next: any) => { state=next } }))
+  const amount = q(container, '[data-monero-send-amount]') as HTMLInputElement
+  const unit = (label: string) => [...container.querySelectorAll('.kk-amount-controls button')].find(b => b.textContent === label)!
+  await click(unit('25%'))
+  out.xmrQuarter = amount.value
+  await click(unit('50%'))
+  out.xmrHalf = amount.value
+  await click(unit('USD'))
+  await type(amount, '10')
+  await click(unit('XMR'))
+  out.xmrFromDollars = amount.value
   await type(q(container, '[data-monero-send-address]'), RECIPIENT)
-  await click(q(container, '[data-monero-max]'))
+  await click(q(container, '[data-amount-max]'))
   await click(q(container, '[data-monero-review-send]'))
   await click(q(container, '[data-monero-confirm-send]'))
   client.set(connected({ signingPhase: 'proving', canSend: false, keyImagesSynced: true, spendStateKnown: true }))

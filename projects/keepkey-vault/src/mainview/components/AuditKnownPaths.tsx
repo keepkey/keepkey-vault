@@ -11,7 +11,7 @@ import { useUiTranslation } from "../i18n/ui"
  * only tracks the standard scheme).
  */
 import { useState } from "react"
-import { Box, Flex, Text, Button, VStack, HStack, Spinner } from "@chakra-ui/react"
+import { Box, Flex, Text, Button, VStack, HStack } from "@chakra-ui/react"
 import { rpcRequest } from "../lib/rpc"
 import { AuditSweepButton } from "./AuditSweepButton"
 import { EVM_KNOWN_SCHEMES } from "../../shared/evm-paths"
@@ -39,6 +39,7 @@ interface KnownScheme {
 const LTC_KNOWN_SCHEMES: KnownScheme[] = [
   { label: 'Uncommon — Native SegWit on BIP44 path', path: (i) => [0x8000002C, 0x80000002, 0x80000000, 0, i], scriptType: 'p2wpkh', sweepable: true },
   { label: 'Standard BIP44 — Legacy (L…)', path: (i) => [0x8000002C, 0x80000002, 0x80000000, 0, i], scriptType: 'p2pkh' },
+  { label: 'Standard BIP49 — SegWit', path: (i) => [0x80000031, 0x80000002, 0x80000000, 0, i], scriptType: 'p2sh-p2wpkh' },
   { label: 'Standard BIP84 — Native SegWit (ltc1…)', path: (i) => [0x80000054, 0x80000002, 0x80000000, 0, i], scriptType: 'p2wpkh' },
 ]
 
@@ -72,11 +73,14 @@ interface Row extends AuditDerivedAddress {
 interface AuditKnownPathsProps {
   chainId: string
   defaultAddress?: string
+  trackLevel: (r: AuditDerivedAddress) => number | null
+  onTrack: (level: number, row: AuditDerivedAddress) => void
+  tracking: boolean
   onFound: (r: AuditDerivedAddress) => void
   onOpenUrl: (url: string) => void
 }
 
-export function AuditKnownPaths({ chainId, defaultAddress, onFound, onOpenUrl }: AuditKnownPathsProps) {
+export function AuditKnownPaths({ chainId, defaultAddress, onFound, onOpenUrl, trackLevel, onTrack, tracking }: AuditKnownPathsProps) {
   const uiText = useUiTranslation()
 
   const [opened, setOpened] = useState(false)
@@ -137,7 +141,7 @@ export function AuditKnownPaths({ chainId, defaultAddress, onFound, onOpenUrl }:
     return (
       <Button size="sm" w="100%" variant="outline" borderColor="var(--line-2)" color="var(--text-1)" fontWeight="600"
         _hover={{ borderColor: "var(--teal)", color: "var(--teal)", bg: "rgba(139,227,196,0.06)" }} onClick={() => scanRange(0, 0)}>
-        {isLtc ? uiText("Scan uncommon paths (older Vault versions)") : uiText("Check common wallet paths (Ledger, MEW, …)")}
+        {isLtc ? uiText("Scan uncommon paths (older KeepKey Desktop versions)") : uiText("Check common wallet paths (Ledger, MEW, …)")}
       </Button>
     )
   }
@@ -148,39 +152,44 @@ export function AuditKnownPaths({ chainId, defaultAddress, onFound, onOpenUrl }:
         ? uiText("Funds can sit on uncommon path and address-type combinations. Here’s what each branch holds:")
         : uiText("Other wallets derive addresses differently from the same seed. Here’s what each common path holds:")}</Text>
       <VStack gap="2" align="stretch">
-        {rows.map((r, i) => (
-          <Box key={i} bg="var(--ink-2)" borderRadius="lg" px="3.5" py="2.5">
-            <Flex justify="space-between" align="center" gap="4">
-              <Box minW="0">
-                <Flex align="center" gap="2" wrap="wrap">
-                  <Text fontSize="12px" fontFamily="mono" color="var(--text-1)">{r.pathStr}{r.scriptType ? ` · ${r.scriptType}` : ''}</Text>
-                  {r.isDefault && <Text fontSize="10px" color="var(--teal)" bg="rgba(139,227,196,0.1)" px="1.5" borderRadius="sm">{uiText("your main address")}</Text>}
-                </Flex>
-                <Text fontSize="11px" color="var(--text-3)" truncate>{r.labels.join(' · ')}</Text>
-                <Text fontSize="10px" fontFamily="mono" color="var(--text-3)" truncate maxW="320px" title={r.address}>{r.address}</Text>
-              </Box>
-              <HStack gap="3" flexShrink={0}>
-                {r.balanceError ? <Text fontSize="xs" color="var(--rose)">{uiText("couldn’t verify")}</Text>
-                  : <Text fontSize="sm" fontWeight={r.hasBalance ? '700' : '400'} color={r.hasBalance ? 'var(--teal)' : 'var(--text-3)'}>{!r.hasBalance ? uiText("empty") : (parseFloat(r.native) > 0 || !r.tokens?.length) ? `${r.native} ${r.symbol}` : `${r.tokens.length} token${r.tokens.length > 1 ? 's' : ''}`}</Text>}
-                {r.explorerUrl && <Box as="button" fontSize="11px" color="var(--teal)" onClick={() => onOpenUrl(r.explorerUrl!)}>{uiText("explorer ↗")}</Box>}
-              </HStack>
-            </Flex>
-            {/* Funded UNCOMMON combos only: spend from the exact found path to
-                the standard receive address, right in the grid. Standard rows
-                never get this — they're Send-page spendable, and the default
-                receive address is the sweep destination itself. */}
-            {isLtc && r.hasBalance && r.sweepable && !r.isDefault && !!r.addressNList?.length && (
-              <AuditSweepButton chainId={chainId} addressNList={r.addressNList} scriptType={r.scriptType} address={r.address} onOpenUrl={onOpenUrl} />
-            )}
-          </Box>
-        ))}
+        {rows.map((r, i) => {
+          const level = r.hasBalance && !r.balanceError ? trackLevel(r) : null
+          return (
+            <Box key={i} bg="var(--ink-2)" borderRadius="lg" px="3.5" py="2.5">
+              <Flex justify="space-between" align="center" gap="2" wrap="wrap">
+                <Box minW="0">
+                  <Flex align="center" gap="2" wrap="wrap">
+                    <Text fontSize="12px" fontFamily="mono" color="var(--text-1)">{r.pathStr}{r.scriptType ? ` · ${r.scriptType}` : ''}</Text>
+                    {r.isDefault && <Text fontSize="10px" color="var(--teal)" bg="rgba(139,227,196,0.1)" px="1.5" borderRadius="sm">{uiText("your main address")}</Text>}
+                  </Flex>
+                  <Text fontSize="11px" color="var(--text-3)" truncate>{r.labels.join(' · ')}</Text>
+                  <Text fontSize="10px" fontFamily="mono" color="var(--text-3)" truncate maxW="320px" title={r.address}>{r.address}</Text>
+                </Box>
+                <HStack gap="3" flexShrink={0}>
+                  {r.balanceError ? <Text fontSize="xs" color="var(--rose)">{uiText("couldn’t verify")}</Text>
+                    : <Text fontSize="sm" fontWeight={r.hasBalance ? '700' : '400'} color={r.hasBalance ? 'var(--teal)' : 'var(--text-3)'}>{!r.hasBalance ? uiText("empty") : (parseFloat(r.native) > 0 || !r.tokens?.length) ? `${r.native} ${r.symbol}` : `${r.tokens.length} token${r.tokens.length > 1 ? 's' : ''}`}</Text>}
+                  {level != null && <Button size="xs" variant="outline" color="var(--gold)" disabled={tracking}
+                    onClick={() => onTrack(level, r)}>{uiText("Track account")}</Button>}
+                  {r.explorerUrl && <Box as="button" fontSize="11px" color="var(--teal)" onClick={() => onOpenUrl(r.explorerUrl!)}>{uiText("explorer ↗")}</Box>}
+                </HStack>
+              </Flex>
+              {/* Funded UNCOMMON combos only: spend from the exact found path to
+                  the standard receive address, right in the grid. Standard rows
+                  never get this — they're Send-page spendable, and the default
+                  receive address is the sweep destination itself. */}
+              {isLtc && r.hasBalance && r.sweepable && !r.isDefault && !!r.addressNList?.length && (
+                <AuditSweepButton chainId={chainId} addressNList={r.addressNList} scriptType={r.scriptType} address={r.address} onOpenUrl={onOpenUrl} />
+              )}
+            </Box>
+          )
+        })}
       </VStack>
       <Flex gap="3" mt="2.5" align="center">
         <Button size="xs" variant="outline" borderColor="var(--line-2)" color="var(--text-2)" loading={scanning} onClick={() => scanRange(scannedTo + 1, scannedTo + 2)}>{uiText("Check the next addresses")}</Button>
         {err && <Text fontSize="xs" color="var(--rose)">{err}</Text>}
       </Flex>
       <Text fontSize="11px" color="var(--text-3)" mt="2">{isLtc
-        ? uiText("Standard Litecoin branches belong to accounts the portfolio can track. If a found balance is missing there, use “track account” on the finding above or send the Audit report to support.")
+        ? uiText("An address balance can already be included in the account total. If the amounts disagree, send the Audit report to support.")
         : uiText("Funds on a non-standard path can’t be tracked in-app — use “Still missing?” to send them to support.")}</Text>
     </Box>
   )

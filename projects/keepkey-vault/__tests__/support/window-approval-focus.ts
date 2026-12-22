@@ -1,5 +1,6 @@
 /** Production approval callbacks/router, without GUI, sockets or saved profile. */
 import { mock } from 'bun:test'
+import { focusMainWindow } from '../../src/bun/app-quit'
 import ts from 'typescript'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -18,7 +19,7 @@ mock.module('node-hid', () => ({ devices: () => [], HID: class {} }))
 process.dlopen = (() => { throw new Error('Native addons are forbidden in the focus fixture') }) as typeof process.dlopen
 globalThis.fetch = (() => { throw new Error('Network requests are forbidden in the focus fixture') }) as typeof fetch
 const db = await import('../../src/bun/db')
-const { AuthStore } = await import('../../src/bun/auth')
+const { AuthStore, PAIR_TIMEOUT_MS } = await import('../../src/bun/auth')
 const { startRestApi } = await import('../../src/bun/rest-api')
 const { SigningReviewSessions } = await import('../../src/bun/signing-review-session')
 db.initDb()
@@ -67,7 +68,7 @@ const timers = new Map<ReturnType<typeof setTimeout>, { ms: number; fire: () => 
 const realSetTimeout = globalThis.setTimeout, realClearTimeout = globalThis.clearTimeout
 globalThis.setTimeout = ((callback: (...args: any[]) => void, ms?: number, ...args: any[]) => {
   const timer = realSetTimeout(callback, ms, ...args)
-  if (ms === 600_000 || ms === 900_000) timers.set(timer, { ms, fire: () => callback(...args) })
+  if (ms === PAIR_TIMEOUT_MS || ms === 900_000) timers.set(timer, { ms, fire: () => callback(...args) })
   return timer
 }) as typeof setTimeout
 globalThis.clearTimeout = ((timer: ReturnType<typeof setTimeout>) => { timers.delete(timer); realClearTimeout(timer) }) as typeof clearTimeout
@@ -92,8 +93,8 @@ const windowInitializer = expression(required(variable('mainWindow').initializer
 const unlockCallback = expression(required(rpcProperty('requestDeviceUnlock')?.initializer, 'unlock RPC'))
 const restCallbackNames = ['onDeviceRequest', 'onSigningRequest', 'onSigningDismissed', 'onPairRequest', 'onPairDismissed']
 const code = transpiler.transformSync(`
-  const {mainWindow, rpc, auth, engine, BrowserWindow, initialWindowFrame, pkg, url, attachSigningPolicySnapshot,
-    attachSafeKnownAddresses, attachSafeCallPreviews, attachSafeMessagePreimage, reviewTapeRecording, recordReviewCard, deviceOperationContext,
+  const {mainWindow, focusMainWindow, rpc, auth, engine, BrowserWindow, initialWindowFrame, pkg, url, attachSigningPolicySnapshot,
+    attachSafeKnownAddresses, attachSafeCallPreviews, attachSafeProxyWarnings, attachSafeMessagePreimage, reviewTapeRecording, recordReviewCard, deviceOperationContext,
     signingReviewSessions, activitySessionEpoch} = dependencies;
   let _alwaysOnTopRefs = 0;
   const blindSigningApprovalIds = new Set();
@@ -125,10 +126,10 @@ function harness() {
   })
   Object.defineProperty(engine, 'isLocked', { get: () => device.locked })
   const dependencies = {
-    auth, engine, mainWindow: { setAlwaysOnTop: (value: boolean) => calls.push(value), focus: () => calls.push('focus') },
+    auth, engine, focusMainWindow, mainWindow: { show: () => calls.push('show'), setAlwaysOnTop: (value: boolean) => calls.push(value), focus: () => calls.push('focus') },
     rpc: { send: new Proxy({}, { get: (_target, name: string) => () => { events.push(name) } }) },
     BrowserWindow: class { options: any; constructor(options: any) { this.options = options } }, initialWindowFrame: { x: 100, y: 100, width: 1200, height: 800 }, pkg: { version: 'synthetic' }, url: 'about:blank',
-    attachSigningPolicySnapshot() {}, attachSafeKnownAddresses() {}, attachSafeCallPreviews: async () => {}, attachSafeMessagePreimage: async () => {},
+    attachSigningPolicySnapshot() {}, attachSafeKnownAddresses() {}, attachSafeCallPreviews: async () => {}, attachSafeProxyWarnings: async () => {}, attachSafeMessagePreimage: async () => {},
     reviewTapeRecording: () => false, recordReviewCard() { throw new Error('A real-device callback cannot record a tape') },
     deviceOperationContext: { getStore: () => undefined },
     signingReviewSessions: new SigningReviewSessions(), activitySessionEpoch: 0,
@@ -242,7 +243,7 @@ try {
       const pending = h.callbacks.state()
       if (outcome === 'approve') h.auth.approvePairing()
       else if (outcome === 'reject') h.auth.rejectPairing()
-      else expireApproval(600_000)
+      else expireApproval(PAIR_TIMEOUT_MS)
       results[`pair-${outcome}`] = { pending, status: (await request).status, done: h.callbacks.state(), calls: h.calls }
     } finally { await h.stop() }
   }

@@ -16,6 +16,7 @@ import { ZCASH_NU7_MIN_FIRMWARE } from '../../shared/zcash-nu7'
 import { assertAccountIndex, hardenedAccount } from '../../shared/bip32-account'
 import { partialSend, type SplitSendResult } from "./zcash-batching"
 import { getSetting, setSetting } from "../db"
+import { balanceErrorMessage } from "../../shared/send-balance-errors"
 
 export interface ShieldedSendParams {
 	/** Hex-encoded Orchard recipient address (43 bytes) */
@@ -300,7 +301,7 @@ export async function scanOrchardNotes(startHeight?: number, fullRescan?: boolea
  * builder will actually accept, so UI controls (Max button, available-to-send)
  * should use these.
  */
-export async function getShieldedBalance(): Promise<{
+export async function getShieldedBalance(timeoutMs?: number): Promise<{
 	confirmed: number
 	pending: number
 	notes_unspent?: number
@@ -313,7 +314,7 @@ export async function getShieldedBalance(): Promise<{
 		throw new Error("Sidecar not initialized — call initializeOrchard() first")
 	}
 
-	return await sendCommand("balance")
+	return await sendCommand("balance", {}, timeoutMs)
 }
 
 /** How a payment splits when it needs more notes than one transaction can
@@ -415,7 +416,7 @@ export async function sendShielded(
 	opts?: SendShieldedOptions,
 ): Promise<SplitSendResult> {
 	if (sendInProgress) {
-		throw new Error("A shielded send is already in progress — wait for it to complete")
+		throw new Error(balanceErrorMessage('zcashShieldedBusy'))
 	}
 	sendInProgress = true
 	beginZcashSend()

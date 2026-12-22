@@ -38,6 +38,7 @@
 	"signingFailed": "署名に失敗しました",
 	"broadcastFailed": "ブロードキャストに失敗しました",
 	"switchInput": "暗号通貨とUSD入力を切り替え",
+	"addressEmpty": "受取人のアドレスを入力してください。",
 	"invalidAddress": "このネットワークの無効なアドレス",
 	"invalidBtcAddress": "無効なBitcoinアドレス — 1、3、またはbc1で始まる必要があります",
 	"invalidLtcAddress": "無効なLitecoinアドレス — L、M、3、またはltc1で始まる必要があります",

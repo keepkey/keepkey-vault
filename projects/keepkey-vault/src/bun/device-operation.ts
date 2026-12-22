@@ -8,6 +8,10 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 export const deviceOperationContext = new AsyncLocalStorage<{
   assertCurrent: () => void
   admitted?: boolean
+  /** A fresh prompt can receive Cancel without racing an automatic ButtonAck. */
+  onPromptReady?: () => void
+  /** Once submission begins a late Cancel can no longer recall the transaction. */
+  setBroadcasting?: (active: boolean) => void
 }>()
 
 /** Reads nobody asked for (wallet watch, post-tx refresh, passive views). One that finds
@@ -29,7 +33,9 @@ export interface DeviceOperationOptions {
   unlock?: boolean
   /** Interactive Desktop actions must not turn into invisible delayed jobs. */
   rejectIfBusy?: boolean
-  origin?: 'desktop'
+  origin?: 'desktop' | 'paired-app'
+  /** A queued swap's Cancel must not dismiss a different foreground action. */
+  swapQuoteId?: string
 }
 
 /** hdwallet throws a device Failure as the raw event ({ message: { code, message } }).
@@ -54,6 +60,7 @@ interface Entry {
   abort: AbortController
   settled: boolean
   leased: boolean
+  deadline?: ReturnType<typeof setTimeout>
   cleanup: () => void
 }
 
@@ -68,7 +75,7 @@ export class DeviceOperationCoordinator {
     snapshot: () => DeviceOperationSnapshot
     /** Fresh PIN-free metadata. Passive leases must reject a newly detected lock. */
     prepare?: (signal: AbortSignal) => Promise<void>
-    unlock: (signal: AbortSignal) => Promise<unknown>
+    unlock: (signal: AbortSignal, origin: NonNullable<DeviceOperationOptions['origin']>) => Promise<unknown>
     maxPending?: number
     waitMs?: number
   }) {}
@@ -97,9 +104,9 @@ export class DeviceOperationCoordinator {
           entry.abort.abort(error)
         }
         const onAbort = () => cancel(this.cancelled())
-        const timer = setTimeout(() => cancel(new DeviceOperationError(504, 'Timed out waiting for the KeepKey request. Try again.')),
+        entry.deadline = setTimeout(() => cancel(new DeviceOperationError(504, 'Timed out waiting for the KeepKey request. Try again.')),
           this.dependencies.waitMs ?? 15 * 60_000)
-        entry.cleanup = () => { clearTimeout(timer); options.signal?.removeEventListener('abort', onAbort) }
+        entry.cleanup = () => { clearTimeout(entry.deadline); options.signal?.removeEventListener('abort', onAbort) }
         options.signal?.addEventListener('abort', onAbort, { once: true })
         this.queue.push(entry)
         // Abort can occur between the first check and listener installation.
@@ -185,7 +192,11 @@ export class DeviceOperationCoordinator {
         if (snapshot.state !== 'ready') {
           // The dependency owns cancellation of its unlock only. A manual unlock
           // that this request merely joined must never be cancelled by its signal.
-          await this.dependencies.unlock(entry.abort.signal)
+          // A 7.14.2 unlock can spend hours waiting for its first PIN grid.
+          // Once Desktop owns that exchange, the transport handles its deadline.
+          // Keep cancellation connected and preserve the deadline for REST.
+          if (entry.options.origin === 'desktop') clearTimeout(entry.deadline)
+          await this.dependencies.unlock(entry.abort.signal, entry.options.origin ?? 'desktop')
           snapshot = this.dependencies.snapshot()
         }
         this.assertIdentity(entry, snapshot, true)

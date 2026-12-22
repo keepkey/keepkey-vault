@@ -16,6 +16,8 @@ const safe = '0x6717d97655d8fC9d05C2DD3F28b54f574309B473'
 const extra = '0x4A7d4F1bD5653DbF9FF1EDcC7dF37E4112f27A35'
 let currentOwner = outsider, found = false
 let discoveryCalls = 0, forced = false
+let discoveryFailure = false
+let holdList: Promise<void> | undefined
 const listeners = new Map<string, Set<(payload?: any) => void>>()
 const calls: string[] = []
 const account = () => ({ address: safe, name: 'Shared vault', safeVersion: '1.5.0',
@@ -26,12 +28,20 @@ mock.module('../../src/mainview/lib/rpc', () => ({
     const callbacks = listeners.get(name) || new Set(); callbacks.add(callback); listeners.set(name, callbacks)
     return () => callbacks.delete(callback)
   },
-  rpcRequest: async (method: string, params: any) => {
+  rpcRequest: async (method: string, params: any, timeout: number) => {
     calls.push(method)
-    if (method === 'safeList') return { owner: currentOwner, session: currentOwner, sessionOnly: false,
-      nestedClearSign: true, rpcReady: true, accounts: currentOwner === owner ? [account()] : [], proposals: [] }
+    if (method === 'safeList') {
+      expect(params?.saved).toBe(true)
+      expect(timeout).toBeGreaterThan(0)
+      const result = { owner: currentOwner, session: currentOwner, sessionOnly: false,
+        nestedClearSign: true, rpcReady: true, accounts: currentOwner === owner ? [account()] : [], proposals: [] }
+      if (holdList) await holdList
+      return result
+    }
     if (method === 'getAppSettings') return { evmSimulationRpcUrls: {} }
     if (method === 'safeDiscover') {
+      expect(timeout).toBeGreaterThan(0)
+      if (discoveryFailure) throw new Error('Finish the current emulator request')
       discoveryCalls++; forced ||= !!params.force; found = currentOwner === owner
       return { owner: currentOwner, session: currentOwner, discovered: found ? 1 : 0, issues: [] }
     }
@@ -63,6 +73,11 @@ const click = async (label: string) => {
   expect(button).toBeDefined(); expect(button!.disabled).toBe(false)
   await act(async () => button!.click())
 }
+discoveryFailure = true
+await click('Find my Safes')
+expect(container.textContent).toContain('Shared vault')
+expect(container.textContent).toContain('Finish the current emulator request')
+discoveryFailure = false
 await click('Find my Safes')
 expect(forced).toBe(true)
 await click('Review changed owners')
@@ -70,12 +85,20 @@ expect(container.textContent).toContain(extra)
 expect(calls).not.toContain('safeImport')
 expect(calls).not.toContain('ethSignTypedData')
 expect(calls).not.toContain('safeBroadcast')
+let releaseList!: () => void
+holdList = new Promise(resolve => { releaseList = resolve })
+await act(async () => {
+  emit('vaults-changed')
+  await new Promise(resolve => setTimeout(resolve, 200))
+})
+holdList = undefined
 await act(async () => {
   currentOwner = outsider
   emit('wallet-data-purged')
   emit('device-state', { state: 'ready', deviceId: 'same-physical-keepkey' })
   await new Promise(resolve => setTimeout(resolve, 200))
 })
+await act(async () => releaseList())
 expect(container.textContent).not.toContain('Shared vault')
 await act(async () => root.unmount())
 console.log(JSON.stringify({ autoLoaded: true, changedOwnersRequireReview: true, manualRefresh: forced,

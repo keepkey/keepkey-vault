@@ -1,7 +1,8 @@
 import i18n from '../i18n'
 import { useUiTranslation } from "../i18n/ui"
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
-import { Box, Flex, Text, VStack, HStack, Image, Spinner } from "@chakra-ui/react"
+import { ChainImage } from "./ChainImage"
+import { chakra, Box, Flex, Text, VStack, HStack, Spinner } from "@chakra-ui/react"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { CHAINS } from "../../shared/chains"
 import { caipToIcon } from "../../shared/assetLookup"
@@ -125,7 +126,7 @@ function ChainFilterDropdown({
       >
         {selectedDef ? (
           <>
-            <Image src={caipToIcon(selectedDef.caip)} w="14px" h="14px" borderRadius="full"
+            <ChainImage src={caipToIcon(selectedDef.caip)} w="14px" h="14px" borderRadius="full"
               fallback={<Box w="14px" h="14px" borderRadius="full" bg={selectedDef.color} />} />
             {selectedDef.symbol}
           </>
@@ -177,7 +178,7 @@ function ChainFilterDropdown({
                 _hover={{ bg: 'rgba(255,255,255,0.05)' }}
                 onClick={() => { onSelect(c.id); setOpen(false) }}
               >
-                <Image src={caipToIcon(c.caip)} w="14px" h="14px" borderRadius="full"
+                <ChainImage src={caipToIcon(c.caip)} w="14px" h="14px" borderRadius="full"
                   fallback={<Box w="14px" h="14px" borderRadius="full" bg={c.color} />} />
                 <Text fontSize="11px" fontWeight={selected === c.id ? '600' : '500'} color={selected === c.id ? 'var(--teal)' : 'var(--text-1)'}>{c.symbol}</Text>
                 <Text fontSize="10px" color="var(--text-3)" flex="1">{c.coin}</Text>
@@ -262,7 +263,7 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
       filteredSwaps = activeSwaps.filter(s => {
         if (chainFilter) {
           const chainDef = CHAINS.find(c => c.id === chainFilter)
-          if (chainDef && !(s.fromChainId === chainDef.id || s.toChainId === chainDef.id || s.fromSymbol === chainDef.symbol || s.toSymbol === chainDef.symbol)) return false
+          if (chainDef && !((s.fromChainId ? s.fromChainId === chainDef.id : s.fromSymbol === chainDef.symbol) || (s.toChainId ? s.toChainId === chainDef.id : s.toSymbol === chainDef.symbol))) return false
         }
         if (search) {
           const q = search.toLowerCase()
@@ -283,13 +284,13 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
       if (typeFilters.size > 0 && !typeFilters.has(a.type)) return false
       if (chainFilter) {
         const chainDef = CHAINS.find(c => c.id === chainFilter)
-        if (chainDef && !(a.chainId === chainDef.id || a.chain === chainDef.symbol || a.chain === chainDef.id)) return false
+        if (chainDef && !(a.chainId ? a.chainId === chainDef.id : a.chain === chainDef.symbol || a.chain === chainDef.id)) return false
       }
       // Don't show activities that are also rendered as a live swap row (avoid double rendering)
       if (a.txid && swapTxids.has(a.txid)) return false
       if (search) {
         const q = search.toLowerCase()
-        const hay = [a.txid, a.to, a.appName, a.asset, a.chain, a.chainId].filter(Boolean).join(' ').toLowerCase()
+        const hay = [a.txid, a.to, a.appName, a.asset, ...(a.tokenTransfers ?? []).map(t => t.asset), a.chain, a.chainId].filter(Boolean).join(' ').toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
@@ -434,8 +435,7 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
               <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
               </svg>{uiText("Reports")}</Box>
-            <Box
-              as="button"
+            <chakra.button
               onClick={handleRescan}
               disabled={scanning}
               px="3" py="2" borderRadius="8px"
@@ -452,7 +452,7 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
                 <path d="M13.65 2.35A7.96 7.96 0 0 0 8 0C3.58 0 0 3.58 0 8s3.58 8 8 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 8 14 6 6 0 1 1 8 2c1.66 0 3.14.69 4.22 1.78L9 7h7V0l-2.35 2.35z" fill="currentColor" />
               </svg>
               {scanning ? uiText("Scanning…") : uiText("Rescan")}
-            </Box>
+            </chakra.button>
           </HStack>
         </Flex>
 
@@ -507,8 +507,7 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
             </svg>
-            <Box
-              as="input"
+            <chakra.input
               flex="1"
               bg="transparent"
               border="none"
@@ -519,7 +518,7 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
               placeholder={uiText("Search tx, address, app…")}
               value={search}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
-              sx={{ '::placeholder': { color: 'var(--text-3)' } }}
+              css={{ '::placeholder': { color: 'var(--text-3)' } }}
             />
             {search && (
               <Box as="button" onClick={() => setSearch('')} color="var(--text-3)" _hover={{ color: 'var(--text-1)' }} lineHeight={1}>

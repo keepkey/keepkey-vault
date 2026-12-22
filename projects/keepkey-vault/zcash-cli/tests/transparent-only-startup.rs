@@ -21,7 +21,7 @@ fn transparent_startup_does_not_open_wallet_storage_or_export_fvk() {
     assert_eq!(ready["transparent_only"], true);
     assert_eq!(
         ready["transparent_capability"],
-        "keepkey-zcash-cli:nu7-transparent:v1"
+        "keepkey-zcash-cli:nu8-transparent:v1"
     );
     assert!(ready.get("fvk").is_none());
     assert!(ready["synced_to"].is_null());
@@ -46,7 +46,7 @@ fn explicitly_started_profile_advertises_the_same_transparent_capability() {
     assert_eq!(ready["ready"], true);
     assert_eq!(
         ready["transparent_capability"],
-        "keepkey-zcash-cli:nu7-transparent:v1"
+        "keepkey-zcash-cli:nu8-transparent:v1"
     );
     assert_eq!(ready["transparent_only"], false);
     assert_eq!(ready["fvk_loaded"], false);

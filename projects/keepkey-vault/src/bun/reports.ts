@@ -21,6 +21,7 @@ import { createReportFonts, reportText as sanitize } from './report-fonts'
 import { embedBitcoinComLogo } from './report-branding'
 import { buildFlowTx, withRunningBalance, flowTotals, describeOwnPath, buildAddressFlow, type BtcFlowTx } from './report-btc-flow'
 import { csvCell } from './csv'
+import { deviceModel } from './features-format'
 
 const BTC_NETWORK_ID = CHAINS.find(c => c.id === 'bitcoin')!.networkId
 
@@ -141,7 +142,8 @@ function buildDeviceFeaturesSection(): ReportSection {
 	if (features.initialized !== undefined) items.push(`Initialized: ${features.initialized ? 'Yes' : 'No'}`)
 	if (features.pinProtection !== undefined) items.push(`PIN Protection: ${features.pinProtection ? 'Enabled' : 'Disabled'}`)
 	if (features.passphraseProtection !== undefined) items.push(`Passphrase Protection: ${features.passphraseProtection ? 'Enabled' : 'Disabled'}`)
-	if (features.model) items.push(`Model: ${features.model}`)
+	const model = deviceModel(features.model)
+	if (model) items.push(`Model: ${model}`)
 	if (features.deviceId) items.push(`Hardware ID: ${features.deviceId}`)
 	items.push(`Snapshot Date: ${new Date(snapshot.updatedAt).toISOString()}`)
 
@@ -537,7 +539,6 @@ export async function generateReport(opts: GenerateReportOptions): Promise<Repor
 	// ── Pre-flight: Ensure BTC balance is in the balances array ──
 	// The cached balances may have BTC at $0 because GetPortfolio (charts/portfolio)
 	// doesn't return BTC data. Fetch it directly before building overview sections.
-	let btcSectionsResult: ReportSection[] = []
 	if (btcXpubs && btcXpubs.length > 0) {
 		const btcEntry = balances.find(b => b.chainId === 'bitcoin' || b.symbol === 'BTC')
 		const btcHasBalance = btcEntry && parseFloat(btcEntry.balance) > 0
@@ -701,7 +702,7 @@ const TEXT_COLOR = { r: 0.2, g: 0.2, b: 0.2 }
 const MUTED_COLOR = { r: 0.6, g: 0.6, b: 0.6 }
 
 export async function reportToPdfBuffer(data: ReportData): Promise<Buffer> {
-	const { PDFDocument, rgb, degrees } = await import('pdf-lib')
+	const { PDFDocument, rgb } = await import('pdf-lib')
 	const reportLocale = getSetting('number_locale') || 'en-US'
 	// Stored values are always USD — use USD currency label with user's number locale for separators
 	const reportCurrency = 'USD'
@@ -780,7 +781,7 @@ export async function reportToPdfBuffer(data: ReportData): Promise<Buffer> {
 	const slices: ChainSlice[] = []
 	let totalPortfolioUsd = 0
 
-	if (balancesSection?.data?.rows) {
+	if (balancesSection && typeof balancesSection.data === 'object' && 'rows' in balancesSection.data) {
 		const PIE_COLORS = [
 			{ r: 1.0, g: 0.843, b: 0.0 },   // Gold (BTC)
 			{ r: 0.29, g: 0.33, b: 0.91 },   // Blue (ETH)

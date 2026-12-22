@@ -1,11 +1,16 @@
+import { dashboardsSnapshot } from './dashboard-snapshot'
+import { parseDashboardTile, parseDashboardName, parseDashboardImport, exportDashboard } from '../shared/dashboard-tiles'
 import type { SyncProgress } from '../shared/sync-progress'
+import { confirmsUnverifiedTx, markUnverifiedTx } from '../shared/unverified-tx'
 import { linuxUpdaterManagesInstall, openUrlCommand } from './platform-policy'
 import { probeNetworkReachability } from './network-probe'
+import { prepareLogFile } from './log-path'
 import { createSyncProgressTracker } from './sync-progress'
 import {readEvmConfirmationRows} from './evm-confirmation-watch'
 import { createWalletHistoryRefreshPolicy, paidProviderRefreshOptions, type ProviderRefreshReason } from '../shared/provider-refresh'
 import { oldestBalanceUpdatedAt } from '../shared/balance-cache-policy'
 import { portfolioObservedAt } from '../shared/balance-observation'
+import { tokenPriceFields } from '../shared/price-state'
 import { selectDesktopUpdateRelease } from '../shared/desktop-update-release'
 // ── File logger ──────────────────────────────────────────────────────────
 // NOTE: This logger captures runtime errors AFTER the module graph loads.
@@ -24,26 +29,29 @@ import { selectDesktopUpdateRelease } from '../shared/desktop-update-release'
 // what code executed, at the cost of a per-call sync. The throughput hit is
 // negligible for our log volume (~10–100 lines/sec at peak boot).
 import { withPermit2SpenderName } from './permit2-spender-name'
-import { ownerPortfolioConfidence, portfolioBalanceSyncState, portfolioFaultChainIds, quietTokenOnlyFailures, keepLastKnownTokens } from '../shared/balance-display-state'
-import { sendZcashByRoute, zcashPrivateSendRoute } from '../shared/zcash-privacy'
+import { normalizeAssetCaip } from '../shared/balance-reconciliation'
+import { requestedTokenOwner, ownerPortfolioConfidence, portfolioBalanceSyncState, portfolioFaultChainIds, quietTokenOnlyFailures, keepLastKnownTokens } from '../shared/balance-display-state'
+import { cachedShieldedAmounts, reconcileShieldedBalance, sendZcashByRoute, zcashPrivateSendRoute, zcashShieldedAmounts, type ZcashBalanceMemory, type ZcashShieldedBalance } from '../shared/zcash-privacy'
 import * as fs from "fs"
 import * as os from "os"
 import * as path from "path"
 import { createHash, randomUUID } from "crypto"
-import { createSwapQuoteLeases } from './swap-quote-lease'
+import { createSwapQuoteLeases, type NearZcashReviewPhase } from './swap-quote-lease'
 import { assessSwapRisk } from '../shared/swap-risk'
+import { isNearIntentsRoute } from '../shared/swap-deposit-routing'
 import { validateContactOnNetwork } from '../shared/address-validation'
 import { isEnsName } from '../shared/ens'
 import { resolveEnsContact } from './addressbook-ens'
 import { previewCertificationEntries, selectCertificationContacts } from './addressbook-clearsign'
 import { singleFlight } from './single-flight'
+import { createSolanaPendingStore } from './solana-pending-store'
+import { solanaRpc as readSolanaSendRpc } from './solana-effects'
+import { createSolanaSubmissions, solanaSendIdentity, readSolanaSignatureStatus, solanaTxSignature, SolanaSubmissionUnknownError } from './solana-submission'
+import { retainHeldSplTokens } from '../shared/solana-retain'
+import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
 import { PasswordBank } from './password-bank'
+import { savePasswordBackup } from './password-backup'
 import { secretClipboard } from './secret-clipboard'
-import { createDesktopVolumeStore, openExternalVolume, scanVolumeInventory } from './volumes'
-import { openVolumeEncryptionSettings } from './volume-finder'
-import { deriveVolumePassword } from './volume-key'
-import { volumeCipherKey } from '../shared/volume-key'
-import type { VolumeInventory, VolumeDeviceStatus, VolumeProgress, VolumeProgressEvent } from '../shared/volumes'
 import { withKeepKeyFido, readStatus, runReset, waitForReplug } from './passkeys'
 import { setFidoPin, listPasskeys, deletePasskey } from './passkeys-manage'
 import { resolveLabels, cleanLabel } from './passkey-labels'
@@ -74,6 +82,8 @@ function parseClearsignHex(value: string, field: string, expectedBytes?: number)
 	}
 	return bytes
 }
+
+import { createAlphaReviewController } from './alpha-review-controller'
 
 function requireClearsignAdvancedMode(): void {
 	if (getAdvancedModeEnabled() !== true) {
@@ -114,8 +124,24 @@ function addressBookCertifyUnsupported(): boolean {
 
 const AUTHENTICATOR_SLOT_COUNT = 10
 const broadcastOnce = singleFlight<{ txid: string; addressBookEntryId?: string; recipientUnsaved?: boolean }>()
-const scanVolumesOnce = singleFlight<VolumeInventory>()
-const scanVolumes = () => scanVolumesOnce('mounted-volumes', scanVolumeInventory)
+const solanaRpcEndpoint = () => getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
+// KEEPKEY-279: a signed Solana transfer is checked on chain before (re)submission
+// and before a new transfer is built while an earlier one may still land.
+function solanaSendScope(from?: string) {
+	if (!from) throw new Error('Cannot check pending transfers without a Solana sender')
+	// The signing public key scopes the same wallet across reconnects and replacement devices.
+	return { chainId: 'solana', from, private: engine.isPassphraseWallet }
+}
+const solanaSubmissions = createSolanaSubmissions({
+	store: createSolanaPendingStore(getDb),
+	readStatus: signature => readSolanaSignatureStatus(signature, solanaRpcEndpoint()),
+	checkBlockhash: async (hash, validSlot) => {
+		const config = validSlot === undefined ? { commitment: 'confirmed' } : { commitment: 'finalized', minContextSlot: validSlot }
+		const result = await readSolanaSendRpc(solanaRpcEndpoint(), 'isBlockhashValid', [hash, config])
+		if (!Number.isSafeInteger(result?.context?.slot) || typeof result.value !== 'boolean') throw new Error('Invalid blockhash response')
+		return { slot: result.context.slot, valid: result.value }
+	},
+})
 
 function normalizeAuthenticatorLabel(value: unknown, field: string): string {
 	const normalized = String(value || '').trim()
@@ -178,9 +204,8 @@ async function settleAuthenticatorTransport(wallet: any): Promise<void> {
 	}
 }
 
-const LOG_DIR = (process.platform === 'win32' ? process.env.LOCALAPPDATA : (process.env.HOME + "/Library/Application Support")) + "/com.keepkey.vault"
-const LOG_FILE = LOG_DIR + "/vault-backend.log"
-try { fs.mkdirSync(LOG_DIR, { recursive: true }) } catch {}
+const _logSetup = prepareLogFile(process.platform, process.env, process.env.HOME || os.homedir())
+const LOG_FILE = _logSetup.file
 
 // Synchronous append-per-call. appendFileSync opens, writes, and closes the
 // file on every call — slower than a held fd, but immune to fd-state weirdness
@@ -208,6 +233,7 @@ console.warn = (...args: any[]) => { _writeLogSync(`[${_ts()}] WARN: ${_fmt(...a
 console.error = (...args: any[]) => { _writeLogSync(`[${_ts()}] ERR: ${_fmt(...args)}\n`); _origError(...args) }
 _writeLogSync(`\n=== New session: ${_ts()} ===\n`)
 console.log(`[Boot] Log file: ${LOG_FILE}`)
+for (const warning of _logSetup.warnings) console.warn(`[Boot] Log setup: ${warning}`)
 
 // ── Boot environment dump ────────────────────────────────────────────────
 // Capture the launch context so post-mortem analysis can distinguish between
@@ -232,6 +258,7 @@ try {
 }
 
 import Electrobun, { BrowserView, BrowserWindow, Updater, Utils, ApplicationMenu, Screen } from "electrobun/main"
+import { closeWindowMenuItem, focusMainWindow, quitMenuItem, wireAppQuit, wireMainWindowHide } from "./app-quit"
 import { backendText } from './i18n'
 import { supportedLanguage } from '../mainview/i18n/languages'
 import { validNumberLocale } from '../shared/locale'
@@ -260,20 +287,28 @@ process.on('unhandledRejection', (reason) => {
 	try { sendFatal('unhandled-rejection', reason) } catch {}
 })
 
+import { publicKeyScriptType } from './wallet-result'
 import { EngineController, withTimeout } from "./engine-controller"
+import { mergeUnconfirmedOwnerBalance } from '../shared/evm-owner-balance'
 import { gateDeviceRpc } from "./device-rpc"
 import { backgroundDeviceRead, deviceOperationContext } from './device-operation'
 import { restRequest } from "./device-gate"
+import { buildSupportReport, formatSupportReport, SupportUsbChecks } from './support-report'
+import { supportReportSchema } from '../shared/support-report-schema'
 import { runUsbDiagnostic as runUsbDiagnosticProbe } from "./windows-usb-probe"
-import { startRestApi, clearFeaturesCache, setUiActive, uiHeartbeat, type RestApiCallbacks } from "./rest-api"
+import { startRestApi, clearFeaturesCache, setUiActive, uiHeartbeat, MONERO_NOT_IN_BUILD, type RestApiCallbacks } from "./rest-api"
+import { supportsMoneroSigning } from "../shared/monero-capability"
 import { desktopRestStartDeps, startRestApiOrReport } from "./rest-api-startup"
 import { instanceSocketPath, startupInstanceGate } from "./single-instance"
 import { signSolanaWireTransaction } from "./solana-signing"
+import { NativeSolanaSends } from "./solana-native-send"
+import { signSolanaTwoStep, solanaTwoStepAvailable, verifySolanaLifetime } from "./solana-two-step"
 import { AuthStore, HttpError } from "./auth"
 import { txBuildParams } from "./rest-tx-build"
-import { ensurePioneerQueryKeyRegistered, getPioneer, getPioneerApiBase, resetPioneer, setPioneerOffline, DEFAULT_API_BASE, getQueryKey as getPioneerQueryKey } from "./pioneer"
+import { cachedPioneerEvmReadSupport, ensurePioneerQueryKeyRegistered, getPioneer, getPioneerApiBase, resetPioneer, setPioneerOffline, DEFAULT_API_BASE, getQueryKey as getPioneerQueryKey } from "./pioneer"
 import { setBtcBackendOffline, setBtcNodeConfig, setBtcNodeDeviceEligible, setBtcNodeWatchOnlyEligible, isBtcNodeActive, getBtcBackend, getWatchOnlyBtcBackend, getPsbtBroadcastRoute, broadcastBtcTx } from "./btc-backend"
-import { isBitcoinOnlyVariant } from "../shared/flags"
+import { MAGI_SWAPS, PASSWORD_BANK_ROTATION, FILE_VAULT, isBitcoinOnlyVariant } from "../shared/flags"
+import { createFileVault } from './file-vault'
 import { fitWindowFrame } from "../shared/window-frame"
 import { bitcoinOnlyActivityList, bitcoinOnlyAddressBookHistoryList, bitcoinOnlyBalanceList, bitcoinOnlyChainList, bitcoinOnlyLedgerJournalList, bitcoinOnlyLedgerSummaryList, bitcoinOnlyPendingSigningRejection, bitcoinOnlyReportAllowed, bitcoinOnlyWatchOnlyScope, enforceBitcoinOnlyRpcBoundary } from "./bitcoin-only-boundary"
 import { assertOnline } from "./offline-policy"
@@ -287,19 +322,26 @@ import { HIVE_KEY_DISPLAY_FIRMWARE_ERROR } from "../shared/hive-onboarding"
 import { createActiveWalletWatch, refreshWatchedChain, type OwnedWatch } from "./active-wallet-watch"
 import { createDurableWalletMonitor, type DurableMonitorSession } from "./durable-wallet-monitor"
 import { createWalletMonitorRegistry } from "./wallet-monitor-registry"
+import { isActivePioneerServer, normalizePioneerServer } from "../shared/pioneer-server"
 import { createPioneerServerSwitch } from "./pioneer-server-switch"
 import { startEventStream, stopEventStream, type AddressEntry, type StreamEvent } from "./event-stream"
 import { pioneerSupportsDurableWalletMonitoring } from "../shared/pioneer-event-capabilities"
-import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage } from "./activity-history"
+import { rebuildActivityHistory, clearHistoryQueryCache, partialHistoryMessage, type BtcFlowContinuationJob } from "./activity-history"
+import { btcFlowMissingSummary, continueBtcFlows, createBtcFlowContinuations, walletOwnershipXpubs } from "./btc-history-flow"
 import { isHistoryScanChain } from "./history-scan-eligibility"
-import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, portfolioNativeMatch, confirmedPortfolioNativeMatches, trackedUtxoScriptPaths } from './watch-only-portfolio'
+import { AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, assertAuditFind, auditAddressCovered, auditUtxoAccount, deriveUtxoKeys, refreshedAccount, trackUtxoKeys, verifiedBitcoinAddressBalance } from './audit-utxo'
+import { assertPioneerSuccess } from './btc-backend/normalize'
+import { watchOnlyPortfolioKeys, watchOnlyNativeBalances, watchOnlyNodeBalances, confirmedPortfolioNativeMatches, utxoNetworkFault, trackedUtxoScriptPaths } from './watch-only-portfolio'
 import { cachedHistoryQueries, watchOnlyWalletScope, watchOnlyBitcoinScope } from './watch-only-history'
 import { createTxWatch, MAX_WATCH_MS, UNSEEN_GIVE_UP_MS } from "./tx-watch"
+import { pendingUtxos } from "./txbuilder/pending-utxos"
+import { createTokenChangeRescan } from "./token-change-rescan"
 import { activityBalanceTarget, createPostTxBalanceRefresh, sameBalanceRefreshScope, type BalanceRefreshScope } from "./post-tx-balance"
 import { getRequiredConfs } from "../shared/confirmations"
 import { addSessionActivity, getSessionActivity, clearSessionActivity } from "./session-activity"
 import { buildTx, broadcastTx, canonicalizeTronTokenCaip, tronWalletFetch } from "./txbuilder"
 import { readFailedAccountTxs } from "./txbuilder/confirm-account-tx"
+import { createFailedTxNotifier } from "./failed-tx-notice"
 import { signUtxoTx, configureZcashNu7WalletAuthorizer } from './txbuilder/zcash-transparent'
 import { isQualifiedNu7AlphaEmulator } from './zcash-nu7-emulator'
 import { isAdmittedNu7PhysicalAlpha } from './zcash-nu7-physical'
@@ -312,26 +354,27 @@ import { buildCosmosStakingTx, buildCosmosNameRegTx } from "./txbuilder/cosmos"
 import { readPioneerTokenBalance } from "./txbuilder/evm"
 import { initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance, sendShielded, ensureFvkLoaded, displayOrchardAddressOnDevice, setFvkDiskAllowed, rememberedOrchardFvk } from "./txbuilder/zcash-shielded"
 import { ownZcashUnifiedAddress } from "./zcash-own-address"
-import { inFlightShielded, type ExpectedShielded } from "../shared/zcash-pending"
+import { inFlightShielded } from "../shared/zcash-pending"
 import { setMoneroEmulatorEnabled, listEmulatorBuilds } from "./emulator-library"
-import { createMoneroVault, moneroHiddenWalletStatus } from "./monero-vault"
+import { createMoneroVault, moneroDisabledStatus, moneroHiddenWalletStatus } from "./monero-vault"
 import { createMoneroFailoverVault } from "./monero-remote-failover"
 import { assertMoneroStandardWallet, moneroHiddenWallet } from "../shared/monero-wallet-policy"
 import { createMoneroWatchStore } from "./monero-watch-store"
 import { createMoneroCoreVerifier } from "./monero-device-signing"
 import { REVIEWED_MONERO_SIGNING_SHA256 } from "./monero-emulator"
 import { startMoneroSidecar, stopMoneroSidecar } from "./monero-sidecar"
+import { MONERO_ERRORS } from "../shared/monero-errors"
 import { createMoneroNodeManager } from './monero-node'
 import { MONERO_LOCAL_URL, moneroNodeMode } from '../shared/monero-node'
 import { checkMoneroNode, storedRestoreHeight, suggestRestoreHeight, validateMoneroNode } from "./monero-settings"
 import { createFilePendingStore } from "./monero-pending"
-import { findZcashCliBinary, isSidecarReady, startSidecar, stopSidecar, wipeSidecarWalletDb, hasFvkLoaded, getCachedFvk, onScanProgress, getScanState, updateSyncedTo, beginZcashSend, endZcashSend, isZcashSendInFlight } from "./zcash-sidecar"
+import { findZcashCliBinary, isSidecarReady, startSidecar, stopSidecar, wipeSidecarWalletDb, hasFvkLoaded, getCachedFvk, onScanProgress, getScanState, beginZcashSend, endZcashSend, isZcashSendInFlight } from "./zcash-sidecar"
 import { CHAINS, customChainToChainDef, isChainSupported, hiveRolePath, btcTaprootSupported, findChainByNetwork, isStaleHyperliquidMetadata, btcAccountPath, zcashTransparentReceivePath, ownUtxoLabel } from "../shared/chains"
 import { firmwareShowsFullHiveKeys, versionCompare } from "../shared/firmware-versions"
 import { supportsZcashPrivacyBuild } from "./zcash-capability"
 import type { ChainDef } from "../shared/chains"
 import { assertAccountIndex, isPathElement } from "../shared/bip32-account"
-import { BtcAccountManager } from "./btc-accounts"
+import { BtcAccountManager, cachedBtcAccountSource, saveBtcAccountXpubs } from "./btc-accounts"
 import { alreadySigned, analyze as analyzePsbt, deriveAddress as deriveBtcAddress, feeFromPrevTxs, finalizeSigned, parseForBroadcast, toSignTx, type BtcPsbtScriptType, type PsbtAnalysis } from "./btc-psbt/psbt"
 import { accountPathFromXpub, formatPath, masterFingerprintFromDepth1Xpub, toSlip132, toStandardXpub, writeElectrumWallet } from "./btc-psbt/codec"
 import {parseMultisigPolicy,deriveMultisig,type MultisigPolicy} from './btc-psbt/multisig-policy'
@@ -351,7 +394,7 @@ import { isManagerSeedStale } from "../shared/seed-reconcile"
 import { WalletConnectManager } from "./walletconnect"
 import { auditUnknownClearSignShape, setClearSignAuditGate } from "./clearsign-live-auditor"
 import { observeVaultRpcSignature, protectSwapSignature, recordVaultRpcEvmCall, recordVaultRpcSolanaTransaction, type VaultRpcObservationContext, type VaultRpcSigner } from "./clearsign-native"
-import { classifyEffectExposure, observeEvmCall, observeEvmTypedData, observeMalformedSolanaTransaction, observeSolanaTransaction } from "./clearsign-observation"
+import { summarizeClearSignObservations, classifyEffectExposure, observeEvmCall, observeEvmTypedData, observeMalformedSolanaTransaction, observeSolanaTransaction } from "./clearsign-observation"
 import { getClearSignProtectionCaseStudies } from "./clearsign-case-studies"
 import { getEvmSimulationEndpoint, getEvmSimulationRpcUrls } from "./evm-simulation-config"
 import { addContractFacts } from "./contract-facts"
@@ -361,7 +404,7 @@ import { withoutErc7730TypedDescription } from "./evm-presign-report"
 import { attachSafeMessagePreimage } from "./safe-message-preimage"
 import { initNftTables, readNfts, saveScan, addManualNft, removeManualNft, readImage, saveImage, gatewayScan, gatewayImage, parseNftId, nftKey, type NftCard } from "./nfts"
 import { NFT_ERRORS } from "../shared/nfts"
-import { initDb, getDb, factoryResetDb, getCustomTokens, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
+import { listDashboards, createDashboard, renameDashboard, deleteDashboard, savedDeviceLabel, listDashboardTiles, saveDashboardTile, deleteDashboardTile, reorderDashboardTiles, initDb, getDb, factoryResetDb, getCustomTokens, saveLocalTokenBalance, loadLocalTokenBalances, addCustomToken as dbAddCustomToken, removeCustomToken as dbRemoveCustomToken, setCustomTokenIcon as dbSetCustomTokenIcon, getCustomChains, addCustomChainDb, removeCustomChainDb, getSetting, setSetting, setTokenVisibility as dbSetTokenVisibility, setTokenName as dbSetTokenName, withTokenName, getAllTokenNames, removeTokenVisibility as dbRemoveTokenVisibility, getAllTokenVisibility, insertApiLog, getApiLogs, clearApiLogs, setCachedBalances, getCachedBalances, updateCachedBalance, markBalanceTx, clearBalances, deleteCachedChainBalance, saveCachedPubkey, getLatestDeviceSnapshot, getCachedPubkeys, saveReport, getReportsList, getReportById, deleteReport, reportExists, getSwapHistory, getSwapHistoryStats, getSwapHistoryByTxid, getBip85Seeds, saveBip85Seed, deleteBip85Seed, clearCachedPubkeys, getRecentActivityFromLog, dismissActivity, getPioneerServers, addPioneerServerDb, removePioneerServerDb, syncOwnAddressBook, recordOutbound, getAddressBookList, updateAddressBookEntry, deleteAddressBookEntry, getAddressBookHistory, getDeviceLabelMap, getBalancesForOwnSeed, addExternalEntry, matchAddressBook, insertClearSignEvent, getClearSignEvents, insertClearSignObservation, finalizeClearSignObservation, authenticateClearSignObservation, refuseClearSignObservationDefinition, getClearSignCoverageSummary, getClearSignAuditJobs, enqueueClearSignAuditDemand, getSignedTxReview, setDeviceMasterFingerprint, getDeviceSnapshotById, getAllDeviceSnapshots, saveImportedWatchOnlyWallet, setImportedWalletVerified, markApiLogTxFailed } from "./db"
 import { lookupEvmTx, recordSignedEvmTx, txDetails, walletBook } from "./signed-tx-review"
 import { getCentralAssetAuditHistory, getCentralClearSignStatus, getCentralContractAudit, submitCentralAssetReview, submitCentralContractReview } from './clearsign-central-client'
 import { buildCentralAssetReview, buildCentralContractReview } from './clearsign-central-review'
@@ -379,7 +422,8 @@ import { prioritizeExtraContracts, type PortfolioExtraContract } from "./portfol
 import { buildSolanaSchema, inspectSolanaSchema } from "./clearsign-studio"
 import { resolvePromotedEvmArtifact, resolvePromotedSolanaArtifact } from "./clearsign-artifact-resolver"
 import { resolveEvmSchema } from "./evm-schema-registry"
-import { resolveErc7730ForCall, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
+import { resolveErc7730ForCall, SAFE_REFUSED_MESSAGE, safeRefusalStops, signWithErc7730Fallback, withErc7730TypedData } from "./erc7730-resolver"
+import { attachSafeProxyWarnings } from "./safe-proxy-check"
 import { signTypedDataWithFeatures } from "./typed-data-sign"
 import { requestClearSignReview } from "./clearsign-review"
 import { trustRuntimeSigner, type RuntimeEvmSigner } from "./evm-runtime-metadata"
@@ -387,7 +431,7 @@ import { addClearSignProvider, listClearSignProviders, removeClearSignProvider, 
 import { supportsCertifiedClearSign } from "./solana-certified-policy"
 import { configureProductionRootTrust } from "../shared/certified-evm-envelope"
 import { emulatorClearSignTestRoot } from "./emulator-library"
-import { emulatorReadsClearSignTestRoot, getLoadedEmulatorLibPath, getLoadedEmulatorLibrarySha256, getEmulatorInstance } from "./emulator"
+import { emulatorDeclaredClearSignRoot, emulatorReadsClearSignTestRoot, getLoadedEmulatorLibPath, getLoadedEmulatorLibrarySha256, getEmulatorInstance } from "./emulator"
 import { DEFAULT_CLEARSIGN_SERVICE_URL } from "./solana-certified-registry"
 import { createRpcAltFetcher } from "./solana-alt"
 import { createProviderKeySession } from "./clearsign-provider-session"
@@ -404,14 +448,14 @@ import { utils as evmUtils } from 'ethers'
 import { VaultAddressBook, certifiableAddressBookEntries } from './vault-addressbook'
 import { assertVaultDestination, safeVaultIdentity, safeAccountFromVault, bitcoinVaultIdentity, type VaultIdentity } from '../shared/vault-identity'
 import { deviceErrorMessage } from "../shared/device-error"
-import type { BtcBroadcastReview, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyImport, BtcWatchOnlyPsbt, BtcWatchOnlyReceive, ChainBalance, TokenBalance, CustomToken, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, EvmAddressSet, Bip85SeedMeta, StakingPosition, SwapAsset, AuditToken, DefiPosition, RecentActivity, ClearSignEvent, ClearSignSolanaSchemaArtifact } from "../shared/types"
+import type { BtcBroadcastReview, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyImport, BtcWatchOnlyPsbt, BtcWatchOnlyReceive, ChainBalance, TokenBalance, CustomToken, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, EvmAddressSet, EvmAddressChainBalance, Bip85SeedMeta, StakingPosition, SwapAsset, AuditToken, DefiPosition, RecentActivity, ClearSignEvent, ClearSignSolanaSchemaArtifact } from "../shared/types"
 import type { VaultRPCSchema } from "../shared/rpc-schema"
 import type { WipeReason } from "../shared/flash-wipe"
 import { collectAndAnalyzeWithGate, MAX_CHUNK_BYTES } from "./rng-audit"
 import { withoutCallerErc7730 } from '../shared/erc7730-support'
 import { recordReviewCard, recordReviewCardText, reviewTapeRecording } from './test-review-tape'
 import { SigningReviewSessions } from "./signing-review-session"
-import { ADDRESS_BOOK_CERTIFY_UNSUPPORTED, ALL_CHAIN_CONTACT_CAPABILITY, buildCertificationRequest, certificateForDevice, contactProofAllowed, buildContactProof, CONTACT_DESTINATION, evmRecipient, isAddressBookCertifyUnsupported, signWithContactProofAck, type AddressBookCertification } from "./addressbook-clearsign"
+import { ADDRESS_BOOK_CERTIFY_UNSUPPORTED, ALL_CHAIN_CONTACT_CAPABILITY, buildCertificationRequest, certificateForDevice, certificateNeedsRecertify, contactProofAllowed, buildContactProof, CONTACT_DESTINATION, evmRecipient, isAddressBookCertifyUnsupported, signWithContactProofAck, type AddressBookCertification } from "./addressbook-clearsign"
 
 // L3 fix: withTimeout imported from engine-controller (was duplicated here)
 const PIONEER_TIMEOUT_MS = 60_000
@@ -549,7 +593,7 @@ async function auditPatientFetch<T>(label: string, fn: () => Promise<T>): Promis
 }
 
 async function auditNativeBalance(
-  chain: { caip: string; id: string },
+  chain: ChainDef,
   address: string,
 ): Promise<{ native: string; hasBalance: boolean; balanceError: boolean }> {
   try {
@@ -560,6 +604,11 @@ async function auditNativeBalance(
     const { native, hasBalance } = await auditPatientFetch(`audit balance ${chain.id}`, async () => {
       const resp = await pioneer.GetPortfolioBalances({ pubkeys: [{ caip: chain.caip, pubkey: address }] }, { forceRefresh: true })
       const { entries, meta } = unwrapPortfolioResponse(resp)
+      if (chain.id === 'bitcoin') {
+        const verified = verifiedBitcoinAddressBalance(chain, address, { entries, meta })
+        if (!verified) throw new Error('Bitcoin address balance unverified')
+        return verified
+      }
       const parsed = parseNativeScanResult(entries, chain.caip)
       if (!parsed.hasBalance && meta?.degraded) throw new Error('balance API degraded')
       return parsed
@@ -567,7 +616,7 @@ async function auditNativeBalance(
     return { native, hasBalance, balanceError: false }
   } catch (e: any) {
     console.warn(`[audit] balance ${chain.id} failed: ${e?.message}`)
-    return { native: '0', hasBalance: false, balanceError: true }
+    return { native: chain.id === 'bitcoin' ? '' : '0', hasBalance: false, balanceError: true }
   }
 }
 
@@ -578,7 +627,7 @@ async function auditNativeBalance(
 // address scan (levels, known-paths grid, custom-path search) so they can't
 // disagree the way the native-only path silently dropped token-only EVM funds.
 async function auditBalanceForAddress(
-  chain: { caip: string; id: string; chainFamily?: string },
+  chain: ChainDef,
   address: string,
 ): Promise<{ native: string; hasBalance: boolean; balanceError: boolean; tokens?: AuditToken[] }> {
   if (chain.chainFamily !== 'evm') return await auditNativeBalance(chain, address)
@@ -669,8 +718,6 @@ function parseTokenEntry(tok: any): TokenBalance {
 		symbol: tok.symbol || '???',
 		name: tok.name || tok.symbol || 'Unknown Token',
 		balance: String(tok.balance ?? '0'),
-		balanceUsd: Number(tok.valueUsd ?? 0),
-		priceUsd: Number(tok.priceUsd ?? 0),
 		caip,
 		contractAddress: contractMatch?.[2] || tok.contract || undefined,
 		networkId: tokNetworkId || caipPrefix,
@@ -678,7 +725,7 @@ function parseTokenEntry(tok: any): TokenBalance {
 		decimals: tok.decimals ?? tok.precision,
 		type: tok.type || 'token',
 		dataSource: tok.dataSource,
-		...(tok.illiquid === true ? { illiquid: true, indicativePriceUsd: Number(tok.indicativePriceUsd ?? 0), indicativeValueUsd: Number(tok.indicativeValueUsd ?? 0) } : {}),
+		...tokenPriceFields(tok),
 	})
 }
 
@@ -689,7 +736,7 @@ function parseTokenEntry(tok: any): TokenBalance {
 function dedupeTokensByCaip(tokens: TokenBalance[]): TokenBalance[] {
 	const seen = new Map<string, TokenBalance>()
 	for (const tok of tokens) {
-		const key = tok.caip.startsWith('eip155:') ? tok.caip.toLowerCase() : tok.caip
+		const key = normalizeAssetCaip(tok.caip)
 		const existing = seen.get(key)
 		if (!existing) {
 			seen.set(key, { ...tok })
@@ -731,26 +778,60 @@ function mapServerDefiPosition(sp: ServerDefiPosition): DefiPosition {
  *  cannot read the sidecar (not verified yet, not started, offline, slow)
  *  shows the last balance instead of none. Keyed by device + seed, so it
  *  never shows on another wallet. `expected`: see ExpectedShielded. */
-interface ZcashBalanceMemory {
-	confirmed: number // spendable now
-	pending: number   // maturing notes
-	expected: ExpectedShielded | null
-}
+let hiddenZcashMemory: { key: string; value: ZcashBalanceMemory } | null = null
 function zcashMemoryKey(): string | null {
 	const scope = getWalletDbScope()
 	return scope ? `zcash_balance_memory:${scope.walletId}` : null
 }
-function readZcashMemory(): ZcashBalanceMemory {
+function savedZcashMemory(): ZcashBalanceMemory | null {
 	const key = zcashMemoryKey()
+	if (!key) return null
+	if (engine.isPassphraseWallet) return hiddenZcashMemory?.key === key ? { ...hiddenZcashMemory.value } : null
 	try {
-		const m = key ? JSON.parse(getSetting(key) || 'null') : null
-		if (m && typeof m.confirmed === 'number') return { pending: 0, expected: null, ...m }
+		const m = JSON.parse(getSetting(key) || 'null')
+		if (m && typeof m.confirmed === 'number') {
+			const memory = { pending: 0, expected: null, ...m }
+			if (cachedShieldedAmounts(memory, Date.now())) return memory
+		}
 	} catch { /* unreadable: start over */ }
-	return { confirmed: 0, pending: 0, expected: null }
+	return null
+}
+function readZcashMemory(): ZcashBalanceMemory {
+	return savedZcashMemory() ?? { confirmed: 0, pending: 0, expected: null }
 }
 function writeZcashMemory(m: ZcashBalanceMemory): void {
 	const key = zcashMemoryKey()
-	if (key) setSetting(key, JSON.stringify(m))
+	if (!key) return
+	if (engine.isPassphraseWallet) hiddenZcashMemory = { key, value: { ...m } }
+	else setSetting(key, JSON.stringify(m))
+}
+
+// The receive header, privacy page and portfolio often refresh together.
+// Share one verified read and never queue it behind a long native scan.
+let shieldedRead: { epoch: number; key: string | null; result: Promise<ZcashShieldedBalance> } | null = null
+async function refreshShieldedBalance(): Promise<ZcashShieldedBalance> {
+	if (!hasFvkLoaded() || !zcashDeviceVerified) throw new Error('Zcash wallet verification is pending')
+	const scan = getScanState()
+	if (scan.scanning) throw new Error('Zcash scan in progress')
+	if (scan.scanFailed) throw new Error('Zcash scan failed. Scan again to refresh the balance.')
+	const epoch = activitySessionEpoch
+	const key = zcashMemoryKey()
+	if (shieldedRead?.epoch === epoch && shieldedRead.key === key) return shieldedRead.result
+	// This is a local DB read. Retire a stalled read with the UI request
+	// so the next refresh can try again without waiting for a scan timeout.
+	const result = getShieldedBalance(10_000).then(live => {
+		if (epoch !== activitySessionEpoch || key !== zcashMemoryKey() || !zcashDeviceVerified || !hasFvkLoaded()) {
+			throw new Error('Zcash wallet changed during balance refresh')
+		}
+		const snapshot = reconcileShieldedBalance(live, savedZcashMemory(), Date.now())
+		if (!snapshot) throw new Error('Shielded balance needs a completed scan')
+		writeZcashMemory(snapshot.memory)
+		return snapshot.balance
+	})
+	shieldedRead = { epoch, key, result }
+	try { return await result } finally {
+		if (shieldedRead?.result === result) shieldedRead = null
+	}
 }
 /** Before a shield, send or unshield: anchor the expected total on what the
  *  wallet holds now (or already expects), before any note is marked spent. */
@@ -800,38 +881,34 @@ function rememberPendingTransparent(txid: string, to: string, value: number): vo
  * zcash refresh can't wipe the shielded sub-row.
  */
 async function fetchShieldedZecToken(zecPriceUsd: number): Promise<TokenBalance | null> {
-	if (!zcashPrivacyEnabled) return null
-	const memory = readZcashMemory()
-	let live: Awaited<ReturnType<typeof getShieldedBalance>> | null = null
-	if (hasFvkLoaded() && zcashDeviceVerified) {
+	const epoch = activitySessionEpoch
+	const key = zcashMemoryKey()
+	let live: ZcashShieldedBalance | null = null
+	const scan = getScanState()
+	if (zcashPrivacyEnabled && hasFvkLoaded() && zcashDeviceVerified && !scan.scanning && !scan.scanFailed) {
 		try {
 			live = await Promise.race([
-				getShieldedBalance(),
+				refreshShieldedBalance(),
 				new Promise<null>(r => setTimeout(() => r(null), 5000)),
 			])
 		} catch (e: any) {
 			console.warn('[balances] Shielded balance fetch failed, showing last known:', e?.message || e)
 		}
-	} else if (hasFvkLoaded()) {
+	} else if (zcashPrivacyEnabled && hasFvkLoaded()) {
 		maybeStartBackgroundWalletVerification()
 	}
-	if (live) {
-		// The sidecar's `confirmed` is the total; `pending` is the part still maturing.
-		memory.pending = Math.min(live.pending || 0, live.confirmed)
-		memory.confirmed = live.confirmed - memory.pending
-	}
-	const inFlight = inFlightShielded(memory.expected, memory.confirmed + memory.pending, Date.now())
-	if (live) { memory.expected = inFlight.expected; writeZcashMemory(memory) }
-	if (inFlight.expected) schedulePostZcashTxRescans()
-	const pendingZat = memory.pending + inFlight.pending
-	if (memory.confirmed <= 0 && pendingZat <= 0) return null
-	const zecAmount = memory.confirmed / 1e8
-	const pendingZec = pendingZat / 1e8
+	if (epoch !== activitySessionEpoch || key !== zcashMemoryKey()) return null
+	const memory = savedZcashMemory()
+	const amounts = live ? zcashShieldedAmounts(live) : cachedShieldedAmounts(memory, Date.now())
+	if (!amounts || (!amounts.available && !amounts.pending)) return null
+	if (zcashPrivacyEnabled && memory?.expected) schedulePostZcashTxRescans()
+	const zecAmount = amounts.available / 1e8
+	const pendingZec = amounts.pending / 1e8
 	return {
 		symbol: 'zZEC',
 		name: 'Shielded ZEC',
 		balance: zecAmount.toFixed(8),
-		...(pendingZat > 0 ? { pendingBalance: pendingZec.toFixed(8) } : {}),
+		...(amounts.pending > 0 ? { pendingBalance: pendingZec.toFixed(8) } : {}),
 		balanceUsd: (zecAmount + pendingZec) * zecPriceUsd,
 		priceUsd: zecPriceUsd,
 		caip: 'bip122:00040fe8ec8471911baa1db1266ea15d/orchard:shielded',
@@ -853,7 +930,9 @@ async function fetchShieldedZecToken(zecPriceUsd: number): Promise<TokenBalance 
  * Never persisted — the DB keeps blockbook's raw view.
  */
 async function relabelZcashShieldedRows(rows: RecentActivity[]): Promise<RecentActivity[]> {
-	if (!zcashPrivacyEnabled || !hasFvkLoaded()) return rows
+	// Activity polls frequently. The serial sidecar cannot answer any of these
+	// reads until the scan returns, by which time the callers have timed out.
+	if (!zcashPrivacyEnabled || !hasFvkLoaded() || getScanState().scanning) return rows
 	if (!rows.some(r => r.chainId === 'zcash' || r.chain === 'ZEC')) return rows
 	let notes: Array<{ txid: string | null; value: number }>
 	try {
@@ -1083,16 +1162,22 @@ const perf = (label: string) => console.log(`[PERF] +${Date.now() - BOOT_START}m
 
 // ── Engine Controller (constructors are lightweight — no I/O) ────────
 const engine = new EngineController()
+const alphaReview = createAlphaReviewController(import.meta.dir)
+const supportUsbChecks = new SupportUsbChecks()
 setClearSignAuditGate(() => engine.isEmulator && !offlineMode && !engine.isPassphraseWallet)
-// The emulator library trusts only the alpha root: no certified descriptions,
-// unless it was started with a ClearSign TEST root (QA against the stock 7.16
-// emulator, with CLEARSIGN_SERVICE_URL serving test-root definitions). A real
-// device always trusts the production root.
+// An emulator trusts the root its library declares. The bundled certified
+// library's manifest names the root its receipt qualified (production since
+// 7.16); a library started with a ClearSign TEST root it reads (QA against the
+// stock 7.16 emulator, with CLEARSIGN_SERVICE_URL serving test-root
+// definitions) trusts that root instead. Any other library (a development or
+// imported build, or one declaring the alpha/test root) gets no certified
+// descriptions. A real device always trusts the production root.
 const emulatorTestRoot = emulatorClearSignTestRoot(process.env, DEFAULT_CLEARSIGN_SERVICE_URL)
 if (emulatorTestRoot) console.warn(`[clearsign] KK_CLEARSIGN_TEST_ROOT=${emulatorTestRoot}: an emulator library that reads it gets certified descriptions (TEST root)`)
+const emulatorOnTestRoot = () => !!emulatorTestRoot && emulatorReadsClearSignTestRoot()
 configureProductionRootTrust(
-	() => !engine.isEmulator || (!!emulatorTestRoot && emulatorReadsClearSignTestRoot()),
-	() => engine.isEmulator ? emulatorTestRoot : undefined,
+	() => !engine.isEmulator || emulatorOnTestRoot() || emulatorDeclaredClearSignRoot() === 'production',
+	() => engine.isEmulator && emulatorOnTestRoot() ? emulatorTestRoot : undefined,
 )
 // A hidden wallet's Zcash view key is never written to disk.
 setFvkDiskAllowed(() => !engine.isPassphraseWallet)
@@ -1117,6 +1202,23 @@ function recordClearSignEvent(
 	return insertClearSignEvent(complete)
 }
 const btcAccounts = new BtcAccountManager()
+/** Bitcoin accounts loaded for balances and Send; History scans the same ones. */
+const btcAccountIndices = () => btcAccounts.isInitialized ? btcAccounts.toAccountSet().accounts.map(account => account.accountIndex) : undefined
+/** The ownership proof for History amounts: the balance's own keys and completeness (walletOwnershipXpubs). */
+const btcWalletXpubs = () => {
+	const btcChain = getAllChains().find(chain => chain.id === 'bitcoin')
+	if (!btcChain) return null
+	const paths = new Map(btcAccounts.getAllXpubMeta().map(x => [x.xpub, pathToBip32(x.path)]))
+	return walletOwnershipXpubs(btcAccounts.balanceInventory(btcChain.caip), xpub => paths.get(xpub))
+}
+// Accounts added in an earlier session come back on initialize, but only after the
+// device derives the same xpubs (proof of this seed). A hidden wallet reads nothing.
+btcAccounts.setSavedAccountSource(cachedBtcAccountSource({
+	deviceId: () => engine.getDeviceState().deviceId,
+	isPassphraseWallet: () => engine.isPassphraseWallet,
+	session: () => [engine.wallet, activitySessionEpoch],
+	readCache: getCachedPubkeys,
+}))
 /** A Bitcoin-only saved wallet is on screen in watch-only (watchOnlySetView): the Bitcoin-only RPC boundary applies. */
 let watchOnlyViewBtcOnly = false
 let watchOnlyViewDeviceId: string | null = null
@@ -1125,31 +1227,40 @@ let watchOnlyViewRevision = 0
 let pendingPsbt: { id: string; stem: string; analysis: PsbtAnalysis | MultisigAnalysis; deviceId: string; hidden: boolean; epoch: number; wallet: unknown; signing: boolean } | null = null
 let lastSignedPsbtPath: string | null = null
 const multisigFeature = new MultisigFeature(getSetting,setSetting)
-function volumeDeviceStatus(): VolumeDeviceStatus {
-	const state = engine.getDeviceState()
-	if (!engine.wallet || state.state !== 'ready') return { available: false, reason: 'disconnected' }
-	if (engine.isEmulator) return { available: false, reason: 'emulator' }
-	if (isBitcoinOnlyVariant(state.firmwareVariant) || !supportsDeviceCipher(engine.wallet)) {
-		return { available: false, reason: 'unsupported' }
-	}
-	return { available: true, reason: 'ready' }
-}
-const volumes = createDesktopVolumeStore(async record => {
-	const wallet = engine.wallet
-	const state = engine.getDeviceState()
-	const epoch = activitySessionEpoch
-	const hidden = engine.isPassphraseWallet
-	return deriveVolumePassword(record, supportsDeviceCipher(wallet) ? wallet : null, {
-		state: state.state, firmwareVariant: state.firmwareVariant, isEmulator: engine.isEmulator,
-		isCurrent: () => wallet === engine.wallet && activitySessionEpoch === epoch && hidden === engine.isPassphraseWallet
-			&& state.deviceId === engine.getDeviceState().deviceId && volumeDeviceStatus().available,
-	})
+const fileVault = createFileVault({
+	enabled: () => FILE_VAULT,
+	session() {
+		const wallet = engine.wallet
+		const state = engine.getDeviceState()
+		if (!supportsDeviceCipher(wallet) || engine.isEmulator || state.state !== 'ready' || isBitcoinOnlyVariant(state.firmwareVariant)) return null
+		const epoch = activitySessionEpoch
+		const hidden = engine.isPassphraseWallet
+		const current = () => wallet === engine.wallet && activitySessionEpoch === epoch && hidden === engine.isPassphraseWallet &&
+			!engine.isEmulator && state.deviceId === engine.getDeviceState().deviceId && engine.getDeviceState().state === 'ready'
+		return {
+			current,
+			wallet: { cipherKeyValue: params => engine.withDeviceOperation(async () => {
+				if (!current()) throw new Error('KeepKey changed')
+				return wallet.cipherKeyValue(params)
+			}, { rejectIfBusy: true, origin: 'desktop' }) },
+		}
+	},
+	pick: (directory, action) => Utils.openFileDialog({
+		startingFolder: os.homedir(), canChooseDirectory: directory, canChooseFiles: !directory,
+		allowsMultipleSelection: false, allowedFileTypes: !directory && action === 'decrypt' ? 'kkvault' : '*',
+	}),
+	confirm: async (action, input, output) => {
+		const plain = action === 'decrypt'
+		const { response } = await Utils.showMessageBox({
+			type: plain ? 'warning' : 'question', title: 'KeepKey Desktop',
+			message: plain ? 'Save a readable copy of this file?' : 'Save the encrypted file?',
+			detail: [input, '→', output].join('\n'), buttons: ['Cancel', plain ? 'Save readable copy' : 'Save encrypted copy'],
+			defaultId: 0, cancelId: 0,
+		})
+		return response === 1
+	},
 })
-function volumeProgress(operationId: string | undefined, event: VolumeProgressEvent): void {
-	if (typeof operationId !== 'string' || !operationId.length || operationId.length > 128) return
-	const send = rpc.send['volume-progress'] as (progress: VolumeProgress) => void
-	try { send({ operationId, ...event }) } catch { /* Webview closed during storage operation. */ }
-}
+
 function passwordBankDeviceSession(state: ReturnType<EngineController['getDeviceState']>) {
 	return `${activitySessionEpoch}:${state.deviceId}:${state.activeTransport}`
 }
@@ -1206,6 +1317,7 @@ async function getLegacyPasswordBankScope() {
 }
 
 const passwordBank = new PasswordBank({
+	rotationEnabled: PASSWORD_BANK_ROTATION,
 	read: getSetting,
 	write: setSetting,
 	walletScope: getPasswordBankScope,
@@ -1215,7 +1327,7 @@ const passwordBank = new PasswordBank({
 			const wallet = engine.wallet
 			const { deviceId } = engine.getDeviceState()
 			const { session, cipher } = getPasswordBankDevice()
-			if (!deviceId) throw new Error('Wait for Vault to verify the connected KeepKey wallet, then try again.')
+			if (!deviceId) throw new Error('Wait for KeepKey Desktop to verify the connected KeepKey wallet, then try again.')
 			const selector = await passwordWalletSelector(cipher)
 			passwordScope = { wallet, session, value: `${deviceId}:${selector}` }
 		}
@@ -1232,7 +1344,7 @@ const passwordBank = new PasswordBank({
 setInterval(() => { passwordBank.view() }, 1000).unref()
 const passwordClipboard = secretClipboard({
 	write: text => Utils.clipboardWriteText(text),
-	read: () => Utils.clipboardReadText(),
+	read: () => Utils.clipboardReadText() ?? '',
 	clear: () => Utils.clipboardClear(),
 })
 const multisigRegistry = new MultisigRegistry(getSetting, setSetting, () => ({
@@ -1325,6 +1437,7 @@ function attachSigningPolicySnapshot(info: SigningRequestInfo): SigningRequestIn
 	if (!info.firmwareVersion) {
 		info.firmwareVersion = engine.getDeviceState().firmwareVersion
 	}
+	markUnverifiedTx(info, engine.getDeviceState().capabilities)
 	return info
 }
 
@@ -1359,7 +1472,6 @@ evmAddresses.canPersist = () => !engine.isPassphraseWallet
 
 // ── Deferred: DB + chains loaded AFTER window is created ─────────────
 let customChainDefs: ChainDef[] = []
-let dbReady = false
 
 async function initSwapTrackerIfAllowed(): Promise<void> {
 	if (offlineMode) return
@@ -1380,7 +1492,6 @@ async function initSwapTrackerIfAllowed(): Promise<void> {
 function deferredInit() {
 	perf('deferredInit start')
 	initDb()
-	dbReady = true
 	{
 		const db = getDb()
 		if (db) seedClearSignProviderFromEnv(db).catch((e: any) => console.warn(`[clearsign] CLEARSIGN_RUNTIME_URL seed skipped: ${e?.message || e}`))
@@ -1435,7 +1546,8 @@ const blindSigningApprovalIds = new Set<string>()
 const pendingSigningApprovalInfo = new Map<string, SigningRequestInfo>()
 const signingReviewSessions = new SigningReviewSessions()
 async function requestSigningApprovalDecision(id: string, signal?: AbortSignal) {
-	const pending = auth.requestSigningApproval(id)
+	let timedOut = false
+	const pending = auth.requestSigningApproval(id, undefined, () => { timedOut = true })
 	const cancel = () => auth.rejectSigningRequest(id)
 	signal?.addEventListener('abort', cancel, { once: true })
 	if (signal?.aborted) cancel()
@@ -1443,12 +1555,15 @@ async function requestSigningApprovalDecision(id: string, signal?: AbortSignal) 
 	try { approved = await pending } finally { signal?.removeEventListener('abort', cancel) }
 	const allowBlindSigning = approved && blindSigningApprovalIds.has(id)
 	blindSigningApprovalIds.delete(id)
-	return { approved, allowBlindSigning: allowBlindSigning || undefined }
+	return { approved, timedOut, allowBlindSigning: allowBlindSigning || undefined }
 }
 // Settings loaded lazily after DB init — defaults used until then
 let restApiEnabled = false
 // WalletConnect is always on (old DBs may still hold walletconnect_enabled='0'; ignored)
 const walletConnectEnabled = true
+// Earlier previews used monero_enabled. Never resume a scanner or node from
+// that dormant preference on upgrade. Retain wallet data and node settings.
+const MONERO_OPT_IN_SETTING = 'monero_opt_in'
 let moneroEnabled = false
 /** Own node is preferred. Existing explicit remote URLs are preserved. */
 const MONERO_DEFAULT_NODE = MONERO_LOCAL_URL
@@ -1546,6 +1661,11 @@ function storedAddressBookCertification(): AddressBookCertification | undefined 
 	try { return certificateForDevice(JSON.parse(raw) as AddressBookCertification, engine.getDeviceState().deviceId) } catch { return undefined }
 }
 
+function addressBookCertificationStale(): boolean {
+	const raw = getSetting('addressbook_clearsign_certification')
+	try { return !!raw && certificateNeedsRecertify(JSON.parse(raw) as AddressBookCertification) } catch { return false }
+}
+
 engine.contactProofState = () => ({ enabled: addressBookClearsignEnabled, certificate: storedAddressBookCertification() })
 
 function allChainContactsSupported(): boolean {
@@ -1560,9 +1680,13 @@ function requireOnline(operation: string): void {
 	assertOnline(offlineMode, operation)
 }
 
-function loadSettings() {
-	moneroEnabled = MONERO_FEATURE && getSetting('monero_enabled') === '1'
+function loadMoneroSettings() {
+	moneroEnabled = MONERO_FEATURE && getSetting(MONERO_OPT_IN_SETTING) === '1'
 	setMoneroEmulatorEnabled(moneroEnabled)
+}
+
+function loadSettings() {
+	loadMoneroSettings()
 	restApiEnabled = getSetting('rest_api_enabled') === '1'
 	const storedZcashPrivacyEnabled = getSetting('zcash_privacy_enabled') === '1'
 	const zcashSidecarAvailable = !!findZcashCliBinary()
@@ -1709,8 +1833,9 @@ function _emitWindowFocusChanged() {
 function acquireWindowFocus() {
 	_alwaysOnTopRefs++
 	if (_alwaysOnTopRefs === 1) {
-		try { mainWindow.setAlwaysOnTop(true); mainWindow.focus() } catch { /* window not ready */ }
+		try { mainWindow.setAlwaysOnTop(true) } catch { /* window not ready */ }
 	}
+	try { focusMainWindow(mainWindow) } catch { /* window not ready */ }
 	_emitWindowFocusChanged()
 }
 function releaseWindowFocus() {
@@ -1867,7 +1992,7 @@ function getOrCreateWcManager(): WalletConnectManager {
 		authenticateClearSignObservation: (id, source, authenticatedComponentCount, codeIdentityBound, promotionBundleHash) => {
 			authenticateClearSignObservation(id, source, authenticatedComponentCount, codeIdentityBound, promotionBundleHash)
 		},
-		refuseClearSignObservationDefinition: (id) => refuseClearSignObservationDefinition(id),
+		refuseClearSignObservationDefinition: (id, protectionLevel) => refuseClearSignObservationDefinition(id, protectionLevel),
 		solanaSignTransactionRaw: async ({ addressNList, signerAddress, transactionBase64 }) => {
 			if (isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)) throw new Error('WalletConnect is not available on bitcoin-only firmware')
 			if (!engine.wallet) throw new Error('Device disconnected')
@@ -1907,6 +2032,7 @@ function getOrCreateWcManager(): WalletConnectManager {
 			attachSigningPolicySnapshot(info)
 			attachSafeKnownAddresses(info)
 			await attachSafeCallPreviews(info)
+			await attachSafeProxyWarnings(info)
 			await attachSafeMessagePreimage(info)
 			// Typed data gets a report level once the firmware version is known.
 			// The order's contract facts were read in walletconnect.ts signTypedData.
@@ -1917,13 +2043,17 @@ function getOrCreateWcManager(): WalletConnectManager {
 			try { rpc.send['signing-request'](info) } catch { /* webview not ready */ }
 			acquireWindowFocus()
 			try {
-				return (await requestSigningApprovalDecision(info.id)).approved
+				const decision = await requestSigningApprovalDecision(info.id)
+				return decision.approved && (!info.requiresBlindSigningConsent || !!info.unverifiedOnDevice || decision.allowBlindSigning === true)
 			} finally {
 				releaseWindowFocus()
 			}
 		},
 		dismissSigning: (id) => {
 			try { rpc.send['signing-dismissed']({ id }) } catch {}
+		},
+		updateSigning: (info) => {
+			try { rpc.send['signing-updated'](info) } catch {}
 		},
 		log: (msg) => console.log(msg),
 		onSessionsChanged: (sessions) => {
@@ -1952,7 +2082,7 @@ function notifySettingsChanged() {
 	try { rpc.send['settings-changed'](getAppSettings()) } catch { /* webview not ready: it reads settings when it mounts */ }
 }
 
-function getAppSettings() {
+function getAppSettings(): import('../shared/types').AppSettings {
 	const servers = getPioneerServers()
 	const activeBase = getPioneerApiBase()
 	const activePioneerServer = activeBase
@@ -1990,6 +2120,7 @@ function getAppSettings() {
 		alphaFirmware,
 		addressBookClearsignEnabled,
 		addressBookCertifyUnsupported: addressBookCertifyUnsupported(),
+		addressBookCertificationStale: addressBookCertificationStale(),
 		privateModeEnabled,
 		passphraseIntroShown: getSetting('passphrase_intro_shown') === '1',
 		evmSimulationRpcUrls: getEvmSimulationRpcUrls(),
@@ -2023,7 +2154,7 @@ function getWatchOnlyBtcAccounts(deviceId?: string) {
 		seen.add(row.xpub)
 		const scriptType = row.scriptType as BtcPsbtScriptType
 		try {
-			return [{ scriptType, path: accountPathFromXpub(row.xpub, scriptType), xpub: toStandardXpub(row.xpub).xpub, masterFingerprint }]
+			return [{ scriptType, path: accountPathFromXpub(row.xpub, scriptType), xpub: toStandardXpub(row.xpub).xpub, masterFingerprint, balance: row.balance }]
 		} catch (e: any) {
 			console.warn(`[watch-only] skipping an unreadable Bitcoin key: ${e?.message || e}`)
 			return []
@@ -2133,6 +2264,8 @@ let managersSeedOwner: string | null = null
  *  point so every reset path (device swap, needs_passphrase, seed-changed, the
  *  staleness purge) keeps managersSeedOwner in lock-step with the managers. */
 function resetSeedManagers(): void {
+	hiddenZcashMemory = null
+	shieldedRead = null
 	btcAccounts.reset()
 	evmAddresses.reset()
 	managersSeedOwner = null
@@ -2208,6 +2341,7 @@ function reconcileSeedManagers(truth: string | null | undefined, source: string)
 			console.warn(`[Vault] STALE WALLET PURGE (${source}): cleared cached pubkeys + balances for ${devId}`)
 		} catch { /* non-fatal */ }
 	}
+	alphaReview.clear()
 	try { rpc.send['wallet-data-purged']({ reason: source }) } catch { /* webview not ready */ }
 	// An open Audit wizard's findings are no longer authoritative once the seed
 	// changed underneath it — mark its run stale so the UI prompts a re-run.
@@ -2289,9 +2423,9 @@ function flushPendingScopedApiLogs() {
 // list minus any chain whose minFirmware the device doesn't meet (e.g. ZEC on
 // firmware < 7.17.0). Nu7 signing qualification is checked separately. Single source shared by the RPC handler and the REST
 // callback so both surfaces gate identically.
-async function deviceSwapAssets() {
+async function deviceSwapAssets(retry = false) {
 	const { getSwapAssets } = await import('./swap')
-	const assets = await getSwapAssets()
+	const assets = await getSwapAssets(retry)
 	const fw = engine.getDeviceState().firmwareVersion
 	const chainMap = new Map(getAllChains().map(c => [c.id, c]))
 	return assets.filter(a => {
@@ -2305,6 +2439,7 @@ async function resolveDeviceSwapAsset(key: string) {
 	return resolveSwapAsset(key, { assets: await deviceSwapAssets(), chains: getAllChains(),
 		firmwareVersion: engine.getDeviceState().firmwareVersion,
 		tokenDecimals: async (networkId, contractAddress) => {
+			if (networkId.startsWith('solana:')) return (await (await import('./solana-token')).resolveSolanaMint(contractAddress, getSetting('solana_rpc_endpoint') || undefined))?.decimals
 			const pioneer = await getPioneer()
 			const response = await pioneer.GetTokenDecimals({ networkId, contractAddress })
 			const raw = response?.data?.decimals ?? response?.data
@@ -2335,12 +2470,27 @@ const restCallbacks: RestApiCallbacks = {
 		if (entry.activityType && (scope || engine.isPassphraseWallet)) onActivityLogged(scopedEntry)
 		},
 		onActivityChanged: () => notifyActivityChanged(),
+		prepareBitcoinHistory: async (walletId, isCurrent, dryRun) => {
+			const wallet = engine.wallet
+			if (!wallet || !isCurrent()) throw new Error('Wallet changed before Bitcoin history scan')
+			const { truth } = await ensureManagersForSeed('REST activity rebuild')
+			if (!isCurrent()) throw new Error('Wallet changed before Bitcoin history scan')
+			await btcAccounts.refreshForBalance(wallet)
+			if (!isCurrent()) throw new Error('Wallet changed while loading Bitcoin accounts')
+			stampManagers(truth)
+			if (!dryRun) btcFlowContinuations.cancel(walletId)
+			return {
+				accountIndices: btcAccountIndices(), btcWalletXpubs,
+				btcContinue: dryRun ? undefined : btcAmountContinuation(walletId, isCurrent, false),
+			}
+		},
 		getSessionEpoch: () => activitySessionEpoch,
 		resolveChain: (networkId: string) => findChainByNetwork(networkId, undefined, getAllChains()),
 	onSigningRequest: async (info: SigningRequestInfo, signal?: AbortSignal) => {
 		attachSigningPolicySnapshot(info)
 		attachSafeKnownAddresses(info)
 		await attachSafeCallPreviews(info)
+		await attachSafeProxyWarnings(info)
 		await attachSafeMessagePreimage(info)
 		// Emulator test tape only; a real device is never recorded or marked.
 		const taping = engine.isEmulator && process.env.KEEPKEY_TEST_EMULATOR_CONTROL === '1' && reviewTapeRecording()
@@ -2376,8 +2526,14 @@ const restCallbacks: RestApiCallbacks = {
 		signingReviewSessions.end(id)
 		try { rpc.send['signing-dismissed']({ id }) } catch { /* webview not ready */ }
 	},
+	onSigningUpdated: (info: SigningRequestInfo) => {
+		try { rpc.send['signing-updated'](info) } catch { /* webview not ready */ }
+	},
 	// AdvancedMode off over REST ends the Studio provider-key session too.
 	onPolicyApplied: (policy) => { providerKeySession.onPolicy(policy) },
+	// The window comes to the front so a pairing prompt is never missed (owner
+	// 12-06). That is safe because the prompt focuses nothing and Enter does not
+	// connect (H12): only a press on Connect does.
 	onPairRequest: (info) => {
 		try { rpc.send['pair-request'](info) } catch { /* webview not ready */ }
 		acquireWindowFocus()
@@ -2402,10 +2558,11 @@ const restCallbacks: RestApiCallbacks = {
 	sendSwapCmd: (cmd) => {
 		try { rpc.send['swap-cmd'](cmd) } catch { /* webview not ready */ }
 	},
-	// Headless swap (BEX swap epic): same engine as the in-app dialog, no GUI in
-	// the loop. The device still gates every signature. NOOP substage push.
+	// Headless clients supply their own quote UI. REST requires local payout
+	// review before execution, and the device approves each signature.
 	getSwapQuoteHeadless: (params) => headlessSwapQuote(params),
 	executeSwapHeadless: (params) => headlessExecuteSwap(params, () => { /* headless: no WebView substage */ }),
+	executeSolanaSwapHeadless: (params, checkSession) => headlessExecuteSwap(params, () => {}, true, checkSession),
 	refreshSwapStatus: async (txid, scope, rescan) => {
 		requireOnline('swap refresh')
 		const { refreshSwap } = await import('./swap-tracker')
@@ -2419,7 +2576,15 @@ const restCallbacks: RestApiCallbacks = {
 	buildTxHeadless: async (r) => {
 		const chain = getAllChains().find(c => c.id === r.chainId)
 		if (!chain) throw new HttpError(400, `Unknown chain: ${r.chainId}`, { code: 'UNSUPPORTED_ASSET' })
-		return buildTxForCurrentWallet(txBuildParams(r, chain, btcAccounts.toAccountSet()))
+		const params = txBuildParams(r, chain, btcAccounts.toAccountSet())
+		if (!r.tokenCaip) return buildTxForCurrentWallet(params)
+		if (chain.chainFamily === 'cosmos') return buildTxForCurrentWallet({ ...params, tokenDecimals: chain.decimals })
+		// Decimals come from the mint on chain, never from the client.
+		const { resolveSolanaMint } = await import('./solana-token')
+		const meta = await resolveSolanaMint(r.tokenCaip.split('/token:')[1], getSetting('solana_rpc_endpoint') || undefined)
+		if (!meta) throw new HttpError(422, 'Could not read this token mint from Solana', { code: 'BUILD_FAILED' })
+		const built = await buildTxForCurrentWallet({ ...params, tokenDecimals: meta.decimals })
+		return { ...built, token: { to: r.to, amount: r.amount!, symbol: meta.symbol } }
 	},
 	zcashSchedulePostTxRescans: () => schedulePostZcashTxRescans(),
 	zcashPreSendGate: async (account: number) => {
@@ -2436,11 +2601,25 @@ const restCallbacks: RestApiCallbacks = {
 		// sidecar DB belongs to the connected device before returning it.
 		await ensureZcashDeviceMatch(account)
 	},
+	// XMR over REST is sign or nothing: only while Monero is on and the connected
+	// firmware (or a reviewed signing emulator build) can sign it.
+	monero: {
+		unavailable: () => !MONERO_FEATURE ? MONERO_NOT_IN_BUILD
+			: !moneroEnabled ? 'Monero is turned off in KeepKey Desktop Settings'
+			: offlineMode ? 'Monero is unavailable in offline mode'
+			: !(supportsMoneroSigning(engine.getDeviceState().capabilities) || moneroSigningEmulatorActive())
+				? 'Monero needs a connected KeepKey whose firmware can sign Monero'
+			: undefined,
+		getStatus: async () => {
+			if (moneroHiddenWallet(engine)) { invalidateMoneroWallet(); return moneroHiddenWalletStatus(moneroEnabled) }
+			return getMoneroWallet().getStatus()
+		},
+		getAddress: (params) => getMoneroWallet().getAddress(params),
+		prepareSend: (params) => getMoneroWallet().prepareSend(params),
+		send: (params) => getMoneroWallet().send(params),
+	},
 	getPioneer: () => getPioneer(),
 	getPioneerApiBase: () => getPioneerApiBase(),
-	setPioneerApiBase: async (url: string) => {
-		await setConfiguredPioneerServer(url)
-	},
 }
 
 /** Start or stop the REST API server based on the persisted setting */
@@ -2470,8 +2649,8 @@ async function applyRestApiState(when: 'startup' | 'settings') {
 // REST API started in deferredInit() after DB is ready
 
 // ── Wallet-session quote authorization and tracker data ──────────────
-import type { SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, SwapSubStage, BuildTxParams, BuildTxResult } from '../shared/types'
-import type { SwapSigningTx } from './swap'
+import type { SwapQuote, SwapQuoteParams, ExecuteSwapParams, SwapResult, BuildTxParams, BuildTxResult } from '../shared/types'
+import type { SwapSigningTx, SwapSubStage } from './swap'
 import { isThorchainBankToken, thorchainBankTokenFirmwareOK, THORCHAIN_BANK_TOKEN_MIN_FW } from '../shared/swap-support-matrix'
 import { watchOnlyAddressMismatchMessage } from '../shared/watch-only-verify'
 import { MONERO_FEATURE } from '../shared/flags'
@@ -2513,9 +2692,13 @@ function moneroSigningEmulatorActive(): boolean {
     if (moneroSigningBuild?.key !== path) moneroSigningBuild = { key: path, signing: listEmulatorBuilds().some(build => build.signingEnabled && build.path === path && REVIEWED_MONERO_SIGNING_SHA256.has(build.id)) }
     return moneroSigningBuild.signing
 }
+function requireMoneroEnabled() {
+    if (!moneroEnabled) throw new Error('Monero is turned off in KeepKey Desktop Settings')
+}
 function getMoneroWallet() {
     if (moneroHiddenWallet(engine)) invalidateMoneroWallet()
     assertMoneroStandardWallet(engine)
+    requireMoneroEnabled()
     if (!moneroWallet) moneroWallet = createMoneroFailoverVault({
       assertAllowed: () => assertMoneroStandardWallet(engine),
       create: getConfig => createMoneroVault({
@@ -2545,6 +2728,7 @@ const localMoneroNode = createMoneroNodeManager({ stateFile: path.join(Utils.pat
 // Adopt only a daemon matching our saved binary/config/directory. Resume a sync
 // on launch only after the user has explicitly pressed Start in Vault.
 async function resumeLocalMoneroNode() {
+    if (!moneroEnabled) return
     if (offlineMode) { await localMoneroNode.stop(); return }
     await localMoneroNode.status()
     if (moneroEnabled && getSetting('monero_node_autostart') === '1'
@@ -2555,12 +2739,42 @@ async function resumeLocalMoneroNode() {
 // Wraps signing/address-display operations that need user confirmation
 // on the emulator window. Setup ops (loadDevice, wipe) keep using
 // emuConfirmOp for auto-confirm.
+/** Device prompts and pending quotes belong to one unlocked wallet session. */
+function magiContext(): import('./swap/magi-runtime').MagiRuntimeContext {
+	if (!MAGI_SWAPS || getSetting('hive_enabled') !== '1') throw new Error('Magi swaps are disabled')
+	const wallet = engine.wallet
+	const deviceState = engine.getDeviceState()
+	const scope = getWalletDbScope()
+	if (!wallet || deviceState.state !== 'ready' || !scope || isBitcoinOnlyVariant(deviceState.firmwareVariant)) {
+		throw new Error('Unlock a compatible KeepKey first')
+	}
+	const epoch = activitySessionEpoch
+	const hidden = engine.isPassphraseWallet
+	const assertCurrent = () => {
+		if (getSetting('hive_enabled') !== '1' || epoch !== activitySessionEpoch || wallet !== engine.wallet ||
+			hidden !== engine.isPassphraseWallet || getWalletDbScope()?.walletId !== scope.walletId ||
+			engine.getDeviceState().state !== 'ready') throw new Error('The Hive wallet session changed')
+	}
+	return {
+		wallet, deviceState, assertCurrent, walletScope: scope.walletId,
+		session: `${epoch}:${hidden}:${scope.walletId}`,
+		signOp: (fn, details) => engine.withDeviceOperation(async () => {
+			assertCurrent()
+			const sign = () => { assertCurrent(); return fn() }
+			const result = engine.isEmulator ? await emuSigningOp(sign, details) : await sign()
+			assertCurrent()
+			return result
+		}, { rejectIfBusy: true, origin: 'desktop' }),
+		store: hidden ? null : { get: getSetting, set: setSetting },
+	}
+}
+
 async function emuSigningOp(
 	fn: () => Promise<any>,
 	details: { operation: string; opLabel?: string; chain?: string; to?: string; toLabel?: string; value?: string; fee?: string; memo?: string },
 ): Promise<any> {
 	const { emuInteractiveConfirm } = await import('./emulator-window')
-	return emuInteractiveConfirm(fn, details, engine.emuDelegate, (engine.wallet as any)?.transport)
+	return emuInteractiveConfirm(fn, details, engine.emuDelegate)
 }
 
 /** Ask the device to trust a provider's key for this session. The device
@@ -2705,9 +2919,16 @@ function notifyActivityChanged(): void {
 
 const chainBalanceReadGenerations = new Map<string, number>()
 
-function sendPortfolioFault(payload: VaultRPCSchema['bun']['messages']['pioneer-error']): void {
-	const send = rpc.send['pioneer-error'] as (value: VaultRPCSchema['bun']['messages']['pioneer-error']) => void
+function sendPortfolioFault(payload: VaultRPCSchema['webview']['messages']['pioneer-error']): void {
+	const send = rpc.send['pioneer-error'] as (value: VaultRPCSchema['webview']['messages']['pioneer-error']) => void
 	send(payload)
+}
+
+/** An 18-decimal native amount in wei as a plain decimal string. */
+function formatWei18(wei: bigint): string {
+	const whole = (wei / 10n ** 18n).toString()
+	const frac = (wei % 10n ** 18n).toString().padStart(18, '0').replace(/0+$/, '')
+	return frac ? `${whole}.${frac}` : whole
 }
 
 /** Fetch one chain for manual refreshes and backend transaction updates. */
@@ -2777,15 +2998,15 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 	const pubkeys: Array<{ caip: string; pubkey: string; sourcePubkey?: string; scriptType?: string; path?: string }> = []
 	let displayAddress = '' // address shown in UI / used for swaps
 
+	let inventoryComplete = true
 	if (chain.id === 'bitcoin') {
-		// BTC multi-account: send ALL xpubs (mirrors getBalances lines 1065-1086)
-		if (!btcAccounts.isInitialized) {
-			try { await btcAccounts.initialize(wallet) } catch (e: any) {
-				console.warn(`[getBalance] BTC accounts init failed:`, e.message)
-			}
+		try { await btcAccounts.refreshForBalance(wallet) } catch (e: any) {
+			console.warn('[getBalance] BTC accounts refresh failed:', e.message)
 		}
 		assertCurrent()
-		let btcPubkeyEntries = btcAccounts.getAllPubkeyEntries(chain.caip)
+		const inventory = btcAccounts.balanceInventory(chain.caip)
+		inventoryComplete = inventory.complete
+		let btcPubkeyEntries = inventory.entries
 		// Fallback: if btcAccounts empty, try cached pubkeys from DB (mirrors getBalances line 1069-1080)
 		if (btcPubkeyEntries.length === 0) {
 			const devId = engine.getDeviceState().deviceId
@@ -2823,27 +3044,9 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		const includeDgbTaproot = chain.id === 'digibyte'
 			&& supportsDgbTaproot(process.env.FEATURE_TAPROOT_DGB === 'true', fwVersion)
 		const sps = trackedUtxoScriptPaths(chain, !engine.isPassphraseWallet && liveSeedIdentity ? getCachedPubkeys(engine.getDeviceState().deviceId || '') : [], includeDgbTaproot)
-		const paths = sps.map(sp => ({
-			addressNList: sp.path,
-			coin: chain.coin, scriptType: sp.scriptType, curve: 'secp256k1',
-		}))
-		const results = await wallet.getPublicKeys(paths)
+		const keys = await deriveUtxoKeys(chain, sps, requests => wallet.getPublicKeys(requests))
 		assertCurrent()
-		if (sps.some((_, i) => !results?.[i]?.xpub)) throw new Error(`Incomplete public keys for ${chain.coin}; reconnect and retry`)
-		let anyXpub = false
-		for (let i = 0; i < sps.length; i++) {
-			const xpub = results?.[i]?.xpub
-			if (xpub) {
-				pubkeys.push({
-					caip: chain.caip,
-					pubkey: utxoDiscoveryKey(xpub, sps[i].scriptType),
-					sourcePubkey: xpub,
-					scriptType: sps[i].scriptType,
-					path: pathToBip32(sps[i].path),
-				})
-				anyXpub = true
-			}
-		}
+		pubkeys.push(...keys)
 		// Merge device-cached account-1+ xpubs (audit "track") so funds beyond
 		// account 0 are spendable. Device-scoped, never written for passphrase
 		// wallets. Mirrors the portfolio merge in getBalances.
@@ -2851,11 +3054,10 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		if (utxoDevId && liveSeedIdentity && !engine.isPassphraseWallet) {
 			const seen = new Set(pubkeys.map(p => `${p.caip}:${p.pubkey}`))
 			for (const pk of getCachedPubkeys(utxoDevId)) {
-				if (pk.chainId !== chain.id || !pk.xpub || seen.has(`${chain.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)) continue
-				pubkeys.push({ caip: chain.caip, pubkey: utxoDiscoveryKey(pk.xpub, pk.scriptType), sourcePubkey: pk.xpub, path: pk.path, scriptType: pk.scriptType }); seen.add(`${chain.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`); anyXpub = true
+				if (pk.chainId !== chain.id || !pk.xpub || keys.some(key => key.path === pk.path && key.scriptType === pk.scriptType) || seen.has(`${chain.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)) continue
+				pubkeys.push({ caip: chain.caip, pubkey: utxoDiscoveryKey(pk.xpub, pk.scriptType), sourcePubkey: pk.xpub, path: pk.path, scriptType: pk.scriptType }); seen.add(`${chain.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)
 			}
 		}
-		if (!anyXpub) throw new Error(`Could not derive xpub for ${chain.coin}`)
 	} else if (chain.chainFamily === 'evm') {
 		// EVM multi-address: send all tracked addresses (matches getBalances behavior)
 		if (!evmAddresses.isInitialized) {
@@ -2909,6 +3111,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 	const isUtxo = chain.chainFamily === 'utxo'
 	let balance = '0', balanceUsd = 0, address = displayAddress
 	let tokens: TokenBalance[] | undefined
+	let tokensIncomplete = false
 	let chainDefiPositions: DefiPosition[] | undefined
 	const utxoBreakdown: NonNullable<ChainBalance['breakdown']> = []
 	// True once Pioneer answered with NON-degraded data — gates the force
@@ -2929,8 +3132,18 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 	} catch { /* cache lookup failed, non-fatal */ }
 
+	// What each owner row knew before this read: an unconfirmed answer is merged
+	// into it instead of replacing it (KEEPKEY-278). The in-memory row wins; the
+	// stored figure the reset falls back to covers a fresh session.
+	const previousOwnerRows = new Map<string, EvmAddressChainBalance | undefined>()
+	if (isEvm) for (const pk of pubkeys) previousOwnerRows.set(pk.pubkey.toLowerCase(), evmAddresses.getAddressChainBalance(pk.pubkey, chain.id))
+
 	// Reset this chain's per-address balances before single-chain refresh.
 	if (isEvm) evmAddresses.resetBalances(chain.id, balanceReadStartedAt)
+	if (isEvm) for (const pk of pubkeys) {
+		const key = pk.pubkey.toLowerCase()
+		if (!previousOwnerRows.get(key)) previousOwnerRows.set(key, evmAddresses.getAddressChainBalance(pk.pubkey, chain.id))
+	}
 
 	try {
 		const extraContracts = getCustomTokens()
@@ -3020,7 +3233,8 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		// AND to the pubkeys we actually requested (prevents same-network contamination).
 		const chainNetworkId = (chain.networkId || '').toLowerCase()
 		const chainCaipPrefix = (chain.caip || '').split('/')[0].toLowerCase() // e.g. "eip155:1"
-		const pubkeySet = new Set(pubkeys.map(p => p.pubkey.toLowerCase()))
+		const requestedOwners = pubkeys.map(p => p.pubkey)
+		tokensIncomplete = !!responseMeta?.quietTokenFailures?.some(f => f.caip.split('/')[0].toLowerCase() === chainCaipPrefix)
 
 		// Classify entries: filter by chain, separate natives vs tokens
 		const pureNatives: any[] = []
@@ -3037,9 +3251,14 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 
 			if (isTokenEntry(entry)) {
 				// Gate 2 (tokens): owner address must be one we requested
-				const ownerAddr = (entry.address || entry.pubkey || '').toLowerCase()
-				if (ownerAddr && !pubkeySet.has(ownerAddr)) continue
-				tokenEntries.push(entry)
+				const owner = requestedTokenOwner(entry, requestedOwners)
+				if (!owner || !entryCaipPrefix || entryCaipPrefix !== chainCaipPrefix ||
+					(entryNetworkId && entryNetworkId !== chainNetworkId && entryNetworkId !== chainCaipPrefix) ||
+					entry.balance == null || !String(entry.balance).trim() || !Number.isFinite(Number(entry.balance)) || Number(entry.balance) < 0) {
+					tokensIncomplete = true
+					continue
+				}
+				tokenEntries.push({ ...entry, address: owner })
 			} else {
 				pureNatives.push(entry)
 			}
@@ -3057,7 +3276,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 
 		// Aggregate natives: iterate REQUESTED pubkeys, match at most one response per
-		// pubkey, zero missing entries explicitly. Mirrors getBalances BTC/EVM aggregation.
+		// pubkey, reject incomplete UTXO sets. Mirrors getBalances BTC/EVM aggregation.
 		let nativeTotalBalance = 0
 		let nativeTotalUsd = 0
 		// Address tracking for UTXO chains (BTC + LTC/DOGE/etc.)
@@ -3065,33 +3284,32 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		let selectedPkAddress = ''  // address from selected xpub (BTC) or sole xpub (other UTXO)
 		let fallbackPkAddress = ''  // first Pioneer-returned address from any xpub
 		const evmNativeByPubkey = new Map<string, { balance: number; usd: number }>()
-		const btcResponses = isBtc ? confirmedPortfolioNativeMatches(
+		const utxoResponses = isUtxo ? confirmedPortfolioNativeMatches(
 			pubkeys.map(p => ({ ...p, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: p.path || '', scriptType: p.scriptType || '' })),
 			pureNatives,
 			new Set(),
+			inventoryComplete,
 		) : null
-		if (btcResponses && !btcResponses.confirmed) {
+		if (utxoResponses && !utxoResponses.confirmed) {
 			pioneerConfirmed = false
 			syncState = 'degraded'
 		}
 
 		for (const pk of pubkeys) {
+			if (utxoResponses && !utxoResponses.confirmed) break
 			const sourcePubkey = pk.sourcePubkey || unwrapUtxoDiscoveryKey(pk.pubkey)
 			// Find ONE matching native entry for this requested pubkey (no double-counting)
-			const match = btcResponses ? btcResponses.matches.get(pk.pubkey) : pureNatives.find((d: any) => d.pubkey === pk.pubkey)
+			const match = utxoResponses ? utxoResponses.matches.get(pk.pubkey) : pureNatives.find((d: any) => d.pubkey === pk.pubkey)
 				|| pureNatives.find((d: any) => d.pubkey === sourcePubkey)
 				|| pureNatives.find((d: any) => d.caip === pk.caip && d.address === pk.pubkey)
 				|| pureNatives.find((d: any) => d.address?.toLowerCase() === pk.pubkey.toLowerCase())
-			if (isUtxo && !match) {
-				pioneerConfirmed = false
-				syncState = 'degraded'
-			}
-			const bal = parseFloat(String(match?.balance ?? '0'))
 			const usd = Number(match?.valueUsd ?? 0)
-			nativeTotalBalance += bal
-			nativeTotalUsd += usd
-			if (isEvm) evmNativeByPubkey.set(pk.pubkey.toLowerCase(), { balance: bal, usd })
-			if (!isBtc && isUtxo) utxoBreakdown.push({ xpub: pk.sourcePubkey || pk.pubkey, path: pk.path || '', scriptType: pk.scriptType || '', balance: String(match?.balance ?? '0'), balanceUsd: usd })
+			if (!isUtxo) {
+				const bal = parseFloat(String(match?.balance ?? '0'))
+				nativeTotalBalance += bal
+				nativeTotalUsd += usd
+				if (isEvm) evmNativeByPubkey.set(pk.pubkey.toLowerCase(), { balance: bal, usd })
+			}
 
 			// Capture Pioneer-returned address for this pubkey
 			if (match?.address) {
@@ -3112,7 +3330,11 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			}
 		}
 
-		if (nativeTotalBalance > 0 || nativeTotalUsd > 0) {
+		if (utxoResponses?.aggregate) {
+			balance = utxoResponses.aggregate.balance
+			balanceUsd = utxoResponses.aggregate.usd
+			if (!isBtc) utxoBreakdown.push(...utxoResponses.aggregate.breakdown)
+		} else if (nativeTotalBalance > 0 || nativeTotalUsd > 0) {
 			balance = nativeTotalBalance > 0 ? nativeTotalBalance.toFixed(18).replace(/0+$/, '').replace(/\.$/, '') : '0'
 			balanceUsd = nativeTotalUsd
 		}
@@ -3131,14 +3353,14 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			for (const tok of tokenEntries) {
 				const bal = parseFloat(String(tok.balance ?? '0'))
 				if (bal <= 0) continue
-				const ownerAddr = String(tok.address || tok.pubkey || '').toLowerCase()
-				const caipNorm = (tok.caip || '').startsWith('eip155:') ? (tok.caip || '').toLowerCase() : (tok.caip || '')
+				const ownerAddr = tok.address
+				const caipNorm = normalizeAssetCaip(canonicalizeCaipNetwork(tok.caip))
 				if (seenByOwnerCaip.has(`${caipNorm}|${ownerAddr}`)) continue
 				seenByOwnerCaip.add(`${caipNorm}|${ownerAddr}`)
 				const token = parseTokenEntry(tok)
 				parsedTokens.push(token)
 				if (isEvm) {
-					const ownerAddress = String(tok.address || tok.pubkey || '').toLowerCase()
+					const ownerAddress = ownerAddr
 					if (ownerAddress) {
 						const ownerTokens = evmTokensByOwner.get(ownerAddress) || []
 						ownerTokens.push(token)
@@ -3191,6 +3413,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 
 		if (isEvm) {
+			const ownerRows: Array<{ pubkey: string; row: EvmAddressChainBalance }> = []
 			for (const pk of pubkeys) {
 				const ownerAddress = pk.pubkey.toLowerCase()
 				const native = evmNativeByPubkey.get(ownerAddress) || { balance: 0, usd: 0 }
@@ -3198,7 +3421,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 				const tokenUsdTotal = ownerTokens.reduce((sum, t) => sum + t.balanceUsd, 0)
 				const ownerDefi = ownerDefiPositions.get(ownerAddress)
 				const ownerDefiUsd = ownerDefi?.reduce((sum, p) => sum + (p.balanceUsd || 0), 0) || 0
-				evmAddresses.setAddressChainBalance(pk.pubkey, chain.id, {
+				ownerRows.push({ pubkey: pk.pubkey, row: {
 					...ownerPortfolioConfidence(allEntries, pk.pubkey, chain.caip,
 						syncState === 'stale' ? { ...portfolioMeta, staleChains: [{ caip: chain.caip }] } : portfolioMeta, balanceReadStartedAt),
 					chainId: chain.id,
@@ -3208,8 +3431,20 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 					nativeBalanceUsd: native.usd,
 					tokens: ownerTokens.length > 0 ? ownerTokens : undefined,
 					defiPositions: ownerDefi && ownerDefi.length > 0 ? ownerDefi : undefined,
-				})
+				} })
 			}
+			// Unconfirmed owner rows: read the native on chain (our nodes, as the asset
+			// page's proof does) and keep what the previous row knew (KEEPKEY-278).
+			const onChainNatives = await Promise.all(ownerRows.map(({ pubkey, row }) => row.syncState === 'confirmed' || !chain.networkId
+				? Promise.resolve(undefined)
+				: withTimeout(getEvmBalance(chain.networkId, pubkey), 8000, `eth_getBalance(${chain.symbol})`)
+					.then(formatWei18)
+					.catch((e: any) => { console.warn(`[getBalance] ${chain.coin}: on-chain native check failed:`, e?.message || e); return undefined })))
+			assertCurrent()
+			ownerRows.forEach(({ pubkey, row }, i) => {
+				evmAddresses.setAddressChainBalance(pubkey, chain.id,
+					mergeUnconfirmedOwnerBalance(previousOwnerRows.get(pubkey.toLowerCase()), row, onChainNatives[i]))
+			})
 		}
 
 		if (wantsDefi && allChainDefi.length > 0) {
@@ -3230,7 +3465,17 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 			}
 		}
 		// Token discovery failed quietly (not ETH/Base): the native read is verified, the tokens are last known.
-		if (responseMeta?.quietTokenFailures?.length) ({ tokens, balanceUsd } = keepLastKnownTokens({ tokens, balanceUsd }, cachedBalance))
+		if (tokensIncomplete) ({ tokens, balanceUsd } = keepLastKnownTokens({ chainId: chain.id, address, tokens, balanceUsd }, cachedBalance))
+		// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
+		const solanaOwner = chain.id === 'solana' ? pubkeys[0]?.pubkey : undefined
+		if (solanaOwner && pioneerConfirmed && cachedBalance?.tokens?.length) {
+			const { getSolanaTokenBalance } = await import('./solana-token')
+			const retained = await retainHeldSplTokens(cachedBalance.tokens, tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
+			assertCurrent()
+			tokens = retained.tokens
+			balanceUsd += retained.keptUsd
+			if (retained.unverified.length) { pioneerConfirmed = false; syncState = 'stale' }
+		}
 	} catch (e: any) {
 		assertCurrent()
 		if (bitcoinSelfHost) {
@@ -3262,7 +3507,8 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		syncState = 'stale'
 		cachedBalance = latestSnapshot
 	}
-	const result: ChainBalance = {
+	if (!inventoryComplete && latestSnapshot) cachedBalance = latestSnapshot
+	const result: ChainBalance = isUtxo && !pioneerConfirmed && cachedBalance ? { ...cachedBalance, syncState } : {
 		chainId: chain.id,
 		symbol: chain.symbol,
 		balance,
@@ -3272,6 +3518,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		tokens,
 		defiPositions: chainDefiPositions,
 		breakdown: utxoBreakdown.length ? utxoBreakdown : undefined,
+		...(tokensIncomplete ? { tokensIncomplete: true } : {}),
 		syncState,
 		updatedAt: (pioneerConfirmed ? sourceObservedAt : cachedBalance?.updatedAt) ?? 0,
 	}
@@ -3292,6 +3539,7 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 				result.txPending = true
 			}
 			rectifyWallet(deviceId, [result])
+			if (result.syncState === 'confirmed') tokenChangeRescan.observe([{ previous: latestSnapshot, next: result }])
 		}
 	} catch { /* never block on cache failure */ }
 	// Report the final chain result, including missing native/xpub rows detected
@@ -3333,6 +3581,11 @@ function currentBalanceRefreshScope(): BalanceRefreshScope | null {
 	return engine.wallet && scope ? { ...scope, epoch: activitySessionEpoch, wallet: engine.wallet } : null
 }
 
+/** The chain's figure predates a transfer that may still land: shown, as pending (KEEPKEY-279). */
+function announceBalanceStale(chainId: string): void {
+	try { rpc.send['balance-stale']({ chainId }) } catch { /* webview not ready */ }
+}
+
 // Local broadcasts refresh directly in Bun. The renderer receives only the
 // resulting balance-updated event; no delivery-dependent RPC round trip.
 const postTxBalances = createPostTxBalanceRefresh({
@@ -3352,7 +3605,7 @@ const postTxBalances = createPostTxBalanceRefresh({
 			evmAddresses.markChainStale(chainId)
 			try { rpc.send['evm-addresses-update'](evmAddresses.toAddressSet()) } catch { /* webview not ready */ }
 		}
-		try { rpc.send['balance-stale']({ chainId }) } catch { /* webview not ready */ }
+		announceBalanceStale(chainId)
 	},
 })
 
@@ -3546,6 +3799,7 @@ const changePioneerServer = createPioneerServerSwitch({
 	begin: () => {
 		pioneerServerSwitching = true
 		const previousEpoch = activitySessionEpoch
+		alphaReview.clear()
 		activitySessionEpoch++
 		for (const [deviceId, epoch] of forgottenMonitorEpochs) if (epoch === previousEpoch) forgottenMonitorEpochs.set(deviceId, activitySessionEpoch)
 		postTxBalances.clear()
@@ -3631,6 +3885,23 @@ function bootstrapActiveWalletWatches(): void {
 	})().catch(error => { if (isCurrent()) console.warn('[wallet-watch] Subscription inventory failed:', error instanceof Error ? error.message : error) }).finally(finishInventory)
 }
 
+// KEEPKEY-276: Bitcoin amounts a scan left over its lookup cap continue in the background,
+// one continuation per wallet. A new scan of that wallet retires it (its own cap covers the
+// newest rows and stored proofs are reused), so a manual rescan neither waits nor repeats work.
+const btcFlowContinuations = createBtcFlowContinuations()
+function btcAmountContinuation(walletKey: string, isCurrent: () => boolean, hidden: boolean) {
+	return (job: BtcFlowContinuationJob) => btcFlowContinuations.start(walletKey, live => continueBtcFlows({
+		...job,
+		isCurrent: () => live() && isCurrent() && !offlineMode && networkOn('bitcoin'),
+		// A hidden wallet's rows stay in RAM.
+		onBatch: rows => { if (hidden) addSessionActivity(rows); notifyActivityChanged() },
+	}).then(result => {
+		if (result.stopped) console.log(`[history] bitcoin: background amount lookups stopped (${result.stopped}) after ${result.resolved}`)
+		const missingLine = btcFlowMissingSummary(result.missing)
+		if (missingLine) console.warn(`[history] bitcoin (background): ${missingLine}`)
+	}))
+}
+
 /** Stamped in a wallet session that has since ended (unplug, passphrase switch,
 *  seed change): attributing it to the current scope would put one wallet's tx
 *  in another's history — on disk or in the hidden RAM store. */
@@ -3659,14 +3930,17 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 		&& engine.isPassphraseWallet === hidden
 		&& getWalletDbScope()?.walletId === dbScope?.walletId
 	const watches = activeWalletWatches.entries(chainId)
+	if (chainId === 'bitcoin') btcFlowContinuations.cancel(scope.walletId)
 	const result = await rebuildActivityHistory({
 		cachedQueries: watches.length ? { [chainId]: watches.map(watch => ({ caip: watch.caip, pubkey: watch.address, label: watch.path || 'active-wallet', path: watch.path, scriptType: watch.scriptType })) } : undefined,
 		wallet: engine.wallet,
 		scope,
 		chains: getAllChains().filter(c => (c.id !== 'hive' || hiveEnabled) && networkOn(c.id)),
 		firmwareVersion: engine.getDeviceState().firmwareVersion,
-		options: { chainId, dryRun: hidden, collectRows: true, forceRefresh, refreshReason },
+		options: { chainId, dryRun: hidden, collectRows: true, forceRefresh, refreshReason, accountIndices: btcAccountIndices() },
 		isCurrent,
+		btcWalletXpubs,
+		btcContinue: btcAmountContinuation(scope.walletId, isCurrent, hidden),
 	})
 	if (!isCurrent()) return { rows: [], added: 0, txs: 0, updated: 0 }
 	const chainResult = result.chains.find(c => c.chainId === chainId)
@@ -3685,6 +3959,8 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 		notifyActivityChanged()
 		throw new Error(partialHistoryMessage(chainId))
 	}
+	const scanned = getAllChains().find(chain => chain.id === chainId)
+	if (scanned?.chainFamily === 'utxo') pendingUtxos.observe(scanned.networkId, rows)
 	const added = hidden ? addSessionActivity(rows) : (chainResult?.inserted || 0)
 	notifyActivityChanged()
 	return { rows, added, txs: chainResult?.txs || 0, updated: chainResult?.updated || 0 }
@@ -3693,9 +3969,27 @@ async function scanOneChain(chainId: string, forceRefresh = false, ownerIsCurren
 // Follows each broadcast / pushed tx until it confirms: rescans its chain past
 // Pioneer's history cache (upserting the activity rows) and resyncs the balance
 // when the tx lands in a block.
+// KEEPKEY-233: a tx the chain rejected shows a notice right away, not only in Activity.
+const failedTxNotices = createFailedTxNotifier(notice => rpc.send['tx-failed'](notice))
+// KEEPKEY-305: a token balance that moved with no Activity row gets one manual (on-demand) history scan.
+// Hidden wallets never reach it: their balances are not cached, so there is no previous snapshot.
+const tokenChangeRescan = createTokenChangeRescan({
+	evmChainSymbol: chainId => { const chain = getAllChains().find(row => row.id === chainId); return chain?.chainFamily === 'evm' ? chain.symbol : undefined },
+	scopeKey: () => {
+		const scope = getWalletDbScope()
+		return scope && !engine.isPassphraseWallet && !offlineMode && walletMonitoringAllowed() ? `${activitySessionEpoch}:${scope.walletId}` : null
+	},
+	recentActivity: chainId => {
+		const scope = getWalletDbScope()
+		return scope ? getRecentActivityFromLog(50, chainId, scope.deviceId, scope.walletId) : []
+	},
+	scan: chainId => scanOneChain(chainId, true, () => true, 'manual'),
+	log: message => console.log(message),
+})
+
 const txWatch = createTxWatch({
 	// forceRefresh is false while the chain backs off after a failure (KEEPKEY-207).
-	scanChain: async (chainId,txids=[],{forceRefresh=true}={forceRefresh:true}) => {
+	scanChain: async (chainId,txids=[],{forceRefresh=true,senders}={}) => {
         const chain=getAllChains().find(row=>row.id===chainId)
         if(chain?.chainFamily!=='evm'){
             const epoch=activitySessionEpoch,scope=getWalletDbScope()
@@ -3713,12 +4007,13 @@ const txWatch = createTxWatch({
                 }else if(scope)markApiLogTxFailed(txid,chain.symbol,scope.deviceId,scope.walletId)
             }
             notifyActivityChanged()
+            failedTxNotices.report(chainId,failed.keys())
             return rows.map(row=>row.txid&&failed.has(row.txid)?{...row,status:'failed' as const}:row)
         }
         const source=getEvmRpcSource(chain)
         if(!source)throw Error('EVM confirmation RPC is not configured')
         const epoch=activitySessionEpoch,scope=getWalletDbScope()
-        const rows=await readEvmConfirmationRows(chain,txids,(method,params)=>ethRpc(source,method,params))
+        const rows=await readEvmConfirmationRows(chain,txids,(method,params)=>ethRpc(source,method,params),senders)
         if(epoch!==activitySessionEpoch||scope?.walletId!==getWalletDbScope()?.walletId||engine.getDeviceState().state!=='ready')return []
         if(engine.isPassphraseWallet){
             const existing=getSessionActivity()
@@ -3728,6 +4023,7 @@ const txWatch = createTxWatch({
             if (db) for(const row of rows)db.run(`UPDATE api_log SET response_body=json_set(CASE WHEN json_valid(response_body) THEN response_body ELSE '{}' END,'$.status',?,'$.confirmations',?,'$.blockHeight',?) WHERE txid=? AND device_id=? AND wallet_id=? AND chain=?`,[row.status,row.confirmations??0,row.blockHeight??0,row.txid!,scope.deviceId,scope.walletId,chain.symbol])
         }
         if(rows.length)notifyActivityChanged()
+        failedTxNotices.report(chainId,rows.filter(row=>row.status==='failed'&&row.txid).map(row=>row.txid!))
         return rows
     },
 	onConfirmed: (chainId, txid) => postTxBalances.request(chainId, txid),
@@ -3759,7 +4055,9 @@ function onActivityLogged(entry: ApiLogEntry): void {
 			amount: meta.value,
 			fee: meta.fee,
 			to: meta.to,
+			from: meta.from,
 			asset: meta.asset,
+			assetCaip: meta.assetCaip,
 		}])
 	}
 	notifyActivityChanged()
@@ -3769,7 +4067,7 @@ function onActivityLogged(entry: ApiLogEntry): void {
 	if (target) {
 		txidRecentlyPushed(target.txid) // our own tx: the SSE/socket echo must not refetch it again
 		postTxBalances.activity(entry, getAllChains())
-		txWatch.watch(target.chainId, target.txid)
+		txWatch.watch(target.chainId, target.txid, meta.from)
 	}
 }
 
@@ -3796,18 +4094,10 @@ function rearmPendingWatches(scannedWalletId: string): void {
 			// rescans per reconnect for a tx the indexer never shows (TON msg hash,
 			// custom EVM, dropped).
 			: r.createdAt >= now - UNSEEN_GIVE_UP_MS && r.source !== 'scan' && r.chainId !== 'zcash' && (r.type === 'send' || (r.type === 'swap' && r.status === 'broadcast'))
-		if (pending) txWatch.watch(r.chainId, r.txid)
+		if (pending) txWatch.watch(r.chainId, r.txid, r.type === 'send' ? r.from : undefined)
 	}
 }
 
-/** A chain push (SSE / Pioneer socket) names a tx on a watched address: follow
-*  it so it shows in activity and its confirmations tick up. */
-function followPushedTx(networkId: string | undefined, caip: string | undefined, txid: string | undefined): void {
-	const chain = findChainByNetwork(networkId, caip, getAllChains())
-	if (!chain) return
-	if (txid) txWatch.watch(chain.id, txid)
-	else txWatch.poke(chain.id)
-}
 
 // Race engine.getEmulatorMnemonic() against a 3s deadline. The DebugLink
 // read can hang on the dylib path (documented in emu-7.15-debugging.md),
@@ -3818,14 +4108,14 @@ function followPushedTx(networkId: string | undefined, caip: string | undefined,
 async function raceVerifyMnemonic(expected: string): Promise<{ ok: true } | { ok: false; reason: string }> {
 	return Promise.race<{ ok: true } | { ok: false; reason: string }>([
 		engine.getEmulatorMnemonic()
-			.then(actual => {
+			.then((actual): { ok: true } | { ok: false; reason: string } => {
 				if (!actual) return { ok: false, reason: 'firmware returned no mnemonic via DebugLink' }
 				if (actual.trim() !== expected.trim()) {
 					return { ok: false, reason: 'firmware mnemonic does not match expected seed' }
 				}
 				return { ok: true }
 			})
-			.catch(err => ({ ok: false, reason: `verify error: ${err?.message || err}` })),
+			.catch(err => ({ ok: false as const, reason: `verify error: ${err?.message || err}` })),
 		new Promise<{ ok: false; reason: string }>(resolve =>
 			setTimeout(() => resolve({ ok: false, reason: 'verify timed out after 3s' }), 3000)
 		),
@@ -3852,7 +4142,6 @@ async function ensureZcashScanFresh(): Promise<void> {
 		// but a months-old wallet would take hours and lock the user out of
 		// every send. Full rescan must be a deliberate user action.
 		const result = await scanOrchardNotes()
-		if (result?.synced_to != null) updateSyncedTo(result.synced_to)
 		zcashVerifiedThisSession = true
 		console.log(
 			`[zcash-presend] Incremental scan complete: synced_to=${result?.synced_to ?? '?'}, ` +
@@ -3899,12 +4188,16 @@ async function ensureZcashDeviceMatch(account: number = 0, force: boolean = fals
 	// silent — no button press). The display path keeps the sticky short-circuit.
 	if (zcashDeviceVerified && !force) return true
 
-	const deviceFvk = await exportOrchardFvk(engine.wallet, account)
+	const epoch = activitySessionEpoch
+	const wallet = engine.wallet
+	const deviceFvk = await exportOrchardFvk(wallet, account)
+	if (epoch !== activitySessionEpoch || wallet !== engine.wallet) throw new Error('Zcash wallet changed during verification')
 	if (!deviceFvk?.ak) throw new Error('Device returned no Orchard ak — cannot verify wallet identity')
 	const deviceAk = Buffer.from(deviceFvk.ak).toString('hex').toLowerCase()
 
 	const cached = getCachedFvk()
 	if (cached && cached.fvk.ak.toLowerCase() === deviceAk) {
+		if (!zcashDeviceVerified) sendWalletEvent('zcash-wallet-verified', { address: cached.address })
 		zcashDeviceVerified = true
 		return true
 	}
@@ -3944,8 +4237,13 @@ async function ensureZcashDeviceMatch(account: number = 0, force: boolean = fals
 	}
 	// Notes from the previous wallet are gone; the next scan rebuilds the
 	// unspent set for the real device. Caller is responsible for scanning.
+	const current = getCachedFvk()
+	if (epoch !== activitySessionEpoch || wallet !== engine.wallet || current?.fvk.ak.toLowerCase() !== deviceAk) {
+		throw new Error('Zcash wallet changed during verification')
+	}
 	zcashVerifiedThisSession = false
 	zcashDeviceVerified = true
+	sendWalletEvent('zcash-wallet-verified', { address: current.address })
 	return true
 }
 
@@ -3955,19 +4253,23 @@ function maybeStartBackgroundWalletVerification(): void {
 	// mid build→sign→broadcast; it would delete the sidecar's in-memory PCZT
 	// state underneath the build. The next Privacy-tab refresh re-fires it.
 	if (zcashDeviceVerified || zcashBackgroundVerifyInFlight || !hasFvkLoaded() || isZcashSendInFlight()) return
+	const epoch = activitySessionEpoch
 	zcashBackgroundVerifyInFlight = true
 	;(async () => {
 		try {
 			// Prove the cached FVK belongs to the connected device FIRST (purges
 			// stale state on mismatch), THEN catch the unspent set up to tip.
-			await ensureZcashDeviceMatch(0)
+			if (!await ensureZcashDeviceMatch(0)) throw new Error('Connect this wallet to verify shielded ZEC')
+			if (epoch !== activitySessionEpoch || getScanState().scanning) return
 			const result = await scanOrchardNotes()
-			if (result?.synced_to != null) updateSyncedTo(result.synced_to)
+			if (epoch !== activitySessionEpoch) return
 			zcashVerifiedThisSession = true
-			notifyZcashScanComplete(result)
-			console.log(`[zcash] Device-verified + scan caught up: synced_to=${result?.synced_to ?? '?'}, new_notes=${result?.notes_found ?? 0}`)
+			console.log(`[zcash] Device-verified + scan caught up: synced_to=${result?.synced_to ?? '?'}`)
 		} catch (e: any) {
-			console.warn('[zcash] Background device-verify/scan failed (non-fatal):', e?.message || e)
+			if (!zcashDeviceVerified && epoch === activitySessionEpoch) {
+				sendWalletEvent('zcash-scan-failed', { error: e?.message || 'Unable to verify this Zcash wallet' })
+			}
+			console.warn('[zcash] Background device verification or scan failed')
 		} finally {
 			zcashBackgroundVerifyInFlight = false
 		}
@@ -4013,16 +4315,10 @@ async function texRecovery(action: 'complete' | 'shieldBack', index: number): Pr
  * completed — and each one nudges the frontend to re-pull the zcash row.
  * Then every 90 s while value is in flight (a block can take minutes).
  * ponytail: timer schedule; switch to block-header push if it proves too coarse. */
-function notifyZcashScanComplete(result: { synced_to?: number | null; notes_found?: number } | null | undefined): void {
-	try { rpc.send['zcash-rescan-complete']({ syncedTo: result?.synced_to ?? null, notesFound: result?.notes_found ?? 0 }) } catch { /* webview not ready */ }
-}
-
 async function rescanZcashAndNotify(): Promise<void> {
 	try {
-		if (!zcashPrivacyEnabled || !hasFvkLoaded() || isZcashSendInFlight()) return
-		const result = await scanOrchardNotes()
-		if (result?.synced_to != null) updateSyncedTo(result.synced_to)
-		notifyZcashScanComplete(result)
+		if (!zcashPrivacyEnabled || !hasFvkLoaded() || isZcashSendInFlight() || getScanState().scanning) return
+		await scanOrchardNotes()
 	} catch (e: any) {
 		console.warn('[zcash] post-tx rescan failed (non-fatal):', e?.message || e)
 	}
@@ -4042,6 +4338,14 @@ function schedulePostZcashTxRescans(): void {
 	}, 290_000)
 }
 
+// Cached rows only nominate tracked account numbers. Derive all scripts
+// again on the current wallet, even when an older cache lost a 44' row.
+function getTrackedUtxoPaths(chain: ChainDef) {
+	const deviceId = engine.getDeviceState().deviceId
+	const saved = deviceId && !engine.isPassphraseWallet ? getCachedPubkeys(deviceId) : []
+	return trackedUtxoScriptPaths(chain, saved)
+}
+
 // ── Shared swap engine entrypoints ───────────────────────────────────
 // Lifted out of the RPC handlers so the headless REST routes (BEX swap epic)
 // call the exact same logic — getSwapQuote + reserve/net-amount re-quote, and
@@ -4059,7 +4363,19 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	if (params.amount.length > 200 || !/^\d+(?:\.\d+)?$/.test(params.amount) || !Number.isFinite(Number(params.amount)) || Number(params.amount) <= 0
 		|| (!params.isMax && (params.amount.split('.')[1] || '').replace(/0+$/, '').length > fromAsset.decimals)) throw new Error('Invalid source amount or token precision')
 	params = { ...params, fromCaip: fromAsset.caip, toCaip: toAsset.caip }
-	const { getSwapQuote } = await import('./swap')
+	if (params.isMax && fromAsset.chainId === 'bitcoin') {
+		// A swap can be opened before the first portfolio refresh. Join any
+		// in-flight restore instead of falling back to account 0 for MAX.
+		if (!btcAccounts.isInitialized) {
+			const { truth } = await ensureManagersForSeed('Bitcoin MAX')
+			if (sessionEpoch !== activitySessionEpoch || wallet !== engine.wallet) throw new Error('Wallet changed. Get a new quote.')
+			await btcAccounts.initialize(wallet)
+			if (sessionEpoch !== activitySessionEpoch || wallet !== engine.wallet) throw new Error('Wallet changed. Get a new quote.')
+			stampManagers(truth)
+		}
+		btcAccounts.assertReadyForMax()
+	}
+	const { getSwapQuote, litecoinSwapFunding } = await import('./swap')
 
 	// Firmware gate (see buildTx): selling a THORChain/Maya bank token (TCY,
 	// RUJI) requires firmware 7.15+. Refuse the quote on older firmware — the
@@ -4078,7 +4394,8 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	// Detect extended pubkeys: xpub/ypub/zpub (BTC), dgub (DOGE), Ltub/Mtub (LTC), drkp (DASH), tpub (testnet)
 	const isXpub = (addr: string) => /^(xpub|ypub|zpub|dgub|Ltub|Mtub|drkp|drks|tpub|upub|vpub)/.test(addr)
 
-	if (engine.wallet) {
+	const quoteWallet = engine.wallet
+	if (quoteWallet) {
 		// CAIP-driven: find vault chain by matching CAIP-19 directly.
 		const resolveAddr = async (caip: string, addr: string): Promise<string> => {
 			if (!isXpub(addr)) return addr
@@ -4092,7 +4409,8 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 				const acctPath = selected?.path || chainDef.defaultPath
 				const addressNList = acctPath.length === 3 ? [...acctPath, 0, 0] : acctPath
 				const scriptType = selected?.scriptType || chainDef.scriptType
-				const result = await engine.wallet.btcGetAddress({
+				if (engine.wallet !== quoteWallet) throw new Error('Wallet changed while resolving the swap address')
+				const result = await quoteWallet.btcGetAddress({
 					addressNList,
 					coin: chainDef.coin,
 					scriptType,
@@ -4113,6 +4431,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 			fromAddress: await resolveAddr(params.fromCaip, params.fromAddress),
 			toAddress: await resolveAddr(params.toCaip, params.toAddress),
 		}
+		if (engine.wallet !== quoteWallet) throw new Error('Wallet changed while resolving the swap address')
 	}
 
 	// Fail fast if addresses are still xpubs after resolution attempt
@@ -4124,7 +4443,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	}
 
 	// Device context comes from the engine, never from GUI/REST caller claims.
-	const quoteDevice = engine.getDeviceState()
+	const quoteDevice = { ...engine.getDeviceState(), getTrackedUtxoPaths }
 	let quoteParams = params
 	if (params.isMax && fromAsset.chainId === 'ripple' && !fromAsset.contractAddress) {
 		const { getXrpMaxAmount } = await import('./txbuilder/xrp')
@@ -4139,7 +4458,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	// only delivers `balance - miner_fee`. NEAR Intents hard-fails on any
 	// shortfall. Fix: re-quote with the actual net delivery amount.
 	if (
-		quote.swapper === 'NEAR Intents'
+		isNearIntentsRoute(quote)
 		&& params.isMax
 		&& params.fromCaip.startsWith('bip122:')
 		&& engine.wallet
@@ -4154,6 +4473,11 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 			let estAccountPath: number[] | undefined
 			if (fromChain?.id === 'bitcoin') {
 				estXpubs = btcAccounts.isInitialized ? btcAccounts.getSpendableXpubs() : []
+			} else if (fromChain?.id === 'litecoin') {
+				const funding = await litecoinSwapFunding(fromChain, wallet, getTrackedUtxoPaths(fromChain))
+				estXpubs = funding.allXpubs
+				estXpub = funding.xpub
+				estAccountPath = funding.accountPath
 			} else if (fromChain) {
 				const results = await (engine.wallet as any).getPublicKeys([{
 					addressNList: fromChain.defaultPath.slice(0, 3),
@@ -4191,9 +4515,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 					amount: params.amount,
 					isMax: true,
 					feeLevel: params.feeLevel,
-					...(estXpubs && estXpubs.length > 0
-						? { allXpubs: estXpubs }
-						: { xpub: estXpub, accountPath: estAccountPath }),
+					xpub: estXpub, accountPath: estAccountPath, allXpubs: estXpubs,
 				})
 				if (!est || est.feeSat <= 0 || est.netSat <= 0) throw new Error('Cannot verify the MAX deposit amount')
 				if ((est.netSat / 10 ** fromChain.decimals) < Number(params.amount)) {
@@ -4222,7 +4544,7 @@ async function headlessSwapQuote(params: SwapQuoteParams): Promise<SwapQuote> {
 	return swapQuoteLeases.issue(params, quote, fromAsset, toAsset, sessionEpoch, risk)
 }
 
-async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (stage: SwapSubStage, tx?: SwapSigningTx) => void): Promise<SwapResult> {
+async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (stage: SwapSubStage, tx?: SwapSigningTx) => void, allowSolanaTwoStep = false, checkRestSession?: () => void): Promise<SwapResult> {
 	const sessionEpoch = activitySessionEpoch // the wallet session this swap belongs to
 	requireOnline('swap execution')
 	if (!engine.wallet) throw new Error('No device connected')
@@ -4264,17 +4586,82 @@ async function headlessExecuteSwap(params: ExecuteSwapParams, pushSubStage: (sta
 		}, { getDeviceId: () => getWalletDbScope()?.deviceId, getWalletId: () => getWalletDbScope()?.walletId })
 	}
 	if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet or API session changed. Get a new quote.')
+	checkRestSession?.()
+	if (params.isMax && params.fromChainId === 'bitcoin') btcAccounts.assertReadyForMax()
+	// An exact local match is only a hint for the 1714 payout path. Firmware
+	// derives it again. Never claim an external or unified address as account 0.
+	let nearPayoutZecAccount: string | null = null
+	if (params.fromChainId === 'ethereum' && params.toChainId === 'zcash' &&
+		isNearIntentsRoute(params) && !engine.isPassphraseWallet) {
+		const deviceId = engine.getDeviceState().deviceId
+		const path = zcashTransparentReceivePath(0).slice(0, 3)
+		const pub = deviceId && getCachedPubkeys(deviceId).find(pk => {
+			if (pk.chainId !== 'zcash' || !pk.xpub) return false
+			const parts = parseBip32Path(pk.path)
+			return parts?.length === 3 && parts.every((n, i) => n === path[i])
+		})
+		if (pub) nearPayoutZecAccount = await zcashTAddrFromXpub(pub.xpub)
+		if (sessionEpoch !== activitySessionEpoch || engine.wallet !== wallet) throw new Error('Wallet changed. Review a new quote.')
+	}
 	const lease = swapQuoteLeases.claim(params, sessionEpoch)
 	const cachedQuote = lease.quote
 	const execParams = lease.params
 	// The step names the prompt: an approval carries no rate, the swap needs a fresh quote.
-	const beforeSign = (step: string) => lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step)
+	const beforeSign = (step: string, phase?: NearZcashReviewPhase) => {
+		deviceOperationContext.getStore()?.assertCurrent()
+		checkRestSession?.()
+		lease.beforeSign(engine.wallet === wallet ? activitySessionEpoch : -1, step, phase)
+	}
+	const device = engine.getDeviceState()
+	const endpoint = nativeSolanaEndpoint()
+	const seed = engine.currentSeedEthAddress
+	const hidden = engine.isPassphraseWallet
+	const solanaSwapReview = allowSolanaTwoStep && execParams.fromChainId === 'solana' && device.deviceId &&
+		solanaTwoStepAvailable(wallet, device.capabilities, engine.isEmulator) ? {
+			endpoint,
+			checkRestSession,
+			relayDeposit: cachedQuote.relayOrderRecipient ? cachedQuote.relayOrder?.solanaDeposit ?? undefined : undefined,
+			checkSession: () => {
+				beforeSign('swap')
+				deviceOperationContext.getStore()?.assertCurrent()
+				requireOnline('sign Solana swap')
+				const current = engine.getDeviceState()
+				if (current.state !== 'ready' || current.deviceId !== device.deviceId || current.activeTransport !== device.activeTransport ||
+					seed !== engine.currentSeedEthAddress || hidden !== engine.isPassphraseWallet || endpoint !== nativeSolanaEndpoint() ||
+					!solanaTwoStepAvailable(wallet, current.capabilities, engine.isEmulator)) {
+					throw new Error('The KeepKey wallet or Solana connection changed. Review a new quote.')
+				}
+			},
+		} : undefined
+	if (checkRestSession && !solanaSwapReview) {
+		lease.finish(false)
+		throw new Error('Solana swap review unavailable. Review a new quote.')
+	}
+	const oneClickDevice = execParams.oneClickReview || execParams.nearOrderReview ? engine.getDeviceState() : undefined
+	const oneClickSeed = engine.currentSeedEthAddress
+	const oneClickHidden = engine.isPassphraseWallet
 	let executionSucceeded = false
 
 	const result = await executeSwap(execParams, {
+		checkOneClickSession: phase => {
+			beforeSign('swap', phase)
+			deviceOperationContext.getStore()?.assertCurrent()
+			requireOnline('sign 1Click swap')
+			const state = engine.getDeviceState()
+			if (!oneClickDevice || state.state !== 'ready' || state.deviceId !== oneClickDevice.deviceId ||
+				state.activeTransport !== oneClickDevice.activeTransport || oneClickSeed !== engine.currentSeedEthAddress ||
+				oneClickHidden !== engine.isPassphraseWallet ||
+				(execParams.oneClickReview && oneClickSeed && oneClickSeed.toLowerCase() !== execParams.fromAddressOverride?.toLowerCase())) {
+				throw new Error('The KeepKey or signing account changed. Review a new 1Click quote.')
+			}
+		},
+		nearPayoutEthAccount: oneClickSeed,
+		nearPayoutZecAccount,
+		solanaSwapReview,
 		wallet,
 		getAllChains,
 		getEvmRpcSource,
+		getTrackedUtxoPaths,
 		getBtcXpub: () => {
 			if (btcAccounts.isInitialized) {
 				const selected = btcAccounts.getSelectedXpub()
@@ -4450,7 +4837,7 @@ function registeredVaults() {
 	return all.filter((v, i) => all.findIndex(other => other.id === v.id) === i)
 }
 function activeVaultWalletKeys(): VaultWalletKey[] {
-	const seed = engine.currentSeedEthAddress?.toLowerCase()
+	const seed = engine.sessionSeedForDisplay?.toLowerCase()
 	if (!engine.wallet || engine.getDeviceState().state !== 'ready' || !seed) return []
 	const keys: VaultWalletKey[] = /^0x[0-9a-f]{40}$/.test(seed) ? [{ family: 'evm', address: seed, xpub: '' }] : []
 	// Account managers can survive an asynchronous wallet transition. Only use
@@ -4516,7 +4903,8 @@ async function listRegisteredVaults() {
 	const bitcoin = syncBitcoinVaultBook()
 	let safes: VaultIdentity[] = []
 	if (!isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant) && !watchOnlyViewBtcOnly && engine.wallet && engine.getDeviceState().state === 'ready') {
-		const context = await safeMultisig.list()
+		const owner = localSafeSession()
+		const context = owner ? safeMultisig.listSaved(owner) : await safeMultisig.list()
 		safes = context.accounts.map(a => safeVaultIdentity(a, context.sessionOnly))
 		const scope = getWalletDbScope()
 		if (!context.sessionOnly && scope && vaultBook().sync(scope, 'safe', safes)) invalidateAddressBookCertification()
@@ -4577,23 +4965,40 @@ const vaultPortfolios = new VaultPortfolioService({
 	readExcluded: () => getSetting('vault_totals_excluded'),
 	writeExcluded: ids => setSetting('vault_totals_excluded', JSON.stringify(ids)),
 })
+function safeDevice() {
+	const device = engine.getDeviceState()
+	if (!engine.wallet || device.state !== 'ready') throw new Error('Connect and unlock your KeepKey first')
+	if (isBitcoinOnlyVariant(device.firmwareVariant) || watchOnlyViewBtcOnly) throw new Error('Safe requires multi-chain firmware')
+	return device
+}
+
+function localSafeSession() {
+	const device = safeDevice()
+	const owner = engine.sessionSeedForDisplay
+	const scope = getWalletDbScope()
+	if (!scope || !owner || !/^0x[0-9a-f]{40}$/i.test(owner)) return null
+	return { key: safeSessionKey(), scope: `safe_multisig_v1:${scope.walletId}`, owner,
+		sessionOnly: engine.isPassphraseWallet, nestedClearSign: !!device.capabilities?.includes(28) }
+}
+
 const safeMultisig = new SafeMultisigService({
 	registeredAccounts: () => registeredVaults().filter(v => v.type === 'safe').map(safeAccountFromVault),
 	discover: owner => { requireOnline('Discover Base Safes'); return safeTransactionService.ownedSafes(8453, owner) },
 	queue: safeTransactionService,
 	currentKey: safeSessionKey,
 	session: async () => {
-		const device = engine.getDeviceState()
-		if (!engine.wallet || device.state !== 'ready') throw new Error('Connect and unlock your KeepKey first')
-		if (isBitcoinOnlyVariant(device.firmwareVariant) || watchOnlyViewBtcOnly) throw new Error('Safe requires multi-chain firmware')
+		const device = safeDevice()
+		if (engine.deviceOperationBusy || (engine.wallet as any)?.transport?.userActionRequired) {
+			throw new Error('Finish the request on your KeepKey or emulator, then retry Safe verification.')
+		}
 		const epoch = activitySessionEpoch
 		const wallet = engine.wallet
+		const hidden = engine.isPassphraseWallet
 		const { truth } = await ensureManagersForSeed('safeMultisig')
-		if (!truth || epoch !== activitySessionEpoch || wallet !== engine.wallet || device.deviceId !== engine.getDeviceState().deviceId) throw new Error('Wallet changed. Reopen Multisig.')
-		const scope = getWalletDbScope()
-		if (!scope) throw new Error('Wallet identity is unavailable')
-		return { key: safeSessionKey(), scope: `safe_multisig_v1:${scope.walletId}`, owner: truth,
-			sessionOnly: engine.isPassphraseWallet, nestedClearSign: !!engine.getDeviceState().capabilities?.includes(28) }
+		if (epoch !== activitySessionEpoch || wallet !== engine.wallet || device.deviceId !== engine.getDeviceState().deviceId || hidden !== engine.isPassphraseWallet) throw new Error('Wallet changed. Reopen Multisig.')
+		const session = localSafeSession()
+		if (!truth || !session || truth.toLowerCase() !== session.owner.toLowerCase()) throw new Error('Wallet identity is unavailable. Reconnect and retry.')
+		return session
 	},
 	read: getSetting,
 	write: setSetting,
@@ -4632,10 +5037,13 @@ const vaultImporter = new VaultImportService({
 	},
 })
 
+const nativeSolanaSends = new NativeSolanaSends()
+const nativeSolanaEndpoint = () => getSetting('solana_rpc_endpoint') || 'https://api.mainnet-beta.solana.com'
+
 /** The RPC buildTx body, shared with REST POST /api/v2/tx/build so the two
  *  can never drift: every pre-build check (online, known-vault destination,
  *  THOR bank-token firmware gate, seed staleness) and the sender derivation. */
-async function buildTxForCurrentWallet(params: BuildTxParams): Promise<BuildTxResult> {
+async function buildTxForCurrentWallet(params: BuildTxParams, nativeSend?: (owner: string, tx: any, sentAmount?: string) => any): Promise<BuildTxResult> {
 	console.debug(`[buildTx] isMax=${params.isMax} chainId=${params.chainId}`)
 	if (!engine.wallet) throw new Error('No device connected')
 	requireOnline('build transaction')
@@ -4798,6 +5206,7 @@ async function buildTxForCurrentWallet(params: BuildTxParams): Promise<BuildTxRe
 		}
 	}
 
+	if (chain.chainFamily === 'solana') await solanaSubmissions.beforeBuild(solanaSendScope(fromAddress))
 	const rpcUrl = chain.id.startsWith('evm-custom-') ? getEvmRpcSource(chain) : undefined
 	const evmIdx = chain.chainFamily === 'evm' ? (params.evmAddressIndex ?? evmAddresses.getSelectedAddress()?.addressIndex ?? 0) : undefined
 
@@ -4864,7 +5273,9 @@ async function buildTxForCurrentWallet(params: BuildTxParams): Promise<BuildTxRe
 		pioneerBaseUrl: getPioneerApiBase(),
 	})
 
-	return { unsignedTx: result.unsignedTx, fee: result.fee }
+	const unsignedTx = nativeSend && chain.id === 'solana' && fromAddress
+		? nativeSend(fromAddress, result.unsignedTx, result.sentAmount) : result.unsignedTx
+	return { unsignedTx, fee: result.fee, ...(result.sentAmount !== undefined ? { sentAmount: result.sentAmount } : {}) }
 }
 
 // ── NFTs (KEEPKEY-215) ──────────────────────────────────────────────────
@@ -4892,6 +5303,32 @@ function nftView(chainId?: string): { items: NftCard[]; scannedAt: number | null
 	const stored = readNfts(ctx.db, ctx.deviceId, ctx.networkId, ctx.owner)
 	const names = getAllTokenNames()
 	return { items: stored.items.map(card => ({ ...card, name: names.get(nftKey(card.networkId, card.id)) ?? card.name })), scannedAt: stored.scannedAt, owner: ctx.owner }
+}
+
+/** A KeepKey or vault tile is named after the saved device label or vault name. */
+function dashboardNameOf(tile: { config: { kind: string; deviceId?: string; vaultId?: string } }): string | undefined {
+	if (tile.config.kind === 'keepkey' && !engine.isPassphraseWallet) return savedDeviceLabel(tile.config.deviceId!)
+	if (tile.config.kind === 'vault') return vaultAddressEntries().find(e => e.vault?.id === tile.config.vaultId)?.vault?.name
+	return undefined
+}
+
+/** refreshWatchOnlyBalances, kept so a refresh pressed on a locked KeepKey can run from the saved inventory. */
+let savedBalanceRefresh: ((params?: { deviceId?: string; refreshReason?: ProviderRefreshReason } | void) => Promise<ChainBalance[] | null>) | undefined
+
+/** A pressed refresh on a locked KeepKey: the saved accounts (cached_pubkeys, balances) go to the gateway, no device, no PIN.
+ *  null (-> the PIN dialog as before) for passphrase/hidden wallets (nothing is saved on purpose), a seed never verified on this
+ *  device, or no saved accounts. The read is stamped by the next unlock, which re-verifies the seed and finds new accounts. */
+async function lockedSavedRefresh(method: string, params: any): Promise<ChainBalance[] | ChainBalance | null> {
+	const deviceId = engine.getDeviceState().deviceId
+	if (!deviceId || engine.isPassphraseWallet || !getSetting(`seed_eth_${deviceId}`) || !savedBalanceRefresh) return null
+	if (getCachedPubkeys(deviceId).length === 0 && !getCachedBalances(deviceId)?.balances.length) return null
+	// ponytail: a single-chain press refreshes every saved chain and returns that row; per-chain filter if it proves slow.
+	const rows = offlineMode
+		? (getCachedBalances(deviceId)?.balances ?? []).map(b => ({ ...b, syncState: 'stale' as const }))
+		: await savedBalanceRefresh({ deviceId, refreshReason: 'manual' })
+	if (!rows?.length) return null
+	if (method === 'getBalance') return rows.find(r => r.chainId === params?.chainId) ?? null
+	return rows
 }
 
 const rpc = BrowserView.defineRPC<VaultRPCSchema>({
@@ -4946,7 +5383,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					try {
 						// Firmware rejects loadDevice on an already-initialized device.
 						// Wipe first so the new mnemonic actually takes effect.
-						if (engine.cachedFeatures?.initialized) {
+						if (engine.getCachedFeaturesSnapshot()?.initialized) {
 							console.log('[Vault] Emulator already initialized — wiping before loadDevice')
 							await emuConfirmOp(() => engine.wallet!.wipe())
 							const { flushRingBuffers } = await import('./emulator')
@@ -4958,7 +5395,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 						// If auto-reload already initialized the device with the new
 						// seed, skip the manual loadDevice — firmware would reject it.
-						if (!engine.cachedFeatures?.initialized) {
+						if (!engine.getCachedFeaturesSnapshot()?.initialized) {
 							await emuConfirmOp(() => engine.loadDevice({ ...params, skipRefresh: true }))
 						} else {
 							console.log('[Vault] Device already initialized after reconnect — skipping manual loadDevice')
@@ -4988,7 +5425,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// connectEmulator's auto-reload can't silently resurrect a
 						// wallet the wizard reported as failed.
 						console.error('[Vault] loadDevice failed, rolling back:', (err as Error).message)
-						const deviceId = engine.cachedFeatures?.deviceId
+						const deviceId = engine.getCachedFeaturesSnapshot()?.deviceId
 						try {
 							const { closeEmulatorWindow } = await import('./emulator-window')
 							closeEmulatorWindow()
@@ -5061,7 +5498,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			// ── BIP-85 Derived Seeds ──────────────────────────────────
 			// Seed is displayed on device screen only — never sent over USB.
 			getBip85Mnemonic: async (params) => {
+				const epoch = activitySessionEpoch
+				const wallet = engine.wallet
+				const hidden = engine.isPassphraseWallet
+				const current = () => epoch === activitySessionEpoch && wallet === engine.wallet && hidden === engine.isPassphraseWallet
 				const result = await engine.getBip85Mnemonic(params)
+				if (!current()) throw new Error('Wallet changed during BIP-85 display')
 
 				// Save metadata when label is provided.
 				// PRIVACY: Don't persist BIP-85 derivation metadata for passphrase wallets —
@@ -5069,6 +5511,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (params.label !== undefined && !engine.isPassphraseWallet) {
 					try {
 						const fp = await engine.getWalletFingerprint()
+						if (!current()) return { ...result, saved: false }
 						const meta: Bip85SeedMeta = {
 							walletFingerprint: fp,
 							wordCount: params.wordCount as 12 | 18 | 24,
@@ -5078,7 +5521,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							createdAt: Date.now(),
 						}
 						const saved = saveBip85Seed(meta)
-						console.log('[bip85] seed meta saved:', saved, 'wc:', params.wordCount, 'idx:', params.index, 'fp:', fp.slice(0, 8))
 						return { ...result, saved }
 					} catch (e: any) {
 						console.warn('[bip85] metadata save failed:', e?.message)
@@ -5095,11 +5537,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			listBip85Seeds: async () => {
 				// PRIVACY: Don't expose standard-wallet BIP-85 metadata during hidden sessions.
 				if (engine.isPassphraseWallet) return []
-				let fp: string | undefined
-				try { fp = await engine.getWalletFingerprint() } catch { /* device not connected */ }
-				const seeds = getBip85Seeds(fp)
-				console.log('[bip85] listBip85Seeds — found:', seeds.length, fp ? `fp: ${fp.slice(0, 8)}` : '(no device, showing all)')
-				return seeds
+				const epoch = activitySessionEpoch
+				const wallet = engine.wallet
+				const fp = await engine.getWalletFingerprint()
+				if (epoch !== activitySessionEpoch || wallet !== engine.wallet || engine.isPassphraseWallet) return []
+				return getBip85Seeds(fp)
 			},
 			// DB write — requires device for fingerprint (cannot save without wallet identity)
 			saveBip85SeedMeta: async (params) => {
@@ -5107,7 +5549,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (engine.isPassphraseWallet) {
 					throw new Error('BIP-85 seed metadata cannot be saved for passphrase-protected wallets (privacy).')
 				}
+				const epoch = activitySessionEpoch
 				const fp = await engine.getWalletFingerprint()
+				if (epoch !== activitySessionEpoch || engine.isPassphraseWallet) throw new Error('Wallet changed. Reopen the seed vault.')
 				const meta: Bip85SeedMeta = {
 					walletFingerprint: fp,
 					wordCount: params.wordCount as 12 | 18 | 24,
@@ -5122,7 +5566,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			// DB delete — requires device fingerprint to prevent cross-wallet deletion
 			deleteBip85SeedMeta: async (params) => {
+				const epoch = activitySessionEpoch
+				if (engine.isPassphraseWallet) return
 				const fp = await engine.getWalletFingerprint()
+				if (epoch !== activitySessionEpoch || engine.isPassphraseWallet) throw new Error('Wallet changed. Reopen the seed vault.')
 				deleteBip85Seed(params.wordCount, params.index, fp)
 			},
 
@@ -5269,13 +5716,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			clearsignAddProvider: async (params) => {
 				if (getAdvancedModeEnabled() !== true) throw new Error('ClearSign providers need AdvancedMode on the connected device')
 				const db = getDb()
-				if (!db) throw new Error('Vault database is unavailable')
+				if (!db) throw new Error('KeepKey Desktop database is unavailable')
 				addClearSignProvider(db, params)
 				return listClearSignProviders(db)
 			},
 			clearsignRemoveProvider: async (params) => {
 				const db = getDb()
-				if (!db) throw new Error('Vault database is unavailable')
+				if (!db) throw new Error('KeepKey Desktop database is unavailable')
 				removeClearSignProvider(db, params.id)
 				return listClearSignProviders(db)
 			},
@@ -5327,23 +5774,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					deviceId: currentDeviceId,
 				})
 			},
+			clearsignAlphaReview: async (params) => alphaReview(params, {
+				profile: Utils.paths.userData, epoch: activitySessionEpoch, hidden: engine.isPassphraseWallet,
+				historyAllowed: getAdvancedModeEnabled() === true && engine.getDeviceState().state === 'ready',
+			}),
 			clearsignGetCoverage: async () => {
 				requireClearsignAdvancedMode()
-				if (engine.isPassphraseWallet) return {
-					totalRequests: 0, authenticatedRequests: 0, authenticatedPercent: 0,
-					byLevel: { P0: 0, P1: 0, P2: 0, P3: 0, P4: 0, P5: 0 },
-					byOutcome: { pending: 0, signed: 0, rejected: 0, 'timed-out': 0, 'policy-blocked': 0, failed: 0 },
-					bySimulation: { 'not-requested': 0, success: 0, revert: 0, incomplete: 0, unavailable: 0 },
-					simulation: { attemptedRequests: 0, successfulRequests: 0, successPercent: 0 },
-					byDefinitionResolution: Object.fromEntries(['not-checked', 'selected', 'invalid-request', 'no-artifact', 'shape-mismatch', 'revoked', 'expired', 'identity-unavailable', 'identity-stale', 'identity-changed', 'identity-mismatch', 'unsupported-alt', 'reviewed-decoder'].map(status => [status, 0])) as any,
-					byExposure: { 'not-evaluated': 0, 'none-observed': 0, 'bounded-outflow': 0, 'delegated-authority': 0, 'unlimited-authority': 0, 'unknown-effects': 0 },
-					definitions: { checkedRequests: 0, selectedRequests: 0, refusedRequests: 0, noArtifactRequests: 0 },
-					auditQueue: { pending: 0, auditing: 0, evidenceReady: 0, covered: 0, failed: 0, identityChanged: 0, historicalIdentityChanges: 0 },
-					byChain: { Ethereum: { totalRequests: 0, authenticatedRequests: 0, authenticatedPercent: 0 }, Solana: { totalRequests: 0, authenticatedRequests: 0, authenticatedPercent: 0 } },
-					bySource: Object.fromEntries(['studio', 'vault-rpc', 'rest-api', 'walletconnect', 'vault-swap'].map(source => [source, { totalRequests: 0, authenticatedRequests: 0, authenticatedPercent: 0 }])) as any,
-					rolling: { last24Hours: { totalRequests: 0, authenticatedRequests: 0, authenticatedPercent: 0 }, last7Days: { totalRequests: 0, authenticatedRequests: 0, authenticatedPercent: 0 } },
-					topUnknown: [],
-				}
+				if (engine.isPassphraseWallet) return summarizeClearSignObservations([])
 				return getClearSignCoverageSummary()
 			},
 			clearsignListAuditJobs: async (params) => {
@@ -5546,7 +5983,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				}
 				return { ok: true as const }
 			},
-			cancelForegroundDeviceOperation: async () => ({ ok: engine.cancelDesktopDeviceOperation() }),
+			cancelForegroundDeviceOperation: async (params) => ({ ok: engine.cancelDesktopDeviceOperation(params?.swapQuoteId) }),
 			cancelDeviceSigning: async () => {
 				// User backed out of an in-flight confirm/PIN/passphrase prompt.
 				// Sends a Cancel message to the device, which dismisses the on-
@@ -5558,8 +5995,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { ok: true }
 			},
 			wipeDevice: async () => {
-				await engine.wipeDevice(engine.isEmulator ? emuConfirmOp : undefined)
-				return { success: true }
+				const outcome = await engine.wipeDevice(engine.isEmulator ? emuConfirmOp : undefined)
+				return outcome === 'deferred' ? { success: false, deferred: true } : { success: true }
 			},
 			cancelDeferredWipe: async () => { engine.cancelDeferredWipe() },
 			getPublicKeys: async (params) => {
@@ -5892,7 +6329,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return {
 					fingerprintKnown: !!snapshot.masterFp,
 					backend: getWatchOnlyBtcBackend(bitcoinOnlyWatchOnlyScope(false, snapshot.featuresJson)).kind,
-					accounts: accounts.map(a => ({ scriptType: a.scriptType, accountIndex: a.path[2] - 0x80000000, path: formatPath(a.path) })),
+					accounts: accounts.map(a => ({ scriptType: a.scriptType, accountIndex: a.path[2] - 0x80000000, path: formatPath(a.path), balance: a.balance })),
 				}
 			},
 			/** Import an Electrum wallet file or a bare x/y/zpub as a Bitcoin-only watch-only wallet (no device).
@@ -5991,7 +6428,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (params.backend !== backendKind || params.backendId !== backendId) {
 						throw new Error('The broadcast backend or its settings changed since the review. Drop the transaction again to review it.')
 					}
-					const { txid } = await backend.broadcast({ network, rawTxHex: parsed.txHex })
+					const { txid } = await pendingUtxos.submit(network, parsed.txHex,
+						() => backend.broadcast({ network, rawTxHex: parsed.txHex }), { allowReplacement: true })
 					if (txid !== parsed.txid) {
 						throw new Error(`The broadcast returned txid ${txid}, not ${parsed.txid}. Check both on a block explorer before doing anything else.`)
 					}
@@ -6118,11 +6556,16 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const sign = async () => {
 						sentToDevice = true
 						// No Desktop card on this path: a refused definition is signed
-						// without it, and the device applies its own AdvancedMode gate.
+						// without it, and the device applies its own gate (its NOT VERIFIED
+						// review, or AdvancedMode on older firmware). There a refused Safe
+						// transaction stops instead of asking for that mode.
 						if (!contactProofAttached) return signWithErc7730Fallback(effectiveParams, (p: any) => {
 							signedParams = p
 							return engine.wallet!.ethSignTx(p)
-						}, () => { if (observationId) refuseClearSignObservationDefinition(observationId) }, '[ethSignTx]')
+						}, (_plain: any, reason: string) => {
+							if (observationId) refuseClearSignObservationDefinition(observationId)
+							if (safeRefusalStops(reason, getAdvancedModeEnabled(), engine.getDeviceState().capabilities)) throw new Error(SAFE_REFUSED_MESSAGE)
+						}, '[ethSignTx]', undefined, engine.getDeviceState().capabilities)
 						// Only the device's "Contact verified" ack means it showed the label.
 						const signed = await signWithContactProofAck((engine.wallet as any)?.transport, () => engine.wallet!.ethSignTx(effectiveParams))
 						contactVerified = signed.contactVerified
@@ -6139,7 +6582,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					} else {
 						result = await sign()
 					}
-					if (payload) recordClearSignEvent({
+					// Not when the device refused the description and signed without it.
+					if (payload && signedParams?.txMetadata) recordClearSignEvent({
 						kind: 'transaction', outcome: 'signed', source: 'vault-rpc', chain: 'Ethereum',
 						format: contactProofAttached ? 'ADDRESS_BOOK_PROOF' : 'EVM_TX_METADATA',
 						label: !contactProofAttached ? 'EVM ClearSign transaction'
@@ -6220,7 +6664,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const info: SigningRequestInfo = {
 						id: crypto.randomUUID(),
 						method: '/eth/sign-typed-data',
-						appName: 'KeepKey Vault',
+						appName: 'KeepKey Desktop',
 						chain: 'eth',
 						chainId: normalizeEvmChainId(params.typedData.domain?.chainId),
 						typedDataDecoded: decodeEIP712(params.typedData),
@@ -6322,8 +6766,34 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!params.rawTx) {
 					throw new Error('[solanaSignTx] rawTx is required')
 				}
+				const review = nativeSolanaSends.claim(params)
+				if (review) {
+					let observationId: string | undefined
+					try {
+						const result = await signSolanaTwoStep({
+							wallet: engine.wallet, unsignedTx: review.unsignedTx, owner: review.owner,
+							endpoint: review.endpoint, checkSession: review.checkSession,
+							reviewFinal: async tx => {
+								review.checkSession()
+								observationId = await recordVaultRpcSolanaTransaction(vaultRpcObservation, {
+									rawTx: tx.rawTx, source: 'none', definitionResolution: 'not-checked',
+									solanaEndpoint: review.endpoint,
+								})
+							},
+						})
+						const signed = nativeSolanaSends.complete(review, result)
+						if (observationId) finalizeClearSignObservation(observationId, 'signed')
+						return signed
+					} catch (cause) {
+						if (observationId) {
+							const rejected = /reject|cancel|denied/i.test(deviceErrorMessage(cause))
+							finalizeClearSignObservation(observationId, rejected ? 'rejected' : 'failed', rejected ? 'user-rejected' : 'device-or-transport')
+						}
+						throw cause
+					}
+				}
 				const promotedResolution = (params as any)?.schema
-					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx))
+					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), engine.getDeviceState().firmwareVersion)
 				const promoted = promotedResolution?.status === 'selected' ? promotedResolution.artifact : undefined
 				const schema = (params as any)?.schema || promoted?.schema
 				let artifact: ClearSignSolanaSchemaArtifact | undefined
@@ -6651,6 +7121,43 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				}
 				return { status: resp.status, ...body }
 			},
+			// ── Magi (VSC) swaps ───────────────────────────────────────────
+			magiCapability: async () => {
+				const { magiCapability } = await import('./swap/magi-runtime')
+				return { capability: await magiCapability(magiContext()) }
+			},
+			magiQuote: async (params) => {
+				const { getMagiQuote } = await import('./swap/magi-runtime')
+				return getMagiQuote(magiContext(), params)
+			},
+			magiExecute: async (params) => {
+				const { executeMagiQuote } = await import('./swap/magi-runtime')
+				return executeMagiQuote(magiContext(), params.quoteId)
+			},
+			magiRecords: async () => {
+				const { listMagiRecords } = await import('./swap/magi-runtime')
+				return listMagiRecords(magiContext())
+			},
+			magiReviewRetry: async (params) => {
+				const { reviewMagiRetry } = await import('./swap/magi-runtime')
+				return reviewMagiRetry(magiContext(), params.id)
+			},
+			magiRetry: async (params) => {
+				const { retryMagiRecord } = await import('./swap/magi-runtime')
+				return retryMagiRecord(magiContext(), params.reviewId)
+			},
+			magiBalance: async () => {
+				const { getMagiBalance } = await import('./swap/magi-runtime')
+				return getMagiBalance(magiContext())
+			},
+			magiWithdraw: async (params) => {
+				const { withdrawMagi } = await import('./swap/magi-runtime')
+				return withdrawMagi(magiContext(), params)
+			},
+			magiBtcDepositAddress: async (params) => {
+				const { getMagiBtcDepositAddress } = await import('./swap/magi-runtime')
+				return getMagiBtcDepositAddress(magiContext(), params.assetOut)
+			},
 			hiveSignTx: async (params) => {
 				if (!engine.wallet) throw new Error('No device connected')
 				// Route through emuSigningOp on the emulator so the interactive
@@ -6732,10 +7239,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const loadT0 = Date.now()
 				const { truth: liveSeedIdentity } = await progress.task('wallet-identity', () => ensureManagersForSeed('getBalances'))
 
-				// Initialize BTC multi-account on first balance fetch
-				if (!btcAccounts.isInitialized) {
+				// Revisit a partial restore even when account 0 is already initialized.
+				if (!btcAccounts.isInitialized || btcAccounts.restoreIncomplete) {
 					const btcT0 = Date.now()
-					try { await progress.task('bitcoin-accounts', () => btcAccounts.initialize(wallet)); console.log(`[getBalances] timing btc-accounts: ${Date.now() - btcT0}ms`) } catch (e: any) {
+					try { await progress.task('bitcoin-accounts', () => btcAccounts.refreshForBalance(wallet)); console.log(`[getBalances] timing btc-accounts: ${Date.now() - btcT0}ms`) } catch (e: any) {
 						console.warn('[getBalances] BTC accounts init failed:', e.message)
 					}
 				}
@@ -6784,7 +7291,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					console.warn('[getBalances] UTXO xpub batch failed:', e.message)
 				}
 
-				const incompleteUtxoDerivation = new Set(utxoPubKeyPaths.filter((_, i) => !xpubResults?.[i]?.xpub).map(p => p.chain.id))
+				// A short positional batch may shift every later key onto the wrong path.
+				const incompleteUtxoDerivation = new Set(utxoPubKeyPaths.filter((_, i) =>
+					xpubResults.length !== utxoPubKeyPaths.length || typeof xpubResults[i]?.xpub !== 'string' || !xpubResults[i].xpub.trim()).map(p => p.chain.id))
 
 				// 2. Derive non-UTXO addresses (one device call per chain — unavoidable)
 				const pubkeys: Array<{ caip: string; pubkey: string; chainId: string; symbol: string; networkId: string; sourcePubkey?: string; scriptType?: string; path?: string }> = []
@@ -6792,7 +7301,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				for (let i = 0; i < utxoPubKeyPaths.length; i++) {
 					const xpub = xpubResults?.[i]?.xpub
 					const c = utxoPubKeyPaths[i].chain
-					if (xpub) pubkeys.push({
+					if (xpub && !incompleteUtxoDerivation.has(c.id)) pubkeys.push({
 						caip: c.caip,
 						pubkey: utxoDiscoveryKey(xpub, utxoPubKeyPaths[i].scriptType),
 						sourcePubkey: xpub,
@@ -6813,9 +7322,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (utxoDevId && liveSeedIdentity && !engine.isPassphraseWallet) {
 						const utxoById = new Map(utxoChains.map(c => [c.id, c]))
 						const seen = new Set(pubkeys.map(p => `${p.caip}:${p.pubkey}`))
+						const derived = new Set(pubkeys.map(p => `${p.chainId}:${p.path}:${p.scriptType}`))
 						for (const pk of getCachedPubkeys(utxoDevId)) {
+							if (derived.has(`${pk.chainId}:${pk.path}:${pk.scriptType}`)) continue
 							const c = utxoById.get(pk.chainId)
-							if (!c || !pk.xpub || seen.has(`${c.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)) continue
+							if (!c || incompleteUtxoDerivation.has(c.id) || !pk.xpub || seen.has(`${c.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)) continue
 							pubkeys.push({ caip: c.caip, pubkey: utxoDiscoveryKey(pk.xpub, pk.scriptType), sourcePubkey: pk.xpub, chainId: c.id, symbol: c.symbol, networkId: c.networkId, path: pk.path, scriptType: pk.scriptType })
 							seen.add(`${c.caip}:${utxoDiscoveryKey(pk.xpub, pk.scriptType)}`)
 						}
@@ -6870,7 +7381,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 				// 3. Add ALL BTC xpubs from multi-account manager
 				const btcChain = allChains.find(c => c.id === 'bitcoin')!
-				let btcPubkeyEntries = btcAccounts.getAllPubkeyEntries(btcChain.caip)
+				const btcInventory = btcAccounts.balanceInventory(btcChain.caip)
+				if (!btcInventory.complete) incompleteUtxoDerivation.add('bitcoin')
+				let btcPubkeyEntries = btcInventory.entries
 
 				// Fallback: if btcAccounts didn't initialize, try cached pubkeys from DB
 				if (btcPubkeyEntries.length === 0) {
@@ -7116,14 +7629,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					)
 					assertServerCurrent()
 					progress.phase('finalizing')
-                    const failedChunkCount = chunkResults.filter(r => r.error).length
-					let hadChunkFailures = false
-					// effectivePubkeys: pubkeys whose chunk succeeded — chains from failed chunks show 0
+					const failedChunkCount = chunkResults.filter(r => r.error).length
+					// effectivePubkeys: pubkeys whose chunk succeeded — exclude failed chunks from verified updates
 					let effectivePubkeys = pubkeys
 					if (failedChunkCount > 0) {
-						hadChunkFailures = true
 						const succeeded = pubkeyChunks.length - failedChunkCount
-						console.warn(`[getBalances] Partial portfolio response: ${succeeded}/${pubkeyChunks.length} chunks succeeded — failed chains will show 0`)
+						console.warn(`[getBalances] Partial portfolio response: ${succeeded}/${pubkeyChunks.length} chunks succeeded — failed balances remain unverified`)
 						for (let i = 0; i < chunkResults.length; i++) {
 							if (chunkResults[i].error) {
 								const chains = (chunkResults[i].failed ?? pubkeyChunks[i]).map((p: any) => p.chainId || String(p.caip).split(':')[0]).join(', ')
@@ -7155,12 +7666,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					for (let i = 0; i < chunkResults.length; i++) {
 						const meta = chunkResults[i].meta
 						if (meta?.degraded || meta?.failures?.length || meta?.staleChains?.length) {
-							for (const p of pubkeyChunks[i].filter(p => utxoChains.some(c => c.id === p.chainId))) failedPubkeySetForDb.add(`${p.caip}:${p.pubkey}`)
-							const bitcoinNetwork = btcChain.caip.split('/')[0].toLowerCase()
-							const bitcoinFault = [...(meta.failures || []), ...(meta.staleChains || [])]
-								.some(fault => String(fault.caip || '').split('/')[0].toLowerCase() === bitcoinNetwork)
-								|| (meta.degraded && !meta.failures?.length && !meta.staleChains?.length)
-							if (bitcoinFault) for (const p of pubkeyChunks[i].filter(p => p.chainId === 'bitcoin')) failedPubkeySetForDb.add(`${p.caip}:${p.pubkey}`)
+							for (const p of pubkeyChunks[i]) {
+								if ((p.chainId === 'bitcoin' || utxoChains.some(c => c.id === p.chainId)) && utxoNetworkFault(p.caip, meta)) {
+									failedPubkeySetForDb.add(`${p.caip}:${p.pubkey}`)
+								}
+							}
 						}
 					}
 					console.log(`[getBalances] effectivePubkeys: ${effectivePubkeys.length}/${pubkeys.length} — chains: ${[...new Set(effectivePubkeys.map(p => p.chainId))].join(', ')}`)
@@ -7286,7 +7796,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const providerDegradedChainIds = new Set<string>()
 					for (let i = 0; i < chunkResults.length; i++) {
 						const meta = chunkResults[i].meta
-						if (meta?.degraded && !meta.failures?.length) {
+						if (meta?.degraded && !meta.failures?.length && !meta.staleChains?.length) {
 							for (const pubkey of pubkeyChunks[i]) providerDegradedChainIds.add(pubkey.chainId)
 						}
 					}
@@ -7356,13 +7866,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					} else {
 						console.warn(`[getBalances] TRON: NO entries returned from Pioneer`)
 					}
-					// Log BTC-specific entries for debugging
-					const btcNatives = allEntries.filter((d: any) => d.caip?.includes('bip122') || d.pubkey?.startsWith('xpub') || d.pubkey?.startsWith('ypub') || d.pubkey?.startsWith('zpub'))
-					console.log(`[getBalances] BTC entries from Pioneer: ${btcNatives.length}`)
-					for (const b of btcNatives) {
-						console.log(`  BTC: caip=${b.caip}, pubkey=${String(b.pubkey).substring(0, 24)}..., balance=${b.balance}, valueUsd=${b.valueUsd}, address=${b.address}`)
-					}
-
 					// Classify entries into natives vs tokens (shared isTokenEntry)
 					const pureNatives: any[] = []
 					const tokenEntries: any[] = []
@@ -7387,33 +7890,41 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					let tokensSkippedZero = 0, tokensSkippedNoChain = 0, tokensGrouped = 0
 					// Dedup by (caip, ownerAddress) before accumulation so Pioneer returning the same
 					// token multiple times for the same address doesn't inflate the balance.
+					const incompleteTokenChains = new Set<string>()
+					for (const f of portfolioMeta.quietTokenFailures ?? []) {
+						const parent = networkToChain.get(f.caip.split('/')[0].toLowerCase())
+						if (parent) incompleteTokenChains.add(parent)
+					}
+					// A failed chunk must not turn a multi-owner request into an apparent single-owner request.
+					const ownersByChain = new Map<string, string[]>()
+					for (const pk of pubkeys) {
+						const owners = ownersByChain.get(pk.chainId) ?? []
+						owners.push(pk.pubkey)
+						ownersByChain.set(pk.chainId, owners)
+					}
 					const seenByOwnerCaip = new Set<string>()
 					for (const tok of tokenEntries) {
-						const bal = parseFloat(String(tok.balance ?? '0'))
-						if (bal <= 0) { tokensSkippedZero++; continue }
-						const ownerAddr = String(tok.address || tok.pubkey || '').toLowerCase()
-						const caipNorm = (tok.caip || '').startsWith('eip155:') ? (tok.caip || '').toLowerCase() : (tok.caip || '')
-						const ownerCaipKey = `${caipNorm}|${ownerAddr}`
-						if (seenByOwnerCaip.has(ownerCaipKey)) { tokensSkippedZero++; continue }
-						seenByOwnerCaip.add(ownerCaipKey)
-
-						// Determine parent chainId from networkId or CAIP-2 prefix (lowercase — Pioneer may return different casing)
-						const tokNetworkId = (tok.networkId || '').toLowerCase()
-						const caipPrefix = ((tok.caip || '').split('/')[0]).toLowerCase() // e.g. "eip155:1"
-						const parentChainId = networkToChain.get(tokNetworkId) || networkToChain.get(caipPrefix) || null
-						if (!parentChainId) {
-							tokensSkippedNoChain++
-							console.warn(`[getBalances] Token DROPPED (no parent chain): ${tok.symbol} caip=${tok.caip} networkId=${tokNetworkId} caipPrefix=${caipPrefix} bal=${bal} usd=${tok.valueUsd}`)
+						const tokNetworkId = String(tok.networkId || '').toLowerCase()
+						const caipPrefix = String(tok.caip || '').split('/')[0].toLowerCase()
+						const parentChainId = networkToChain.get(caipPrefix) || networkToChain.get(tokNetworkId)
+						if (!parentChainId) { tokensSkippedNoChain++; continue }
+						const ownerAddr = requestedTokenOwner(tok, ownersByChain.get(parentChainId) ?? [])
+						const bal = Number(tok.balance)
+						if (!ownerAddr || networkToChain.get(caipPrefix) !== parentChainId || (tokNetworkId && tokNetworkId !== caipPrefix && networkToChain.get(tokNetworkId) !== parentChainId)
+							|| tok.balance == null || !String(tok.balance).trim() || !Number.isFinite(bal) || bal < 0) {
+							incompleteTokenChains.add(parentChainId)
 							continue
 						}
-
 						const token = parseTokenEntry(tok)
-
+						const caipNorm = normalizeAssetCaip(token.caip)
+						const ownerCaipKey = caipNorm + '|' + ownerAddr
+						if (bal === 0 || seenByOwnerCaip.has(ownerCaipKey)) { tokensSkippedZero++; continue }
+						seenByOwnerCaip.add(ownerCaipKey)
 						const existing = tokensByChainId.get(parentChainId) || []
 						existing.push(token)
 						tokensByChainId.set(parentChainId, existing)
 
-						const ownerAddress = String(tok.address || tok.pubkey || '').toLowerCase()
+						const ownerAddress = ownerAddr
 						if (ownerAddress && evmAddressSet.has(ownerAddress)) {
 							const ownerKey = `${parentChainId}:${ownerAddress}`
 							const ownerTokens = evmTokensByOwner.get(ownerKey) || []
@@ -7445,30 +7956,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}
 
 					// Aggregate BTC entries into one ChainBalance + update per-xpub balances
-					console.debug(`[getBalances] pureNatives count: ${pureNatives.length}`)
-					for (const n of pureNatives) {
-						if (n.caip?.includes('bip122') || n.pubkey?.startsWith('xpub') || n.pubkey?.startsWith('ypub') || n.pubkey?.startsWith('zpub')) {
-							console.debug(`[getBalances] BTC native entry: caip=${n.caip}, pubkey=${n.pubkey?.substring(0, 20)}..., balance=${n.balance}, usd=${n.valueUsd}`)
-						}
-					}
-					let btcTotalBalance = 0
-					let btcTotalUsd = 0
 					let btcSelectedAddress = '' // address from the user's selected script type
 					let btcFallbackAddress = '' // first address from any xpub (fallback)
 					const btcResponses = confirmedPortfolioNativeMatches(
 						pubkeys.filter(p => p.chainId === 'bitcoin').map(p => ({ ...p, path: p.path || '', scriptType: p.scriptType || '' })),
 						pureNatives,
 						failedPubkeySetForDb,
+						btcInventory.complete,
 					)
 
 					// Aggregate EVM entries per-chain (sum across address indices)
 					const evmChainAgg = new Map<string, { balance: number; usd: number; address: string; symbol: string }>()
-
-					// Non-BTC UTXO chains carry multiple xpubs (script types + tracked accounts)
-					// sharing one caip. Pioneer returns one row PER pubkey, so a caip-level find()
-					// grabs the chain's first row (often an empty legacy xpub) and reports 0 while
-					// funds sit under another script type. Sum per-pubkey, mirroring BTC.
-					const utxoChainAgg = new Map<string, { balance: number; usd: number; address: string; symbol: string; matched: boolean; allOk: boolean; breakdown: NonNullable<ChainBalance['breakdown']> }>()
 
 					const selectedXpubStr = btcAccounts.getSelectedXpub()?.xpub
 					for (const entry of pubkeys) {
@@ -7476,12 +7974,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						if (entry.chainId === 'bitcoin') {
 							const sourceXpub = entry.sourcePubkey || unwrapUtxoDiscoveryKey(entry.pubkey)
 							// Find the Pioneer response for this xpub
+							if (!btcResponses.confirmed) continue
 							const match = btcResponses.matches.get(entry.pubkey)
-							console.debug(`[getBalances] BTC match for ${entry.pubkey?.substring(0, 20)}...: ${match ? `balance=${match.balance}, usd=${match.valueUsd}` : 'NO MATCH'}`)
-							const bal = parseFloat(String(match?.balance ?? '0'))
 							const usd = Number(match?.valueUsd ?? 0)
-							btcTotalBalance += bal
-							btcTotalUsd += usd
 							// Prefer address from user's selected xpub type for display + swaps
 							if (match?.address) {
 								if (!btcFallbackAddress) btcFallbackAddress = match.address
@@ -7546,26 +8041,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							continue
 						}
 
-						// Multi-xpub UTXO chain (LTC/DOGE/…): match strictly by THIS entry's pubkey
-						// and sum across the chain's xpubs — caip matching cannot distinguish them.
-						if (utxoChains.some(c => c.id === entry.chainId)) {
-							const match = portfolioNativeMatch(pureNatives, { ...entry, path: entry.path || '', scriptType: entry.scriptType || '' })
-							const bal = parseFloat(String(match?.balance ?? '0')) || 0
-							const usd = Number(match?.valueUsd ?? 0)
-							const part = { xpub: entry.sourcePubkey || entry.pubkey, path: entry.path || '', scriptType: entry.scriptType || '', balance: String(match?.balance ?? '0'), balanceUsd: usd }
-							const agg = utxoChainAgg.get(entry.chainId)
-							if (agg) {
-								agg.breakdown.push(part)
-								agg.balance += bal
-								agg.usd += usd
-								if (!agg.address && match?.address) agg.address = match.address
-								agg.matched = agg.matched || !!match
-								agg.allOk = agg.allOk && !isFailedEntry && !!match
-							} else {
-								utxoChainAgg.set(entry.chainId, { balance: bal, usd, address: match?.address || '', symbol: entry.symbol, matched: !!match, allOk: !isFailedEntry && !!match, breakdown: [part] })
-							}
-							continue
-						}
+						if (utxoChains.some(c => c.id === entry.chainId)) continue
 
 						// Match by CAIP, then by networkId prefix (handles slip44 vs native CAIP variants),
 						// then pubkey, then address field (Pioneer may use either)
@@ -7592,18 +8068,22 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						})
 					}
 
-					// Push aggregated multi-xpub UTXO chain entries (one row per chain)
-					for (const [chainId, agg] of utxoChainAgg) {
+					// Use the exact same owner set validation and integer totals as Audit.
+					const incompleteUtxo = new Set(incompleteUtxoDerivation)
+					for (const { id: chainId, symbol } of utxoChains) {
+						const keys = pubkeys.filter(p => p.chainId === chainId).map(p => ({ ...p, path: p.path || '', scriptType: p.scriptType || '' }))
+						const { aggregate } = confirmedPortfolioNativeMatches(keys, pureNatives, failedPubkeySetForDb)
+						if (!aggregate || incompleteUtxo.has(chainId)) {
+							incompleteUtxo.add(chainId)
+							continue
+						}
 						const chainTokens = tokensByChainId.get(chainId)
 						const tokenUsdTotal = chainTokens?.reduce((sum, t) => sum + t.balanceUsd, 0) || 0
 						results.push({
-							chainId, symbol: agg.symbol,
-							balance: agg.balance > 0 ? agg.balance.toFixed(8).replace(/0+$/, '').replace(/\.$/, '') : '0',
-							balanceUsd: agg.usd + tokenUsdTotal,
-							nativeBalanceUsd: agg.usd,
-							address: agg.address || pubkeys.find(p => p.chainId === chainId)?.pubkey || '',
+							chainId, symbol, balance: aggregate.balance,
+							balanceUsd: aggregate.usd + tokenUsdTotal, nativeBalanceUsd: aggregate.usd,
+							address: aggregate.address || keys[0].pubkey, breakdown: aggregate.breakdown,
 							tokens: chainTokens && chainTokens.length > 0 ? chainTokens : undefined,
-							breakdown: agg.breakdown,
 						})
 					}
 
@@ -7631,13 +8111,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}
 
 					// Push one aggregated BTC entry — use selected xpub's address so swaps/display match user's chosen script type
-					if (btcPubkeyEntries.length > 0) {
+					if (btcResponses.aggregate) {
 						const btcAddress = btcSelectedAddress || btcFallbackAddress
 						results.push({
 							chainId: 'bitcoin', symbol: 'BTC',
-							balance: btcTotalBalance > 0 ? btcTotalBalance.toFixed(8).replace(/0+$/, '').replace(/\.$/, '') : '0',
-							balanceUsd: btcTotalUsd,
-							nativeBalanceUsd: btcTotalUsd,
+							balance: btcResponses.aggregate.balance,
+							balanceUsd: btcResponses.aggregate.usd,
+							nativeBalanceUsd: btcResponses.aggregate.usd,
 							address: btcAddress || btcAccounts.getSelectedXpub()?.xpub || btcPubkeyEntries[0]?.pubkey || '',
 						})
 					}
@@ -7677,9 +8157,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					// multi-xpub chain is confirmed only if EVERY pubkey's chunk succeeded AND
 					// every row came back. Skip unconfirmed UTXO writes altogether: the
 					// legacy guarded upsert accepts partial positive amounts.
-					for (const [chainId, agg] of utxoChainAgg) {
-						if (!agg.matched || !agg.allOk || incompleteUtxoDerivation.has(chainId)) confirmedChainIds.delete(chainId)
-					}
+					if (!btcConfirmed && btcPubkeyEntries.length) incompleteUtxo.add('bitcoin')
+					for (const chainId of incompleteUtxo) confirmedChainIds.delete(chainId)
 					for (const chainId of providerDegradedChainIds) confirmedChainIds.delete(chainId)
 
 					// Mark that Pioneer has responded — prevents getBtcAccounts from re-loading stale DB rows
@@ -7714,12 +8193,29 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const unconfirmedObservationChainIds = new Set<string>()
 					const snapshotDevice = engine.getDeviceState().deviceId
 					const previousSnapshots = !engine.isPassphraseWallet && snapshotDevice ? getCachedBalances(snapshotDevice)?.balances : undefined
+					// A partial UTXO response must never replace a known total, even in memory.
+					for (const chainId of incompleteUtxo) {
+						const previous = previousSnapshots?.find(row => row.chainId === chainId)
+						if (previous) results.push({ ...previous, syncState: 'degraded' })
+					}
 					// Token discovery failed quietly (not ETH/Base): keep each chain's last known tokens.
-					for (const failure of portfolioMeta.quietTokenFailures || []) {
-						const prefix = (failure.caip.split('/')[0] || '').toLowerCase()
-						const chainId = networkToChain.get(prefix) ?? allChains.find(c => c.networkId?.toLowerCase() === prefix)?.id
+					for (const chainId of incompleteTokenChains) {
 						const result = results.find(row => row.chainId === chainId)
-						if (result) Object.assign(result, keepLastKnownTokens({ tokens: result.tokens, balanceUsd: result.balanceUsd || 0 }, previousSnapshots?.find(row => row.chainId === chainId)))
+						if (result) Object.assign(result, keepLastKnownTokens(result, previousSnapshots?.find(row => row.chainId === chainId)))
+					}
+					// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
+					{
+						const solanaResult = results.find(row => row.chainId === 'solana')
+						const solanaOwner = pubkeys.find(p => p.chainId === 'solana')?.pubkey
+						const previousSolana = previousSnapshots?.find(row => row.chainId === 'solana')
+						if (solanaResult && solanaOwner && cacheConfirmed.has('solana') && previousSolana?.tokens?.length) {
+							const { getSolanaTokenBalance } = await import('./solana-token')
+							const retained = await retainHeldSplTokens(previousSolana.tokens, solanaResult.tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
+							assertServerCurrent()
+							solanaResult.tokens = retained.tokens
+							solanaResult.balanceUsd = (solanaResult.balanceUsd || 0) + retained.keptUsd
+							if (retained.unverified.length) { cacheConfirmed.delete('solana'); unconfirmedObservationChainIds.add('solana') }
+						}
 					}
 					for (const result of results) {
 						const previousAt = previousSnapshots?.find(row => row.chainId === result.chainId)?.updatedAt
@@ -7746,7 +8242,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							// A chain Pioneer itself reports failed or stale is not confirmed for
 							// the cache: a forced write would clear its pending tx mark (H3).
 							setCachedBalances(deviceId, results.filter(r => (r.chainId !== 'bitcoin' && !utxoChains.some(c => c.id === r.chainId)) || cacheConfirmed.has(r.chainId)), cacheConfirmed, readStartedAt)
-							rectifyWallet(deviceId, results.filter(r => r.chainId !== 'bitcoin' || btcConfirmed))
+							tokenChangeRescan.observe(results.filter(r => cacheConfirmed.has(r.chainId)).map(next => ({ previous: previousSnapshots?.find(row => row.chainId === next.chainId), next })))
+							rectifyWallet(deviceId, results.filter(r => !incompleteUtxo.has(r.chainId)))
 						}
 					} catch { /* never block on cache failure */ }
 
@@ -7762,11 +8259,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						const chainSymbol = (id: string) => allChains.find(c => c.id === id)?.symbol || id
 						const caipToName = (caip: string) => {
 							const ch = caipToChain(caip)
-							return ch?.symbol || ch?.name || (caip.split(':')[0] || caip)
+							return ch?.symbol || ch?.coin || (caip.split(':')[0] || caip)
 						}
 						// Chains whose every pubkey landed in a failed chunk (timeout/error) are
 						// degraded from the vault's view even when the server meta is clean.
-						const chunkDegradedIds = [...new Set([...pubkeys.map(p => p.chainId), ...providerDegradedChainIds])].filter(id => !confirmedChainIds.has(id))
+						const chunkDegradedIds = [...new Set([...pubkeys.map(p => p.chainId), ...incompleteUtxo, ...providerDegradedChainIds])].filter(id => !confirmedChainIds.has(id))
 						const degradedChains = [...new Set([...chunkDegradedIds.map(chainSymbol), ...portfolioMeta.failures.map(f => caipToName(f.caip))])].filter(Boolean)
 						const staleChains = [...new Set(portfolioMeta.staleChains.map(s => caipToName(s.caip)))].filter(Boolean)
 						// chainId-granular fault sets for the Audit wizard (symbol arrays above
@@ -7793,7 +8290,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						}
 						const staleAges = portfolioMeta.staleChains.map(s => s.ageMs).filter(age => Number.isFinite(age) && age >= 0)
 						const staleMinutes = staleAges.length ? Math.floor(Math.max(...staleAges) / 60000) : undefined
-						const checkedChainIds = [...new Set([...pubkeys.map(p => p.chainId), ...results.map(result => result.chainId)])]
+						const checkedChainIds = [...new Set([...pubkeys.map(p => p.chainId), ...incompleteUtxo, ...results.map(result => result.chainId)])]
 						if (degradedChains.length > 0 || staleChainIds.size > 0 || unresolvedFaultCount > 0) {
 							console.warn(`[getBalances] Fault: degraded=[${degradedChains.join(', ')}] stale=[${staleChains.join(', ')}] (${staleMinutes}m)`)
 							sendPortfolioFault({ message: '', url: getPioneerApiBase(), severity: 'warning', degradedChains, staleChains, staleMinutes, degradedChainIds: [...degradedChainIds], staleChainIds: [...staleChainIds], unresolvedFaultCount, unresolvedErrorCount, checkedChainIds, fullSnapshot: true })
@@ -7850,7 +8347,30 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { balance: readPioneerTokenBalance(resp, `${caip} balance`) }
 			},
 
-			buildTx: (params) => buildTxForCurrentWallet(params),
+			buildTx: (params) => {
+				if (params.chainId !== 'solana' || params.caip || params.isSwapDeposit) return buildTxForCurrentWallet(params)
+				const wallet = engine.wallet
+				const device = engine.getDeviceState()
+				if (!wallet || !device.deviceId || !solanaTwoStepAvailable(wallet, device.capabilities, engine.isEmulator)) {
+					return buildTxForCurrentWallet(params)
+				}
+				const epoch = activitySessionEpoch
+				const hidden = engine.isPassphraseWallet
+				const seed = engine.currentSeedEthAddress
+				const endpoint = nativeSolanaEndpoint()
+				const checkSession = () => {
+					deviceOperationContext.getStore()?.assertCurrent()
+					requireOnline('send Solana transaction')
+					const current = engine.getDeviceState()
+					if (engine.wallet !== wallet || epoch !== activitySessionEpoch || hidden !== engine.isPassphraseWallet || seed !== engine.currentSeedEthAddress ||
+						current.state !== 'ready' || device.deviceId !== current.deviceId || device.activeTransport !== current.activeTransport ||
+						endpoint !== nativeSolanaEndpoint() || !solanaTwoStepAvailable(wallet, current.capabilities, engine.isEmulator)) {
+						throw new Error('The KeepKey wallet or Solana connection changed. Rebuild and review the transfer again.')
+					}
+				}
+				return buildTxForCurrentWallet(params, (owner, tx, sentAmount) =>
+					nativeSolanaSends.issue(params.isMax && sentAmount ? { ...params, isMax: false, amount: sentAmount } : params, tx, { owner, endpoint, checkSession }))
+			},
 
 			// The same signed tx sent again while its broadcast is in flight joins it:
 			// one broadcast, one activity row, one address-book entry (V12).
@@ -7860,11 +8380,15 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!params.signedTx) throw new Error('Missing signedTx payload')
 				const chain = getAllChains().find(c => c.id === params.chainId)
 				if (!chain) throw new Error(`Unknown chain: ${params.chainId}`)
+				let signedEvmHash: string | undefined
+				if (params.signedTx.solanaSendId !== undefined && chain.id !== 'solana') throw new Error('Wrong network for a signed Solana send')
 				if (chain.chainFamily === 'evm') {
 					const serialized = params.signedTx?.serializedTx || params.signedTx?.serialized || (typeof params.signedTx === 'string' ? params.signedTx : undefined)
 					if (!serialized || typeof serialized !== 'string') throw new Error('Missing serialized EVM transaction')
 					const parsed = evmUtils.parseTransaction(serialized.startsWith('0x') ? serialized : `0x${serialized}`)
 					if (parsed.chainId !== Number(chain.chainId)) throw new Error('Signed transaction chain does not match the selected network')
+					if (!parsed.hash) throw new Error('Signed EVM transaction has no hash')
+					signedEvmHash = parsed.hash
 					await verifyKnownEvmVaultTransfer(parsed)
 					if (sessionEpoch !== activitySessionEpoch) throw new Error('Wallet changed before broadcast. Review the transfer again.')
 				}
@@ -7895,7 +8419,30 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						await verifyEvmSigner(serialized, expectedFrom)
 					}
 					const pioneer = await getPioneer()
-					result = await broadcastTx(pioneer, chain, params.signedTx)
+					if (chain.chainFamily === 'solana') {
+						const serialized = params.signedTx?.serializedTx
+						const solanaSignature = typeof serialized === 'string' ? solanaTxSignature(serialized) : null
+						if (!solanaSignature) throw new Error('Missing signed Solana wire transaction')
+						const { owner, blockhash } = solanaSendIdentity(serialized, params.fromAddress)
+						const scope = solanaSendScope(owner)
+						try {
+							result = await solanaSubmissions.submit(solanaSignature, { ...scope, blockhash },
+								() => broadcastTx(pioneer, chain, params.signedTx), async () => {
+									if (sessionEpoch !== activitySessionEpoch) throw new Error('Wallet changed before broadcast')
+									await nativeSolanaSends.beforeBroadcast(params, verifySolanaLifetime)
+									if (sessionEpoch !== activitySessionEpoch) throw new Error('Wallet changed before broadcast')
+								})
+						} catch (error) {
+							if (error instanceof SolanaSubmissionUnknownError && sessionEpoch === activitySessionEpoch) announceBalanceStale(chain.id)
+							throw error
+						}
+					} else {
+						result = await broadcastTx(pioneer, chain, params.signedTx)
+					}
+				}
+
+				if (signedEvmHash && signedEvmHash.toLowerCase() !== result.txid?.toLowerCase()) {
+					throw new Error(`Broadcast unverified. Check transaction ${signedEvmHash} before resending. The provider returned a different hash.`)
 				}
 
 				// Track broadcast in api_log + notify frontend.
@@ -7905,10 +8452,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// the activity detail panel can show the full record. Without this an in-app
 				// send logs only its txid — getRecentActivityFromLog reads these back as meta.
 				const txMeta = {
+					...(signedEvmHash ? { from: params.fromAddress } : {}),
 					value: params.amount,
 					fee: params.fee,
 					to: params.to,
 					asset: params.symbol,
+					assetCaip: params.caip,
 					caip: params.caip,
 					chainId: chain.id,
 					chainSymbol: chain.symbol,
@@ -7944,7 +8493,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			getMarketData: async (params) => {
 				requireOnline('market data')
 				const pioneer = await getPioneer()
-				const resp = await withTimeout(pioneer.GetMarketInfo(params.caips), PIONEER_TIMEOUT_MS, 'GetMarketInfo')
+				const resp = await withTimeout<{ data?: unknown[] }>(pioneer.GetMarketInfo(params.caips), PIONEER_TIMEOUT_MS, 'GetMarketInfo')
 				return resp?.data || []
 			},
 
@@ -7971,7 +8520,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const rpcUrl = chain.id.startsWith('evm-custom-') ? getEvmRpcSource(chain) : undefined
 					if (rpcUrl) return { gasPrice: String(Number(await getEvmGasPrice(rpcUrl)) / 1e9), unit: 'gwei' }
 					const pioneer = await getPioneer()
-					const resp = await withTimeout(pioneer.GetGasPriceByNetwork({ networkId: chain.networkId }), PIONEER_TIMEOUT_MS, 'GetGasPriceByNetwork')
+					const resp = await withTimeout<{ data?: string | number }>(pioneer.GetGasPriceByNetwork({ networkId: chain.networkId }), PIONEER_TIMEOUT_MS, 'GetGasPriceByNetwork')
 					return { gasPrice: resp?.data, unit: 'gwei' }
 				} else {
 					return { fee: 'fixed', note: 'Cosmos/XRP chains use fixed fees' }
@@ -8004,14 +8553,16 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (chain.chainFamily !== 'cosmos') throw new Error(`Staking not supported for chain: ${params.chainId}`)
 				const pioneer = await getPioneer()
 
-				const resp = await withTimeout(
+				type StakingData = unknown[] | { balances?: unknown[] }
+				const resp = await withTimeout<{ data?: StakingData | { data?: StakingData } }>(
 					pioneer.GetStakingPositions({ network: chain.id, address: params.address }),
 					PIONEER_TIMEOUT_MS,
 					'GetStakingPositions'
 				)
 
-				const raw = resp?.data?.data || resp?.data || []
-				const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.balances) ? raw.balances : [])
+				const payload = resp?.data
+				const raw = payload && typeof payload === 'object' && 'data' in payload ? payload.data : payload
+				const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' && 'balances' in raw && Array.isArray(raw.balances) ? raw.balances : [])
 				const symbol = chain.symbol
 
 				const positions: StakingPosition[] = list.map((pos: any) => ({
@@ -8097,7 +8648,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (chain.id !== 'thorchain' && chain.id !== 'mayachain') throw new Error(`Name service not supported for chain: ${params.chainId}`)
 				const pioneer = await getPioneer()
 
-				const resp = await withTimeout(
+				type NameData = Partial<import('../shared/types').NameInfo>
+				const resp = await withTimeout<{ data?: NameData & { data?: NameData } }>(
 					pioneer.GetName({ network: chain.id, name: params.name }),
 					PIONEER_TIMEOUT_MS,
 					'GetName'
@@ -8120,7 +8672,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (chain.id !== 'thorchain' && chain.id !== 'mayachain') throw new Error(`Name service not supported for chain: ${params.chainId}`)
 				const pioneer = await getPioneer()
 
-				const resp = await withTimeout(
+				type QuoteData = Partial<import('../shared/types').NameQuote>
+				const resp = await withTimeout<{ data?: QuoteData & { data?: QuoteData } }>(
 					pioneer.GetNameRegistrationQuote({ network: chain.id }),
 					PIONEER_TIMEOUT_MS,
 					'GetNameRegistrationQuote'
@@ -8173,12 +8726,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const { truth } = await ensureManagersForSeed('getBtcAccounts')
 				if (!btcAccounts.isInitialized) {
 					await btcAccounts.initialize(engine.wallet as any)
+				} else {
+					await btcAccounts.retrySavedAccounts(engine.wallet as any).catch((e: any) => console.warn('[getBtcAccounts] saved accounts retry failed:', e?.message || e))
 				}
 				stampManagers(truth)
 				// Hydrate per-xpub balances from DB cache only on first load (before Pioneer has responded).
 				// Once pioneerFetched=true, the in-memory values are authoritative — don't overwrite with stale DB rows.
 				const devId = engine.getDeviceState().deviceId
-				if (devId && !btcAccounts.pioneerFetched) {
+				if (devId && !engine.isPassphraseWallet && !btcAccounts.pioneerFetched) {
 					const cachedPks = getCachedPubkeys(devId).filter(p => p.chainId === 'bitcoin' && p.xpub)
 					for (const pk of cachedPks) {
 						if (pk.balance !== '0' || pk.balanceUsd > 0) {
@@ -8192,6 +8747,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!engine.wallet) throw new Error('No device connected')
 				const scope = currentBalanceRefreshScope()
 				const result = await btcAccounts.addAccount(engine.wallet as any)
+				// Proofs made without the new account are stale: the next scan recomputes them.
+				if (scope) btcFlowContinuations.cancel(scope.walletId)
+				// Saved now, not only after a confirmed balance refresh: restore after a restart needs it.
+				const devId = engine.getDeviceState().deviceId
+				if (devId && !engine.isPassphraseWallet && sameBalanceRefreshScope(scope, currentBalanceRefreshScope())) {
+					saveBtcAccountXpubs(btcAccounts, (xpub, scriptType) => saveCachedPubkey(devId, 'bitcoin', xpub, xpub, '', scriptType))
+				}
 				const btc = getAllChains().find(chain => chain.id === 'bitcoin')
 				if (btc && scope) publishWalletWatchPubkeys(btcAccounts.getAllPubkeyEntries(btc.caip).map(entry => ({ ...entry, chainId: 'bitcoin' })), scope)
 				return result
@@ -8206,31 +8768,48 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const chain = getAllChains().find(c => c.id === params.chainId)
 				if (!chain) throw new Error(`Unknown chain: ${params.chainId}`)
 				if (chain.chainFamily !== 'utxo' || chain.id === 'bitcoin') throw new Error(`${params.chainId} is not a non-BTC UTXO chain`)
+				// The webview's find is checked before anything uses it (KEEPKEY-277).
+				const find = params.find === undefined ? undefined : assertAuditFind(params.find)
 				const devId = engine.getDeviceState().deviceId
 				if (!devId) throw new Error('No device id')
 				// PRIVACY: the device-scoped cache must never hold hidden-wallet xpubs.
 				if (engine.isPassphraseWallet) throw new Error('Cannot persist accounts for a passphrase wallet')
-				const account = Math.max(params.level ?? 0, 0)
-				const sps = utxoAccountScriptPaths(chain, account)
-				const pks = await (engine.wallet as any).getPublicKeys(
-					sps.map(sp => ({ addressNList: sp.path, coin: chain.coin, scriptType: sp.scriptType, curve: 'secp256k1' })),
-				)
-				if (!watchScope || !sameBalanceRefreshScope(watchScope, currentBalanceRefreshScope())) throw new Error('Wallet changed while adding account')
-				publishWalletWatchPubkeys(sps.flatMap((path, index) => pks?.[index]?.xpub ? [{ caip: chain.caip, chainId: chain.id, pubkey: pks[index].xpub, path: pathToBip32(path.path), scriptType: path.scriptType }] : []), watchScope)
-				let saved = 0
-				for (let i = 0; i < sps.length; i++) {
-					const xpub = (pks?.[i] as any)?.xpub
-					if (!xpub) continue
-					// Key the row by the account-level BIP32 path (not the xpub) so the
-					// account INDEX survives: the spend path (buildTx) needs it to rebuild
-					// per-input signing paths for account > 0. The (device,chain,path)
-					// upsert dedups per (scriptType, account); the xpub lives in its own
-					// column for the display merges.
-					saveCachedPubkey(devId, chain.id, pathToBip32(sps[i].path), xpub, '', sps[i].scriptType)
-					saved++
+				const account = params.level
+				const audit = params.auditId !== undefined ? getAuditEntry(params.auditId) : undefined
+				if (params.auditId !== undefined && (!audit || audit.capturedWallet !== engine.wallet || audit.report.status !== 'complete'
+					|| audit.report.isHidden || !audit.report.seedIdentity || audit.report.seedIdentity.toLowerCase() !== engine.currentSeedEthAddress?.toLowerCase())) {
+					throw new Error('Wallet changed. Run the audit again.')
 				}
-				if (!saved) throw new Error(`Could not derive xpubs for ${chain.coin} account ${account}`)
-				return { saved, account }
+				const isCurrent = () => !engine.isPassphraseWallet && sameBalanceRefreshScope(watchScope, currentBalanceRefreshScope())
+				const paths = utxoAccountScriptPaths(chain, account, false, chain.id === 'digibyte'
+					&& supportsDgbTaproot(process.env.FEATURE_TAPROOT_DGB === 'true', engine.getDeviceState().firmwareVersion))
+				if (audit && (await engine.deriveSeedIdentity())?.toLowerCase() !== audit.report.seedIdentity?.toLowerCase()) {
+					throw new Error('Wallet changed. Run the audit again.')
+				}
+				const keys = await trackUtxoKeys(chain, paths, {
+					derive: requests => (engine.wallet as any).getPublicKeys(requests),
+					isCurrentStandardWallet: isCurrent,
+					save: key => saveCachedPubkey(devId, chain.id, key.path, key.sourcePubkey, '', key.scriptType),
+				})
+				publishWalletWatchPubkeys(keys, watchScope)
+				if (!audit) return { saved: keys.length, account }
+				const row = await getChainBalance({ chainId: chain.id, forceRefresh: true }, isCurrent)
+				if (!isCurrent()) throw new Error('Wallet changed while refreshing account')
+				const refreshed = refreshedAccount(keys, row)
+				if (!find) return { saved: keys.length, account, refreshed }
+				// A single found address: ask the provider whether this account key's
+				// own address list includes it. A branch total can't prove it (KEEPKEY-277).
+				const covered = await auditAddressCovered(keys, find, async discoveryKey => {
+					const pioneer = await getPioneer()
+					// Own, shorter deadline: inside the UI's 150 s, after the refresh above (KEEPKEY-277).
+					const resp: any = await withTimeout(pioneer.GetPubkeyInfo({ network: chain.networkId, xpub: discoveryKey }),
+						AUDIT_ADDRESS_LOOKUP_TIMEOUT_MS, `${chain.id} address discovery`)
+					assertPioneerSuccess(resp, 'GetPubkeyInfo')
+					const outer = resp?.data ?? resp
+					return outer?.data ?? outer
+				})
+				if (!isCurrent()) throw new Error('Wallet changed while refreshing account')
+				return { saved: keys.length, account, refreshed, covered }
 			},
 			// Tracked account indices for a non-BTC UTXO chain: account 0 always,
 			// plus any accounts persisted by addUtxoAccount. Hidden wallets never
@@ -8281,12 +8860,30 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const bitcoinOnly = isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant) || watchOnlyViewBtcOnly
 				return vaultAddressEntries().map(e => e.vault!).filter(v => !bitcoinOnly || v.type === 'bitcoin-multisig')
 			},
+			recheckNearSwapDeposit: async ({ quoteId }) => {
+				requireOnline('NEAR Intents deposit review')
+				const { assertNearIntentsPlainDeposit } = await import('./near-intents-deposit')
+				const expected = swapQuoteLeases.nearDepositForRecheck(quoteId, activitySessionEpoch)
+				const identity = await assertNearIntentsPlainDeposit(expected)
+				// A wallet change or expiry while fetching invalidates this reply.
+				swapQuoteLeases.nearDepositForRecheck(quoteId, activitySessionEpoch)
+				return identity
+			},
+			checkNearDepositAddress: async ({ chainId, address }) => {
+				requireOnline('NEAR Intents address check')
+				const { checkNearDepositAddress } = await import('./near-deposit-identity')
+				return checkNearDepositAddress(getAllChains().find(chain => chain.id === chainId), address)
+			},
 			checkVaultDestination: async (params) => { await verifyKnownVaultDestination(params.networkId, params.address, params.assetCaip); return { allowed: true } },
-			safeList: async () => {
-				const context = await safeMultisig.list()
+			safeList: async (params?: { saved?: boolean } | void) => {
+				// Only browsing opts in. Signing, import and transaction checks
+				// always rederive the live owner through safeMultisig.list().
+				const saved = params?.saved ? localSafeSession() : null
+				const context = saved ? safeMultisig.listSaved(saved) : await safeMultisig.list()
+				if (context.session !== safeSessionKey()) throw new Error('Wallet changed. Reopen Multisig.')
 				const endpoint = getEvmSimulationEndpoint(8453)
 				const pioneerSource = endpoint.startsWith('eip155:')
-				const ready = !pioneerSource || await getPioneer().then(p => typeof p.EvmReadRpc === 'function').catch(() => false)
+				const ready = pioneerSource ? cachedPioneerEvmReadSupport() : true
 				return { ...context, rpcReady: ready, rpcSource: pioneerSource ? 'Pioneer' : new URL(endpoint).host }
 			},
 			safeDiscover: (params) => safeMultisig.discover(params),
@@ -8380,8 +8977,23 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					iconUrl,
 				}
 				dbAddCustomToken(token)
-				return token
+				// Check every tracked address of this wallet for the new token, through the gateway (one cheap
+				// token-balance read each, no portfolio refresh), so the dialog can say where it is held.
+				const holdings: Array<{ address: string; balance: string }> = []
+				if (evmAddresses.isInitialized && chain.networkId) {
+					const pioneer = await getPioneer()
+					await Promise.all(evmAddresses.toAddressSet().addresses.map(async ({ address }) => {
+						try {
+							const balance = readPioneerTokenBalance(await pioneer.GetTokenBalance({ networkId: chain.networkId, address, contractAddress: addr }), `${token.symbol} balance`)
+							if (parseFloat(balance) > 0) holdings.push({ address, balance })
+							// The gateway just confirmed this balance, zero included: keep it locally, whatever it says later.
+							if (!engine.isPassphraseWallet) saveLocalTokenBalance(address, chain.id, { caip: `${chain.networkId}/erc20:${addr.toLowerCase()}`, symbol: token.symbol, name: token.name, balance, balanceUsd: 0, priceUsd: 0, contractAddress: addr, networkId: chain.networkId, icon: token.iconUrl, decimals: token.decimals, type: 'token' }, Date.now())
+						} catch (e: any) { console.warn(`[addCustomToken] holdings read failed for ${address.slice(0, 8)}:`, e?.message || e) }
+					}))
+				}
+				return { ...token, holdings }
 			},
+			getLocalTokens: async ({ chainId, owner }) => engine.isPassphraseWallet ? [] : loadLocalTokenBalances(owner, chainId),
 			removeCustomToken: async (params) => {
 				dbRemoveCustomToken(params.chainId, params.contractAddress)
 			},
@@ -8491,6 +9103,68 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				dbRemoveTokenVisibility(caip)
 				try { rpc.send['token-visibility-changed']({ caip, status: null }) } catch { /* webview not ready */ }
 			},
+			getDashboard: async () => dashboardsSnapshot(listDashboards(), listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), dashboardNameOf),
+			getDashboardSources: async () => {
+				if (!engine.isPassphraseWallet) syncBitcoinVaultBook()
+				return {
+					devices: engine.isPassphraseWallet ? [] : getAllDeviceSnapshots().map(d => ({ deviceId: d.deviceId, label: d.label, totalUsd: d.totalUsd, updatedAt: d.updatedAt })),
+					vaults: vaultAddressEntries().map(e => e.vault).filter((v): v is NonNullable<typeof v> => !!v).map(v => ({ id: v.id, name: v.name, address: v.address, chainId: v.chainId })),
+				}
+			},
+			saveDashboardTile: async (params) => {
+				const parsed = parseDashboardTile(params)
+				if (!parsed.ok) throw new Error(parsed.error)
+				saveDashboardTile(parsed.tile)
+			},
+			createDashboard: async (params) => {
+				const name = parseDashboardName(params?.name)
+				if (!name) throw new Error('Give the dashboard a name (up to 40 characters)')
+				const id = crypto.randomUUID().slice(0, 8)
+				createDashboard(id, name)
+				return { id }
+			},
+			renameDashboard: async (params) => {
+				const name = parseDashboardName(params?.name)
+				if (!name || typeof params?.id !== 'string') throw new Error('Give the dashboard a name (up to 40 characters)')
+				renameDashboard(params.id, name)
+			},
+			deleteDashboard: async (params) => { if (typeof params?.id !== 'string') throw new Error('id required'); deleteDashboard(params.id) },
+			exportDashboard: async (params) => {
+				const dashboard = listDashboards().find(d => d.id === params?.dashboardId)
+				if (!dashboard) throw new Error('That dashboard no longer exists')
+				return exportDashboard(listDashboardTiles().filter(t => t.dashboardId === dashboard.id), params?.includePrivate === true, dashboard.name)
+			},
+			exportDashboardTile: async (params) => {
+				const tile = listDashboardTiles().find(t => t.id === params?.id)
+				if (!tile) throw new Error('That tile no longer exists')
+				return exportDashboard([tile], true)
+			},
+			importDashboard: async (params) => {
+				if (typeof params?.json !== 'string' || params.json.length > 1_000_000) throw new Error('Paste a dashboard file')
+				const { name, tiles, skipped } = parseDashboardImport(params.json, () => crypto.randomUUID().slice(0, 8))
+				if (!tiles.length && !name) return { added: 0, skipped, dashboardId: params.dashboardId }
+				let dashboardId = params.dashboardId
+				if (name) { dashboardId = crypto.randomUUID().slice(0, 8); createDashboard(dashboardId, name) }
+				else if (!listDashboards().some(d => d.id === dashboardId)) throw new Error('That dashboard no longer exists')
+				const devices = new Set(getAllDeviceSnapshots().map(d => d.deviceId))
+				const vaults = new Set(vaultAddressEntries().map(e => e.vault?.id))
+				let added = 0
+				for (const tile of tiles) {
+					// A friend's KeepKey or vault does not exist here: say so instead of adding an empty tile.
+					if (tile.config.kind === 'keepkey' && !devices.has(tile.config.deviceId)) { skipped.push('A KeepKey tile was left out: that KeepKey is not saved on this computer'); continue }
+					if (tile.config.kind === 'vault' && !vaults.has(tile.config.vaultId)) { skipped.push('A vault tile was left out: that vault is not saved on this computer'); continue }
+					try { saveDashboardTile({ ...tile, dashboardId, position: added }); added++ } catch (e: any) { skipped.push(e?.message || 'A tile could not be saved') }
+				}
+				return { added, skipped, dashboardId }
+			},
+			deleteDashboardTile: async (params) => {
+				if (typeof params?.id !== 'string' || !params.id) throw new Error('id required')
+				deleteDashboardTile(params.id)
+			},
+			reorderDashboardTiles: async (params) => {
+				if (typeof params?.dashboardId !== 'string' || !Array.isArray(params.ids) || !params.ids.every((id: unknown) => typeof id === 'string')) throw new Error('dashboardId and ids required')
+				reorderDashboardTiles(params.dashboardId, params.ids)
+			},
 			setTokenName: async (params) => {
 				const caip = params.caip?.trim()
 				if (!caip) throw new Error('caip required')
@@ -8504,24 +9178,35 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 
 			// ── Zcash Shielded (Orchard) ────────────────────────────
-			zcashShieldedStatus: async () => {
+			zcashCachedBalance: async () => {
+				// Display only. The device + seed scope is available independently
+				// of sidecar startup, verification, or a running native scan.
+				if (engine.getDeviceState().state !== 'ready' || watchOnlyViewDeviceId) return null
+				return cachedShieldedAmounts(savedZcashMemory(), Date.now())
+			},
+			zcashShieldedStatus: async (params) => {
 				if (!zcashPrivacyEnabled) throw new Error('Zcash privacy feature is disabled')
+				const peek = params?.mode === 'peek'
+				if (!peek && !isSidecarReady()) await startSidecar()
 				// Sidecar readiness doesn't depend on firmware — it runs independently.
 				// Firmware check only matters for device operations (FVK export, signing).
 				const sidecarReady = isSidecarReady()
 				const fvkLoaded = hasFvkLoaded()
-				const cached = getCachedFvk()
+				const cached = params?.mode ? null : getCachedFvk()
 				const scanState = getScanState()
 				// Privacy tab opening is the natural trigger for "validate the local
 				// wallet against the chain". Fires once per session, in the background;
 				// status response stays fast, scan-progress events drive any UI.
-				maybeStartBackgroundWalletVerification()
+				if (!peek) maybeStartBackgroundWalletVerification()
 				const result = {
 					ready: sidecarReady,
 					fvk_loaded: fvkLoaded,
-					address: cached?.address ?? null,
-					fvk: cached?.fvk ?? null,
+					address: zcashDeviceVerified ? cached?.address ?? null : null,
+					fvk: zcashDeviceVerified ? cached?.fvk ?? null : null,
 					synced_to: scanState.syncedTo,
+					scanning: scanState.scanning,
+					scanProgress: scanState.scanProgress,
+					scanFailed: scanState.scanFailed,
 					keepkey_release_block: scanState.releaseBlock,
 					// `verified` now means the cached FVK was PROVEN to match the
 					// connected device — not merely "scanned to tip". `synced` keeps
@@ -8530,7 +9215,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					synced: zcashVerifiedThisSession,
 					verifying: zcashBackgroundVerifyInFlight,
 				}
-				console.log(`[zcash] zcashShieldedStatus → ready=${result.ready} fvk=${fvkLoaded} verified=${result.verified} synced=${result.synced} verifying=${result.verifying} synced_to=${scanState.syncedTo} addr=${cached?.address?.slice(0, 20) ?? 'none'}`)
+				if (!peek) console.log(`[zcash] zcashShieldedStatus → ready=${result.ready} fvk=${fvkLoaded} verified=${result.verified} synced=${result.synced} verifying=${result.verifying} synced_to=${scanState.syncedTo}`)
 				return result
 			},
 			// Read-only diagnostic: does the cached shielded balance actually belong
@@ -8560,14 +9245,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 							? 'OK: the cached shielded balance belongs to the connected device.'
 							: 'MISMATCH: cached shielded balance is NOT from the connected device — stale/another wallet, not spendable here.',
 				}
-				console.log(`[zcash] zcashVerifyDevice → match=${match} deviceAk=${deviceAk.slice(0, 12)}… cachedAk=${(cachedAk ?? 'none').slice(0, 12)}…`)
+				console.log(`[zcash] zcashVerifyDevice → match=${match}`)
 				return result
 			},
 			zcashShieldedInit: async (params) => {
 				if (!zcashPrivacyEnabled) throw new Error('Zcash privacy feature is disabled')
-				// If FVK is already loaded from DB, return it immediately
-				const cached = getCachedFvk()
-				if (cached) return cached
+				if (!isSidecarReady()) await startSidecar()
+				if (hasFvkLoaded()) {
+					if (!await ensureZcashDeviceMatch(0)) throw new Error('Connect this wallet to verify shielded ZEC')
+					const cached = getCachedFvk()
+					if (cached) return cached
+				}
 				// Otherwise get from device — newly-loaded FVK invalidates any prior
 				// wallet validation, since notes for a different ak shouldn't carry over.
 				if (!engine.wallet) throw new Error('No device connected')
@@ -8599,13 +9287,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// transient window where a concurrent balance read throws "not verified").
 				// quick (the header refresh): an incremental scan that trusts this
 				// session's verification instead of a device prompt on every click.
-				await ensureZcashDeviceMatch(0, !(params?.quick && params.startHeight == null && !params.fullRescan))
+				if (!await ensureZcashDeviceMatch(0, !(params?.quick && params.startHeight == null && !params.fullRescan))) {
+					throw new Error('Connect this wallet to verify shielded ZEC')
+				}
 				const result = await scanOrchardNotes(params?.startHeight, params?.fullRescan)
-				if (result?.synced_to != null) updateSyncedTo(result.synced_to)
 				// A successful scan validates the wallet against the chain — even an
 				// incremental one from synced_to brings the unspent set up to truth.
 				zcashVerifiedThisSession = true
-				notifyZcashScanComplete(result)
 				return result
 			},
 			// ── Safe multisig (read side) ─────────────────────────────
@@ -8655,6 +9343,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					plan, payer: payer.address, fee: fee.toString(), balance: balance.toString(),
 					payerOwnsSafe: payerSafes.length > 0 || ownsCreatedSafe(params.chainId, payer.address),
 					advancedMode: getAdvancedModeEnabled() ?? null,
+					unverifiedConfirm: confirmsUnverifiedTx(engine.getDeviceState().capabilities),
 					calldataHash: (await import('ethers')).ethers.utils.keccak256(plan.data),
 				}
 			},
@@ -8690,9 +9379,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					await engine.refreshFeaturesSnapshot()
 					if (getAdvancedModeEnabled() !== enabled) throw new Error(`AdvancedMode did not turn ${enabled ? 'on' : 'off'}`)
 				}
+				// Capability firmware signs it after its own NOT VERIFIED warning.
 				// Firmware 7.16 has no decoder for the factory call, so it signs only under AdvancedMode.
 				// Desktop holds the device for that window and turns AdvancedMode off right after.
-				const wasOn = getAdvancedModeEnabled() === true
+				const wasOn = getAdvancedModeEnabled() === true || confirmsUnverifiedTx(engine.getDeviceState().capabilities)
 				let signed: any
 				engine.exclusiveHolder = 'creating a Safe'
 				try {
@@ -8710,7 +9400,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					engine.exclusiveHolder = null
 				}
 				const txHash = await broadcastEvmTx(source, signed?.serialized || signed?.serializedTx, payer.address)
-				const receipt = await waitForTxReceipt(source, txHash, 180_000)
+				const receipt = await waitForTxReceipt(source, txHash, 180_000, 3_000, payer.address)
 				if (!receipt) throw new Error(`Sent ${txHash}, but it was not mined within 3 minutes. Check it in a block explorer before trying again.`)
 				if (!receipt.status) throw new Error(`The create transaction ${txHash} failed on chain`)
 				await checkCreatedSafe(plan, read)
@@ -8751,11 +9441,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					maybeStartBackgroundWalletVerification()
 					throw new Error('Zcash wallet is not verified against the connected device yet')
 				}
-				const balance = await getShieldedBalance()
-				// Value still in flight (an unscanned shield, unmined change): not in the
-				// sidecar's notes yet, so the Privacy tab would otherwise read it as gone.
-				const in_flight = inFlightShielded(readZcashMemory().expected, balance.confirmed, Date.now()).pending
-				return { ...balance, in_flight }
+				return refreshShieldedBalance()
 			},
 			zcashShieldedSend: async (params) => {
 				const sessionEpoch = activitySessionEpoch // the wallet session this send belongs to
@@ -9022,8 +9708,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const bitcoinOnly = isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant)
 				const builtinChains = bitcoinOnlyChainList(CHAINS, bitcoinOnly).filter(c => {
 					if (!isChainSupported(c, fwVersion)) return false
-					// Zcash: gated by feature flag, not by hidden (hidden keeps it off Dashboard grid)
-					if (c.id === 'zcash' || c.id === 'zcash-shielded') return zcashPrivacyEnabled
+					if (c.id === 'zcash-shielded') return zcashPrivacyEnabled
 					if (c.id === 'hive') return hiveEnabled
 					if (c.hidden) return false
 					return true
@@ -9234,32 +9919,22 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { ok: true as const }
 			},
 			passwordBankStatus: async () => passwordBank.view(),
-			getVolumeInventory: scanVolumes,
-			volumeDeviceStatus,
-			listVolumeImages: async () => volumes.listVolumeImages(await scanVolumes()),
-			createVolumeImage: params => volumes.createVolumeImage(params,
-				() => volumeProgress(params.operationId, { phase: 'creating' }),
-				record => volumeProgress(params.operationId, { phase: 'approval', keyLabel: volumeCipherKey(record) })),
-			unlockVolumeImage: params => volumes.unlockVolumeImage(params,
-				() => volumeProgress(params.operationId, { phase: 'unlocking' }),
-				record => volumeProgress(params.operationId, { phase: 'approval', keyLabel: volumeCipherKey(record) })),
-			openVolumeImage: params => volumes.openVolumeImage(params),
-			lockVolumeImage: params => volumes.lockVolumeImage(params),
-			deleteVolumeImage: params => volumes.deleteVolumeImage(params),
-			openExternalVolume: params => openExternalVolume(params),
-			openVolumeEncryptionSettings: () => openVolumeEncryptionSettings(),
+			fileVault: params => fileVault(params?.action),
 			passwordBankUnlock: async (params) => passwordBank.unlock(params?.create === true, undefined, params?.recoverLegacy === true),
 			passwordBankLock: async () => { passwordBank.lock(); passwordClipboard.clear(); return passwordBank.view() },
 			passwordBankGenerate: async (params) => passwordBank.generate(params.count, params.ttlMinutes),
 			passwordBankAssign: async (params) => passwordBank.assign(params.origin, params.account, params.reviewDays),
-			passwordBankRehydrate: async (params) => passwordBank.rehydrate(params.id, params.ttlMinutes),
-			passwordBankReveal: async (params) => passwordBank.reveal(params.id),
+			passwordBankRehydrate: async (params) => passwordBank.rehydrate(params.id, params.ttlMinutes, params.pending === true),
+			passwordBankReveal: async (params) => passwordBank.reveal(params.id, params.pending === true),
 			passwordBankCopy: async (params) => {
-				passwordClipboard.copy(passwordBank.reveal(params.id).password)
+				passwordClipboard.copy(passwordBank.reveal(params.id, params.pending === true).password)
 			},
 			passwordBankChange: async (params) => passwordBank.change(params.id),
+			passwordBankRotate: async (params) => passwordBank.rotate(params.id, params.action, params.confirmed === true),
+			passwordBankReportRisk: async (params) => passwordBank.reportRisk(params.id, params.kind, params.source),
 			passwordBankImport: async (params) => passwordBank.unlock(false, params.json),
 			passwordBankSaveBackup: async () => {
+				if (PASSWORD_BANK_ROTATION) return savePasswordBackup(passwordBank, path.join(os.homedir(), 'Documents', 'KeepKey Password Backups'))
 				const json = passwordBank.backup()
 				const stamp = new Date().toISOString().replace(/[:.]/g, '-')
 				const filePath = path.join(os.homedir(), 'Downloads', `keepkey-password-bank-${stamp}.json`)
@@ -9509,14 +10184,13 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 			addPioneerServer: async (params) => {
 				requireOnline('Pioneer server test')
-				const url = (params.url || '').trim().replace(/\/+$/, '')
+				const url = normalizePioneerServer(params.url || '')
 				const label = (params.label || '').trim()
-				if (!url || !/^https?:\/\//i.test(url)) throw new Error('URL must start with http:// or https://')
 				if (!label) throw new Error('Label is required')
 				// Health-check the server before adding
 				const healthUrl = `${url}/api/v1/health`
 				try {
-					const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(10000) })
+					const resp = await fetch(healthUrl, { redirect: 'error', signal: AbortSignal.timeout(10000) })
 					if (!resp.ok) throw new Error(`${healthUrl} returned HTTP ${resp.status}`)
 				} catch (e: any) {
 					throw new Error(`Health check failed for ${healthUrl}: ${e.message}`)
@@ -9530,7 +10204,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!url) throw new Error('URL is required')
 				// If the removed server was the active one, reset to default
 				const currentBase = getPioneerApiBase()
-				if (currentBase === url) {
+				if (isActivePioneerServer(currentBase, url)) {
 					await setConfiguredPioneerServer('')
 					console.log('[settings] Active server removed, reset to default')
 				}
@@ -9540,15 +10214,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			setActivePioneerServer: async (params) => {
 				requireOnline('Pioneer server test')
-				const url = (params.url || '').trim().replace(/\/+$/, '')
-				if (!url) throw new Error('URL is required')
+				const url = normalizePioneerServer(params.url || '')
 				// Verify the server exists in our list
 				const servers = getPioneerServers()
-				if (!servers.find(s => s.url === url)) throw new Error(`Server "${url}" not found in saved list (have: ${servers.map(s => s.url).join(', ')})`)
+				if (!servers.some(s => isActivePioneerServer(url, s.url))) throw new Error(`Server "${url}" not found in saved list`)
 				// Health-check before switching
 				const healthUrl = `${url}/api/v1/health`
 				try {
-					const resp = await fetch(healthUrl, { signal: AbortSignal.timeout(10000) })
+					const resp = await fetch(healthUrl, { redirect: 'error', signal: AbortSignal.timeout(10000) })
 					if (!resp.ok) throw new Error(`${healthUrl} returned HTTP ${resp.status}`)
 				} catch (e: any) {
 					throw new Error(`Health check failed for ${healthUrl}: ${e.message}`)
@@ -9603,10 +10276,16 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}
 				}
 				const external = getAddressBookList({ kind: 'external', networkId, search, savedOnly: true, chainId: bitcoinOnly ? 'bitcoin' : undefined })
-				// Vault rows only with Multisig on, and never at the cost of the contact list.
-				const vaultRows = multisigFeature.enabled && getDb()
-					? await listRegisteredVaults().then(() => vaultAddressEntries(networkId, true), (err) => { console.warn('[addressbook] vaults unavailable:', err?.message || err); return [] })
-					: []
+				// Directory reads must work offline and during an outstanding device prompt.
+				// Ownership verification and discovery belong to Multisig, not this RPC.
+				let vaultRows: ReturnType<typeof vaultAddressEntries> = []
+				if (multisigFeature.enabled && getDb()) {
+					try {
+						if (!engine.isPassphraseWallet) syncBitcoinVaultBook()
+					} catch { console.warn('[addressbook] saved Bitcoin policies unavailable') }
+					try { vaultRows = vaultAddressEntries(networkId, true) }
+					catch (err: any) { console.warn('[addressbook] vaults unavailable:', err?.message || err) }
+				}
 				const vaults = vaultRows.filter(e => (!bitcoinOnly || e.chainId === 'bitcoin') && (!search || `${e.label} ${e.address}`.toLowerCase().includes(search.toLowerCase())))
 				const vaultIds = new Set(vaults.map(e => `${e.networkId}:${e.address.toLowerCase()}`))
 				return [...own, ...external.filter(e => !vaultIds.has(`${e.networkId}:${e.address.toLowerCase()}`)), ...vaults].map(e => ({ ...e, deviceLabel: labels[e.deviceId] || e.deviceLabel }))
@@ -9946,9 +10625,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				)
 				return [...chainIds]
 			},
-			getSwapAssets: async () => {
+			getSwapAssets: async (params) => {
 				requireOnline('swap asset discovery')
-				return deviceSwapAssets()
+				return deviceSwapAssets(params?.retry === true)
 			},
 			searchSwapAssets: async (params) => {
 				requireOnline('swap asset search')
@@ -10056,8 +10735,27 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				? engine.withDeviceOperation(() => headlessSwapQuote(params), { unlock: true, rejectIfBusy: true, origin: 'desktop' })
 				: restRequest.run({ whileLocked: false, cachedOnly: true }, () => headlessSwapQuote(params)),
 			executeSwap: (params) => headlessExecuteSwap(params, (stage, tx) => {
-				try { rpc.send["swap-substage"]({ stage, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
-			}),
+				try { rpc.send["swap-substage"]({ stage, quoteId: params.quoteId, ...(tx ? { tx } : {}) }) } catch { /* webview not ready */ }
+			}, true),
+			// One-time durable-nonce account for opaque Solana swaps. The UI shows
+			// the rent and gets consent first; the device still signs (blind).
+			setupSolanaNonce: async (params) => {
+				requireOnline('Solana nonce setup')
+				const wallet = engine.wallet
+				if (!wallet) throw new Error('No device connected')
+				const { setupSolanaNonce, NOOP_PUSH_SUBSTAGE } = await import('./swap')
+				return engine.withDeviceOperation(() => setupSolanaNonce({
+					wallet: wallet as any,
+					getAllChains,
+					getEvmRpcSource,
+					getBtcXpub: () => undefined,
+					getAllBtcXpubs: () => [],
+					wrapSign: (fn, details) => engine.isEmulator ? emuSigningOp(fn, details) : fn(),
+					pushSubStage: NOOP_PUSH_SUBSTAGE,
+					getFirmwareVersion: () => engine.getDeviceState().firmwareVersion,
+					getSolanaRpcEndpoint: () => getSetting('solana_rpc_endpoint') || undefined,
+				}, params.rentLamports), { unlock: true, rejectIfBusy: true, origin: 'desktop' })
+			},
 			getPendingSwaps: async () => {
 				// Hidden sessions DO get pending swaps: the tracker holds them in RAM
 				// (registerSwap with skipPersist → noPersistSwaps), so this exposes only
@@ -10078,10 +10776,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			previewSwapBuild: async (params) => {
 				if (!engine.wallet) throw new Error('No device connected')
 				const { previewSwapBuild, NOOP_PUSH_SUBSTAGE } = await import('./swap')
-				const preview = await previewSwapBuild(params, {
+				if (params.isMax && params.fromChainId === 'bitcoin') btcAccounts.assertReadyForMax()
+				const preview: VaultRPCSchema['bun']['requests']['previewSwapBuild']['response'] = await previewSwapBuild(params, {
 					wallet: engine.wallet,
 					getAllChains,
 					getEvmRpcSource,
+					getTrackedUtxoPaths,
 					getBtcXpub: () => {
 						if (btcAccounts.isInitialized) {
 							const selected = btcAccounts.getSelectedXpub()
@@ -10099,15 +10799,25 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					isAdvancedModeEnabled: getAdvancedModeEnabled,
 					getFirmwareVersion: () => engine.getDeviceState().firmwareVersion,
 					getDeviceCapabilities: () => engine.getDeviceState().capabilities,
+					getSolanaRpcEndpoint: () => getSetting('solana_rpc_endpoint') || undefined,
 				}).catch((error: any) => {
 					console.error(`[swap] preview failed (${params.fromChainId}): ${deviceErrorMessage(error)}`)
 					throw error
 				})
 				const fromChain = getAllChains().find(chain => chain.id === params.fromChainId)
 				const from = params.fromAddressOverride
+				// Address recognition is independent of simulation. Start both together
+				// and reuse the one provider response for the existing safety report.
+				const nearIntents = isNearIntentsRoute(params)
+				const deviceReview = preview.nearDepositIdentity?.verdict === 'verified'
+					? params.oneClickReview ?? params.nearOrderReview : undefined
+				const nearCheck = fromChain?.chainFamily === 'evm' && nearIntents && !deviceReview
+					? import('./near-deposit-identity').then(({ readNearEvmDeposit }) =>
+						readNearEvmDeposit(preview.unsignedTx, params.fromCaip, fromChain.networkId)).catch(() => undefined)
+					: undefined
 				try {
 					if (fromChain?.chainFamily === 'evm' && from) {
-						const { buildEvmReportForTx } = await import('./evm-presign-report')
+						const { buildEvmReportForTx, buildOneClickReport } = await import('./evm-presign-report')
 						const caipChainId = Number(String(params.fromCaip || '').split(':')[1]?.split('/')[0])
 						const chainId = Number(preview.unsignedTx?.chainId || fromChain.chainId || caipChainId || 1)
 						const endpoint = getEvmSimulationEndpoint(chainId)
@@ -10119,6 +10829,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// attaches, so the card and the device agree.
 						const reportFor = async (tx: any) => {
 							if (!tx) return undefined
+							// Only the preview builder may mark a signed device order as verified.
+							if (tx === preview.unsignedTx && deviceReview) {
+								return buildOneClickReport({ ...tx, from, chainId }, deviceReview, endpoint)
+							}
 							const { report, simulation, artifactResolution } = await buildEvmReportForTx({
 								tx: {
 									chainId, from, to: tx.to, data: tx.data || '0x', value: tx.value || '0x0',
@@ -10156,20 +10870,16 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						// A swap that pays a provider's deposit address: name the provider,
 						// say the device cannot verify the address, and for NEAR Intents ask
 						// NEAR Intents itself what that address does.
-						const { swapDepositAddressFromTx, swapDepositFindings, nearIntentsDepositFindings, nearIntentsSaysUnknownAddress } = await import('./swap-parsing')
+						const { swapDepositAddressFromTx, swapDepositFindings, nearIntentsDepositFindings } = await import('./swap-parsing')
 						const depositAddress = swapDepositAddressFromTx(preview.unsignedTx, params.fromCaip)
-						if (transaction && depositAddress) {
-							const nearIntents = params.swapper === 'NEAR Intents' || params.integration === 'nearIntents'
+						if (transaction && depositAddress && !deviceReview) {
 							const lines = swapDepositFindings(params.swapper || params.integration)
 							if (nearIntents) {
-								let status: any
-								try {
-									const response = await fetch(`https://1click.chaindefuser.com/v0/status?depositAddress=${encodeURIComponent(depositAddress)}`, { signal: AbortSignal.timeout(8000) })
-									if (response.ok) status = await response.json()
-									// Asked and answered: NEAR Intents has no such deposit address.
-									else if (nearIntentsSaysUnknownAddress(response.status, await response.json().catch(() => undefined))) status = null
-								} catch { /* reported as unconfirmed */ }
-								const near = nearIntentsDepositFindings(status, { depositAddress, from, recipient: params.toAddressOverride })
+								const record = await nearCheck
+								const near = nearIntentsDepositFindings(record?.status, { depositAddress, from, recipient: params.toAddressOverride })
+								if (record?.identity.verdict === 'mismatch' && !near.findings.some(f => f.severity === 'danger')) {
+									near.findings.push({ code: 'NEAR_INTENTS_NETWORK_MISMATCH', severity: 'danger', message: 'NEAR Intents deposit network mismatch. Do not sign.' })
+								}
 								lines.findings.push(...near.findings)
 								lines.limitations.push(...near.limitations)
 							}
@@ -10196,7 +10906,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						} catch {
 							decodedFindings.limitations.push({ code: 'SOLANA_HOST_DECODE_UNAVAILABLE', message: 'The bounded Solana instruction decoder could not analyze this transaction.', severity: 'warning' })
 						}
-						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx)
+						const artifactResolution = resolvePromotedSolanaArtifact(preview.unsignedTx.rawTx, engine.getDeviceState().firmwareVersion)
 						const promoted = artifactResolution.status === 'selected' ? artifactResolution.artifact : undefined
 						const report = buildClearSignReport({
 							requestedLevel: simulation.status === 'success' ? 'P3' : 'P1',
@@ -10231,6 +10941,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				} catch (error: any) {
 					console.warn('[swap] ClearSign preview report unavailable:', error?.message || error)
 				}
+				if (nearCheck) preview.nearDepositIdentity = (await nearCheck)?.identity
 				return preview
 			},
 
@@ -10251,40 +10962,41 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// outboundConfirmations / required / swapper that the DB row doesn't
 				// store, and IS the only source for in-memory-only hidden swaps.
 				const live = getPendingSwaps(scope.deviceId, scope.walletId).find(s => s.txid === params.txid)
-				if (!record && !live) return null
+				const swap = record ?? live
+				if (!swap) return null
 				// Lazy CAIP backfill for swaps inserted before the from_caip/to_caip
 				// columns existed — derive on the fly from the THORChain asset id.
 				let fromCaip = record?.fromCaip ?? live?.fromCaip
 				let toCaip = record?.toCaip ?? live?.toCaip
-				const fromAssetId = record?.fromAsset ?? live?.fromAsset
-				const toAssetId = record?.toAsset ?? live?.toAsset
+				const fromAssetId = swap.fromAsset
+				const toAssetId = swap.toAsset
 				if (!fromCaip || !toCaip) {
 					const { assetToCaip } = await import('./swap-parsing')
 					if (!fromCaip && fromAssetId) try { fromCaip = assetToCaip(fromAssetId) } catch { /* unknown chain */ }
 					if (!toCaip && toAssetId) try { toCaip = assetToCaip(toAssetId) } catch { /* unknown chain */ }
 				}
-				const status = record?.status ?? live!.status
+				const status = swap.status
 				return {
 					deviceId: record?.deviceId ?? live?.deviceId,
 					walletId: record?.walletId ?? live?.walletId,
-					txid: record?.txid ?? live!.txid,
-					fromAsset: fromAssetId!,
-					toAsset: toAssetId!,
-					fromSymbol: record?.fromSymbol ?? live?.fromSymbol,
-					toSymbol: record?.toSymbol ?? live?.toSymbol,
-					fromChainId: record?.fromChainId ?? live?.fromChainId,
-					toChainId: record?.toChainId ?? live?.toChainId,
+					txid: swap.txid,
+					fromAsset: fromAssetId,
+					toAsset: toAssetId,
+					fromSymbol: swap.fromSymbol,
+					toSymbol: swap.toSymbol,
+					fromChainId: swap.fromChainId,
+					toChainId: swap.toChainId,
 					fromCaip,
 					toCaip,
-					fromAmount: record?.fromAmount ?? live?.fromAmount,
-					expectedOutput: record?.quotedOutput ?? live?.expectedOutput,
+					fromAmount: swap.fromAmount,
+					expectedOutput: 'quotedOutput' in swap ? swap.quotedOutput : swap.expectedOutput,
 					payouts: live?.payouts ?? record?.payouts,
 					minimumOutput: record?.minimumOutput ?? live?.minimumOutput,
 					receivedOutput: live?.receivedOutput ?? record?.receivedOutput,
-					memo: record?.memo ?? live?.memo,
-					inboundAddress: record?.inboundAddress ?? live?.inboundAddress,
+					memo: swap.memo,
+					inboundAddress: swap.inboundAddress,
 					router: record?.router ?? live?.router,
-					integration: record?.integration ?? live?.integration,
+					integration: swap.integration,
 					swapper: record?.swapper || live?.swapper,
 					status,
 					confirmations: live?.confirmations ?? inferConfirmationsFromStatus(status),
@@ -10292,10 +11004,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					outboundRequiredConfirmations: live?.outboundRequiredConfirmations,
 					outboundTxid: record?.outboundTxid ?? live?.outboundTxid,
 					error: record?.error ?? live?.error,
-					createdAt: record?.createdAt ?? live?.createdAt,
-					updatedAt: record?.updatedAt ?? live?.updatedAt,
+					createdAt: swap.createdAt,
+					updatedAt: swap.updatedAt,
 					completedAt: record?.completedAt ?? live?.completedAt,
-					estimatedTime: record?.estimatedTimeSeconds ?? live?.estimatedTime,
+					estimatedTime: 'estimatedTimeSeconds' in swap ? swap.estimatedTimeSeconds : swap.estimatedTime,
 					slippageBps: record?.slippageBps ?? live?.slippageBps,
 					relayRequestId: live?.relayRequestId ?? record?.relayRequestId,
 					nearTxHash: live?.nearTxHash ?? record?.nearTxHash,
@@ -10404,9 +11116,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			// What a finished EVM tx did, in plain words: Desktop's decode of the
 			// call, what moved in and out of this wallet (Pioneer LookupTx, mined
 			// results cached per txid), and how it was signed when Desktop kept the card.
-			getTxDetails: async ({ networkId, txid }: { networkId: string; txid: string }) => {
+			getTxDetails: async ({ networkId, txid, walletId }: { networkId: string; txid: string; walletId?: string }) => {
 				if (!/^eip155:[1-9]\d*$/.test(networkId) || !/^0x[0-9a-f]{64}$/i.test(txid)) return null
 				const scope = engine.isPassphraseWallet ? null : getWalletDbScope()
+				if (walletId && scope?.walletId !== walletId) return null
 				const record = scope ? getSignedTxReview(networkId, txid, scope.deviceId, scope.walletId) : null
 				const key = `${networkId}:${txid.toLowerCase()}`
 				let found = minedEvmTxCache.get(key)
@@ -10439,14 +11152,19 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (!isHistoryScanChain(chain, snapshot.firmwareVer, true)) return { count: 0, skipped: true }
 					const queries = cachedHistoryQueries(chain, getCachedBalances(scope.deviceId)?.balances || [], getCachedPubkeys(scope.deviceId))
 					if (!queries.length) throw new Error(`No saved public address for ${chain.symbol}`)
+					if (chain.id === 'bitcoin') btcFlowContinuations.cancel(scope.walletId)
+					const watchOnlyCurrent = () => !engine.isPassphraseWallet
+						&& (bitcoinOnlyWatchOnlyScope(false, snapshot.featuresJson)
+							? watchOnlyBitcoinScope(scope.deviceId, getCachedPubkeys(scope.deviceId))
+							: watchOnlyWalletScope(scope.deviceId, getSetting(`seed_eth_${scope.deviceId}`)))?.walletId === scope.walletId
 					const result = await rebuildActivityHistory({
 						wallet: null, scope, chains: [chain], firmwareVersion: snapshot.firmwareVer,
 						cachedQueries: { [chain.id]: queries },
 						options: { chainId: chain.id, includeHidden: true, forceRefresh: true },
-						isCurrent: () => !engine.isPassphraseWallet
-							&& (bitcoinOnlyWatchOnlyScope(false, snapshot.featuresJson)
-								? watchOnlyBitcoinScope(scope.deviceId, getCachedPubkeys(scope.deviceId))
-								: watchOnlyWalletScope(scope.deviceId, getSetting(`seed_eth_${scope.deviceId}`)))?.walletId === scope.walletId,
+						// Watch-only: the saved xpubs are the wallet's accounts, as for its balance.
+						btcWalletXpubs: () => queries.map(query => ({ pubkey: query.pubkey })),
+						btcContinue: btcAmountContinuation(scope.walletId, watchOnlyCurrent, false),
+						isCurrent: watchOnlyCurrent,
 					})
 					if (result.totals.failedChains) throw new Error(result.chains.find(c => c.error)?.error || 'History scan failed')
 					notifyActivityChanged()
@@ -10533,7 +11251,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const fwVersion = engine.getDeviceState().firmwareVersion
 				// Mirror the user-facing dashboard filter, not the raw `!c.hidden`:
 				//   - zcash-shielded never gets its own cache row (rendered as a token of native zcash)
-				//   - zcash is hidden by default but visible when the privacy flag is on
+				//   - transparent Zcash does not require a shielded wallet
 				//   - other hidden chains stay internal-only
 				// Without this, freshly-enabled chains are never flagged as missing and
 				// the dashboard never auto-refreshes them into the cache.
@@ -10542,7 +11260,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					if (!isChainSupported(c, fwVersion)) return false
 					if (c.id === 'zcash-shielded') return false
 					if (!networkOn(c.id)) return false
-					if (c.id === 'zcash') return zcashPrivacyEnabled
 					if (c.id === 'hive') return hiveEnabled
 					return !c.hidden
 				})
@@ -10557,6 +11274,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				console.log(`[cache-health] ${result.balances.length} cached chains, ${supportedChains.length} supported, ${missingChains.length} missing`)
 
 				// Missing BTC xpub balances: BTC has a cached aggregate but no per-xpub breakdown
+				if (btcAccounts.restoreIncomplete) staleReasons.push('btc_accounts_incomplete')
 				const btcCached = result.balances.find(b => b.chainId === 'bitcoin')
 				if (btcCached && parseFloat(btcCached.balance || '0') > 0) {
 					const allBtcPks = getCachedPubkeys(deviceId).filter(p => p.chainId === 'bitcoin')
@@ -10624,7 +11342,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			// ponytail: display-only simplified parse — no per-owner EVM token map and
 			// no addressbook sync (those need device-derived state). Good enough for a
 			// read-only snapshot view; do not use this path for signing/sends.
-			refreshWatchOnlyBalances: async (params) => {
+			refreshWatchOnlyBalances: savedBalanceRefresh = async (params) => {
 				requireOnline('watch-only balance refresh')
 				const readStartedAt = Date.now()
 				const viewRevision = watchOnlyViewRevision
@@ -10685,8 +11403,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const failedChainIds = new Set<string>(incomplete)
 				const errorChainIds = new Set<string>()
 				for (let i = 0; i < chunkResults.length; i++) {
-					if (chunkResults[i].failed || chunkResults[i].meta?.degraded || chunkResults[i].meta?.failures?.length || chunkResults[i].meta?.staleChains?.length) for (const p of pubkeyChunks[i]) failedChainIds.add(p.chainId)
-					if (chunkResults[i].failed || chunkResults[i].meta?.degraded || chunkResults[i].meta?.failures?.length) for (const p of pubkeyChunks[i]) errorChainIds.add(p.chainId)
+					const { failed, meta } = chunkResults[i]
+					for (const p of pubkeyChunks[i]) {
+						if (p.sourcePubkey && !failed && !utxoNetworkFault(p.caip, meta)) continue
+						if (failed || meta?.degraded || meta?.failures?.length || meta?.staleChains?.length) failedChainIds.add(p.chainId)
+						if (failed || meta?.degraded || meta?.failures?.length) errorChainIds.add(p.chainId)
+					}
 				}
 				let nodeFiatState: ChainBalance['fiatValueState']
 				if (nodeBtc.length) {
@@ -10717,24 +11439,37 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 				// 6. Group tokens by parent chain
 				const tokensByChainId = new Map<string, TokenBalance[]>()
+				const incompleteTokenChains = new Set<string>()
+				for (const f of chunkResults.flatMap(r => r.meta?.quietTokenFailures ?? [])) {
+					const parent = networkToChain.get(f.caip.split('/')[0].toLowerCase())
+					if (parent) incompleteTokenChains.add(parent)
+				}
+				const ownersByChain = new Map<string, string[]>()
+				for (const pk of pubkeys) {
+					const owners = ownersByChain.get(pk.chainId) ?? []
+					owners.push(pk.pubkey)
+					ownersByChain.set(pk.chainId, owners)
+				}
 				const seenByOwnerCaip = new Set<string>()
 				for (const tok of tokenEntries) {
-					const bal = parseFloat(String(tok.balance ?? '0'))
-					if (bal <= 0) continue
-					const ownerAddr = String(tok.address || tok.pubkey || '').toLowerCase()
-					const caipNorm = (tok.caip || '').startsWith('eip155:') ? (tok.caip || '').toLowerCase() : (tok.caip || '')
-					const ownerCaipKey = `${caipNorm}|${ownerAddr}`
-					if (seenByOwnerCaip.has(ownerCaipKey)) continue
-					seenByOwnerCaip.add(ownerCaipKey)
-
-					const tokNetworkId = (tok.networkId || '').toLowerCase()
-					const caipPrefix = ((tok.caip || '').split('/')[0]).toLowerCase()
-					const parentChainId = networkToChain.get(tokNetworkId) || networkToChain.get(caipPrefix) || null
-					if (!parentChainId) continue
-
+					const tokNetworkId = String(tok.networkId || '').toLowerCase()
+					const caipPrefix = String(tok.caip || '').split('/')[0].toLowerCase()
+					const parentChainId = networkToChain.get(caipPrefix) || networkToChain.get(tokNetworkId)
+					if (!parentChainId) { continue }
+					const ownerAddr = requestedTokenOwner(tok, ownersByChain.get(parentChainId) ?? [])
+					const bal = Number(tok.balance)
+					if (!ownerAddr || networkToChain.get(caipPrefix) !== parentChainId || (tokNetworkId && tokNetworkId !== caipPrefix && networkToChain.get(tokNetworkId) !== parentChainId)
+						|| tok.balance == null || !String(tok.balance).trim() || !Number.isFinite(bal) || bal < 0) {
+						incompleteTokenChains.add(parentChainId)
+						continue
+					}
 					const token = parseTokenEntry(tok)
+					const caipNorm = normalizeAssetCaip(token.caip)
+					const ownerCaipKey = caipNorm + '|' + ownerAddr
+					if (bal === 0 || seenByOwnerCaip.has(ownerCaipKey)) { continue }
+					seenByOwnerCaip.add(ownerCaipKey)
 					const existing = tokensByChainId.get(parentChainId) || []
-					const sameAsset = existing.find(t => (t.caip.startsWith('eip155:') ? t.caip.toLowerCase() : t.caip) === caipNorm)
+					const sameAsset = existing.find(t => normalizeAssetCaip(t.caip) === caipNorm)
 					if (sameAsset) {
 						sameAsset.balance = String(Number(sameAsset.balance) + Number(token.balance))
 						sameAsset.balanceUsd += token.balanceUsd
@@ -10767,6 +11502,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					row.defiPositions = defiByChain.get(row.chainId)
 					row.balanceUsd += (row.tokens?.reduce((sum, t) => sum + t.balanceUsd, 0) || 0)
 						+ (row.defiPositions?.reduce((sum, p) => sum + (p.balanceUsd || 0), 0) || 0)
+					if (incompleteTokenChains.has(row.chainId)) {
+						Object.assign(row, keepLastKnownTokens(row, latestCachedBalances.find(old => old.chainId === row.chainId)))
+					}
 					row.syncState = 'confirmed'
 					const chain = allChains.find(chain => chain.id === row.chainId)
 					const rows = allEntries.filter((entry: any) => String(entry.caip || '').split('/')[0].toLowerCase() === chain?.networkId?.toLowerCase()
@@ -10783,6 +11521,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// Never pass partial positives to the guarded DB upsert: it accepts them.
 				const confirmedResults = results.filter(r => !failedChainIds.has(r.chainId))
 				setCachedBalances(deviceId, confirmedResults, new Set(confirmedResults.map(r => r.chainId)), readStartedAt)
+				tokenChangeRescan.observe(confirmedResults.map(next => ({ previous: latestCachedBalances.find(row => row.chainId === next.chainId), next })))
 				for (const row of confirmedResults) {
 					for (const part of row.breakdown || []) {
 						saveCachedPubkey(deviceId, row.chainId, part.path || part.xpub, part.xpub, '', part.scriptType, part.balance, part.balanceUsd, true)
@@ -10936,10 +11675,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (!serializedTx) throw new Error('Device signing failed')
 
 				const { getBtcBackend } = await import('./btc-backend')
-				const { txid } = await getBtcBackend().broadcast({
-					network: 'bip122:000000000019d6689c085ae165831e93',
-					rawTxHex: serializedTx,
-				})
+				const network = 'bip122:000000000019d6689c085ae165831e93'
+				const { txid } = await pendingUtxos.submit(network, serializedTx,
+					() => getBtcBackend().broadcast({ network, rawTxHex: serializedTx }))
 
 				return { txid, destination, inputCount: sweepResult.inputCount, totalSweptSats: sweepResult.totalInputSats, fee: sweepResult.fee, outputSats: sweepResult.totalInputSats - sweepResult.fee }
 			},
@@ -11091,46 +11829,21 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const includeBitcoinTaproot = chain.id === 'bitcoin' && await btcTaprootSupported(captured)
 				const count = Math.min(Math.max(params.count ?? 3, 1), 10)
 				const from = Math.max(params.fromLevel ?? 0, 0)
-				const prefix = (chain.caip || '').split('/')[0]
-				const results: any[] = []
+				const includeDgbTaproot = chain.id === 'digibyte' && supportsDgbTaproot(process.env.FEATURE_TAPROOT_DGB === 'true', engine.getDeviceState().firmwareVersion)
+				const results = []
 				for (let i = 0; i < count; i++) {
-					if (engine.wallet !== captured) break // device changed — stop
+					if (engine.wallet !== captured) break
 					const account = from + i
-					const sps = utxoAccountScriptPaths(chain, account, includeBitcoinTaproot)
-					// Derive every script type's xpub (legacy/segwit/native-segwit) and
-					// keep them aligned to their path so the UI can show each as proof.
-					let xpubMeta: Array<{ scriptType: string; xpub: string; pathStr: string }> = []
-					try {
-						const pks = await (engine.wallet as any).getPublicKeys(sps.map(sp => ({ addressNList: sp.path, coin: chain.coin, scriptType: sp.scriptType, curve: 'secp256k1' })))
-						xpubMeta = sps
-							.map((sp, idx) => ({ scriptType: sp.scriptType, xpub: (pks?.[idx] as any)?.xpub as string, pathStr: pathToBip32(sp.path) }))
-							.filter(m => !!m.xpub)
-					} catch (e: any) {
-						console.warn(`[audit] utxo-acct ${chain.id} #${account} xpub derive failed: ${e?.message}`)
-						continue
-					}
-					if (!xpubMeta.length) continue
-					const xpubs = xpubMeta.map(m => utxoDiscoveryKey(m.xpub, m.scriptType))
-					let native = '0', hasBalance = false, balanceError = false
-					try {
+					const paths = utxoAccountScriptPaths(chain, account, includeBitcoinTaproot, includeDgbTaproot)
+					results.push(await auditUtxoAccount(chain, account, paths, requests => (captured as any).getPublicKeys(requests), async pubkeys => {
 						const pioneer = await getPioneer()
-						// Patient: degraded-empty (unverified, not a confident zero) and
-						// thrown requests both retry before surfacing "couldn't verify".
-						const total = await auditPatientFetch(`audit utxo-acct ${chain.id}`, async () => {
-							const resp = await pioneer.GetPortfolioBalances({ pubkeys: xpubs.map(x => ({ caip: chain.caip, pubkey: x })) }, { forceRefresh: true })
-							const { entries, meta } = unwrapPortfolioResponse(resp)
-							const natives = (Array.isArray(entries) ? entries : []).filter((e: any) => String(e?.caip || '').split('/')[0] === prefix)
-							const sum = natives.reduce((acc: number, e: any) => acc + (parseFloat(String(e?.balance ?? '0')) || 0), 0)
-							if (sum <= 0 && meta?.degraded) throw new Error('balance API degraded')
-							return sum
+						return auditPatientFetch(`audit utxo-acct ${chain.id}`, async () => {
+							const resp = await pioneer.GetPortfolioBalances({ pubkeys }, { forceRefresh: true })
+							const snapshot = unwrapPortfolioResponse(resp)
+							if (portfolioBalanceSyncState(snapshot.meta) !== 'confirmed') throw new Error('Balance API unavailable')
+							return snapshot
 						})
-						native = String(total)
-						hasBalance = total > 0
-					} catch (e: any) {
-						console.warn(`[audit] utxo-acct ${chain.id} #${account} balance failed: ${e?.message}`)
-						balanceError = true
-					}
-					results.push({ level: account, pathStr: xpubMeta[0].pathStr, address: xpubMeta[0].xpub, xpubs: xpubMeta, native, symbol: chain.symbol, hasBalance, balanceError, explorerUrl: null })
+					}))
 				}
 				return { results }
 			},
@@ -11252,10 +11965,10 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				// Pubkey/xpub via getPublicKeys (best-effort — not all curves/paths return both).
 				let pubkey: string | null = null, xpub: string | null = null
 				try {
-					const pk = await engine.wallet.getPublicKeys([{ addressNList: path, coin: chain.coin, scriptType: chain.scriptType, curve: 'secp256k1' }])
+					const pk = await engine.wallet.getPublicKeys([{ addressNList: path, coin: chain.coin, scriptType: publicKeyScriptType(params.scriptType || chain.scriptType), curve: 'secp256k1' }])
 					const entry = pk?.[0]
 					xpub = entry?.xpub || null
-					const raw = entry?.publicKey
+					const raw = entry && 'publicKey' in entry ? entry.publicKey : undefined
 					pubkey = raw instanceof Uint8Array ? Buffer.from(raw).toString('base64') : (typeof raw === 'string' ? raw : null)
 				} catch (e: any) {
 					console.warn(`[audit] inspect ${chain.id} getPublicKeys failed: ${e?.message}`)
@@ -11264,16 +11977,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				return { pathStr: pathToBip32(path), address, pubkey, xpub, native, symbol: chain.symbol, hasBalance, balanceError, explorerUrl: explorerAddressUrl(chain, address) }
 			},
 
-			// ── Emulator (macOS only, feature-flagged off by default) ────
-			// Writes throw when the flag is off so stray UI calls surface clearly.
-			// Reads return a safe stopped/empty state so any UI path that still
-			// polls (e.g. during a toggle transition) renders nothing rather than
-			// a toast-worthy error.
+            // Monero wallet and node use the same explicit opt-in.
             moneroGetStatus: async () => {
+                if (!moneroEnabled) return moneroDisabledStatus()
                 if (moneroHiddenWallet(engine)) { invalidateMoneroWallet(); return moneroHiddenWalletStatus(moneroEnabled) }
                 return getMoneroWallet().getStatus()
             },
             moneroConnect: async (params) => {
+                requireMoneroEnabled()
                 assertMoneroStandardWallet(engine)
                 // The scan start chosen on the connect card is saved first, so the wallet scans from it.
                 if (params?.restoreHeight !== undefined) {
@@ -11282,7 +11993,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 }
                 return getMoneroWallet().connect({})
             },
-            moneroSuggestRestoreHeight: async (params) => suggestRestoreHeight(params?.daemonUrl || getSetting('monero_daemon_url') || MONERO_DEFAULT_NODE),
+            moneroSuggestRestoreHeight: async (params) => {
+                requireMoneroEnabled()
+                requireOnline('connecting to a Monero node')
+                return suggestRestoreHeight(params?.daemonUrl || getSetting('monero_daemon_url') || MONERO_DEFAULT_NODE)
+            },
             moneroGetAddress: async (params) => getMoneroWallet().getAddress(params),
             moneroSyncKeyImages: async () => getMoneroWallet().syncKeyImages(),
             moneroPrepareSend: async (params) => getMoneroWallet().prepareSend(params),
@@ -11290,9 +12005,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
             moneroRetryRelay: async () => getMoneroWallet().retryRelay(),
             moneroDiscardPending: async (params) => getMoneroWallet().discardPending(params),
             setMoneroEnabled: async ({ enabled }) => {
-                if (typeof enabled !== 'boolean') throw new Error('Monero requires an enabled boolean')
+                if (typeof enabled !== 'boolean') throw new Error(MONERO_ERRORS.enabledBoolean)
                 if (enabled && !MONERO_FEATURE) throw new Error('Monero is not available in this version')
-                if (enabled && offlineMode) throw new Error('Turn off offline mode before enabling Monero')
+                if (enabled && offlineMode) throw new Error(MONERO_ERRORS.offlineEnable)
+                if (enabled && !engine.isEmulator && !supportsMoneroSigning(engine.getDeviceState().capabilities))
+                    throw new Error(MONERO_ERRORS.signing)
                 if (enabled) { if (!moneroHiddenWallet(engine)) await startMoneroSidecar() }
                 else {
                     // A research emulator selection stays selected: the next start names it and
@@ -11301,11 +12018,12 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 }
                 moneroEnabled = enabled
                 setMoneroEmulatorEnabled(enabled)
-                setSetting('monero_enabled', enabled ? '1' : '0')
+                setSetting(MONERO_OPT_IN_SETTING, enabled ? '1' : '0')
                 return getAppSettings()
             },
             setMoneroNode: async (params) => {
-                if (params.mode !== undefined && !['local', 'remote'].includes(params.mode)) throw new Error('Choose a local or remote Monero node')
+                requireMoneroEnabled()
+                if (params.mode !== undefined && !['local', 'remote'].includes(params.mode)) throw new Error(MONERO_ERRORS.nodeMode)
                 if (params.mode === 'local') params = { ...params, daemonUrl: MONERO_LOCAL_URL }
                 const node = validateMoneroNode(params)
                 if (params.mode === 'remote' || (params.mode === undefined && node.daemonUrl !== MONERO_LOCAL_URL)) {
@@ -11323,12 +12041,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 if (moneroEnabled && !offlineMode && !moneroHiddenWallet(engine)) await startMoneroSidecar()
                 return getAppSettings()
             },
-            moneroNodeStatus: async () => localMoneroNode.status(),
+            moneroNodeStatus: async () => {
+                requireMoneroEnabled()
+                return localMoneroNode.status()
+            },
             moneroNodeConfigure: async (params) => {
+                requireMoneroEnabled()
                 if (typeof params?.dataDir !== 'string') throw new Error('Choose a folder for the Monero blockchain')
                 return localMoneroNode.configure(params.dataDir)
             },
             moneroNodeStart: async () => {
+                requireMoneroEnabled()
                 requireOnline('starting a Monero node')
                 const status = await localMoneroNode.start()
                 setSetting('monero_node_autostart', '1')
@@ -11338,9 +12061,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 return status
             },
             moneroNodeStop: async () => {
+                requireMoneroEnabled()
                 setSetting('monero_node_autostart', '0')
                 return localMoneroNode.stop()
             },
+			// ── Emulator (macOS only, feature-flagged off by default) ────
 			emulatorPair: async () => {
 				if (!emulatorEnabled) throw new Error('Emulator is disabled')
 				const { pairEmulator, getEmulatorStatus } = await import('./emulator')
@@ -11578,14 +12303,14 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					await engine.connectEmulator()
 
 					// Wipe if already initialized
-					if (engine.cachedFeatures?.initialized) {
+					if (engine.getCachedFeaturesSnapshot()?.initialized) {
 						await emuConfirmOp(() => engine.wallet!.wipe())
 						flushRingBuffers()
 						await engine.connectEmulator()
 					}
 
 					// Load the seed onto the emulator device
-					if (!engine.cachedFeatures?.initialized) {
+					if (!engine.getCachedFeaturesSnapshot()?.initialized) {
 						await emuConfirmOp(() => (engine.wallet as any).loadDevice({
 							mnemonic: params.mnemonic, pin: false, passphrase: false, skipChecksum: false,
 						}))
@@ -11618,7 +12343,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					// so a failed verify can leave a metadata row + cached balances
 					// keyed to a wallet that no longer exists.
 					console.error('[Emulator] Import failed, rolling back:', (err as Error).message)
-					const failedDeviceId = engine.cachedFeatures?.deviceId
+					const failedDeviceId = engine.getCachedFeaturesSnapshot()?.deviceId
 					const { closeEmulatorWindow } = await import('./emulator-window')
 					const { deleteEmulatorWalletMeta, deleteDeviceSnapshot } = await import('./db')
 					closeEmulatorWindow()
@@ -11694,7 +12419,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 				try {
 					// Wipe first if already initialized — firmware rejects loadDevice otherwise
-					if (engine.cachedFeatures?.initialized) {
+					if (engine.getCachedFeaturesSnapshot()?.initialized) {
 						console.log('[Emulator] Already initialized — wiping before create')
 						await emuConfirmOp(() => engine.wallet!.wipe())
 						const { flushRingBuffers } = await import('./emulator')
@@ -11703,7 +12428,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					}
 
 					// If auto-reload already initialized with the new seed, skip manual load
-					if (!engine.cachedFeatures?.initialized) {
+					if (!engine.getCachedFeaturesSnapshot()?.initialized) {
 						await emuConfirmOp(() => (engine.wallet as any).loadDevice({
 							mnemonic, pin: false, passphrase: false, skipChecksum: false,
 						}))
@@ -11745,7 +12470,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const { displaySeedWords } = await import('./emulator-window')
 					await displaySeedWords(mnemonic)
 
-					return { seedDisplayed: true }
+					return { seedDisplayed: true as const }
 				} catch (err) {
 					// Rollback: a saved mnemonic + initialized firmware would let
 					// connectEmulator's auto-reload silently resurrect the wallet
@@ -11755,7 +12480,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					// emulator_wallet metadata + cached device data that
 					// connectEmulator persisted en route to the failed verify.
 					console.error('[Emulator] create-wallet failed, rolling back:', (err as Error).message)
-					const failedDeviceId = engine.cachedFeatures?.deviceId
+					const failedDeviceId = engine.getCachedFeaturesSnapshot()?.deviceId
 					try {
 						const { closeEmulatorWindow } = await import('./emulator-window')
 						closeEmulatorWindow()
@@ -11803,6 +12528,24 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 
 			// ── Utility ──────────────────────────────────────────────
+			getSupportReport: async ({deviceView, appPhase, ...options}) => {
+				const [version, channel] = await Promise.all([Updater.localInfo.version(), Updater.localInfo.channel()])
+				return buildSupportReport({
+					app: {version,channel,platform:process.platform,release:os.release(),arch:os.arch(),offline:offlineMode,
+						apiBridge:restApiEnabled,customServer:getPioneerApiBase() !== DEFAULT_API_BASE},
+					state:engine.getDeviceState(),diagnostics:engine.getSupportDiagnostics(),usbCheck:supportUsbChecks.get(engine.supportConnectionEpoch),deviceView,appPhase,
+				}, options)
+			},
+			saveSupportReport: async ({json}) => {
+				const report = supportReportSchema.parse(json)
+				const dir = path.join(os.homedir(), 'Downloads')
+				await fs.promises.mkdir(dir, {recursive:true})
+				const file = path.join(dir, 'keepkey-support-'+randomUUID()+'.txt')
+				await fs.promises.writeFile(file, formatSupportReport(report), {flag:'wx',mode:0o600})
+				if (process.platform === 'darwin') Bun.spawn(['open','-R',file])
+				else if (process.platform === 'win32') Bun.spawn(['explorer','/select,'+file])
+				else Bun.spawn(['xdg-open',dir])
+			},
 			openUrl: async (params) => {
 				try {
 					const parsed = new URL(params.url)
@@ -11844,7 +12587,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					return { success: false, error: 'Only available on Linux' }
 				}
 				const RULE_PATH = '/etc/udev/rules.d/51-keepkey.rules'
-				const RULE_BODY = `# KeepKey hardware wallet — installed by KeepKey Vault
+				const RULE_BODY = `# KeepKey hardware wallet — installed by KeepKey Desktop
 # Grants the active seat user raw USB + hidraw access to the device.
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="2b24", ATTRS{idProduct}=="0001", TAG+="uaccess"
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="2b24", ATTRS{idProduct}=="0002", TAG+="uaccess"
@@ -11891,7 +12634,7 @@ udevadm trigger --subsystem-match=usb --attr-match=idVendor=2b24 || udevadm trig
 			// text) for the device-not-detected wizard. Never throws.
 			runUsbDiagnostic: async () => {
 				const version = await Updater.localInfo.version().catch(() => 'unknown')
-				return runUsbDiagnosticProbe(version)
+				return supportUsbChecks.run(() => runUsbDiagnosticProbe(version, engine.lastUsbDiscovery), () => engine.supportConnectionEpoch)
 			},
 
 			// ── App Updates ──────────────────────────────────────────
@@ -12000,6 +12743,7 @@ udevadm trigger --subsystem-match=usb --attr-match=idVendor=2b24 || udevadm trig
 			}, {
 				scope: () => ({ wallet: engine.wallet, epoch: activitySessionEpoch, seed: engine.currentSeedEthAddress }),
 				locked: () => engine.isLocked,
+				lockedRead: lockedSavedRefresh,
 				run: (action, options) => engine.withDeviceOperation(action, { ...options, rejectIfBusy: true, ...(options.unlock ? { origin: 'desktop' as const } : {}) }),
 				preflight: (method, params) => {
 					if (!requiresNu7DeviceRpc(method, params)) return
@@ -12112,6 +12856,7 @@ engine.on('state-change', (state) => {
 		// Same for the portfolio: without this the dashboard keeps rendering
 		// device-A's balances until the next poll. The frontend handler clears
 		// them and immediately refreshes for device B.
+		alphaReview.clear()
 		try { rpc.send['wallet-data-purged']({ reason: 'device-swap' }) } catch { /* webview not ready yet */ }
 	}
 	lastReadyDeviceId = nextReadyDeviceId(state, lastReadyDeviceId)
@@ -12152,9 +12897,9 @@ engine.on('state-change', (state) => {
 		if (zcashPrivacyEnabled !== hasZcashPrivacy) {
 			zcashPrivacyEnabled = hasZcashPrivacy
 			setSetting('zcash_privacy_enabled', hasZcashPrivacy ? '1' : '0')
-			const reason = !hasZcashFirmware
-				? `firmware ${fw || 'unknown'}`
-				: 'compatible zcash-cli sidecar missing from this build'
+			const reason = hasZcashFirmware && !hasZcashPrivacy
+				? 'compatible zcash-cli sidecar missing from this build'
+				: `firmware ${fw || 'unknown'}`
 			console.log(`[settings] Zcash privacy auto-${hasZcashPrivacy ? 'enabled' : 'disabled'} — ${reason}`)
 			if (!hasZcashPrivacy) stopSidecar()
 			else if (!isSidecarReady()) {
@@ -12182,15 +12927,25 @@ engine.on('state-change', (state) => {
 			const scope = getWalletDbScope()
 			if (!scope || !engine.wallet) { activityScanRunning = false; return }
 			console.log('[activity] Auto-scanning history on device ready...')
-			rebuildActivityHistory({
-				wallet: engine.wallet,
+			const wallet = engine.wallet
+			// Load the saved accounts first (same seed check as getBtcAccounts), so History
+			// covers the same accounts as the balance. On failure the scan keeps account 0.
+			ensureManagersForSeed('activity-auto-scan').then(async ({ truth }) => {
+				if (!btcAccounts.isInitialized) await btcAccounts.initialize(wallet as any)
+				stampManagers(truth)
+			}).catch(e => console.warn('[activity] Bitcoin accounts unavailable for the auto-scan:', e?.message || e))
+				.then(() => { btcFlowContinuations.cancel(scope.walletId) })
+				.then(() => rebuildActivityHistory({
+				wallet,
 				scope,
 				chains: localHistoryChains,
 				firmwareVersion: engine.getDeviceState().firmwareVersion,
+				options: { accountIndices: btcAccountIndices() },
+				btcWalletXpubs,
 				// A PIN/passphrase prompt mid-scan must not let another wallet's
 				// history land on disk under this walletId.
 				isCurrent: () => !engine.isPassphraseWallet && engine.getDeviceState().state === 'ready' && getWalletDbScope()?.walletId === scope.walletId,
-				}).then(result => {
+				})).then(result => {
 				console.log(`[activity] Auto-scan complete: ${result.totals.inserted} new txs across ${result.totals.chains} chains`)
 				try { rpc.send['activity-scan-complete']({ inserted: result.totals.inserted, chains: result.totals.chains }) } catch { /* webview not ready */ }
 			}).catch(e => {
@@ -12228,6 +12983,7 @@ engine.on('state-change', (state) => {
 		stopActiveWalletWatches()
 		pioneerSocket?.stop(); pioneerSocket = null
 		clearHistoryQueryCache()
+		alphaReview.clear()
 		activitySessionEpoch++
 		// PRIVACY: hidden-session activity must not outlive its session — drop the
 		// RAM store the moment the session ends (unplug) or a new one starts
@@ -12282,6 +13038,7 @@ engine.on('seed-changed', ({ deviceId, oldAddress, newAddress }) => {
 	// Rows queued while scope was null can only be for the seed now on the device
 	// (disconnect/needs_passphrase already emptied the queue) — carry them over.
 	for (const e of pendingScopedApiLogs) e.sessionEpoch = activitySessionEpoch + 1
+	alphaReview.clear()
 	activitySessionEpoch++
 	// Zcash sidecar holds a per-seed FVK + scanned notes both in memory and in
 	// ~/.keepkey/zcash_wallet.db. After a seed change those are wrong for the
@@ -12314,8 +13071,19 @@ engine.on('seed-changed', ({ deviceId, oldAddress, newAddress }) => {
 engine.on('firmware-progress', (progress) => {
 	try { rpc.send['firmware-progress'](progress) } catch { /* webview not ready yet */ }
 })
-onScanProgress((progress) => {
-	try { rpc.send['scan-progress'](progress) } catch { /* webview not ready yet */ }
+function sendWalletEvent<K extends keyof VaultRPCSchema['webview']['messages']>(name: K, payload: VaultRPCSchema['webview']['messages'][K]) {
+	const send = rpc.send[name] as (value: VaultRPCSchema['webview']['messages'][K]) => void
+	try { send(payload) } catch { /* webview not ready yet */ }
+}
+onScanProgress(progress => sendWalletEvent('scan-progress', progress), result => {
+	if ('error' in result) sendWalletEvent('zcash-scan-failed', result)
+	else {
+		// Keep the current wallet's snapshot even when Receive was closed
+		// before the scan finished or the transparent provider is offline.
+		if (zcashDeviceVerified) void refreshShieldedBalance().catch(() =>
+			console.warn('[zcash] Balance after scan unavailable'))
+		sendWalletEvent('zcash-rescan-complete', result)
+	}
 })
 let emulatorPinPromptShown = false
 engine.on('pin-request', (req) => {
@@ -12451,11 +13219,14 @@ ApplicationMenu.setApplicationMenu([
 	{
 		label: "KeepKey Vault",
 		submenu: [
+			// Role names are Electrobun's (nativeWrapper.mm getMenuRoleToSelectorMap): an
+			// unknown role sets no selector, so the item does nothing.
 			{ role: "hide" },
-			{ role: "hideOtherApplications" },
-			{ role: "unhideAllApplications" },
+			{ role: "hideOthers" },
+			{ role: "showAll" },
 			{ type: "separator" },
-			{ label: text("Quit"), role: "terminate", accelerator: "Cmd+Q" },
+			// Not role "terminate": Electrobun has no such role, so Cmd+Q did nothing (KEEPKEY-282).
+			quitMenuItem(text("Quit")),
 		],
 	},
 	{
@@ -12474,8 +13245,9 @@ ApplicationMenu.setApplicationMenu([
 	{
 		label: text("Window"),
 		submenu: [
-			{ role: "performMiniaturize", accelerator: "Cmd+M" },
-			{ role: "performClose", accelerator: "Cmd+W" },
+			{ role: "minimize", accelerator: "Cmd+M" },
+			// Not role "close": closing the main window quits the app. Cmd+W hides it; the Dock icon brings it back.
+			closeWindowMenuItem(text("Close")),
 		],
 	},
 ])
@@ -12511,7 +13283,7 @@ const initialWindowFrame = fitWindowFrame((() => {
 	} catch { return null }
 })())
 const mainWindow = new BrowserWindow({
-	title: `KeepKey Vault v${pkg.version}`,
+	title: `KeepKey Desktop v${pkg.version}`,
 	url,
 	rpc,
 	// titleBarStyle left as default — "hidden" breaks WKWebView keyboard input
@@ -12525,7 +13297,7 @@ uiWatchdog.start()
 // mainWindow.ptr is the HWND, so we call user32.dll directly.
 if (process.platform === 'win32') {
 	try {
-		const { dlopen, FFIType, ptr: ffiPtr } = require("bun:ffi")
+		const { dlopen, FFIType } = require("bun:ffi")
 		const path = require("path")
 		const appRoot = path.resolve(import.meta.dir, "..", "..", "..")
 		const { existsSync } = require("fs")
@@ -12698,7 +13470,7 @@ Updater.localInfo.channel().then(ch => {
 				if (versionCompare(remoteVer, localVer) > 0) {
 					console.log(`[Vault] Update available: ${remoteVer} > ${localVer}`)
 					pendingUpdateVersion = remoteVer
-					rpc.send['update-status']({ status: 'update-available', message: `Version ${remoteVer} available` })
+					rpc.send['update-status']({ status: 'update-available', timestamp: Date.now(), message: `Version ${remoteVer} available` })
 				} else {
 					console.log(`[Vault] Up to date: ${remoteVer} <= ${localVer}`)
 				}
@@ -12807,7 +13579,7 @@ function handleKeepKeyUrl(url: string) {
 		}
 	}
 	// Bring window to front
-	try { mainWindow.focus() } catch {}
+	try { focusMainWindow(mainWindow) } catch {}
 }
 
 // Use global Electrobun event emitter — BrowserWindow.on() scopes to window-{id},
@@ -12874,6 +13646,10 @@ function cleanupAndQuit() {
 
 // Quit the app when the main window is closed
 mainWindow.on("close", cleanupAndQuit)
+// Cmd+Q / menu Quit run the cleanup; a native quit (Dock, logout, update restart) starts it too.
+wireAppQuit(Electrobun.events, cleanupAndQuit, () => quitting)
+// Cmd+W hides the main window (the app keeps running); a Dock click shows it again.
+wireMainWindowHide(Electrobun.events, () => mainWindow)
 
 // Explicit Cmd+Q / app terminate handler (Electrobun may not fire window "close")
 if (typeof process !== 'undefined') {

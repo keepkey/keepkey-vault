@@ -10,8 +10,10 @@ mock.module('electrobun/main', () => ({ Utils: { paths: { userData: dir } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('../src/bun/db')
 const { AuthStore } = await import('../src/bun/auth')
+const { getPioneer, getPioneerApiBase, resetPioneer } = await import('../src/bun/pioneer')
 const { startRestApi } = await import('../src/bun/rest-api')
 const { DeviceOperationCoordinator } = await import('../src/bun/device-operation')
+const { WIPE_AFTER_REPLUG_MESSAGE } = await import('../src/shared/device-messages')
 const nativeFetch = globalThis.fetch
 const sleep = (ms = 5) => new Promise(resolve => setTimeout(resolve, ms))
 async function until(check: () => boolean) { const end = Date.now() + 2000; while (!check() && Date.now() < end) await sleep(); expect(check()).toBe(true) }
@@ -21,6 +23,7 @@ let stop: (() => void) | undefined
 beforeAll(() => { db.initDb(); db.storePairing('synthetic-demand', { name: 'QA BEX', url: 'https://bex.example.invalid', imageUrl: '', addedOn: Date.now(), lastUsedOn: Date.now() }) })
 afterEach(() => { stop?.(); stop = undefined })
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
+const setupBody = (action: string) => action === 'load' ? { mnemonic: 'synthetic fixture only' } : {}
 function fixture(initiallyLocked = true) {
  const state = { locked: initiallyLocked, phase: undefined as string | undefined, epoch: 0, unlocks: 0, reads: 0, leases: 0, releases: 0, approvals: 0, signs: 0, focus: 0, waitApproval: false, setupCalls: [] as string[], recoveryOwner: undefined as string | undefined }
  let resolveUnlock: () => void = () => { throw new Error('Unlock was not requested') }
@@ -41,7 +44,7 @@ function fixture(initiallyLocked = true) {
   })
  } })
  engine.acquireDeviceOperation = async (options: any) => { const release = await coordinator.acquire(options); state.leases++; return () => { state.releases++; release() } }
- const server = startRestApi(engine, new AuthStore(), 0, { onApiLog: () => {}, onPairRequest: () => {}, getVersion: () => 'synthetic', getSessionEpoch: () => state.epoch,
+ const server = startRestApi(engine, new AuthStore(), 0, { onApiLog: () => {}, onPairRequest: () => {}, getVersion: () => 'synthetic', getPioneerApiBase, getSessionEpoch: () => state.epoch,
   // A legacy caller cannot elevate the window merely by requesting device data.
   onDeviceRequest: () => { state.focus++; return () => { state.focus-- } },
   onSigningRequest: async (_info: unknown, signal?: AbortSignal) => { state.approvals++; if (state.waitApproval) return new Promise(resolve => { const done = () => resolve({ approved: false }); signal?.addEventListener('abort', done, { once: true }); if (signal?.aborted) done() }); return { approved: false } }, onSigningDismissed: () => {},
@@ -54,18 +57,57 @@ function fixture(initiallyLocked = true) {
  return { state, engine, request, unlock: () => resolveUnlock() }
 }
 describe('API availability is separate from device access', () => {
+ test('Pioneer selection is local-only and survives a rejected change and restart', async () => {
+  let healthChecks = 0
+  const upstream = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch(req) {
+   const url = new URL(req.url)
+   if (url.pathname === '/spec/swagger.json') return Response.json({
+    openapi: '3.0.0', info: { title: 'Test Pioneer', version: '1' }, servers: [{ url: url.origin }],
+    paths: { '/health': { get: { operationId: 'CheckTestHealth', responses: { '200': { description: 'OK' } } } } },
+   })
+   if (url.pathname === '/api/v1/user/register') return Response.json({})
+   if (url.pathname === '/health') return Response.json({ sequence: ++healthChecks })
+   return new Response(null, { status: 404 })
+  } })
+  const selected = upstream.url.origin
+  db.setSetting('pioneer_api_base', selected)
+  try {
+   const f = fixture(false)
+   const live = await getPioneer()
+   expect((await live.CheckTestHealth()).data.sequence).toBe(1)
+   expect((await f.request('/api/pioneer/status')).data.url).toBe(selected)
+   expect((await f.request('/api/pioneer/url', { url: 'https://other.example' })).status).toBe(403)
+   expect((await f.request('/api/pioneer/status')).data.url).toBe(selected)
+   expect(await getPioneer()).toBe(live)
+   expect((await live.CheckTestHealth()).data.sequence).toBe(2)
+   stop?.(); stop = undefined
+   resetPioneer()
+   db.closeDb(); db.initDb()
+   const restarted = fixture(false)
+   expect(db.getSetting('pioneer_api_base')).toBe(selected)
+   expect((await restarted.request('/api/pioneer/status')).data.url).toBe(selected)
+   expect((await (await getPioneer()).CheckTestHealth()).data.sequence).toBe(3)
+  } finally { resetPioneer(); db.setSetting('pioneer_api_base', ''); upstream.stop(true) }
+ })
  test.each(['reset', 'recover', 'load'])('uninitialized device can enter %s without a wallet unlock', async action => {
   const f = fixture(false); f.state.phase = 'needs_init'
-  expect((await f.request(`/system/initialize/${action}-device`, {})).status).toBe(200)
+  expect((await f.request(`/system/initialize/${action}-device`, setupBody(action))).status).toBe(200)
   expect(f.state.setupCalls).toEqual([action]); expect(f.state.unlocks).toBe(0); expect(f.state.leases).toBe(0)
   expect(f.state.recoveryOwner).toBeUndefined()
  })
  test.each(['reset', 'recover', 'load'])('initialized locked device retains the unlock gate for %s', async action => {
   const f = fixture()
-  const pending = f.request(`/system/initialize/${action}-device`, {})
+  const pending = f.request(`/system/initialize/${action}-device`, setupBody(action))
   await until(() => f.state.unlocks === 1); expect(f.state.setupCalls).toEqual([])
   f.unlock(); expect((await pending).status).toBe(200)
   expect(f.state.setupCalls).toEqual([action]); expect(f.state.leases).toBe(1); expect(f.state.releases).toBe(1)
+ })
+ test('invalid load parameters never reach the setup callback', async () => {
+  const f = fixture(false); f.state.phase = 'needs_init'
+  for (const body of [{}, { mnemonic: [] }, { mnemonic: 'fixture', skipChecksum: 'false' }]) {
+   expect((await f.request('/system/initialize/load-device', body)).status).toBe(400)
+  }
+  expect(f.state.setupCalls).toEqual([])
  })
  test.each(['wipeInProgress', 'wipeOnReconnect'])('uninitialized setup keeps the %s guard', async guard => {
   const f = fixture(false); f.state.phase = 'needs_init'; f.engine[guard] = true
@@ -163,5 +205,17 @@ describe('API availability is separate from device access', () => {
   await until(() => f.state.unlocks === 1); expect(f.state.approvals).toBe(0)
   f.unlock(); expect((await pending).status).toBeGreaterThanOrEqual(400)
   expect(f.state.approvals).toBe(1); expect(f.state.signs).toBe(0); expect(f.state.releases).toBe(1)
+ })
+})
+// A wipe on a locked KeepKey that can't hear Desktop (wrong-PIN countdown) is
+// scheduled for the replug: engine.wipeDevice() returns 'deferred'. REST callers
+// must still get the explanation as an error, never { success: true }.
+describe('wipe-device while locked', () => {
+ test.each([['deferred', 500, { error: WIPE_AFTER_REPLUG_MESSAGE }], ['wiped', 200, { success: true }], [undefined, 500, { error: 'The device did not confirm the wipe.' }]] as const)('%s wipe answers %d', async (outcome, status, data) => {
+  const f = fixture(); let wipes = 0
+  f.engine.wipeDevice = async () => { wipes++; return outcome }
+  const response = await f.request('/system/wipe-device', {})
+  expect(response.status).toBe(status); expect(response.data).toEqual(data)
+  expect(wipes).toBe(1); expect(f.state.unlocks).toBe(0)
  })
 })

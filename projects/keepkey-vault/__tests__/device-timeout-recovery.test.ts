@@ -29,7 +29,7 @@ function frame(type: number, body: Uint8Array = new Uint8Array()): Uint8Array {
   f.set(body, 9)
   return f
 }
-const failure = (code: number, message: string) => {
+const failure = (code: Parameters<Messages.Failure['setCode']>[0], message: string) => {
   const m = new Messages.Failure(); m.setCode(code); m.setMessage(message)
   return frame(T.MESSAGETYPE_FAILURE, m.serializeBinary())
 }
@@ -148,13 +148,57 @@ async function readyEngine(device: ScriptedKeepKey) {
   const wallet = create(transport)
   const engine: any = new EngineController()
   engines.push(engine)
-  Object.assign(engine, { wallet, activeTransport: 'webusb', cachedFeatures: { initialized: true, pinProtection: true, pinCached: true }, lastState: 'ready' })
+  Object.assign(engine, { wallet, activeTransport: 'webusb', activeWebUsbHandle: usbDevice,
+    cachedFeatures: { initialized: true, pinProtection: true, pinCached: true }, lastState: 'ready' })
   engine.timeoutReconnectDelayMs = 30
   engine.attachTransportListeners()
   return { engine, wallet: wallet as any, transport: transport as any }
 }
 
+test('Retry during Initialize keeps the pairing handle open until Features arrives', async () => {
+  const device = new ScriptedKeepKey()
+  plugged.device = device
+  const engine: any = new EngineController()
+  engines.push(engine)
+  // The adapter initializes once, then the engine requests Features again.
+  const handle = device.handle.bind(device)
+  let initializes = 0
+  device.handle = (type, body) => {
+    if (type === T.MESSAGETYPE_INITIALIZE && ++initializes === 2) return
+    handle(type, body)
+  }
+  const pairing = engine.syncState()
+  await until(() => initializes === 2, 'engine Initialize')
+  const wallet = engine.wallet
+  const retry = engine.retryConnect()
+  const retained = engine.wallet === wallet
+  device.out.push(features())
+  await Promise.all([pairing, retry])
+  expect(retained).toBe(true)
+  expect(engine.wallet).toBe(wallet)
+  expect(engine.getDeviceState().state).toBe('ready')
+  expect(initializes).toBe(2)
+})
+
 describe('a KeepKey request that times out', () => {
+  test('an established HID connection also stops after three silent resyncs', async () => {
+    const device = new ScriptedKeepKey()
+    const { engine, transport } = await readyEngine(device)
+    engine.activeTransport = 'hid'
+    engine.activeWebUsbHandle = undefined
+    engine.webUsbAdapter = { getDevice: async () => undefined }
+    engine.hidAdapter = webUsbAdapter
+    engine.resyncTimeoutMs = 40
+    engine.timeoutReconnectDelayMs = 1
+    device.silent = true
+    await expect(transport.call(T.MESSAGETYPE_GETFEATURES, new Messages.GetFeatures(), { msgTimeout: 40 }))
+      .rejects.toThrow(/timed out/)
+    await until(() => engine.lastState === 'error', 'bounded HID retry')
+    expect(device.received).toEqual([T.MESSAGETYPE_GETFEATURES, ...Array(3).fill(T.MESSAGETYPE_PING)])
+    expect(engine.retryTimer).toBeNull()
+    expect(engine.wallet).toBeNull()
+  })
+
   test('retires the dead connection at once: no longer ready, so background readers stop asking it', async () => {
     const device = new ScriptedKeepKey()
     const { engine, transport } = await readyEngine(device)
@@ -174,13 +218,40 @@ describe('a KeepKey request that times out', () => {
     expect(device.received.length).toBe(writes) // the fingerprint never touched the device
   })
 
+  test('the status read after PIN entry must not strand a retired wallet', async () => {
+    const device = new ScriptedKeepKey()
+    const { engine, transport } = await readyEngine(device)
+    engine.promptPinActive = true
+    engine.timeoutReconnectDelayMs = 60_000
+    device.silent = true
+    await expect(transport.call(T.MESSAGETYPE_GETFEATURES, new Messages.GetFeatures(), { msgTimeout: 40 }))
+      .rejects.toThrow(/timed out/)
+    expect(engine.wallet).toBeNull()
+    expect(engine.getDeviceState().state).toBe('connected_unpaired')
+    expect(engine.retryTimer).not.toBeNull()
+    expect(device.received).toEqual([T.MESSAGETYPE_GETFEATURES])
+  })
+
+  test.each(['setupInProgress', 'verifyInProgress', 'wipeInProgress', 'wipeOnReconnect', 'promptPinActive', 'updatePhase'])(
+    'neither manual nor automatic retry takes over %s', async flag => {
+      const device = new ScriptedKeepKey()
+      const { engine, wallet, transport } = await readyEngine(device)
+      engine[flag] = flag === 'wipeOnReconnect' ? 'SCRIPTED' : flag === 'updatePhase' ? 'rebooting' : true
+      engine.handleTransportTimeout(transport, { message: 'timed out', request: 'GETPUBLICKEY' })
+      await engine.retryConnect()
+      expect(engine.wallet).toBe(wallet)
+      expect(engine.retryTimer).toBeNull()
+      expect(device.received).toEqual([])
+    },
+  )
+
   test('reports the timeout once, naming the request that went unanswered', async () => {
     const device = new ScriptedKeepKey()
     const { engine, transport } = await readyEngine(device)
     engine.timeoutReconnectDelayMs = 60_000
-    const warn = mock(() => {})
+    const warn = mock((..._args: unknown[]) => {})
     const original = console.warn
-    console.warn = warn as any
+    console.warn = warn
     try {
       device.hangNext = true
       await Promise.all([getPublicKey(transport), getPublicKey(transport), getPublicKey(transport)])
@@ -297,5 +368,71 @@ describe('watchTransportTimeouts / createReconnectBudget', () => {
     expect(budget.take()).toBe(true)
     budget.reset()
     expect([budget.take(), budget.take()]).toEqual([true, true])
+  })
+})
+
+describe('Windows idle discovery', () => {
+  test('a listed but inaccessible wallet pairs when access returns without an attach event', async () => {
+    const { usb } = await import('usb')
+    const original = usb.getDeviceList
+    const engine: any = new EngineController()
+    engines.push(engine)
+    try {
+      usb.getDeviceList = () => [{ deviceDescriptor: { idVendor: 0x2b24, idProduct: 2 } }] as any
+      await engine.syncState()
+      expect(engine.lastUsbDiscovery).toBe('listed-only')
+      expect(engine.getDeviceState().state).toBe('disconnected')
+      plugged.device = new ScriptedKeepKey()
+      engine.checkIdleUsb()
+      await until(() => engine.getDeviceState().state === 'ready', 'idle USB recovery')
+      expect(engine.lastUsbDiscovery).toBe('paired')
+    } finally { usb.getDeviceList = original }
+  })
+
+  test('missed arrival recovers, persistent failures back off, absence resets the delay', async () => {
+    const { usb } = await import('usb')
+    const original = usb.getDeviceList
+    const engine: any = new EngineController()
+    let attempts = 0
+    let product = 99
+    engine.syncState = async () => { attempts++ }
+    try {
+      usb.getDeviceList = () => [{ deviceDescriptor: { idVendor: 0x2b24, idProduct: product } }] as any
+      engine.checkIdleUsb()
+      expect(attempts).toBe(0)
+      product = 2
+      engine.checkIdleUsb()
+      for (let i = 0; i < 5; i++) engine.checkIdleUsb()
+      expect(attempts).toBe(1)
+      engine.checkIdleUsb()
+      expect(attempts).toBe(2)
+      product = 99
+      engine.checkIdleUsb()
+      product = 1
+      engine.checkIdleUsb()
+      expect(attempts).toBe(3)
+      usb.getDeviceList = () => { throw new Error('list failed') }
+      engine.checkIdleUsb()
+      expect(engine.lastUsbDiscovery).toBe('list-error')
+    } finally { usb.getDeviceList = original }
+  })
+
+  test('owned transports, errors and existing retries suppress even the list call', async () => {
+    const { usb } = await import('usb')
+    const original = usb.getDeviceList
+    let scans = 0
+    try {
+      usb.getDeviceList = () => { scans++; return [] }
+      for (const guard of ['wallet', 'syncing', 'retryTimer', 'discoveryPollTimer', 'setupInProgress',
+        'verifyInProgress', 'wipeInProgress', 'promptPinActive', 'connectingEmulator', 'idleUsbBlocked']) {
+        const engine: any = new EngineController()
+        engine[guard] = true
+        engine.checkIdleUsb()
+      }
+      for (const state of [{ lastState: 'error' }, { updatePhase: 'rebooting' }, { activeTransport: 'emulator' }]) {
+        Object.assign(new EngineController() as any, state).checkIdleUsb()
+      }
+      expect(scans).toBe(0)
+    } finally { usb.getDeviceList = original }
   })
 })

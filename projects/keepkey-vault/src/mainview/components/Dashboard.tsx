@@ -1,6 +1,8 @@
+import type { TFunction } from 'i18next'
 import { BalanceSyncProgress } from './BalanceSyncProgress'
 import { paidProviderRefreshOptions, type ProviderRefreshReason } from '../../shared/provider-refresh'
 import { getNumberLocale } from "../lib/number-locale"
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { Component, Fragment, lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, type ReactNode, type ErrorInfo } from "react"
 import { Box, Flex, Text, Spinner, Image, Button } from "@chakra-ui/react"
@@ -15,17 +17,18 @@ import { isLocalDeviceAccessError } from "../../shared/device-access-error"
 import { versionCompare } from "../../shared/firmware-versions"
 import { formatBalance, formatCompactBalance, hasNonZeroBalance } from "../lib/formatting"
 import { splitDustTokens } from "../lib/token-dust"
-import { AnimatedUsd } from "./AnimatedUsd"
 import { getAssetIcon, registerCustomAsset } from "../../shared/assetLookup"
 import { moneroChainVisible } from "../../shared/monero-asset"
 import { MoneroChainRow, useMoneroView } from "./MoneroAssetSections"
 import { useMoneroStatus } from "../hooks/useMoneroStatus"
+import { useMarketPrice } from "../hooks/useMarketPrice"
 import { AssetPage } from "./AssetPage"
 import { ActivityPage } from "./ActivityPage"
 import { DonutChart, SelectedSlice, type DonutChartItem } from "./DonutChart"
 import { AddChainDialog } from "./AddChainDialog"
 import { ReportDialog } from "./ReportDialog"
 import { AuditDialog } from "./AuditDialog"
+import { FILE_VAULT } from '../../shared/flags'
 import { VaultToolsButton } from "./VaultToolsButton"
 import { PassphraseIntroDialog } from "./PassphraseIntroDialog"
 import { DogeEasterEgg } from "./DogeEasterEgg"
@@ -51,7 +54,8 @@ import { canHideNetwork, setNetworkHidden } from "../lib/network-visibility"
 import { DashboardLoading } from "./DashboardLoading"
 import { AssetIcon } from "./AssetIcon"
 import { categorizeTokens } from "../../shared/spamFilter"
-import { IlliquidMark, illiquidValue } from "./IlliquidMark"
+import { IlliquidMark, illiquidValue, NoPrice } from "./IlliquidMark"
+import { hasNoPrice } from "../../shared/price-state"
 import { useBtcAccounts } from "../hooks/useBtcAccounts"
 import { useEvmAddresses } from "../hooks/useEvmAddresses"
 import { useVaultPortfolios } from "../hooks/useVaultPortfolios"
@@ -177,16 +181,6 @@ function ShieldGlyph({ size = 9 }: { size?: number }) {
 			<path d="M12 2l8 3v6c0 5.2-3.4 8.6-8 11-4.6-2.4-8-5.8-8-11V5z" />
 		</svg>
 	)
-}
-
-/* localStorage key for user's preferred portfolio view. */
-const DASHBOARD_VIEW_KEY = 'keepkey.dashboard.view'
-type DashboardView = 'orbital' | 'donut'
-function readSavedView(): DashboardView {
-	try {
-		const v = localStorage.getItem(DASHBOARD_VIEW_KEY)
-		return v === 'donut' ? 'donut' : 'orbital'
-	} catch { return 'orbital' }
 }
 
 /** Orbital portfolio view — chain logos placed on a slowly rotating ring
@@ -611,7 +605,7 @@ function ChainTokenRow({ tok, chain, privateMode, onOpen }: {
 			</Box>
 			<Box textAlign="right" flexShrink={0} fontFamily="var(--font-mono)" style={{ fontVariantNumeric: 'tabular-nums' }}>
 				<Text fontSize="13px" fontWeight="500" color="var(--text-0)" lineHeight="1.25">
-					{privateMode ? '••••' : illiquidValue(tok) !== null ? <>{formatUsd(illiquidValue(tok)!)}<IlliquidMark /></> : formatUsd(tok.balanceUsd ?? 0)}
+					{privateMode ? '••••' : illiquidValue(tok) !== null ? <>≈ {formatUsd(illiquidValue(tok)!)}<IlliquidMark /></> : hasNoPrice(tok) ? <NoPrice /> : formatUsd(tok.balanceUsd ?? 0)}
 				</Text>
 				<Text fontSize="11px" color="var(--text-2)" lineHeight="1.3">
 					{privateMode ? '••••' : `${formatCompactBalance(tok.balance)} ${tok.symbol}`}
@@ -622,14 +616,17 @@ function ChainTokenRow({ tok, chain, privateMode, onOpen }: {
 }
 
 /** Chain-page token list: "TOKENS · N · $total" header, rows sorted by USD,
- *  and dust (< $0.01, priced) folded into a collapsible "Small balances". */
-function ChainTokenList({ tokens, chain, privateMode, onOpen }: {
+ *  and dust (< $0.01, priced) folded into a collapsible "Small balances".
+ *  Review rows (pool-priced, not in discovery) follow, outside the total. */
+export function ChainTokenList({ tokens, review = [], chain, privateMode, onOpen }: {
 	tokens: TokenBalance[]
+	review?: TokenBalance[]
 	chain: ChainDef
 	privateMode: boolean
 	onOpen: (tok: TokenBalance) => void
 }) {
 	const { t } = useTranslation("dashboard")
+	const { t: tAsset } = useTranslation("asset")
 	const [dustOpen, setDustOpen] = useState(false)
 	const byUsd = (a: TokenBalance, b: TokenBalance) => (b.balanceUsd ?? 0) - (a.balanceUsd ?? 0)
 	const { main, dust } = useMemo(() => {
@@ -670,6 +667,14 @@ function ChainTokenList({ tokens, chain, privateMode, onOpen }: {
 							<span>· {t("smallBalancesHint", { usd: '$0.01' })}</span>
 						</Box>
 						{dustOpen && dust.map(tok => <ChainTokenRow key={tok.caip} tok={tok} chain={chain} privateMode={privateMode} onOpen={onOpen} />)}
+					</>
+				)}
+				{review.length > 0 && (
+					<>
+						<Text fontSize="11px" fontFamily="var(--font-ui-sans)" color="orange.400" mt="1" px="2" py="1" borderTop="1px dashed var(--line-2)">
+							{tAsset("reviewTokens", { count: review.length })}
+						</Text>
+						{review.map(tok => <ChainTokenRow key={tok.caip} tok={tok} chain={chain} privateMode={privateMode} onOpen={onOpen} />)}
 					</>
 				)}
 			</Flex>
@@ -924,7 +929,7 @@ interface DashboardProps {
 const PIONEER_ERROR_GRACE_MS = 5 * 60 * 1000
 
 /** Format a timestamp as a relative "time ago" string (i18n-aware) */
-function formatTimeAgo(ts: number, t: (key: string, opts?: Record<string, unknown>) => string): string {
+function formatTimeAgo(ts: number, t: TFunction<'dashboard'>): string {
 	const diff = Date.now() - ts
 	const mins = Math.floor(diff / 60_000)
 	if (mins < 1) return t('timeJustNow')
@@ -2125,15 +2130,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 	const moneroChain = useMemo(() => moneroChainVisible({ settingEnabled: moneroEnabled, capabilities, isEmulator, watchOnly, bitcoinOnly: btcOnly })
 		&& !disabledNetworks.includes('monero') ? CHAINS.find(c => c.id === 'monero') : undefined, [moneroEnabled, capabilities, isEmulator, watchOnly, btcOnly, disabledNetworks])
 	const moneroView = useMoneroView(useMoneroStatus(!!moneroChain))
-	const [xmrPrice, setXmrPrice] = useState(0)
-	useEffect(() => {
-		if (!moneroChain?.caip) return
-		let cancelled = false
-		rpcRequest<any>('getMarketData', { caips: [moneroChain.caip] }, 15000)
-			.then(resp => { const price = (Array.isArray(resp) ? resp : resp?.data || [])[0]; if (!cancelled && typeof price === 'number' && price > 0) setXmrPrice(price) })
-			.catch(() => {}) // No price: the row shows XMR only, like any unpriced asset.
-		return () => { cancelled = true }
-	}, [moneroChain?.caip])
+	const xmrPrice = useMarketPrice(moneroChain?.caip)
 	const xmrBalance = moneroView.lastKnown || moneroView.spendVerified || moneroView.balanceAtomic === '0' ? moneroView.balanceAtomic : null
 	const xmrUsd = xmrBalance ? Number(BigInt(xmrBalance)) / 1e12 * xmrPrice : 0
 
@@ -2175,6 +2172,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 		const items: ChainMenuItem[] = [
 			{ key: 'refresh', label: uiText("Refresh balance"), onSelect: () => { refreshChain(chain.id) }, disabled: refreshingChainIds.has(chain.id) },
 		]
+		// Receive: the address shown there can be checked on the KeepKey screen ("Show on KeepKey").
+		items.push({ key: 'receive', label: uiText("Receive"), onSelect: () => openChainPage(chain, "receive") })
 		if (address) items.push({ key: 'copy', label: uiText("Copy address"), onSelect: () => { navigator.clipboard?.writeText(address).catch(() => {}) } })
 		items.push(canHideNetwork(chain.id)
 			? { key: 'hide', label: uiText("Hide chain"), onSelect: () => { setChainHidden(chain.id, true).catch(e => console.warn('[Dashboard] hide chain failed:', e?.message || e)) } }
@@ -2287,7 +2286,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
                 <BalanceSyncProgress loading={loadingBalances} overlay />
 				{/* key: remount on chain switch — AssetPage's mount-only effects (address
 				    derive, initial view) must not leak chain A state into chain B */}
-				<AssetPage key={selectedChain.id} chain={selectedChain} balance={bal} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
+				<AssetPage key={selectedChain.id} chain={selectedChain} balance={bal} xmrPrice={xmrPrice} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
 			</AssetPageErrorBoundary>
 		)
 	}
@@ -3048,7 +3047,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								borderRadius="md"
 								cursor="pointer"
 								_hover={{ borderColor: "kk.textMuted", color: "white" }}
-								onClick={() => rpcRequest('openUrl', { url: "https://support.keepkey.com" }).catch((e: any) => console.warn('[openUrl]', e?.message))}
+								onClick={openSupportDialog}
 							>
 								{t("getSupport")}
 							</Box>
@@ -3487,7 +3486,10 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						const overrides = new Map(
 							Object.entries(visibilityMap).map(([k, v]) => [k.toLowerCase(), v] as const),
 						)
-						const cleanTokens = bal?.tokens ? categorizeTokens(bal.tokens, overrides).clean : []
+						const buckets = bal?.tokens ? categorizeTokens(bal.tokens, overrides) : undefined
+						// Listed: counted rows, then "≈ $X" and "No price" rows (balanceUsd 0, never counted).
+						const listedTokens = buckets ? [...buckets.clean, ...buckets.indicative, ...buckets.unpriced] : []
+						const reviewTokens = buckets?.review ?? []
 
 						return (
 							<>
@@ -3556,8 +3558,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								{/* Token list (only when the chain has clean tokens).
 								    maxH + overflowY="auto" keep the chart+actions pinned while
 								    the user scrolls through a long token list independently. */}
-								{cleanTokens.length > 0 && (
-									<ChainTokenList tokens={cleanTokens} chain={dchain} privateMode={privateModeEnabled}
+								{(listedTokens.length > 0 || reviewTokens.length > 0) && (
+									<ChainTokenList tokens={listedTokens} review={reviewTokens} chain={dchain} privateMode={privateModeEnabled}
 										onOpen={(tok) => openChainPage(dchain, undefined, tok)} />
 								)}
 
@@ -3681,10 +3683,11 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			)}
 
 			<VaultToolsButton
+				isEmulator={isEmulator}
 				seedVaultAvailable={supportsSeedAndPasskeys}
 				passwordsAvailable={deviceToolsAvailable && !btcOnly}
 				passkeysAvailable={supportsSeedAndPasskeys}
-				volumesAvailable={import.meta.env.VITE_ENABLE_VOLUMES === 'true'} />
+				filesAvailable={FILE_VAULT && deviceToolsAvailable && !btcOnly && !isEmulator} />
 
 			</Flex>
 		</Flex>

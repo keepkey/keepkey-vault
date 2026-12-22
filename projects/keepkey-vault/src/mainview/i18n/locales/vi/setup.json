@@ -70,6 +70,7 @@
 	"firmware": {
 		"title": "Cập nhật phần mềm",
 		"oobDescription": "Thiết bị của bạn có phần mềm gốc từ nhà máy. Cần cập nhật quan trọng.",
+		"noFirmwareDescription": "Chưa cài firmware. Việc cài đặt sẽ xóa mọi ví còn trên KeepKey này, vì vậy hãy chuẩn bị sẵn cụm từ khôi phục của bạn.",
 		"description": "Có bản cập nhật phần mềm cho thiết bị của bạn.",
 		"firmwareLabel": "Phần mềm",
 		"notInstalled": "Chưa cài đặt",

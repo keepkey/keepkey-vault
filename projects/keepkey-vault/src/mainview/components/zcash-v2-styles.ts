@@ -32,7 +32,7 @@ export const ZCASH_V2_CSS = `
 	padding: 4px 4px 24px;
 }
 .zcash-v2 *, .zcash-v2 *::before, .zcash-v2 *::after { box-sizing: border-box; }
-.zcash-v2 button:not(.chakra-button) { font-family: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
+.zcash-v2 button:not(.chakra-button, .submit, :where(.kk-amount-field button)) { font-family: inherit; color: inherit; background: none; border: none; cursor: pointer; padding: 0; }
 .zcash-v2 button:disabled { opacity: 0.45; cursor: not-allowed; }
 .zcash-v2 input { font-family: inherit; color: inherit; background: none; border: none; outline: none; }
 
@@ -329,6 +329,7 @@ export const ZCASH_V2_CSS = `
 /* ---- buttons ---- */
 .zcash-v2 .submit {
 	display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+	border: none; cursor: pointer;
 	padding: 12px 22px;
 	background: var(--zk-gold); color: #1a1408;
 	font-family: var(--zk-font-display); font-weight: 600;
@@ -901,6 +902,14 @@ export const ZCASH_V2_CSS = `
 .zcash-embedded .page-head p { font-size: 12px; }
 .zcash-embedded .field { background: var(--ink-0); border-radius: 12px; }
 .zcash-embedded .submit { border-radius: 12px; }
+/* Shield and private Send follow the full-width primary action in SendForm. */
+.zcash-embedded .submit-row:has(> .submit:not(.warn)) {
+	flex-direction: column; align-items: stretch;
+}
+.zcash-embedded .submit-row > .submit:not(.warn) {
+	min-height: 36px; padding: 8px 16px; font-size: 14px; color: var(--ink-0);
+}
+.zcash-embedded .submit-hint { color: var(--text-2); }
 /* Embedded actions must read as enabled: full-strength text and a visible
    border (the old --text-1 on a 10% border made every action look disabled). */
 .zcash-embedded .chakra-button {

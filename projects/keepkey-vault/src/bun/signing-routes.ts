@@ -12,10 +12,13 @@
  * in this set reaches the device with no in-Vault review — so every endpoint
  * that can make the device sign MUST be listed here.
  */
+export const SOLANA_SWAP_TWO_STEP_ROUTE = '/api/v2/swap/execute-solana-two-step'
+
 export const SIGNING_ROUTES = new Set([
   '/eth/sign-transaction', '/eth/sign-typed-data', '/eth/sign',
   '/utxo/sign-transaction', '/xrp/sign-transaction', '/solana/sign-transaction', '/solana/sign-message', '/tron/sign-transaction', '/ton/sign-transaction',
-  '/hive/sign-transfer', '/hive/sign-message', '/hive/sign-operations',
+  '/solana/sign-transfer-two-step',
+  '/hive/sign-transfer', '/hive/sign-message', '/hive/sign-operations', '/hive/posting-authority',
   // Message / off-chain signing. The firmware always confirms these on its
   // OLED, but that is the device surface only — without these in the set a
   // REST caller reaches the device with no in-Vault review. Gate them so the
@@ -34,10 +37,13 @@ export const SIGNING_ROUTES = new Set([
   // no SwapDialog in the loop — gate it so the same approval overlay used by
   // every other raw-sign route (and WalletConnect) shows the swap (amount,
   // destination, memo) before the device is touched.
-  '/api/v2/swap/execute',
+  '/api/v2/swap/execute', SOLANA_SWAP_TWO_STEP_ROUTE,
   // Headless Zcash shielded send / deshield (z→t) / shield (t→z). Each signs
   // on the device; the card shows the ZEC amount, full recipient and memo.
   '/api/zcash/shielded/send', '/api/zcash/shielded/deshield', '/api/zcash/shielded/shield',
+  // Monero send of a review from /monero/prepare-send; the card shows that
+  // review (recipient, amount, fee, total) before the device signs it.
+  '/monero/send',
 ])
 
 /**
@@ -68,20 +74,24 @@ export function requiredSigningFields(path: string): string[] | null {
     '/utxo/sign-transaction':   ['inputs', 'outputs'],
     '/xrp/sign-transaction':    ['payment', 'sequence'],
     '/solana/sign-transaction': ['raw_tx', 'rawTx'],
+    '/solana/sign-transfer-two-step': ['reviewId'],
     '/solana/sign-message':     ['message'],
     '/tron/sign-transaction':   ['raw_tx', 'rawTx', 'to_address', 'amount'],
     '/ton/sign-transaction':    ['raw_tx', 'rawTx', 'to_address', 'amount'],
     '/hive/sign-transfer':      ['from', 'to', 'amount'],
     '/hive/sign-message':       ['message'],
     '/hive/sign-operations':    ['operations'],
+    '/hive/posting-authority':  ['account'],
     '/tron/sign-message':       ['message'],
     '/tron/sign-typed-hash':    ['domain_separator_hash'],
     '/ton/sign-message':        ['message'],
     '/solana/sign-offchain-message': ['message'],
     '/api/v2/swap/execute':     ['fromCaip', 'toCaip', 'amount', 'inboundAddress'],
+    [SOLANA_SWAP_TWO_STEP_ROUTE]: ['fromCaip', 'toCaip', 'amount', 'inboundAddress'],
     '/api/zcash/shielded/send':     ['recipient', 'amount'],
     '/api/zcash/shielded/deshield': ['recipient', 'amount'],
     '/api/zcash/shielded/shield':   ['amount'],
+    '/monero/send':                 ['prepareId'],
   }
   if (exact[path]) return exact[path]
   // All Cosmos-family amino sign endpoints (cosmos/osmosis/thorchain/

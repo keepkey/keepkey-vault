@@ -32,10 +32,10 @@ const rawTx = (name: string) => {
 }
 
 describe('AdvancedMode is required exactly where every firmware build of the version refuses', () => {
-  test('the corpus covers 7.14.1 through 7.16, with the released 7.14.1 and 7.16.0', () => {
+  test('the corpus covers 7.14.1 through 7.17, with the released 7.14.1 and 7.16.0', () => {
     expect(corpus.builds.map((b) => b.sha)).toContain(V7141)
     expect(corpus.builds.map((b) => b.sha)).toContain(V7160)
-    expect(versions).toEqual(['7.14.1', '7.14.2', '7.15.0', '7.16.0'])
+    expect(versions).toEqual(['7.14.1', '7.14.2', '7.15.0', '7.16.0', '7.17.0'])
   })
 
   for (const c of corpus.cases) {
@@ -45,6 +45,8 @@ describe('AdvancedMode is required exactly where every firmware build of the ver
         const refused = corpus.builds
           .filter((b) => b.version === version)
           .every((b) => verdicts[b.sha] === 'OPAQUE')
+          // Over the 2,048-byte raw_tx limit no build can take it, AdvancedMode or not.
+          && Buffer.from(c.rawTx, 'base64').length - 65 <= 2048
         expect({ version, requiresAdvancedMode: solanaFirmwareRequiresAdvancedMode(c.rawTx, version) })
           .toEqual({ version, requiresAdvancedMode: refused })
       }

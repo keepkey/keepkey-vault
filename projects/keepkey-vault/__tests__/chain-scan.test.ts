@@ -1,17 +1,18 @@
 /**
  * chain-scan pure-helper tests — the family-aware derivation + parsing the
- * per-chain Audit walkthrough relies on. Imports ONLY src/bun/chain-scan
- * (pure; reads ../shared/chains) — no db/device, safe under bun test.
+ * per-chain Audit walkthrough relies on. Uses synthetic owner rows without a database or device.
  *
  * Run: bun test __tests__/chain-scan.test.ts
  */
+import { auditUtxoAccount, trackUtxoKeys } from '../src/bun/audit-utxo'
 import { describe, test, expect } from 'bun:test'
 import {
   chainLevelPath, deriveAddressParams, extractAddress, parseNativeScanResult, parseEvmScanResult, utxoAccountScriptPaths,
   explorerAddressUrl, pathToBip32, parseBip32Path, chainSupportsDeepScan, chainSupportsLevelScan,
 } from '../src/bun/chain-scan'
 import { EVM_KNOWN_SCHEMES } from '../src/shared/evm-paths'
-import { auditTrackLevel } from '../src/shared/audit-recovery'
+import { auditTrackLevel, bitcoinAuditMatchesPortfolio, bitcoinAuditParent } from '../src/shared/audit-recovery'
+import type { AuditDerivedAddress, BtcAccountSet, ChainBalance } from '../src/shared/types'
 import type { ChainDef } from '../src/shared/chains'
 
 // Minimal ChainDef fixtures (only the fields the helpers read).
@@ -22,6 +23,52 @@ const TON = { id: 'ton', symbol: 'TON', coin: 'Ton', chainFamily: 'ton', rpcMeth
 const BTC = { id: 'bitcoin', symbol: 'BTC', coin: 'Bitcoin', chainFamily: 'utxo', rpcMethod: 'btcGetAddress', networkId: 'bip122:x', defaultPath: [0x80000054, 0x80000000, 0x80000000, 0, 0], scriptType: 'p2wpkh' } as ChainDef
 const ZEC_SHIELDED = { id: 'zcash-shielded', symbol: 'ZEC', coin: 'Zcash', chainFamily: 'zcash-shielded', rpcMethod: 'zcashGetOrchardFvk', networkId: 'x', defaultPath: [] } as ChainDef
 const HIVE = { id: 'hive', symbol: 'HIVE', coin: 'Hive', chainFamily: 'hive', rpcMethod: 'hiveGetPublicKey', networkId: 'x', defaultPath: [0x8000002C, 0x800004FB, 0x80000000, 0, 0] } as ChainDef
+
+describe('Bitcoin Audit account tracking', () => {
+  const pathStr = "m/84'/0'/1'"
+  const branch = { xpub: 'synthetic-owner', scriptType: 'p2wpkh' as const, pathStr, balance: '0.00001234' }
+  const address: AuditDerivedAddress = { address: 'synthetic-address', symbol: 'BTC', native: branch.balance,
+    pathStr: pathStr + '/0/1', addressNList: parseBip32Path(pathStr + '/0/1')!, scriptType: branch.scriptType,
+    hasBalance: true, explorerUrl: null }
+  const account: AuditDerivedAddress = { address: '', symbol: 'BTC', native: branch.balance,
+    level: 1, xpubs: [branch], pathStr: 'Account #1 combined total', hasBalance: true, explorerUrl: null }
+
+  test('the custom address links only to the already scanned and funded account branch', () => {
+    expect(bitcoinAuditParent(address, [account])).toBe(account)
+    expect(bitcoinAuditParent(address, [])).toBeUndefined()
+    expect(bitcoinAuditParent(address, [{ ...account, balanceError: true }])).toBeUndefined()
+    expect(bitcoinAuditParent(address, [{ ...account, level: 0 }])).toBeUndefined()
+    expect(bitcoinAuditParent(address, [{ ...account, xpubs: [{ ...branch, balance: '0' }] }])).toBeUndefined()
+    expect(bitcoinAuditParent({ ...address, scriptType: 'p2pkh' }, [account])).toBeUndefined()
+    for (const path of ["m/84'/0'/1'/0/20", "m/84'/0'/1'/2/1", "m/84'/0'/9999999'/0/1", "m/84'/2'/1'/0/1"]) {
+      expect(bitcoinAuditParent({ ...address, pathStr: path, addressNList: parseBip32Path(path)! }, [account])).toBeUndefined()
+    }
+  })
+
+  test('a refresh must confirm the correct account keys and their balances', () => {
+    const xpub = { ...branch, purpose: 84, path: parseBip32Path(pathStr)!, xpubPrefix: 'zpub' as const, balanceUsd: 0 }
+    const set: BtcAccountSet = { accounts: [{ accountIndex: 1, xpubs: [xpub], totalBalanceUsd: 0 }],
+      totalBalance: branch.balance, totalBalanceUsd: 0 }
+    const row: ChainBalance = { chainId: 'bitcoin', symbol: 'BTC', balance: branch.balance, balanceUsd: 0, address: '', syncState: 'confirmed' }
+    expect(bitcoinAuditMatchesPortfolio(account, row, set)).toBe(true)
+    // A successful RPC with a zero Dashboard total is still a failed recovery.
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '0' }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '' }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, row, { ...set, totalBalance: '0' })).toBe(false)
+    const other = { ...set.accounts[0], accountIndex: 0, xpubs: [{ ...xpub, xpub: 'first', balance: '1' }] }
+    const combined = { ...set, accounts: [other, ...set.accounts], totalBalance: '1.00001234' }
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '1.00001234' }, combined)).toBe(true)
+    expect(bitcoinAuditMatchesPortfolio(account, row, combined)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, balance: '0' }, { ...set, totalBalance: '0' })).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, row, { ...set, restoreIncomplete: true })).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, syncState: 'stale' }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, { ...row, txPending: true }, set)).toBe(false)
+    expect(bitcoinAuditMatchesPortfolio(account, row, { ...set, accounts: [] })).toBe(false)
+    for (const mismatch of [{ balance: '0' }, { xpub: 'other' }, { scriptType: 'p2pkh' }]) {
+      expect(bitcoinAuditMatchesPortfolio({ ...account, xpubs: [{ ...branch, ...mismatch }] }, row, set)).toBe(false)
+    }
+  })
+})
 
 describe('Litecoin address-level Audit recovery', () => {
   const chain = { chainId: 'litecoin', family: 'utxo' as const }
@@ -290,5 +337,47 @@ describe('utxoAccountScriptPaths — per-account xpub paths for UTXO altcoins', 
     const enabled = utxoAccountScriptPaths(BTC, 2, true)
     expect(enabled.map(x => x.scriptType)).toEqual(['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2tr'])
     expect(enabled[3].path).toEqual([0x80000056, 0x80000000, 0x80000002])
+  })
+})
+
+describe('UTXO Audit verification', () => {
+  const paths = utxoAccountScriptPaths(BTC, 0, true)
+  const keys = paths.map((_, i) => ({ xpub: `owner-${i}` }))
+  test('hidden, switched and partially derived accounts cannot write any keys', async () => {
+    const ltc = { ...BTC, id: 'litecoin', defaultPath: [0x80000054, 0x80000002, 0x80000000, 0, 0] }
+    const scripts = utxoAccountScriptPaths(ltc, 0)
+    const writes: string[] = []
+    let current = false
+    const deps = { isCurrentStandardWallet: () => current, save: (key: { path: string }) => writes.push(key.path) }
+    await expect(trackUtxoKeys(ltc, scripts, { ...deps, derive: async () => keys })).rejects.toThrow()
+    current = true
+    await expect(trackUtxoKeys(ltc, scripts, { ...deps, derive: async () => keys.slice(1) })).rejects.toThrow()
+    await expect(trackUtxoKeys(ltc, scripts, { ...deps, derive: async () => { current = false; return keys } })).rejects.toThrow()
+    expect(writes).toEqual([])
+    current = true
+    await trackUtxoKeys(ltc, scripts, { ...deps, derive: async () => keys })
+    expect(writes).toEqual(scripts.map(script => pathToBip32(script.path)))
+  })
+
+  test('derivation failures remain visible without sending a partial owner set', async () => {
+    let calls = 0
+    for (const derive of [async () => keys.slice(1), async () => [null, ...keys.slice(1)],
+      async () => [keys[1], ...keys.slice(1)], async () => { throw new Error('device disconnected') }]) {
+      const result = await auditUtxoAccount(BTC, 0, paths, derive, async () => { calls++; return { entries: [] } })
+      expect(result).toMatchObject({ level: 0, balanceError: true, native: '', hasBalance: false })
+    }
+    expect(calls).toBe(0)
+  })
+  test('rejects stale and degraded positive batches, accepts a raw Taproot response for its qualified query', async () => {
+    const chain = { ...BTC, caip: 'bip122:x/slip44:0' }
+    const entries = keys.map(k => ({ caip: chain.caip, pubkey: k.xpub, balance: '1e-8' }))
+    for (const meta of [{ degraded: true }, { failures: [{}] }, { staleChains: [{}] }, null]) {
+      const result = await auditUtxoAccount(chain, 0, paths, async () => keys, async owners => {
+        expect(owners[3].pubkey).toBe('tr(owner-3)')
+        return { entries, meta }
+      })
+      expect(result.balanceError).toBe(!!meta)
+      expect(result.native).toBe(meta ? '' : '0.00000004')
+    }
   })
 })

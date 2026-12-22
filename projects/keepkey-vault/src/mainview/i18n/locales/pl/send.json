@@ -38,6 +38,7 @@
 	"signingFailed": "Podpisywanie nie powiodło się",
 	"broadcastFailed": "Nadawanie nie powiodło się",
 	"switchInput": "Przełącz między wprowadzaniem krypto a USD",
+	"addressEmpty": "Wpisz adres odbiorcy.",
 	"invalidAddress": "Nieprawidłowy adres dla tej sieci",
 	"invalidBtcAddress": "Nieprawidłowy adres Bitcoin — musi zaczynać się od 1, 3 lub bc1",
 	"invalidLtcAddress": "Nieprawidłowy adres Litecoin — musi zaczynać się od L, M, 3 lub ltc1",

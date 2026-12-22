@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { classifyUtxoOutput } from '../shared/utxoOutput'
 import { MAX_ACCOUNT_INDEX, MAX_PATH_ELEMENT } from '../shared/bip32-account'
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -63,6 +64,7 @@ export const EthSignTransactionRequest = z.object({
   data: z.string().optional(),
   nonce: z.string().optional(),
   gas: z.string().optional(),
+  gas_limit: z.string().optional(),
   gasLimit: z.string().optional(),
   gasPrice: z.string().optional(),
   gas_price: z.string().optional(),
@@ -147,7 +149,7 @@ export const EthVerifyRequest = z.object({
 }).passthrough()
 
 /** POST /utxo/sign-transaction */
-// Inputs and outputs pass through as they are, except that any path they carry must fit in 32 bits unsigned.
+// Path components must fit in 32 bits unsigned. Outputs are validated and normalized before review.
 // A multisig cosigner suffix (multisig.pubkeys[].addressNList) is checked here with the same rule hdwallet applies before
 // signing (unhardened, at most 8 levels), so a bad request gets a clear 400 at the API instead of a signer error.
 const MultisigPubkey = z.object({ addressNList: z.array(z.number().int().min(0).max(MAX_ACCOUNT_INDEX)).max(8).optional() }).passthrough()
@@ -162,14 +164,17 @@ export const UTXO_SCRIPT_TYPES = ['p2pkh', 'cashaddr', 'p2sh', 'p2sh-p2wpkh', 'p
 /** Change/transfer outputs: hdwallet's output translator has no cashaddr. */
 const UTXO_OUTPUT_SCRIPT_TYPES: readonly string[] = UTXO_SCRIPT_TYPES.filter(t => t !== 'cashaddr')
 const SEGWIT_MULTISIG = new Set(['p2wsh', 'p2sh-p2wsh'])
-/** An output the device derives itself (change or transfer), with hdwallet's own test (truthy isChange). */
-const ownedOutput = (o: any) => !!o?.isChange || o?.addressType === 'transfer'
 export const UtxoSignTransactionRequest = z.object({
   coin: z.string().optional(),
   inputs: z.array(UtxoSignEntry).min(1),
   outputs: z.array(UtxoSignEntry).min(1),
   version: z.number().int().optional(),
   locktime: z.number().int().optional(),
+  // Zcash Nu7 transparent plan: the marker selects Desktop's validated signer, which checks every field itself.
+  zcashTransparent: z.literal(true).optional(),
+  expiry: z.number().int().optional(),
+  versionGroupId: z.number().int().optional(),
+  branchId: z.number().int().optional(),
 }).strip().superRefine((tx, ctx) => {
   const check = (entry: any, path: (string | number)[], allowed: readonly string[]) => {
     // hdwallet's toProtoMultisig asserts these; a request that fails them is a 400, not a 500.
@@ -188,7 +193,36 @@ export const UtxoSignTransactionRequest = z.object({
     }
   }
   tx.inputs.forEach((input, i) => check(input, ['inputs', i], UTXO_SCRIPT_TYPES))
-  tx.outputs.forEach((output, i) => { if (ownedOutput(output)) check(output, ['outputs', i], UTXO_OUTPUT_SCRIPT_TYPES) })
+  tx.outputs.forEach((output, i) => {
+    const path = ['outputs', i]
+    const classification = classifyUtxoOutput(output)
+    if (classification.kind === 'invalid') {
+      ctx.addIssue({ code: 'custom', path, message: classification.error })
+      return
+    }
+    if (classification.kind === 'change' || classification.kind === 'transfer') check(output, path, UTXO_OUTPUT_SCRIPT_TYPES)
+    if (classification.kind === 'memo') {
+      if (output.amount !== undefined && output.amount !== '0' && output.amount !== 0)
+        ctx.addIssue({ code: 'custom', path: [...path, 'amount'], message: 'A memo must have zero value' })
+      try { atob(output.opReturnData as string) } catch {
+        ctx.addIssue({ code: 'custom', path: [...path, 'opReturnData'], message: 'Memo data must be base64' })
+      }
+    } else if (!['number', 'string'].includes(typeof output.amount) || !/^\d+$/.test(String(output.amount)) || !Number.isSafeInteger(Number(output.amount))) {
+      // hdwallet passes this value to the protocol as a Number.
+      ctx.addIssue({ code: 'custom', path: [...path, 'amount'], message: 'Output amount must be an exact nonnegative integer' })
+    }
+  })
+}).transform(tx => {
+  const coin = tx.coin || 'Bitcoin'
+  const outputs = tx.outputs.map(output => {
+    const normalized = { ...output }
+    if (normalized.opReturnData === null) delete normalized.opReturnData
+    if (normalized.opReturnData !== undefined && normalized.amount === undefined) normalized.amount = '0'
+    if (coin === 'BitcoinCash' && typeof normalized.address === 'string' && !normalized.address.startsWith('bitcoincash:'))
+      normalized.address = 'bitcoincash:' + normalized.address
+    return normalized
+  })
+  return { ...tx, coin, outputs }
 })
 
 /** POST /api/v2/tx/build — browser extension asks Desktop to build a native send.
@@ -545,7 +579,7 @@ const PromotionCandidate = z.object({
   inputs: z.array(z.object({ name: z.string().max(128), type: z.string().min(1).max(128) }).strict()).max(64),
   accounts: z.array(z.object({ name: z.string().min(1).max(128), writable: z.boolean().optional(), signer: z.boolean().optional() }).strict()).max(64).optional(),
   erc7730Display: z.object({
-    intent: z.string().min(1).max(128), interpolatedIntent: z.boolean().optional(),
+    intent: z.string().min(1).max(128), interpolatedIntent: z.union([z.string().min(1).max(512), z.literal(false).transform(() => undefined)]).optional(),
     hasIncludes: z.boolean(), requiredOrExcluded: z.boolean(), fieldsTruncated: z.boolean(),
     fields: z.array(z.object({
       path: z.string().max(256).optional(), label: z.string().max(128).optional(), format: z.string().max(64).optional(),
@@ -718,8 +752,14 @@ export const RecoverDeviceRequest = z.object({
   passphrase_protection: z.boolean().optional(),
 }).passthrough()
 
-/** POST /system/initialize/load-device — passthrough (complex internal type) */
-export const LoadDeviceRequest = z.object({}).passthrough()
+/** Validate the fields accepted by hdwallet before forwarding a load request. */
+export const LoadDeviceRequest = z.object({
+  mnemonic: z.string().min(1),
+  label: z.string().optional(),
+  passphrase: z.boolean().optional(),
+  pin: z.string().optional(),
+  skipChecksum: z.boolean().optional(),
+}).strip()
 
 /** POST /system/recovery/pin */
 export const SendPinRequest = z.object({
@@ -938,6 +978,9 @@ export const SwapExecuteHeadlessRequest = z.object({
   integration: z.string().optional(),
   swapper: z.string().optional(),
   tokenDecimals: z.number().optional(),
+  // Durable nonce for opaque Solana swaps. REST defaults to 'off' (see rest-swap.ts):
+  // the one-time setup needs on-screen consent that a headless caller cannot give.
+  solanaNonceMode: z.enum(['auto', 'off']).optional(),
 }).passthrough()
 
 // ── Swap UI control (REST → SwapDialog) ────────────────────────────────

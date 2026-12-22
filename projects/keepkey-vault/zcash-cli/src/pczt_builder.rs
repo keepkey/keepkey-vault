@@ -188,14 +188,31 @@ pub struct PcztState {
     pub spent_nullifiers: Vec<[u8; 32]>,
 }
 
-/// Ironwood (v6) shielded builds are valid on NU6.3 and, unchanged, on NU7 (ZIP 259);
-/// the signature binds whichever branch the node reports. Anything else fails closed.
+/// Reviewed mainnet branches for v6, newest activation first. The same
+/// schedule gates shielded builds, transparent builds and node responses.
+const MAINNET_V6_BRANCHES: &[(u64, u32)] = &[
+    (
+        crate::zip229::NU8_ACTIVATION_HEIGHT,
+        crate::zip229::NU8_BRANCH_ID,
+    ),
+    (
+        crate::zip229::NU7_ACTIVATION_HEIGHT,
+        crate::zip229::NU7_BRANCH_ID,
+    ),
+    (
+        crate::zip229::NU6_3_ACTIVATION_HEIGHT,
+        crate::zip229::NU6_3_BRANCH_ID,
+    ),
+];
+
+fn supported_v6_branch(branch_id: u32) -> bool {
+    MAINNET_V6_BRANCHES.iter().any(|&(_, id)| id == branch_id)
+}
+
 pub fn validate_ironwood_branch(branch_id: u32) -> Result<()> {
-    if branch_id != crate::zip229::NU6_3_BRANCH_ID && branch_id != crate::zip229::NU7_BRANCH_ID {
+    if !supported_v6_branch(branch_id) {
         return Err(anyhow::anyhow!(
-            "Ironwood transactions require NU6.3 (0x{:08x}) or NU7 (0x{:08x}); node reported 0x{:08x}",
-            crate::zip229::NU6_3_BRANCH_ID,
-            crate::zip229::NU7_BRANCH_ID,
+            "Unsupported Ironwood v6 consensus branch 0x{:08x}",
             branch_id
         ));
     }
@@ -3107,21 +3124,17 @@ pub const MAX_TRANSPARENT_INPUTS: usize = 8;
 pub const MAX_TRANSPARENT_OUTPUTS: usize = 8;
 const MAX_ZATOSHI: u64 = 21_000_000 * 100_000_000;
 
-/// Mainnet inclusion branch for the reviewed transparent v6 formats only.
 /// No unknown future upgrade is inferred from a node's branch string.
-pub fn transparent_branch_at_height(height: u64) -> Result<u32> {
+fn v6_branch_at_height(height: u64) -> Result<u32> {
     u32::try_from(height).map_err(|_| anyhow::anyhow!("Invalid mainnet inclusion height"))?;
-    if height >= crate::zip229::NU7_ACTIVATION_HEIGHT {
-        Ok(crate::zip229::NU7_BRANCH_ID)
-    } else if height >= crate::zip229::NU6_3_ACTIVATION_HEIGHT {
-        Ok(crate::zip229::NU6_3_BRANCH_ID)
-    } else {
-        Err(anyhow::anyhow!("Transparent v6 requires NU6.3 or NU7"))
-    }
+    MAINNET_V6_BRANCHES
+        .iter()
+        .find_map(|&(activation, id)| (height >= activation).then_some(id))
+        .ok_or_else(|| anyhow::anyhow!("Mainnet v6 requires NU6.3 or later"))
 }
 
-pub fn validate_transparent_branch(branch_id: u32, target_height: u64) -> Result<()> {
-    if branch_id != transparent_branch_at_height(target_height)? {
+pub fn validate_v6_branch(branch_id: u32, target_height: u64) -> Result<()> {
+    if branch_id != v6_branch_at_height(target_height)? {
         return Err(anyhow::anyhow!(
             "Node consensus branch 0x{:08x} does not match mainnet target height {}",
             branch_id,
@@ -3188,7 +3201,7 @@ pub fn build_transparent_only_with_paths(
     address_paths: &[Vec<u32>],
     branch_id: u32,
 ) -> Result<TransparentOnlyState> {
-    if branch_id != crate::zip229::NU6_3_BRANCH_ID && branch_id != crate::zip229::NU7_BRANCH_ID {
+    if !supported_v6_branch(branch_id) {
         return Err(anyhow::anyhow!(
             "Unsupported transparent v6 consensus branch 0x{:08x}",
             branch_id
@@ -3425,9 +3438,11 @@ pub fn finalize_transparent_only_with_pubkeys(
 #[cfg(test)]
 mod transparent_only_tests {
     #[test]
-    fn ironwood_builds_accept_nu63_and_nu7_only() {
+    fn ironwood_builds_accept_reviewed_v6_branches_only() {
         assert!(validate_ironwood_branch(crate::zip229::NU6_3_BRANCH_ID).is_ok());
         assert!(validate_ironwood_branch(crate::zip229::NU7_BRANCH_ID).is_ok());
+        assert!(validate_ironwood_branch(crate::zip229::NU8_BRANCH_ID).is_ok());
+        assert!(validate_ironwood_branch(0xffff_ffff).is_err());
         assert!(validate_ironwood_branch(0x5437f330).is_err()); // NU6.2
         assert!(validate_ironwood_branch(0).is_err());
     }
@@ -3455,6 +3470,10 @@ mod transparent_only_tests {
     }
 
     fn nu7_case() -> (TransparentOnlyState, Vec<Vec<u8>>, Vec<Vec<u8>>) {
+        transparent_case(crate::zip229::NU7_BRANCH_ID)
+    }
+
+    fn transparent_case(branch_id: u32) -> (TransparentOnlyState, Vec<Vec<u8>>, Vec<Vec<u8>>) {
         use ripemd::Ripemd160;
         use sha2::{Digest, Sha256};
         let secp = secp256k1::Secp256k1::new();
@@ -3494,13 +3513,8 @@ mod transparent_only_tests {
             vec![0x8000002c, 0x80000085, 0x80000000, 0, 2],
             vec![0x8000002c, 0x80000085, 0x80000000, 1, 1],
         ];
-        let state = build_transparent_only_with_paths(
-            &inputs,
-            &outputs,
-            &paths,
-            crate::zip229::NU7_BRANCH_ID,
-        )
-        .unwrap();
+        let state =
+            build_transparent_only_with_paths(&inputs, &outputs, &paths, branch_id).unwrap();
         let sigs = keys
             .iter()
             .zip(&state.transparent_signing_inputs)
@@ -3511,6 +3525,47 @@ mod transparent_only_tests {
             })
             .collect();
         (state, sigs, pubkeys)
+    }
+
+    #[test]
+    fn nu8_branch_boundary_and_unknown_branch_fail_closed() {
+        use crate::zip229::{NU7_BRANCH_ID, NU8_BRANCH_ID};
+        let activation = crate::zip229::NU8_ACTIVATION_HEIGHT;
+        assert_eq!(v6_branch_at_height(activation - 1).unwrap(), NU7_BRANCH_ID);
+        assert_eq!(v6_branch_at_height(activation).unwrap(), NU8_BRANCH_ID);
+        assert!(validate_v6_branch(NU7_BRANCH_ID, activation).is_err());
+        assert!(validate_v6_branch(NU8_BRANCH_ID, activation - 1).is_err());
+        assert!(validate_v6_branch(0xffff_ffff, activation + 1).is_err());
+    }
+
+    #[test]
+    fn nu8_transparent_v6_binds_header_txid_and_each_signature() {
+        let (nu8, sigs, keys) = transparent_case(crate::zip229::NU8_BRANCH_ID);
+        let (nu7, old_sigs, _) = nu7_case();
+        let (raw, txid) = finalize_transparent_only_with_pubkeys(&nu8, &sigs, &keys).unwrap();
+        let (_, old_txid) = finalize_transparent_only_with_pubkeys(&nu7, &old_sigs, &keys).unwrap();
+        assert_eq!(hex::encode(&raw[..12]), "0600008098b684d89230e142");
+        // Independently checked with zcash_primitives 0.32.1 and zcash_protocol
+        // 0.12.1. The shipped sidecar's older parser has no NU8 enum variant.
+        assert_eq!(
+            txid,
+            "08c84ad07cfe4c5934d00d911953345b3d2afb7c5002e336a0d05e570cb67915"
+        );
+        let expected = [
+            "06ae1ceb4ee4e387b86cdd7a409b3ba7b3af60ae7595f6166039c28cc6743922",
+            "897b719cf207fd7cb84f506a52bd2ce91258c1f553547bdba6011347549c9d78",
+        ];
+        assert_eq!(nu8.transparent_signing_inputs.len(), expected.len());
+        for (input, hash) in nu8.transparent_signing_inputs.iter().zip(expected) {
+            assert_eq!(hex::encode(&input.sighash), hash);
+        }
+        assert_ne!(txid, old_txid);
+        for i in 0..sigs.len() {
+            let mut mixed = sigs.clone();
+            mixed[i] = old_sigs[i].clone();
+            assert!(finalize_transparent_only_with_pubkeys(&nu8, &mixed, &keys).is_err());
+        }
+        assert!(finalize_transparent_only_with_pubkeys(&nu7, &sigs, &keys).is_err());
     }
 
     #[test]
@@ -3554,18 +3609,18 @@ mod transparent_only_tests {
     fn nu7_branch_boundary_and_unknown_branch_fail_closed() {
         let activation = crate::zip229::NU7_ACTIVATION_HEIGHT;
         assert_eq!(
-            transparent_branch_at_height(activation - 1).unwrap(),
+            v6_branch_at_height(activation - 1).unwrap(),
             crate::zip229::NU6_3_BRANCH_ID
         );
         assert_eq!(
-            transparent_branch_at_height(activation).unwrap(),
+            v6_branch_at_height(activation).unwrap(),
             crate::zip229::NU7_BRANCH_ID
         );
-        assert!(validate_transparent_branch(crate::zip229::NU6_3_BRANCH_ID, activation).is_err());
-        assert!(validate_transparent_branch(crate::zip229::NU7_BRANCH_ID, activation - 1).is_err());
-        assert!(validate_transparent_branch(0xffff_ffff, activation).is_err());
-        assert!(transparent_branch_at_height(crate::zip229::NU6_3_ACTIVATION_HEIGHT - 1).is_err());
-        assert!(transparent_branch_at_height(u32::MAX as u64 + 1).is_err());
+        assert!(validate_v6_branch(crate::zip229::NU6_3_BRANCH_ID, activation).is_err());
+        assert!(validate_v6_branch(crate::zip229::NU7_BRANCH_ID, activation - 1).is_err());
+        assert!(validate_v6_branch(0xffff_ffff, activation).is_err());
+        assert!(v6_branch_at_height(crate::zip229::NU6_3_ACTIVATION_HEIGHT - 1).is_err());
+        assert!(v6_branch_at_height(u32::MAX as u64 + 1).is_err());
     }
 
     #[test]

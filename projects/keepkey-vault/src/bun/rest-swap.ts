@@ -8,19 +8,21 @@
  *   - POST /open     → pop the dialog with optional seed fields
  *   - POST /set      → change a field while the dialog is open
  *   - POST /requote  → force a re-quote with current inputs
- *   - POST /advance / /confirm / /close
+ *   - POST /advance  → show the quote for local review
+ *   - POST /close    → dismiss the dialog
  *
  * 2. Headless (BEX swap epic) — the caller composes its OWN swap UI and uses
  *    vault only for the engine + the device signature:
  *   - GET  /assets   → firmware-filtered SwapAsset[] for the picker
  *   - POST /quote    → SwapQuote (no GUI; wraps getSwapQuote + reserve re-quote)
+ *   - POST /execute-solana-two-step → same quote gate, refresh eligible deposits only
  *   - POST /execute  → SwapResult{txid} (signs on the device, then trackSwap)
  *
- * Headless = "no vault GUI in the loop," NOT "no device confirmation": /execute
- * still signs on the physical KeepKey (firmware shows details; user presses the
- * button). All endpoints require bearer-token auth.
+ * The REST signing gate reviews the validated headless quote in Vault before
+ * /execute can request a device signature. All endpoints require bearer-token auth.
  */
 import type { AuthStore } from './auth'
+import { SOLANA_SWAP_TWO_STEP_ROUTE } from './signing-routes'
 import type { RestApiCallbacks } from './rest-api'
 import { parseRequest } from './validate'
 import * as S from './schemas'
@@ -41,6 +43,7 @@ export async function handleSwapRoute(
   auth: AuthStore,
   json: JsonFn,
   callbacks: RestApiCallbacks | undefined,
+  approvedSolanaSession?: () => void,
 ): Promise<Response | null> {
   if (!path.startsWith('/api/v2/swap/') && path !== '/api/v2/swap') return null
 
@@ -48,6 +51,7 @@ export async function handleSwapRoute(
     const command = path.slice('/api/v2/swap/'.length)
     if (method === 'POST' && blocksSwapUiCommand(callbacks?.getSwapUiState?.().state.phase, command)) {
       auth.requireAuth(req)
+      if (command === 'close') return json({ error: 'Cancel the pending signing request in KeepKey Desktop before closing this swap.' }, 409)
       return json({ error: 'Swap inputs are locked while signing or showing a submitted transaction. Close the receipt before opening another swap.' }, 409)
     }
     if (path === '/api/v2/swap/state' && method === 'GET') {
@@ -78,13 +82,28 @@ export async function handleSwapRoute(
       return json({ data: quote })
     }
 
+    if (path === SOLANA_SWAP_TWO_STEP_ROUTE && method === 'POST') {
+      auth.requireAuth(req)
+      // Only the central approval gate can supply this callback. A request
+      // flag can neither enable two-step nor authorize a retry via /execute.
+      if (!approvedSolanaSession || !callbacks?.executeSolanaSwapHeadless) {
+        return json({ error: 'Local Solana swap review unavailable' }, 503)
+      }
+      const body = await parseRequest(req, S.SwapExecuteHeadlessRequest)
+      approvedSolanaSession()
+      const result = await callbacks.executeSolanaSwapHeadless({ solanaNonceMode: 'off', ...body } as any, approvedSolanaSession)
+      return json({ data: result })
+    }
+
     if (path === '/api/v2/swap/execute' && method === 'POST') {
       auth.requireAuth(req)
       if (!callbacks?.executeSwapHeadless) return json({ error: 'Headless swap not wired' }, 503)
       const body = await parseRequest(req, S.SwapExecuteHeadlessRequest)
       // Device-interactive: signs on the physical KeepKey, then broadcasts. The
       // caller should use a long (≈5 min) client timeout; no shorter server cap.
-      const result = await callbacks.executeSwapHeadless(body as any)
+      // Headless callers cannot see the one-time nonce-setup consent card, so
+      // the durable nonce is opt-in here ('auto'); the default keeps the provider tx.
+      const result = await callbacks.executeSwapHeadless({ solanaNonceMode: 'off', ...body } as any)
       return json({ data: result })
     }
 
@@ -125,11 +144,7 @@ export async function handleSwapRoute(
 
     if (path === '/api/v2/swap/confirm' && method === 'POST') {
       auth.requireAuth(req)
-      if (!callbacks?.sendSwapCmd) return json({ error: 'Swap UI bridge not wired' }, 503)
-      // Equivalent to clicking "Confirm Swap" / "Approve & Swap" — kicks off
-      // executeSwap. The physical device button press still applies.
-      callbacks.sendSwapCmd({ kind: 'confirm' } as SwapUiCommand)
-      return json({ data: { ok: true } })
+      return json({ error: 'Review the recipient and confirm the swap in KeepKey Desktop.' }, 403)
     }
 
     if (path === '/api/v2/swap/close' && method === 'POST') {

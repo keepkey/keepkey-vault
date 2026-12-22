@@ -5,10 +5,11 @@
  * Returns an object ready for hdwallet's btcSignTx().
  */
 import coinSelect from 'coinselect'
+import { pendingUtxos } from './pending-utxos'
 import { selectZcashCoins } from './zcash-coinselect'
+import { prepareLitecoinSwapInputs } from './litecoin-swap-inputs'
 import { changeDustLimit, foldDustChange, outputDustLimit } from './utxo-dust'
 import { dustErrorMessage, formatBaseUnits } from '../../shared/utxo-dust-errors'
-// @ts-ignore — coinselect/split has no types
 import coinSelectSplit from 'coinselect/split'
 import { bech32, bech32m } from '@scure/base'
 // @ts-ignore
@@ -18,14 +19,16 @@ import { ZCASH_SWAP_MEMO_UNSUPPORTED } from '../../shared/swap-deposit-routing'
 import { getBtcBackend } from '../btc-backend'
 import type { BtcBackend } from '../btc-backend'
 import { utxoDiscoveryKey } from '../btc-backend/types'
+import { assertPioneerSuccess, unwrapUtxos } from '../btc-backend/normalize'
 import { filterSpendableZcashUtxos, summarizeZcashMaturity, ZCASH_MIN_CONFIRMATIONS } from '../../shared/zcash-maturity'
-import { ZCASH_NU7_ACTIVATION_HEIGHT, ZCASH_NU7_BRANCH_ID, ZCASH_V6_VERSION_GROUP_ID } from '../../shared/zcash-nu7'
+import { zcashBranchId, ZCASH_V6_VERSION_GROUP_ID } from '../../shared/zcash-nu7'
 import { isAccountIndex, parseBip32PathStrict } from '../../shared/bip32-account'
 import { balanceErrorMessage } from '../../shared/send-balance-errors'
 
 /** BTC mainnet — the ONLY UTXO chain that routes to a self-host node; every other
  *  coin (LTC/DOGE/BCH/Dash/Zcash) stays on Pioneer. */
 const BTC_NETWORK_ID = 'bip122:000000000019d6689c085ae165831e93'
+const LTC_NETWORK_ID = 'bip122:12a765e31ffd4059bada1e25190f6e98'
 
 /** Chain tip for maturity checks.
  *
@@ -46,38 +49,7 @@ async function zcashTipHeight(): Promise<number | null> {
   }
 }
 
-/** Zcash consensus branch IDs by mainnet activation height, newest first.
- *
- *  The branch ID is baked into the ZIP-243 transparent sighash, so a stale one
- *  makes every node reject the tx as ScriptInvalid — the signature commits to
- *  the wrong branch. Values and heights are from zcash_protocol's consensus.rs
- *  (`BranchId::branch_id` / `activation_height`), the same crate the sidecar
- *  builds against.
- *
- *  This is a table rather than a constant because a constant already rotted
- *  here: NU6.2 was hardcoded, Ironwood activated at 3,428,143 on 2026-07-28,
- *  and transparent sends broke silently. Adding the next upgrade's row ahead
- *  of its activation lets the switch happen on its own at the right height. */
-const ZCASH_BRANCH_IDS: ReadonlyArray<{ activationHeight: number; branchId: number; name: string }> = [
-  { activationHeight: ZCASH_NU7_ACTIVATION_HEIGHT, branchId: ZCASH_NU7_BRANCH_ID, name: 'Nu7' },
-  { activationHeight: 3_428_143, branchId: 0x37a5165b, name: 'NU6.3 Ironwood' },
-  { activationHeight: 3_364_600, branchId: 0x5437f330, name: 'NU6.2' },
-  { activationHeight: 3_146_400, branchId: 0x4dec4df0, name: 'NU6.1' },
-  { activationHeight: 2_726_400, branchId: 0xc8e71055, name: 'NU6' },
-  { activationHeight: 1_687_104, branchId: 0xc2d6d0b4, name: 'NU5' },
-]
-
-/** Branch ID in force at `tipHeight`.
- *
- *  With no tip (sidecar not running — transparent sends do not require it) we
- *  assume the newest known upgrade is live. Both a too-old and a too-new guess
- *  fail the same way, at broadcast, but guessing old is the failure that
- *  persists silently through every future upgrade. Guessing new self-corrects
- *  the moment the table gains a row. */
-export function zcashBranchId(tipHeight: number | null): number {
-  if (tipHeight == null) return ZCASH_BRANCH_IDS[0].branchId
-  return (ZCASH_BRANCH_IDS.find(u => tipHeight >= u.activationHeight) ?? ZCASH_BRANCH_IDS[0]).branchId
-}
+export { zcashBranchId }
 
 const btcSelfHostActive = (networkId: string) =>
   networkId === BTC_NETWORK_ID && getBtcBackend().kind !== 'pioneer'
@@ -154,14 +126,10 @@ export function witnessScriptPubKeyHex(address: string): string | undefined {
     // BIP173 v0 uses Bech32; BIP350 v1+ (including P2TR) uses Bech32m.
     // Decode with both, then enforce the checksum variant required by the
     // witness version so a v1 address with an old Bech32 checksum is rejected.
-    let decoded: { prefix: string; words: number[] }
-    let isBech32m = false
-    try {
-      decoded = bech32.decode(address)
-    } catch {
-      decoded = bech32m.decode(address)
-      isBech32m = true
-    }
+    const legacy = bech32.decodeUnsafe(address)
+    const isBech32m = !legacy
+    const decoded = legacy || bech32m.decodeUnsafe(address)
+    if (!decoded) return undefined
     const version = decoded.words[0]
     if (version == null || version < 0 || version > 16) return undefined
     if ((version === 0 && isBech32m) || (version > 0 && !isBech32m)) return undefined
@@ -258,7 +226,7 @@ export interface BuildUtxoParams {
   feeLevel?: number // 1-2=slow, 3-4=avg, 5+=fast (default 5)
   isMax?: boolean
   xpub?: string    // primary xpub for UTXO lookup (single-xpub chains or change address)
-  allXpubs?: XpubInfo[]  // BTC multi-xpub: aggregate UTXOs from all funded xpubs
+  allXpubs?: XpubInfo[]  // aggregate UTXOs across script types and accounts
   scriptTypeOverride?: string // BTC multi-account: override chain default scriptType
   accountPath?: number[] // BTC multi-account: account-level path [purpose+H, coinType+H, account+H]
   satPerVByte?: number   // custom (free-form) fee rate — overrides feeLevel preset
@@ -269,13 +237,15 @@ export interface BuildUtxoParams {
   strictBackend?: BtcBackend
 }
 
-/** Unwrap Pioneer ListUnspent response (handles Swagger/Axios double-wrapping) */
-function unwrapUtxoResponse(resp: any): any[] {
-  return Array.isArray(resp) ? resp
-    : Array.isArray(resp?.data) ? resp.data
-    : Array.isArray(resp?.data?.data) ? resp.data.data
-    : Array.isArray(resp?.utxos) ? resp.utxos
-    : []
+/** A repeated outpoint is not a second balance. Its owning account would
+ * also be ambiguous, so neither MAX nor an exact deposit may use it. */
+function assertUniqueOutpoints(utxos: Array<{ txid: string; vout: number }>) {
+  const seen = new Set<string>()
+  for (const input of utxos) {
+    const id = `${input.txid.toLowerCase()}:${input.vout}`
+    if (seen.has(id)) throw new Error('Duplicate unspent output in account data. Refresh your balance and try again.')
+    seen.add(id)
+  }
 }
 
 /** Never offer zero-satoshi outputs to ordinary UTXO coin selection.
@@ -327,7 +297,7 @@ export async function selfHostChangeIndex(
   if (!backend.addressIndices) {
     throw new Error(
       `${backend.kind} cannot prove an unused change address from the current UTXO set. ` +
-      `Use Blockbook for normal sends, or construct a no-change transaction. Vault will not reuse a guessed change index.`,
+      `Use Blockbook for normal sends, or construct a no-change transaction. KeepKey Desktop will not reuse a guessed change index.`,
     )
   }
   const discovered = await backend.addressIndices(query)
@@ -358,16 +328,20 @@ async function fetchUtxosForXpub(
   const discoveryKey = utxoDiscoveryKey(xpub, defaultScriptType)
   const resp = await pioneer.ListUnspent({ network, xpub: discoveryKey })
   console.log(`${TAG} ListUnspent raw: ${JSON.stringify(resp)?.slice(0, 300)}`)
-  const rawUtxos = unwrapUtxoResponse(resp)
-  const utxos = filterPositiveValueUtxos(rawUtxos)
+  const rawUtxos = unwrapUtxos(assertPioneerSuccess(resp, 'ListUnspent'))
+  const utxos = filterPositiveValueUtxos(rawUtxos).map(u => ({ ...u }))
   if (utxos.length !== rawUtxos.length) {
     console.warn(`${TAG} Ignoring ${rawUtxos.length - utxos.length} zero-value UTXO(s); they may carry protocol assets such as DigiDollar`)
   }
   for (const u of utxos) {
     u.value = Number(u.value)
-    u.scriptType = u.scriptType || (u.path ? getScriptTypeFromPath(u.path) : undefined) || defaultScriptType
+    // Litecoin issued both legacy and native SegWit addresses on m/44'/2'.
+    // Only the originating key distinguishes them. Keep this through fee
+    // estimation, path enrichment and the final signing payload.
+    u._sourceScriptType = network === LTC_NETWORK_ID && sourceAccountPath ? defaultScriptType : undefined
+    u.scriptType = u._sourceScriptType || u.scriptType || (u.path ? getScriptTypeFromPath(u.path) : undefined) || defaultScriptType
     // Tag with source xpub's account path so input preparation can rewrite correctly
-    if (sourceAccountPath) u._sourceAccountPath = sourceAccountPath
+    u._sourceAccountPath = sourceAccountPath
   }
   console.log(`${TAG} ${xpub.slice(0, 8)}...: ${utxos.length} UTXOs, ${utxos.reduce((s: number, u: any) => s + u.value, 0) / 1e8}`)
   return utxos
@@ -494,9 +468,11 @@ export async function estimateUtxoFee(
       // Callers already degrade gracefully on null, so no estimate beats a lie.
       if (settled.some(r => r.status === 'rejected')) return null
       utxos = settled.flatMap(r => r.status === 'fulfilled' ? r.value : [])
+      assertUniqueOutpoints(utxos)
     } else {
       utxos = await fetchUtxosForXpub(pioneer, chain.networkId, primaryXpub, scriptType, accountPath)
     }
+    utxos = pendingUtxos.available(chain.networkId, utxos)
     // Quote against the same set buildUtxoTx will actually spend, or the
     // estimate covers immature outputs the build then refuses.
     if (chain.id === 'zcash') {
@@ -548,7 +524,7 @@ export async function buildUtxoTx(
   const { memo, feeLevel = 5, isMax = false, xpub, allXpubs, scriptTypeOverride, accountPath, satPerVByte, isSwapDeposit = false, strictBackend } = params
   if (chain.id === 'zcash' && memo?.trim()) {
     if (isSwapDeposit) throw new Error(ZCASH_SWAP_MEMO_UNSUPPORTED)
-    throw new Error('Zcash Nu7 transparent sends cannot include a memo in this build. Clear the memo and rebuild.')
+    throw new Error(balanceErrorMessage('zcashMemo'))
   }
   const strict = !!strictBackend
   if (strict && chain.networkId !== BTC_NETWORK_ID) throw new Error(`${TAG} strict build is Bitcoin mainnet only`)
@@ -600,6 +576,7 @@ export async function buildUtxoTx(
         console.warn(`${TAG} ListUnspent failed for ${allXpubs[i].xpub.slice(0, 12)}...: ${(settled[i] as PromiseRejectedResult).reason?.message}`)
       }
     }
+    assertUniqueOutpoints(utxos)
     // "Send max" means "spend everything". With an account we could not read,
     // the sweep would silently leave those coins behind and still call itself
     // max — a wrong amount signed by the user, not merely a wrong message.
@@ -612,6 +589,9 @@ export async function buildUtxoTx(
   } else {
     utxos = await fetchUtxosForXpub(pioneer, chain.networkId, primaryXpub, scriptType, accountPath || undefined, strictBackend)
   }
+  // Check after all the account reads complete. An earlier read can go stale
+  // while another account is still loading.
+  utxos = pendingUtxos.available(chain.networkId, utxos)
   if (chain.id === 'zcash') {
     zcashTip = await zcashTipHeight()
     const tipHeight = zcashTip
@@ -639,7 +619,7 @@ export async function buildUtxoTx(
       `This is a balance server problem, not an empty wallet. Try again in a moment.`,
     )
   }
-  if (!utxos.length) throw new Error(`No confirmed UTXOs found for ${chain.coin}. If you recently sent or received ${chain.symbol}, the transaction may still be confirming — please wait and try again.`)
+  if (!utxos.length) throw new Error(balanceErrorMessage('noConfirmedUtxos', { coin: chain.coin, symbol: chain.symbol }))
 
   // Diagnostic: dump raw UTXO[0]
   if (utxos.length > 0) {
@@ -768,8 +748,10 @@ export async function buildUtxoTx(
   // address that was previously spent. Blockbook supports it; Core scantxoutset does
   // not, so a Core transaction requiring change fails closed.
   const btcSelfHost = strict || btcSelfHostActive(chain.networkId)
-  // Always query primaryXpub for change-address discovery, plus all funded xpubs for path enrichment
-  const queryCandidates = allXpubs?.length
+  // Only the primary key supplies the change index. Litecoin swaps usually
+  // have all paths from ListUnspent already, including on tracked accounts.
+  const needsEnrichment = inputs.some((input: any) => !input.path)
+  const queryCandidates = allXpubs?.length && (needsEnrichment || chain.id !== 'litecoin' || !isSwapDeposit)
     ? [{ xpub: primaryXpub, scriptType }, ...allXpubs.map(x => ({ xpub: x.xpub, scriptType: x.scriptType }))]
     : [{ xpub: primaryXpub, scriptType }]
   const xpubsToQuery = btcSelfHost ? [] : [...new Map(
@@ -834,7 +816,7 @@ export async function buildUtxoTx(
     // Strategy 1: direct address field match
     if (u.address && addressToPath.has(u.address)) {
       u.path = addressToPath.get(u.address)!
-      u.scriptType = getScriptTypeFromPath(u.path) || u.scriptType
+      u.scriptType = u._sourceScriptType || getScriptTypeFromPath(u.path) || u.scriptType
       enriched++
       continue
     }
@@ -843,7 +825,7 @@ export async function buildUtxoTx(
     const spkHex = getUtxoScriptPubKeyHex(u)
     if (spkHex && scriptToPath.has(spkHex)) {
       u.path = scriptToPath.get(spkHex)!
-      u.scriptType = getScriptTypeFromPath(u.path) || u.scriptType
+      u.scriptType = u._sourceScriptType || getScriptTypeFromPath(u.path) || u.scriptType
       enriched++
       console.log(`${TAG} Matched UTXO ${u.txid?.slice(0, 12)}...:${u.vout} by scriptPubKey → path=${u.path}`)
       continue
@@ -857,7 +839,7 @@ export async function buildUtxoTx(
   }
   const stillMissing = utxos.filter((u: any) => !u.path)
   if (stillMissing.length > 0) {
-    console.warn(`${TAG} WARNING: ${stillMissing.length} UTXOs still missing path — will use fallback index 0`)
+    console.warn(`${TAG} WARNING: ${stillMissing.length} UTXOs still missing path`)
   }
 
   // Collision detection — avoid change address reusing an input path
@@ -895,6 +877,10 @@ export async function buildUtxoTx(
     let addressNList: number[]
     if (input.path) {
       const rawNList = parseBip32PathStrict(input.path)
+      if (chain.id === 'litecoin' && isSwapDeposit &&
+          (rawNList.length !== 5 || rawNList[3] > 1 || !isAccountIndex(rawNList[4]))) {
+        throw new Error('Invalid Litecoin input derivation path. Refresh your balance and try again.')
+      }
       if (inputAccountPath && rawNList.length === 5) {
         // Blockbook returns account-0 paths — rewrite first 3 segments to the
         // UTXO's own source account path (correct for both single- and multi-xpub)
@@ -902,10 +888,10 @@ export async function buildUtxoTx(
       } else {
         addressNList = rawNList
       }
-    } else if (strict) {
+    } else if (strict || (chain.id === 'litecoin' && isSwapDeposit)) {
       throw new Error(`${chain.coin} backend returned UTXO ${input.txid}:${input.vout} without its derivation path; refusing to guess one`)
     } else {
-      if (chain.id === 'zcash') throw new Error('Zcash Nu7 requires the selected input derivation path; the balance server did not return it.')
+      if (chain.id === 'zcash') throw new Error('Zcash requires the selected input derivation path; the balance server did not return it.')
       // No path from API — derive from this input's scriptType + account path
       const inputPurpose = PURPOSE[inputScriptType] ?? purpose
       const fb = inputAccountPath || [inputPurpose + 0x80000000, coinType + 0x80000000, 0x80000000]
@@ -918,7 +904,7 @@ export async function buildUtxoTx(
       amount: String(input.value),
       vout: input.vout,
       txid: input.txid,
-      hex: input.txHex || input.hex || '',
+      hex: input.txHex || input.hex || input.tx?.hex || '',
       ...(chain.id === 'zcash' ? {
         scriptPubkey: getUtxoScriptPubKeyHex(input)
           || (typeof input.scriptPubKey === 'string' ? input.scriptPubKey : input.scriptPubKey?.hex)
@@ -926,6 +912,9 @@ export async function buildUtxoTx(
       } : {}),
     }
   })
+  if (chain.id === 'litecoin' && isSwapDeposit) {
+    await prepareLitecoinSwapInputs(pioneer, chain.networkId, preparedInputs)
+  }
   // Strict: every input's full previous transaction comes from the backend, never ''.
   if (strictBackend) {
     const backend = strictBackend
@@ -968,6 +957,7 @@ export async function buildUtxoTx(
 
   // Safety validation — prevent fee burn or empty transactions
   if (!preparedInputs.length) throw new Error('No inputs selected — cannot build transaction')
+  pendingUtxos.assertAvailable(chain.networkId, preparedInputs)
   if (!preparedOutputs.length) throw new Error('No outputs produced — funds would be burned as fee')
 
   const totalIn = inputs.reduce((s: number, i: any) => s + i.value, 0)
@@ -995,9 +985,9 @@ export async function buildUtxoTx(
       overwintered: true,
       zcashTransparent: true,
       versionGroupId: ZCASH_V6_VERSION_GROUP_ID,
-      // The modern dispatcher builds/signs/finalizes through Rust PCZT, never
-      // btcSignTx's legacy serializer. Rust rechecks the node's live Nu7 branch.
-      branchId: ZCASH_NU7_BRANCH_ID,
+      // Private scan progress can be stale. Use the current mainnet draft
+      // branch and require a live sidecar match immediately before signing.
+      branchId: zcashBranchId(null),
       expiry: 0,
     } : {}),
     fee: String(fee / 10 ** chain.decimals),

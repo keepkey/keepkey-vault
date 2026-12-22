@@ -343,7 +343,7 @@ describe('long-tail calls from real hardware traffic (OpolisPay, Venice)', () =>
     expect(word(c.data, 2)).toBe(60_274n)
     const screens = expectedEvmScreens(spec, 'KeepKey ClearSign', 'fp')!
     expect(screens[0]).toMatchObject({ title: 'Opolis Payroll', body: 'Pay 25 USDT to the Opolis payroll contract' })
-    expect(screens.map((s) => s.title)).toEqual(['Opolis Payroll', 'Limits', 'Contract', 'token', 'payrollId', 'KeepKey ClearSign'])
+    expect(screens.map((s: { title: string }) => s.title)).toEqual(['Opolis Payroll', 'Limits', 'Contract', 'token', 'payrollId', 'KeepKey ClearSign'])
     expect(opolisPayrollEntries().map((s: any) => s.args[1].symbol)).toEqual(['USDC', 'DAI', 'USDT'])
   })
 

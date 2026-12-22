@@ -130,5 +130,6 @@
   "multisig": "Multifirma",
   "cached": "In cache",
   "defiManagePosition": "Gestisci su {{protocol}}",
-  "defiFindPool": "Trova questo pool su {{protocol}}"
+  "defiFindPool": "Trova questo pool su {{protocol}}",
+  "zcashEnablePrivacy": "La sincronizzazione schermata richiede una versione di KeepKey Desktop con il modulo Zcash."
 }

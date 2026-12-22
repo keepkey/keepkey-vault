@@ -1,5 +1,4 @@
 import coinSelectSplit from 'coinselect/split'
-// @ts-ignore — coinselect does not publish types for its size helpers
 import { transactionBytes } from 'coinselect/utils'
 
 /** Select transparent inputs with the ZIP-317 floor included before choosing change. */

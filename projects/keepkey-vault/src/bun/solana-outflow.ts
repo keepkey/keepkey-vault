@@ -24,7 +24,7 @@
 
 import bs58 from 'bs58'
 import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
-import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice } from './solana-tx'
+import { isSolanaWireSigner } from './solana-tx'
 import type { SimulatedHoldings, SolanaTxDecodedInfo } from '../shared/types'
 
 /** SPL token account layout: mint(32) | owner(32) | amount(u64 LE) | ... */
@@ -38,7 +38,7 @@ const TOKEN_PROGRAMS = [
 ]
 
 export interface SolanaOutflow {
-  /** Lamports the fee-payer's native account holds AFTER this transaction.
+  /** Lamports the selected signer's native account holds AFTER this transaction.
    *  Absent when the simulation returned no readable state for that account:
    *  "not established" is not 0, and `note` then says so. */
   solLamportsAfter?: bigint
@@ -69,12 +69,17 @@ async function rpc(endpoint: string, method: string, params: unknown[]): Promise
 
 const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`
 
-function splAmount(dataB64: string | undefined): { mint: string; amount: bigint } | null {
-  if (!dataB64) return null
-  const buf = Buffer.from(dataB64, 'base64')
-  if (buf.length < SPL_ACCOUNT_LEN) return null
+function splAmount(account: any, owner: string, expectedMint?: string): { mint: string; amount: bigint } | null {
+  // A pre-state ownership query alone cannot establish post-state ownership.
+  const data = account?.data
+  if (!TOKEN_PROGRAMS.includes(account?.owner) || !Array.isArray(data) || data[1] !== 'base64' || typeof data[0] !== 'string') return null
+  const buf = Buffer.from(data[0], 'base64')
+  if (buf.length < SPL_ACCOUNT_LEN || (buf[108] !== 1 && buf[108] !== 2) ||
+      (buf.length > SPL_ACCOUNT_LEN && (account.owner !== TOKEN_PROGRAMS[1] || buf[165] !== 2)) ||
+      bs58.encode(Uint8Array.from(buf.subarray(32, 64))) !== owner ||
+      (expectedMint && (account.owner !== TOKEN_PROGRAMS[0] || bs58.encode(Uint8Array.from(buf.subarray(0, 32))) !== expectedMint))) return null
   return {
-    mint: bs58.encode(buf.subarray(0, 32)),
+    mint: bs58.encode(Uint8Array.from(buf.subarray(0, 32))),
     amount: buf.readBigUInt64LE(SPL_AMOUNT_OFFSET),
   }
 }
@@ -178,48 +183,55 @@ export async function checkSolanaOutflow(
       return { ...empty, unavailable: `simulation failed: ${JSON.stringify(sim.value.err).slice(0, 120)}` }
     }
 
-    const post: any[] = sim?.value?.accounts ?? []
-    if (post.length !== watched.length) {
-      return {
-        ...empty,
-        unavailable: `simulation returned ${post.length} account state(s) for ${watched.length} watched account(s)`,
-      }
-    }
-
-    // A watched account with no readable post-state is NOT "unchanged" and NOT
-    // "empty". simulateTransaction returns null for an address that does not
-    // exist at the post-state — exactly what a program that closes the player's
-    // token account produces — and for entries the RPC did not load. Either way
-    // the balance was not established, and saying nothing would render as a
-    // figure of 0 or as SOL alone with the token silently gone.
-    //
-    // The fee payer's own entry gets the same treatment as the token accounts:
-    // `BigInt(post[0]?.lamports ?? 0)` turned an unreadable answer into "you
-    // would hold 0 SOL", which is a statement this check never made.
-    const tokensAfter: Array<{ mint: string; amountAfter: bigint }> = []
-    const unread: string[] = []
-    for (let i = 1; i < watched.length; i++) {
-      const tok = splAmount(post[i]?.data?.[0])
-      if (tok) tokensAfter.push({ mint: tok.mint, amountAfter: tok.amount })
-      else unread.push(short(watched[i]))
-    }
-    const solLamportsAfter = typeof post[0]?.lamports === 'number' ? BigInt(post[0].lamports) : undefined
-    const notes = [
-      solLamportsAfter === undefined
-        ? `SOL is missing from this answer: the simulation returned no readable state for your own account ${short(owner)}, so what it holds afterwards was not established.`
-        : undefined,
-      unread.length
-        ? `Token balances are incomplete: the simulation returned no readable state for ${unread.join(', ')}, so what ${unread.length > 1 ? 'those accounts hold' : 'that account holds'} afterwards was not established.`
-        : undefined,
-    ].filter(Boolean)
-
-    return {
-      ...(solLamportsAfter !== undefined ? { solLamportsAfter } : {}),
-      tokensAfter,
-      ...(notes.length ? { note: notes.join(' ') } : {}),
-    }
+    return readPostHoldings(sim.value, owner, watched)
   } catch (e: any) {
     return { ...empty, unavailable: e?.message || String(e) }
+  }
+}
+
+/** Decode the account list requested in this exact simulation, in order. */
+export function readPostHoldings(value: any, owner: string, watched: string[], expectedMint?: string): SolanaOutflow {
+  const empty = { tokensAfter: [] }
+  if (watched[0] !== owner || value?.err !== null) return { ...empty, unavailable: 'simulation did not succeed' }
+  const post = Array.isArray(value?.accounts) ? value.accounts : []
+  if (post.length !== watched.length) {
+    return {
+      ...empty,
+      unavailable: `simulation returned ${post.length} account state(s) for ${watched.length} watched account(s)`,
+    }
+  }
+
+  // A watched account with no readable post-state is NOT "unchanged" and NOT
+  // "empty". simulateTransaction returns null for an address that does not
+  // exist at the post-state — exactly what a program that closes the player's
+  // token account produces — and for entries the RPC did not load. Either way
+  // the balance was not established, and saying nothing would render as a
+  // figure of 0 or as SOL alone with the token silently gone.
+  //
+  // The selected signer's own entry gets the same treatment as the token accounts:
+  // `BigInt(post[0]?.lamports ?? 0)` turned an unreadable answer into "you
+  // would hold 0 SOL", which is a statement this check never made.
+  const tokensAfter: Array<{ mint: string; amountAfter: bigint }> = []
+  const unread: string[] = []
+  for (let i = 1; i < watched.length; i++) {
+    const tok = splAmount(post[i], owner, expectedMint)
+    if (tok) tokensAfter.push({ mint: tok.mint, amountAfter: tok.amount })
+    else unread.push(short(watched[i]))
+  }
+  const solLamportsAfter = Number.isSafeInteger(post[0]?.lamports) && post[0].lamports >= 0 ? BigInt(post[0].lamports) : undefined
+  const notes = [
+    solLamportsAfter === undefined
+      ? `SOL is missing from this answer: the simulation returned no readable state for your own account ${short(owner)}, so what it holds afterwards was not established.`
+      : undefined,
+    unread.length
+      ? `Token balances are incomplete: the simulation returned no readable state for ${unread.join(', ')}, so what ${unread.length > 1 ? 'those accounts hold' : 'that account holds'} afterwards was not established.`
+      : undefined,
+  ].filter(Boolean)
+
+  return {
+    ...(solLamportsAfter !== undefined ? { solLamportsAfter } : {}),
+    tokensAfter,
+    ...(notes.length ? { note: notes.join(' ') } : {}),
   }
 }
 
@@ -227,7 +239,7 @@ export async function checkSolanaOutflow(
  * The "what will I be left holding" answer for a whole transaction, in the one
  * shape the approval overlay and the REST callers both get.
  *
- * Watches native SOL plus every token account of the fee payer that this
+ * Watches native SOL plus every token account of the selected signer that this
  * transaction names, so a program moving tokens by CPI — with no transfer
  * instruction anywhere in the bytes — is covered like any other.
  *
@@ -239,6 +251,8 @@ export async function simulateSolanaHoldings(
   rawTxBase64: string,
   decoded: SolanaTxDecodedInfo | undefined,
   options: {
+    /** Only the device-derived address for the selected path. */
+    owner?: string
     endpoint?: string
     /** Token identities that have ALREADY been checked against the reviewed
      *  catalog entry's own pin — see `certifiedTokenIdentities`. Never the
@@ -277,18 +291,14 @@ export async function simulateSolanaHoldings(
 async function holdingsAfter(
   rawTxBase64: string,
   decoded: SolanaTxDecodedInfo | undefined,
-  options: { endpoint?: string; verifiedTokens?: Array<{ mint: string; symbol: string; decimals: number }> },
+  options: { owner?: string; endpoint?: string; verifiedTokens?: Array<{ mint: string; symbol: string; decimals: number }> },
 ): Promise<SimulatedHoldings> {
   const endpoint = options.endpoint ?? DEFAULT_SOLANA_RPC_ENDPOINT
   const label = 'checked on this computer' as const
 
-  let owner: string
-  try {
-    const fullTx = Uint8Array.from(Buffer.from(rawTxBase64, 'base64'))
-    const message = parseSolanaMessage(solanaMessageSlice(fullTx, parseSolanaTx(fullTx)))
-    owner = bs58.encode(message.staticAccounts[0])
-  } catch (e: any) {
-    return { label, unavailable: `could not read this transaction: ${e?.message || String(e)}` }
+  const owner = options.owner
+  if (!owner || !isSolanaWireSigner(rawTxBase64, owner)) {
+    return { label, unavailable: 'a unique wallet signer has not been confirmed' }
   }
 
   let tokenAccounts: string[] = []
@@ -311,6 +321,14 @@ async function holdingsAfter(
   }
 
   const outflow = await checkSolanaOutflow(rawTxBase64, owner, { tokenAccounts }, endpoint)
+  return displayHoldings(owner, outflow, options.verifiedTokens, note)
+}
+
+export function displayHoldings(
+  owner: string, outflow: SolanaOutflow,
+  verifiedTokens?: Array<{ mint: string; symbol: string; decimals: number }>, note?: string,
+): SimulatedHoldings {
+  const label = 'checked on this computer' as const
   // Both, never one: `unavailable` says the simulation gave no answer, `note`
   // says the token side was never attempted or came back short. Dropping the
   // note when a simulation also failed loses the second fact entirely.
@@ -324,7 +342,7 @@ async function holdingsAfter(
     owner,
     ...(outflow.solLamportsAfter !== undefined ? { solLamportsAfter: outflow.solLamportsAfter.toString() } : {}),
     tokensAfter: outflow.tokensAfter.map((token) => {
-      const identity = options.verifiedTokens?.find((t) => t.mint === token.mint)
+      const identity = verifiedTokens?.find((t) => t.mint === token.mint)
       return {
         mint: token.mint,
         amountAfter: token.amountAfter.toString(),

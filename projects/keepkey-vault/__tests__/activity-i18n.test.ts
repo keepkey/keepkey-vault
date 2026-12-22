@@ -12,7 +12,7 @@ const source = (file: string) => readFileSync(join(import.meta.dir, '../src/main
 const locales = readdirSync(dir)
 const FILES = ['ActivityPage.tsx', 'ActivityPanel.tsx', 'TopNav.tsx']
 // Symbols and brand names read the same in every language.
-const INVARIANT = new Set(['…', '×', '→', '· dev', 'blk', 'KeepKey', 'KeepKey Vault', 'ShapeShift', 'Memo'])
+const INVARIANT = new Set(['…', '×', '→', '· dev', 'blk', 'KeepKey', 'KeepKey Desktop', 'ShapeShift', 'Memo'])
 
 const copy = [...new Set(FILES.flatMap(file =>
   [...source(file).matchAll(/uiText\("((?:[^"\\]|\\.)*)"/g)].map(m => m[1])))]

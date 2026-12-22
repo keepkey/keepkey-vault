@@ -12,9 +12,10 @@ import { getDateLocale } from '../lib/date-locale'
 interface Bip85VaultDialogProps {
 	onClose: () => void
 	embedded?: boolean
+	isEmulator?: boolean
 }
 
-export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialogProps) {
+export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false }: Bip85VaultDialogProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("settings")
@@ -41,14 +42,14 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 	const [justCreatedKey, setJustCreatedKey] = useState<string | null>(null)
 	const highlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-	// Load saved seeds on mount — pure DB read, no device needed
+	// The backend selects metadata for this wallet's fingerprint only.
 	useEffect(() => {
 		;(async () => {
 			try {
 				const seeds = await rpcRequest<Bip85SeedMeta[]>("listBip85Seeds", undefined, 5000)
 				setSavedSeeds(seeds)
 			} catch (e: any) {
-				console.warn("Failed to load BIP-85 seeds:", e.message)
+				setError(e?.message || uiText("Couldn’t verify the wallet for saved seeds."))
 			} finally {
 				setLoadingSeeds(false)
 			}
@@ -88,13 +89,17 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 		clearDisplay()
 		setDeriving(true)
 		try {
-			const result = await rpcRequest<{ displayed: boolean; derivationPath: string; wordCount: number; index: number }>(
+			const result = await rpcRequest<{ displayed: boolean; derivationPath: string; wordCount: number; index: number; saved?: boolean }>(
 				"getBip85Mnemonic",
 				{ wordCount, index: idx, label: seedLabel },
-				300000
+				isEmulator ? 0 : 300000, () => false // Each emulator page has its own deadline. Never replay a busy request.
 			)
 			setDisplayedSeed({ wordCount: result.wordCount, index: result.index, derivationPath: result.derivationPath })
 
+			if (result.saved === false) {
+				setError(uiText("The seed was displayed, but its label could not be saved."))
+				return
+			}
 			const key = `${wordCount}-${idx}`
 			setActiveViewKey(key)
 
@@ -107,7 +112,7 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 				label: seedLabel,
 				createdAt: Date.now(),
 			}
-			setSavedSeeds((prev) => [optimisticMeta, ...prev])
+			setSavedSeeds((prev) => [optimisticMeta, ...prev.filter(s => s.wordCount !== wordCount || s.index !== idx)])
 
 			// Highlight animation — green glow then ease out
 			setJustCreatedKey(key)
@@ -122,7 +127,7 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 		} finally {
 			setDeriving(false)
 		}
-	}, [wordCount, label, customIndex, savedSeeds, nextIndex, clearDisplay, t])
+	}, [wordCount, label, customIndex, savedSeeds, nextIndex, clearDisplay, isEmulator, t])
 
 	/** Re-derive an existing saved seed (click on history item) — device displays on screen */
 	const handleView = useCallback(async (seed: Bip85SeedMeta) => {
@@ -133,7 +138,7 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 			const result = await rpcRequest<{ displayed: boolean; derivationPath: string; wordCount: number; index: number }>(
 				"getBip85Mnemonic",
 				{ wordCount: seed.wordCount, index: seed.index },
-				300000
+				isEmulator ? 0 : 300000, () => false // Each emulator page has its own deadline. Never replay a busy request.
 			)
 			setDisplayedSeed({ wordCount: result.wordCount, index: result.index, derivationPath: result.derivationPath })
 		} catch (e: any) {
@@ -142,7 +147,7 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 		} finally {
 			setDeriving(false)
 		}
-	}, [clearDisplay, t])
+	}, [clearDisplay, isEmulator, t])
 
 	const handleDelete = useCallback(async (seed: Bip85SeedMeta) => {
 		try {
@@ -194,7 +199,7 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 					{/* Warning */}
 					<Flex bg="rgba(251,146,60,0.08)" border="1px solid rgba(251,146,60,0.2)" borderRadius="lg" p="3" gap="2" align="start" mb="4">
 						<Text fontSize="sm" color="var(--gold)" mt="0.5">&#9888;</Text>
-						<Text fontSize="xs" color="kk.textSecondary" lineHeight="1.5">{t("bip85.warning")}</Text>
+						<Text fontSize="xs" color="kk.textSecondary" lineHeight="1.5">{isEmulator ? uiText("The emulator displays seed words on this computer. Use a test wallet and stop screen sharing first.") : t("bip85.warning")}</Text>
 					</Flex>
 
 					{/* On-device display confirmation — shown after successful derivation */}
@@ -212,9 +217,9 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 										<line x1="12" y1="17" x2="12" y2="21" />
 									</svg>
 								</Box>
-								<Text fontSize="sm" fontWeight="600" color="kk.gold" textAlign="center">{uiText("Your slot")}{" "}{displayedSeed.index}{" "}{uiText("key is shown on the screen of the device")}</Text>
+								<Text fontSize="sm" fontWeight="600" color="kk.gold" textAlign="center">{uiText("Finished displaying seed")} #{displayedSeed.index}</Text>
 								<Text fontSize="xs" color="kk.textMuted" textAlign="center">
-									{displayedSeed.wordCount}{uiText("-word seed · Write it down carefully")}</Text>
+									{uiText("{{words}} words · Keep your written copy private.", { words: displayedSeed.wordCount })}</Text>
 							</Flex>
 							<Flex gap="2" mt="3" justify="center">
 								<Button size="xs" variant="outline" borderColor="kk.border" color="kk.textSecondary" _hover={{ bg: "rgba(255,255,255,0.06)" }} onClick={clearDisplay}>
@@ -228,7 +233,10 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 					{deriving && (
 						<Flex align="center" justify="center" gap="2" py="3" mb="3">
 							<Spinner size="sm" color="kk.gold" />
-							<Text fontSize="xs" color="kk.gold" fontStyle="italic">{t("bip85.confirmOnDevice")}</Text>
+							<Text fontSize="xs" color="kk.gold" fontStyle="italic">{isEmulator ? uiText("Choose Derive seed in the emulator, then Continue on each page.") : t("bip85.confirmOnDevice")}</Text>
+							{isEmulator && <Button size="xs" variant="outline" onClick={() => {
+								void rpcRequest("emulatorShowWindow", undefined, 5000).catch(e => setError(e.message))
+							}}>{uiText("Show emulator")}</Button>}
 						</Flex>
 					)}
 
@@ -312,7 +320,7 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 							<Button
 								w="100%" size="sm" bg="kk.gold" color="black" fontWeight="600"
 								borderRadius="lg" _hover={{ bg: "kk.goldHover" }}
-								disabled={deriving}
+								disabled={deriving || loadingSeeds}
 								onClick={handleCreate}
 							>
 								{deriving ? t("bip85.deriving") : `Derive ${wordCount}-word seed #${customIndex.trim() !== '' && Number.isFinite(parseInt(customIndex)) && parseInt(customIndex) >= 0 ? parseInt(customIndex) : nextIndex(wordCount)}`}
@@ -353,7 +361,7 @@ export function Bip85VaultDialog({ onClose, embedded = false }: Bip85VaultDialog
 											_hover={{ borderColor: "kk.gold", bg: "rgba(233,196,106,0.05)" }}
 											transition="all 0.8s ease-out"
 											boxShadow={isJustCreated ? "0 0 12px rgba(74,222,128,0.25)" : "none"}
-											onClick={() => handleView(seed)}
+											onClick={() => { if (!deriving) void handleView(seed) }}
 										>
 											<Box flex="1" minW="0">
 												<Flex align="center" gap="2">

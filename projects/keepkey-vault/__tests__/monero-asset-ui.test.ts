@@ -186,6 +186,12 @@ describe('C3: Send', () => {
     expect(ui.moreThanUnlocked).toBe('This is more than your unlocked balance (0.084653050000 XMR).')
     expect(ui.reviewDisabledOverBalance).toBe(true)
   })
+  test('percentages need verified unlocked funds and USD entry keeps atomic precision', () => {
+    expect(ui.unverifiedQuarterDisabled).toBe(true)
+    expect(ui.xmrQuarter).toBe('0.0211632625')
+    expect(ui.xmrHalf).toBe('0.042326525')
+    expect(ui.xmrFromDollars).toBe('0.05')
+  })
   test('Max asks the backend for a max send and the review shows the amount it built', () => {
     expect(ui.maxPrepare).toEqual(['prepare', { address: RECIPIENT, max: true }])
     expect(ui.reviewAmount).toBe('0.084633049999 XMR')
@@ -199,7 +205,7 @@ describe('C3: Send', () => {
   })
   test('a sent tx whose payment proof could not be saved says so, and how to fix it, instead of "still being checked"', () => {
     expect(ui.proofNotSaved).toEqual({
-      text: "Your last transaction was sent, but its payment proof could not be saved, so new sends are paused until the proof is saved. Check free disk space and the KeepKey Vault data folder's permissions, or update the app if a newer version was used on this computer, then select Check again. Nothing can be paid twice.",
+      text: "Your last transaction was sent, but its payment proof could not be saved, so new sends are paused until the proof is saved. Check free disk space and the KeepKey Desktop data folder's permissions, or update the app if a newer version was used on this computer, then select Check again. Nothing can be paid twice.",
       generic: false, txid: 'cd'.repeat(32), form: false, discard: false, retryCalls: 1,
       stillBeforeRetry: false, stillAfterRetry: 'Checked again: the payment proof still could not be saved.', noticeAfterRetry: true,
     })
@@ -265,7 +271,7 @@ test('scheduled retry is idle rather than a spinning connection or device approv
  expect(waiting.spinner).toBe(false)
  expect(waiting.text).toContain('Automatic retry is scheduled.')
  expect(waiting.text).not.toContain('Confirm on KeepKey')
- expect(waiting.text).not.toContain('Vault is checking remote nodes')
+ expect(waiting.text).not.toContain('KeepKey Desktop is checking remote nodes')
  expect(waiting.details).toContain('Scan start block: 3799129')
  expect(waiting.details).toContain('Earlier payments may be missing.')
  expect(ui.connection_checking.headline).toBe('Connecting to a remote node')
@@ -276,7 +282,7 @@ test('a responding node with failed local wallet setup reports the wallet error 
  const failed=ui.walletOpenFailure
  expect(failed.headline).toBe("Monero couldn't open")
  expect(failed.spinner).toBe(false)
- expect(failed.info).toContain('node responded, but Vault could not open the local watch wallet')
+ expect(failed.info).toContain('node responded, but KeepKey Desktop could not open the local watch wallet')
  expect(failed.info).toContain('Responding')
  expect(failed.info).toContain('Last successful node response')
  expect(failed.info).toContain('Next retry:')
@@ -284,7 +290,7 @@ test('a responding node with failed local wallet setup reports the wallet error 
  expect(failed.text).not.toContain('The current node did not respond.')
  expect(failed.text).not.toContain('No remote node is responding.')
  expect(failed.text).not.toContain('Confirm on KeepKey')
- expect(failed.text).not.toContain('Vault is checking remote nodes')
+ expect(failed.text).not.toContain('KeepKey Desktop is checking remote nodes')
  expect(ui.connection_failed.info).toContain('The current node did not respond.')
 })
 

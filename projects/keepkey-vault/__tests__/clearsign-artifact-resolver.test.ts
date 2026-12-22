@@ -1,3 +1,5 @@
+import { ed25519 } from '@noble/curves/ed25519'
+import bs58 from 'bs58'
 import { afterEach, describe, expect, test } from 'bun:test'
 
 import type { ClearSignAuditEvidence, ClearSignAuditJob } from '../src/shared/types'
@@ -84,10 +86,13 @@ describe('promoted artifact resolution', () => {
     expect(findPromotedSolanaArtifact(altFixture.rawTxBase64)).toBeUndefined()
     expect(resolvePromotedSolanaArtifact(altFixture.rawTxBase64).status).toBe('unsupported-alt')
     let deviceRequest: any
+    const key = new Uint8Array(32).fill(11)
+    const wire = Buffer.from(noAltFixture.rawTxBase64, 'base64')
+    wire.set(ed25519.getPublicKey(key), 65 + 5)
     const signed = await signSolanaWireTransaction(
-      { rawTx: noAltFixture.rawTxBase64, addressNList: [1] },
-      async request => { deviceRequest = request; return { signature: new Uint8Array(64).fill(9) } },
-      async () => noAltFixture.expected.staticAccounts[0],
+      { rawTx: wire.toString('base64'), addressNList: [1] },
+      async request => { deviceRequest = request; return { signature: ed25519.sign(Uint8Array.from(wire.subarray(65)), key) } },
+      async () => bs58.encode(ed25519.getPublicKey(key)), 'fixture', () => '7.16.0',
     )
     expect(deviceRequest.schema).toEqual(solArtifact.solana && {
       payload: solArtifact.solana.schemaPayloadHex, signature: solArtifact.solana.schemaSignatureHex, signerKeyId: 128,

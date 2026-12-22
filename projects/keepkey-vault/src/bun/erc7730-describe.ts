@@ -30,9 +30,10 @@ import firmwareTokens717 from './firmware-token-table-717.json'
 import { versionCompare } from '../shared/firmware-versions'
 import { evmTokenIdentity } from '../shared/evm-contract-identity'
 import { CHAINS } from '../shared/chains'
-import { decodeMultiSend, safeContract } from '../shared/safe-tx'
+import { ERC7730_ANY_ADDRESS_SELECTORS } from '../shared/erc7730-support'
+import { decodeMultiSend, safeContract, type SafeInnerCall } from '../shared/safe-tx'
 import { SAFE_TX_TYPEHASH } from './safe-core'
-import type { Erc7730Description } from '../shared/types'
+import type { Erc7730Description, InnerApproval } from '../shared/types'
 
 /**
  * Desktop's own names for contracts the ClearSign service describes. The
@@ -167,9 +168,11 @@ const ZERO_ADDRESS = `0x${'0'.repeat(40)}`
 /** Safe setup(): `to` (word 2) is delegatecalled when nonzero. */
 const SAFE_SETUP = '0xb63e800d'
 /** Safe execTransaction and its relatives (erc7730_workflow.c safe_exec_selector): operation is word 3. */
-const SAFE_EXEC = new Set(['0x6a761202', '0x468721a7', '0x5229073f', '0x6928e74b', '0xc6fe8747', '0xb0c19912', '0x2b99e506'])
-/** An inner approve() gets the device's own allowance screens, which the card does not show. */
-const INNER_APPROVALS = new Set(['0x095ea7b3', '0x39509351'])
+const SAFE_EXEC = new Set(['0x6a761202', '0x468721a7', '0x5229073f', '0x6928e74b', '0xc6fe8747', '0xb0c19912', '0x2b99e506', '0xee072baf'])
+/** A call that runs another as the Safe. */
+export const isSafeRunSelector = (data: string) => data.slice(0, 10).toLowerCase() === SAFE_SETUP || SAFE_EXEC.has(data.slice(0, 10).toLowerCase())
+/** ethereum_isAllowanceSelector: an inner one gets the device's own allowance screen. */
+const ALLOWANCES = new Set(['0x095ea7b3', '0x39509351', '0xd73dd623'])
 
 /** One call the device reviews: the transaction (depth 0) or an embedded call. */
 interface Level {
@@ -189,6 +192,8 @@ interface Level {
   /** The connected KeepKey's, which decides token and coin names. */
   firmwareVersion: string | undefined
   depth: number
+  /** Below SafeTx typed data or inside a MultiSend batch: the device expands no further batch. */
+  noBatch?: boolean
 }
 
 interface Walk {
@@ -198,6 +203,8 @@ interface Walk {
   inner: (callee: string, selector: string) => string | undefined
   /** Plan only: embedded calls with no definition yet; their screens are not read. */
   missing?: Array<{ contractAddress: string; selector: string }>
+  /** Plan only: the approvals the embedded calls make. */
+  approvals?: InnerApproval[]
 }
 
 type Field = Erc7730Description['fields'][number]
@@ -230,14 +237,38 @@ function safeSetupToL2(chainId: number, data: string): { to: string; call: strin
   return { to, call, l2 }
 }
 
+/** The calls of a Safe delegatecall the device expands
+ *  (erc7730_workflow_safe_batch_call), once its callee and data are the signed
+ *  ones: a pinned MultiSend, every entry a CALL, none to address zero. */
+function safeBatch(call: Level, callee: string, data: string): SafeInnerCall[] | undefined {
+  const kind = safeContract(call.chainId, callee)?.kind
+  if (call.noBatch || (kind !== 'multisend' && kind !== 'multisend-call-only')) return undefined
+  const calls = decodeMultiSend(data)
+  return calls && calls.length <= 64 && calls.every((c) => c.operation === 0 && c.to !== ZERO_ADDRESS) ? calls : undefined
+}
+
+/** The screen before an inner approval (fsm_msg_ethereum.h confirm_erc7730_approval),
+ *  from the signed words. `tokenId`: a certified ERC-721 approve(to, tokenId). */
+function approvalScreen(call: Level, token: string, data: string, tokenId: boolean): Field {
+  const spender = ethersUtils.getAddress(`0x${data.slice(34, 74)}`)
+  const amount = BigInt(`0x${data.slice(74, 138)}`)
+  const known = (is717(call.firmwareVersion) ? DEVICE_TOKENS_717 : DEVICE_TOKENS_716)[`${call.chainId}:${token}`]
+  const contract = ethersUtils.getAddress(token)
+  if (!tokenId && amount >= 2n ** 255n) return { label: 'UNLIMITED approval', value: `Allow ${spender} to spend ALL your ${known ? known[0] : contract}` }
+  const unit = tokenId ? 'Token ID' : !data.startsWith('0x095ea7b3') ? 'Increase in base units' : known ? 'Amount in base units' : 'Base units or token ID'
+  return { label: 'Token approval', value: `Contract ${contract}\nSpender ${spender}\n${unit}: ${amount}` }
+}
+
 /** The intent, interpolated summary and fields of one level, as the device shows them. Throws when it cannot say. */
-function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: string; intent: string; parts: string[]; fields: Field[] } {
+function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: string; intent: string; parts: string[]; fields: Field[]; tokenId: boolean } {
   const envelope = Uint8Array.from(Buffer.from(envelopeHex.replace(/^0x/i, ''), 'hex'))
   const { program, proof, cert, sig, chainId } = envelopeParts(envelope)
   const signedBy = walk.root === undefined ? '' : catalogSigner(program, proof, cert, sig, chainId, walk.root)
   if (signedBy === undefined || chainId !== BigInt(call.chainId)) throw new Error('not signed for this chain')
   // An embedded call's definition names its callee and selector (H8).
-  if (call.depth > 0 && (hex(program.subarray(18, 38)) !== call.to.toLowerCase()
+  const named = hex(program.subarray(18, 38))
+  if (call.depth > 0 && ((named !== call.to.toLowerCase()
+    && !(named === ZERO_ADDRESS && ERC7730_ANY_ADDRESS_SELECTORS.has(call.data.slice(0, 10).toLowerCase())))
     || hex(program.subarray(38, 42)) !== call.data.slice(0, 10).toLowerCase())) throw new Erc7730Refusal('ERC-7730 inner definition does not match')
 
   // Sections: u8 type | be32 length | body.
@@ -417,8 +448,11 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
   const delegatecall = safeDelegatecall(call.data)
   const toL2 = delegatecall ? safeSetupToL2(call.chainId, call.data) : undefined
   const selector = call.data.slice(0, 10).toLowerCase()
+  /** This level showed the call it runs as the Safe. */
+  let reviewed = false
   /** An embedded call (7.17, kind 13): per element, the device's context line,
-   *  then the inner definition's own intent and fields. */
+   *  then the inner definition's own intent and fields. A Safe delegatecall to
+   *  a pinned MultiSend is that, for each call of the batch. */
   const embedded = (index: number, label: string): Field[] => {
     const f = formatters[index]
     const out: Field[] = []
@@ -430,28 +464,37 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
     resolve(f.args.get(1)!.index).forEach((bytes, i) => {
       const pick = (role: number) => { const list = argument(f, role); return list?.[list.length === 1 ? 0 : i] }
       const callee = String(pick(15)!.value).toLowerCase()
+      const data = String(bytes.value).toLowerCase()
+      const op = call.typed ? Number(call.typed[3]) : 0
+      if (call.typed && op !== 0 && op !== 1) throw new Erc7730Refusal('Invalid Safe operation')
+      // erc7730_workflow_safe_exec_field: `data` is argument 2 of a SafeTx or exec,
+      // 3 of setup(); the callee is argument 0, or setup()'s 2.
+      const setup = !call.typed && selector === SAFE_SETUP
+      const exec = !!call.typed || SAFE_EXEC.has(selector)
+      const word = (n: number) => call.data.slice(10 + 64 * n, 74 + 64 * n).toLowerCase()
+      const toWord = word(setup ? 2 : 0)
+      const signedTo = call.typed ? String(call.typed[0]).toLowerCase() : /^0{24}/.test(toWord) ? `0x${toWord.slice(24)}` : undefined
+      const path = paths[f.args.get(1)!.index]
+      const bound = (exec || setup) && path.source === 1 && path.steps.length === 1 && path.steps[0] === (setup ? 3 : 2) && callee === signedTo
+      if (bound) reviewed = true
+      if (exec && !bound) throw new Erc7730Refusal("Not the Safe's call")
+      // A Safe exec's value and caller are the device's own, not the definition's.
+      const value = exec ? BigInt(call.typed ? String(call.typed[1]) : `0x${word(1)}`) : pick(17)?.value as bigint | undefined
+      const spender = exec ? call.to.toLowerCase() : pick(18)?.value as string | undefined
+      const isDelegate = delegatecall || op === 1
+      const calls = isDelegate && bound ? safeBatch(call, callee, data) : undefined
       // A Safe delegatecall is never shown as the callee's own action; Safe{Wallet}'s
       // own setup() module is said by the device itself (fsm_msg_ethereum.h show_erc7730_safe_to_l2).
-      if (delegatecall) {
-        if (toL2 && callee === toL2.to && String(bytes.value).toLowerCase() === toL2.call) {
+      if (isDelegate && !calls) {
+        if (toL2 && callee === toL2.to && data === toL2.call) {
           out.push({ label, value: `To ${ethersUtils.getAddress(callee)}\nSafe's SafeToL2Setup: off Ethereum, your Safe runs Safe's SafeL2 ${ethersUtils.getAddress(toL2.l2)}` })
           return
         }
         throw new Erc7730Refusal('DELEGATECALL cannot be clear-signed')
       }
-      const value = pick(17)?.value as bigint | undefined
-      const spender = pick(18)?.value as string | undefined
-      const data = String(bytes.value).toLowerCase()
-      const op = call.typed ? Number(call.typed[3]) : 0
-      if (call.typed && op !== 0 && op !== 1) throw new Erc7730Refusal('Invalid Safe operation')
-      const batch = call.typed && op === 1 ? (() => {
-        const kind = safeContract(call.chainId, callee)?.kind
-        const calls = kind === 'multisend' || kind === 'multisend-call-only' ? decodeMultiSend(data) : null
-        if (!calls || calls.length > 64 || calls.some((c) => c.operation !== 0))
-          throw new Erc7730Refusal('DELEGATECALL cannot be clear-signed')
-        return calls
-      })() : [{ to: callee, data, value }]
-      for (const { to: callee, data, value } of batch) {
+      const batch: Array<{ to: string; data: string; value?: bigint }> = calls ?? [{ to: callee, data, value }]
+      for (const [n, { to: callee, data, value }] of batch.entries()) {
+        if (calls) out.push({ label: 'Safe batch', value: `Call ${n + 1} of ${calls.length}` })
         const length = (data.length - 2) / 2
         const innerSelector = data.slice(0, 10)
         const context = (withFunction: boolean) => `To ${ethersUtils.getAddress(callee)}`
@@ -459,12 +502,14 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
           + (value === undefined ? '' : `\nValue ${nativeOf(value)}`)
           + (spender === undefined ? '' : `\nAs ${ethersUtils.getAddress(spender)}`)
         if (length === 0 && (value !== undefined || selector === SAFE_SETUP)
-          && (callee === ZERO_ADDRESS || call.typed || (SAFE_EXEC.has(selector) && !delegatecall))) {
+          && (callee === ZERO_ADDRESS || call.typed || (SAFE_EXEC.has(selector) && (!delegatecall || calls)))) {
           out.push({ label, value: context(false) })
           continue
         }
         if (call.depth >= EMBED_MAX_DEPTH || length < 4 || (length - 4) % 32 !== 0) throw new Erc7730Refusal('Inner call cannot be clear-signed')
-        if (INNER_APPROVALS.has(innerSelector)) throw new Error('inner approval')
+        const approval = ALLOWANCES.has(innerSelector)
+        if (approval && (length < 68 || !/^0{24}/.test(data.slice(10, 34)))) throw new Erc7730Refusal('Inner call cannot be clear-signed')
+        if (approval) walk.approvals?.push({ chainId: call.chainId, token: callee, data, value: String(value ?? 0n), from: spender ?? call.to.toLowerCase(), depth: call.depth })
         const envelope = walk.inner(callee, innerSelector)
         if (!envelope) {
           if (!walk.missing) throw new Erc7730Refusal('Inner call cannot be clear-signed')
@@ -475,12 +520,13 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
         if (value === undefined && readsValue(Uint8Array.from(Buffer.from(envelope.replace(/^0x/i, ''), 'hex')))) {
           throw new Erc7730Refusal('Inner call cannot be clear-signed')
         }
-        out.push({ label, value: context(true) })
         const inner = readLevel(envelope, {
           chainId: call.chainId, to: callee, data, value: value ?? 0n,
           from: spender ?? call.to.toLowerCase(), signer: call.signer, firmwareVersion: call.firmwareVersion, depth: call.depth + 1,
+          noBatch: call.noBatch || !!call.typed || !!calls,
         }, walk)
-        out.push({ label: 'Inner action', value: inner.intent, depth: call.depth + 1 }, ...inner.fields)
+        if (approval) out.push(approvalScreen(call, callee, data, inner.tokenId && innerSelector === '0x095ea7b3'))
+        out.push({ label, value: context(true) }, { label: 'Inner action', value: inner.intent, depth: call.depth + 1 }, ...inner.fields)
       }
     })
     return out
@@ -494,7 +540,7 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
     if (d.op === 1) {
       intent = strings[d.a]
       // Said before any field, whatever the definition shows, at whatever level.
-      if (delegatecall && !toL2) fields.push({ label: 'DELEGATECALL', value: "Runs the contract in 'to' as the Safe, with its full authority. Not checked.", ...depth })
+      if (delegatecall && !toL2) fields.push({ label: 'DELEGATECALL', value: `Runs the contract in 'to' as the Safe, with its full authority.${is717(call.firmwareVersion) ? '' : ' Not checked.'}`, ...depth })
     } else if (d.op === 2) parts.push(strings[d.a])
     else if (d.op === 3) parts.push(format(d.a).value)
     else if (d.op === 4 && formatters[d.b].kind === 13) fields.push(...embedded(d.b, strings[d.a]).map((x) => ({ ...depth, ...x })))
@@ -503,8 +549,22 @@ function readLevel(envelopeHex: string, call: Level, walk: Walk): { signedBy: st
     // 5/6 groups and 7/8 array runs only frame fields; a field's own path
     // names every element it shows.
   }
+  // erc7730_workflow_safe_unshown (SafeTx typed data shows what its definition omits).
+  // A gas refund (execTransaction's gasPrice, setup()'s payment: word 6) is never shown, so it is refused.
+  const pays = (selector === '0x6a761202' || selector === SAFE_SETUP) && /[1-9a-f]/i.test(call.data.slice(10 + 64 * 6, 10 + 64 * 7))
+  if (is717(call.firmwareVersion) && !call.typed && (pays || (!reviewed && (delegatecall || SAFE_EXEC.has(selector))))) throw new Erc7730Refusal('Safe call or refund not shown')
+  // erc7730_catalog.c second_word_token_id: argument 1 is read only as a shown NFT token id.
+  const secondWord = (a?: { source: number; index: number }) => a?.source === 1 && paths[a.index].source === 1 && paths[a.index].steps.join() === '1'
+  let iterating = false
+  let shownAsId = false
+  for (const d of display) {
+    if (d.op === 7 || d.op === 8) iterating = d.op === 7
+    const f = d.op === 3 ? formatters[d.a] : d.op === 4 ? formatters[d.b] : undefined
+    if (!iterating && f?.kind === 4 && secondWord(f.args.get(1))) shownAsId = true
+  }
+  const tokenId = shownAsId && !formatters.some((f) => [...f.args].some(([role, a]) => secondWord(a) && !(f.kind === 4 && role === 1)))
   if (!intent) throw new Error('no intent')
-  return { signedBy, intent, parts, fields }
+  return { signedBy, intent, parts, fields, tokenId }
 }
 
 /** The program reads @.value: a path to it, or a TX_VALUE field (erc7730_catalog.c reads_value). */
@@ -589,18 +649,19 @@ function typedTuple(typedData: any, type: string, value: any): any {
 }
 
 export function planErc7730TypedEmbeddedCalls(envelopeHex: string, typedData: any, known: readonly InnerDefinition[]):
-  { missing: Array<{ contractAddress: string; selector: string }>; refused?: string } {
+  { missing: Array<{ contractAddress: string; selector: string }>; approvals: InnerApproval[]; refused?: string } {
   const missing: Array<{ contractAddress: string; selector: string }> = []
+  const approvals: InnerApproval[] = []
   try {
     const chainId = Number(typedData.domain.chainId)
     readLevel(envelopeHex, {
       chainId, to: typedData.domain.verifyingContract, data: '', value: 0n,
       typed: typedTuple(typedData, typedData.primaryType, typedData.message),
       from: ZERO_ADDRESS, signer: ZERO_ADDRESS, firmwareVersion: undefined, depth: 0,
-    }, { inner: innerLookup(chainId, known), missing })
-    return { missing }
+    }, { inner: innerLookup(chainId, known), missing, approvals })
+    return { missing, approvals }
   } catch (error: any) {
-    return { missing, refused: error instanceof Erc7730Refusal ? error.message : `cannot be read (${error?.message || 'error'})` }
+    return { missing, approvals, refused: error instanceof Erc7730Refusal ? error.message : `cannot be read (${error?.message || 'error'})` }
   }
 }
 
@@ -622,8 +683,13 @@ export function describeErc7730TypedData(envelopeHex: string, typedData: any, fi
 
 /** A depth-0 level's description, with its protocol and explorer link. Throws when it cannot say. */
 function describeLevel(envelopeHex: string, call: Level, walk: Walk): Erc7730Description {
-  const { signedBy, intent, parts, fields } = readLevel(envelopeHex, call, walk)
+  const { signedBy, intent, parts, fields, tokenId } = readLevel(envelopeHex, call, walk)
   const to = call.to.toLowerCase()
+  // 7.17 shows its own allowance screen before the definition's (erc7730_allowance_policy).
+  const allowance = call.data.slice(0, 10).toLowerCase()
+  if (!call.typed && is717(call.firmwareVersion) && ALLOWANCES.has(allowance)) {
+    fields.unshift(approvalScreen(call, to, call.data.toLowerCase(), tokenId && allowance === '0x095ea7b3'))
+  }
   const protocol = PROTOCOLS[`${call.chainId}:${to}`]
   const about = call.typed ? undefined : protocol?.about[call.data.slice(0, 10).toLowerCase()]
   const explorer = CHAINS.find((c) => c.chainFamily === 'evm' && c.chainId === String(call.chainId))?.explorerAddressUrl
@@ -650,15 +716,16 @@ export function planErc7730EmbeddedCalls(
   envelopeHex: string,
   call: { chainId: number; to: string; data: string; value?: unknown },
   known: readonly InnerDefinition[],
-): { missing: Array<{ contractAddress: string; selector: string }>; refused?: string } {
+): { missing: Array<{ contractAddress: string; selector: string }>; approvals: InnerApproval[]; refused?: string } {
   const missing: Array<{ contractAddress: string; selector: string }> = []
+  const approvals: InnerApproval[] = []
   try {
     readLevel(envelopeHex, {
       // @.from, "(this wallet)" and token names change no screen count and no lookup.
       chainId: call.chainId, to: call.to, data: call.data, value: toBigint(call.value), from: ZERO_ADDRESS, signer: ZERO_ADDRESS, firmwareVersion: undefined, depth: 0,
-    }, { inner: innerLookup(call.chainId, known), missing })
-    return { missing }
+    }, { inner: innerLookup(call.chainId, known), missing, approvals })
+    return { missing, approvals }
   } catch (error: any) {
-    return { missing, refused: error instanceof Erc7730Refusal ? error.message : `cannot be read (${error?.message || 'error'})` }
+    return { missing, approvals, refused: error instanceof Erc7730Refusal ? error.message : `cannot be read (${error?.message || 'error'})` }
   }
 }

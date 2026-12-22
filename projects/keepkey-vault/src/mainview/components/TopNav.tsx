@@ -1,3 +1,4 @@
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { HeaderLock } from "./HeaderLock"
 import { useRef, useState } from "react"
@@ -8,13 +9,12 @@ import { IS_WINDOWS, IS_MAC } from "../lib/platform"
 import { useWindowDrag } from "../hooks/useWindowDrag"
 import { rpcRequest } from "../lib/rpc"
 import kkIcon from "../assets/icon.png"
-import shapeshiftIcon from "../assets/apps/shapeshift.png"
 import { NAV_HEIGHT } from "../layout"
 import { WalletSelector } from "./WalletSelector"
 import { EmulatorBadge } from "./EmulatorIdentity"
 import { useBtcMultisigEnabled } from "../hooks/useBtcMultisigEnabled"
 
-export type NavTab = "vault" | "shapeshift" | "explore" | "addresses" | "multisig"
+export type NavTab = "vault" | "dashboard" | "explore" | "addresses" | "multisig"
 
 interface TopNavProps {
 	label?: string
@@ -121,6 +121,7 @@ const LogoTile = ({ glow, onClick, title }: { glow?: 'idle' | 'connected' | 'sig
 
 /** Minimal nav bar for splash / setup phases. */
 export function SplashNav() {
+  const { t } = useTranslation("common")
   const uiText = useUiTranslation()
 
 	const windowDrag = useWindowDrag()
@@ -143,8 +144,9 @@ export function SplashNav() {
 		>
 			<Flex align="center" gap="2.5">
 				<LogoTile />
-				<Text fontSize="13px" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)" fontFamily={FONT_SANS}>{uiText("KeepKey Vault")}</Text>
+				<Text fontSize="13px" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)" fontFamily={FONT_SANS}>{uiText("KeepKey Desktop")}</Text>
 			</Flex>
+			<Box as="button" ml="auto" mr={IS_WINDOWS ? "110px" : "2"} className="electrobun-webkit-app-region-no-drag" onClick={openSupportDialog}>{t("supportReport.title", {defaultValue:"Get help"})}</Box>
 		</Flex>
 	)
 }
@@ -205,6 +207,11 @@ export function TopNav({
 
 	const TAB_DEFS: { id: NavTab; label: string; icon: JSX.Element }[] = [
 		{
+			id: "dashboard",
+			label: "Dashboard",
+			icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="9" rx="1" /><rect x="14" y="3" width="7" height="5" rx="1" /><rect x="14" y="12" width="7" height="9" rx="1" /><rect x="3" y="16" width="7" height="5" rx="1" /></svg>,
+		},
+		{
 			id: "explore",
 			label: t("explore"),
 			icon: (
@@ -232,11 +239,6 @@ export function TopNav({
 					<path d="M8 14c0-1.5 1.3-2.5 3-2.5s3 1 3 2.5" />
 				</svg>
 			),
-		},
-		{
-			id: "shapeshift",
-			label: t("shapeshift"),
-			icon: <Image src={shapeshiftIcon} alt={uiText("ShapeShift")} w="14px" h="14px" borderRadius="3px" />,
 		},
 		{
 			id: "multisig",
@@ -351,7 +353,7 @@ export function TopNav({
 						{offline && (
 							<Flex align="center" gap="0.5" bg="rgba(224,140,123,0.12)" px="1.5" py="0.5" borderRadius="sm" color="var(--rose)" title={unreachableServer
 								? t("offlineBannerServer", { host: unreachableServer, defaultValue: "{{host}} is not responding — your internet connection works. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })
-								: t("offlineHint", { defaultValue: "No network — Vault is offline. Device, addresses, and signing still work." })}>
+								: t("offlineHint", { defaultValue: "No network — KeepKey Desktop is offline. Device, addresses, and signing still work." })}>
 								<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
 									<line x1="2" y1="2" x2="22" y2="22" />
 									<path d="M8.5 16.5a5 5 0 0 1 7 0" />
@@ -420,7 +422,7 @@ export function TopNav({
 				css={{ scrollbarWidth: "none", "&::-webkit-scrollbar": { display: "none" } }}
 				className="electrobun-webkit-app-region-no-drag"
 			>
-				{TAB_DEFS.filter((tab) => (!vaultView || tab.id === 'vault') && !(isBitcoinOnly && tab.id === "shapeshift") && !(tab.id === "multisig" && (isBitcoinOnly || watchOnly || !multisigEnabled))).map((tab) => {
+				{TAB_DEFS.filter((tab) => (!vaultView || tab.id === 'vault') && !(tab.id === "multisig" && (isBitcoinOnly || watchOnly || !multisigEnabled))).map((tab) => {
 					const isActive = activeTab === tab.id
 					const tabLabel = vaultView ? uiText("Vault") : tab.label
 					return (

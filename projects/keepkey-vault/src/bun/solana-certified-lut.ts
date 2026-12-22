@@ -6,6 +6,7 @@ import {
   delegateFingerprint,
   inspectAlphaCertificate,
 } from './clearsign-alpha-ceremony'
+import { BASE_CERTIFIED_SOLANA_LUT_MAX, type CertifiedSolanaLutMax } from './solana-certified-policy'
 
 /**
  * Certified Solana LUT account attestation (KKSOLSW1 certified path).
@@ -20,8 +21,9 @@ import {
  */
 
 const LUT_TAG = Buffer.from('KeepKeySolanaTxAccounts/1', 'ascii')
+const GUARDED_LUT_TAG = Buffer.from('KeepKeySolanaTxAccounts/2', 'ascii')
 export const SOL_PUBKEY_SIZE = 32
-export const SOL_MAX_LUT_ACCOUNTS = 8
+export const SOL_MAX_LUT_ACCOUNTS = BASE_CERTIFIED_SOLANA_LUT_MAX
 
 function hexBytes(value: string, length: number, label: string): Buffer {
   const clean = String(value || '').replace(/^0x/i, '')
@@ -32,17 +34,27 @@ function hexBytes(value: string, length: number, label: string): Buffer {
 }
 
 /** Build the exact preimage bytes the device hashes and verifies. */
-export function buildLutAttestationPreimage(messageHash: Buffer, accounts: Buffer[]): Buffer {
+export function buildLutAttestationPreimage(
+  messageHash: Buffer,
+  accounts: Buffer[],
+  maxAccounts: CertifiedSolanaLutMax = SOL_MAX_LUT_ACCOUNTS,
+  schemaHash?: Buffer,
+): Buffer {
   if (messageHash.length !== 32) throw new Error('message hash must be exactly 32 bytes')
-  if (accounts.length === 0 || accounts.length > SOL_MAX_LUT_ACCOUNTS) {
-    throw new Error(`lut account count must be 1-${SOL_MAX_LUT_ACCOUNTS}`)
+  if (schemaHash && schemaHash.length !== 32) throw new Error('schema hash must be exactly 32 bytes')
+  if (accounts.length === 0 || accounts.length > maxAccounts) {
+    throw new Error(`lut account count must be 1-${maxAccounts}`)
   }
   for (const account of accounts) {
     if (account.length !== SOL_PUBKEY_SIZE) throw new Error('every lut account must be exactly 32 bytes')
   }
   const count = Buffer.alloc(4)
   count.writeUInt32LE(accounts.length)
-  return Buffer.concat([LUT_TAG, messageHash, count, ...accounts])
+  // For v4, inserting the schema hash after the count binds these keys to
+  // the specific guarded review and separates them from generic LUT proofs.
+  return schemaHash
+    ? Buffer.concat([GUARDED_LUT_TAG, messageHash, count, schemaHash, ...accounts].map(bytes => new Uint8Array(bytes)))
+    : Buffer.concat([LUT_TAG, messageHash, count, ...accounts])
 }
 
 export interface CertifiedLutAttestation {
@@ -63,6 +75,8 @@ export function signCertifiedSolanaLutAttestation(
   messageHash: Buffer,
   accounts: Buffer[],
   rootPublicKey?: string,
+  maxAccounts: CertifiedSolanaLutMax = SOL_MAX_LUT_ACCOUNTS,
+  schemaHash?: Buffer,
 ): CertifiedLutAttestation {
   const certificate = hexBytes(certificateHex, 139, 'solana certificate')
   const certInfo = inspectAlphaCertificate(certificate.toString('hex'), undefined, rootPublicKey)
@@ -76,7 +90,7 @@ export function signCertifiedSolanaLutAttestation(
     throw new Error(`delegate private key does not match the certificate's delegate ${delegateFingerprint(certInfo.delegatePublicKey)}`)
   }
 
-  const preimage = buildLutAttestationPreimage(messageHash, accounts)
+  const preimage = buildLutAttestationPreimage(messageHash, accounts, maxAccounts, schemaHash)
   const digest = createHash('sha256').update(preimage).digest()
   const signature = signingKey.signDigest(`0x${digest.toString('hex')}`)
   const compact = Buffer.concat([
@@ -100,10 +114,12 @@ export function verifyCertifiedSolanaLutAttestation(
   accounts: Buffer[],
   lutSignatureHex: string,
   rootPublicKey?: string,
+  maxAccounts: CertifiedSolanaLutMax = SOL_MAX_LUT_ACCOUNTS,
+  schemaHash?: Buffer,
 ): boolean {
   const certInfo = inspectAlphaCertificate(hexBytes(certificateHex, 139, 'solana certificate').toString('hex'), undefined, rootPublicKey)
   if (certInfo.chainId !== CLEARSIGN_SCOPE_SOLANA) return false
-  const preimage = buildLutAttestationPreimage(messageHash, accounts)
+  const preimage = buildLutAttestationPreimage(messageHash, accounts, maxAccounts, schemaHash)
   const digest = createHash('sha256').update(preimage).digest('hex')
   const sig = hexBytes(lutSignatureHex, 64, 'lut signature')
   const r = `0x${sig.subarray(0, 32).toString('hex')}`

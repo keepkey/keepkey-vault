@@ -72,7 +72,7 @@ function handlePacket(packet: RPCPacket) {
 
 /** Reject all pending requests (called on socket close/error) */
 function rejectAllPending(reason: string) {
-  for (const [id, pending] of pendingRequests) {
+  for (const pending of pendingRequests.values()) {
     clearTimeout(pending.timer)
     pending.reject(new Error(reason))
   }
@@ -227,7 +227,7 @@ initTransport()
 export function rpcRequest<T = any>(method: string, params?: any, timeoutMs = 30000, isCurrent: () => boolean = () => true, onBusy?: () => void): Promise<T> {
   const run = () => retryWhileDeviceBusy(() => rawRpcRequest<T>(method, params, timeoutMs), isCurrent, 500, onBusy)
   if (method === 'requestDeviceUnlock') return run()
-  return withUnlockRetry(run, () => rawRpcRequest<void>('requestDeviceUnlock', undefined, 0))
+  return withUnlockRetry(run, () => rawRpcRequest<void>('requestDeviceUnlock', undefined, 0), isCurrent)
 }
 
 function rawRpcRequest<T = any>(method: string, params?: any, timeoutMs = 30000): Promise<T> {

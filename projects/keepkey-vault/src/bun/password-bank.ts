@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { PASSWORD_BANK_ALGORITHM, PASSWORD_CACHE_MAX_MINUTES, passwordOrigin, type PasswordBankBackup, type PasswordBankView, type PasswordProfile } from '../shared/password-bank'
+import { PASSWORD_BANK_ALGORITHM, PASSWORD_CACHE_MAX_MINUTES, passwordOrigin, type PasswordBankBackup, type PasswordBankView, type PasswordProfile, type PasswordRiskFinding, type PasswordRiskKind } from '../shared/password-bank'
 
 export const PASSWORD_BANK_SETTING = 'password_bank_v1'
 export const PASSWORD_BANK_FLAG = 'password_manager_enabled'
@@ -13,14 +13,15 @@ function scopedBankSetting(scope: string): string {
 const SESSION_MS = PASSWORD_CACHE_MAX_MINUTES * 60 * 1000
 export { PASSWORD_CACHE_MAX_MINUTES }
 // Preserve older backups' risk metadata inside the encrypted registry.
-type StoredPasswordProfile = PasswordProfile & { riskFindings?: unknown }
 type Registry = {
   bankId: string
   algorithm: typeof PASSWORD_BANK_ALGORITHM
   revision: number
   nextSlot: number
   ready: number[]
-  profiles: StoredPasswordProfile[]
+  profiles: PasswordProfile[]
+  backedUpRevision?: number
+  rotationJournal?: 1
 } & ({ version: 1; symbolFromSlot?: never } | { version: 2; symbolFromSlot: number })
 interface Device {
   /** Stable for this wallet/passphrase SESSION, invalidated on seed/session changes. */
@@ -28,6 +29,7 @@ interface Device {
   cipher: (path: number[], label: string) => Promise<Uint8Array>
 }
 interface Dependencies {
+  rotationEnabled?: boolean
   read: (key: string) => string | null
   write: (key: string, value: string) => void
   replace?: (key: string, value: string, expected: string | null) => boolean
@@ -216,6 +218,8 @@ export class PasswordBank {
       if (r.version === 2) {
         if (!Number.isSafeInteger(r.symbolFromSlot) || r.symbolFromSlot < 0 || r.symbolFromSlot >= r.nextSlot) throw new Error('Invalid password format boundary')
       } else if (r.symbolFromSlot !== undefined) throw new Error('Invalid password format boundary')
+      if (r.rotationJournal !== undefined && r.rotationJournal !== 1) throw new Error('Unsupported password rotation journal')
+      if (r.backedUpRevision !== undefined && (!Number.isSafeInteger(r.backedUpRevision) || r.backedUpRevision < -1 || r.backedUpRevision > r.revision)) throw new Error('Invalid backup revision')
       const allocated = new Set<number>()
       const ids = new Set<string>()
       const use = (slot: number) => {
@@ -226,8 +230,23 @@ export class PasswordBank {
       for (const p of r.profiles) {
         if (typeof p.id !== 'string' || ids.has(p.id) || typeof p.account !== 'string' || !p.account.trim() || p.account.length > 200 || passwordOrigin(p.origin) !== p.origin || !['active', 'prepared', 'submitted'].includes(p.rotationState) || !Number.isSafeInteger(p.reviewDays) || p.reviewDays < 1 || p.reviewDays > 3650 || !Number.isFinite(p.createdAt) || (p.changedAt !== undefined && !Number.isFinite(p.changedAt))) throw new Error('Invalid password profile')
         ids.add(p.id); use(p.slot)
+        if (p.riskFindings !== undefined) {
+          if (!Array.isArray(p.riskFindings) || p.riskFindings.length > 100) throw new Error('Invalid risk history')
+          for (const finding of p.riskFindings) {
+            if (!finding || !['compromised', 'reused', 'weak'].includes(finding.kind)
+              || !['user', 'chrome-password-checkup'].includes(finding.source) || finding.mode !== 'user-reported'
+              || !Number.isFinite(finding.observedAt) || (finding.resolvedAt !== undefined && !Number.isFinite(finding.resolvedAt))
+              || (finding.slot !== null && (!Number.isSafeInteger(finding.slot) || finding.slot < 0 || finding.slot >= r.nextSlot))) {
+              throw new Error('Invalid risk finding')
+            }
+          }
+        }
         if (p.pendingSlot !== undefined) use(p.pendingSlot)
         if ((p.rotationState === 'active') !== (p.pendingSlot === undefined)) throw new Error('Invalid rotation journal')
+        if (r.rotationJournal && p.pendingSlot !== undefined) {
+          if (!this.deps.rotationEnabled) throw new Error('Enable the password rotation preview to finish this change')
+          continue
+        }
         // Entries left mid-change by the retired step-by-step flow: a submitted
         // password may already be on the website, so it becomes the saved one;
         // a prepared one was never used and goes back to unused.
@@ -261,12 +280,20 @@ export class PasswordBank {
       enabled: true, exists: true, unlocked: true, bankId: r.bankId, algorithm: PASSWORD_BANK_ALGORITHM,
       profiles: r.profiles.map(({ riskFindings: _riskFindings, ...profile }) => ({
         ...profile,
+        ...(this.deps.rotationEnabled ? {
+          riskFindings: structuredClone(_riskFindings ?? []),
+          pendingCachedUntil: profile.pendingSlot === undefined ? undefined : this.cache.get(profile.pendingSlot)?.expiresAt,
+        } : {}),
         cachedUntil: this.cache.get(profile.slot)?.expiresAt,
         due: this.now() >= (profile.changedAt ?? profile.createdAt) + profile.reviewDays * 86400000,
       })),
       readySlots: r.ready.map(slot => ({
         slot, symbolFormat: usesSymbolFormat(r, slot), cachedUntil: this.cache.get(slot)?.expiresAt,
       })),
+      ...(this.deps.rotationEnabled ? {
+        backupRequired: r.backedUpRevision !== r.revision,
+        capacity: { allocated: r.nextSlot, remaining: MAX_SLOTS - r.nextSlot, sessionExpiresAt: this.deadline },
+      } : {}),
       revision: r.revision,
     }
   }
@@ -283,7 +310,7 @@ export class PasswordBank {
         this.guard()
         if (this.epoch !== epoch) throw new Error('Password bank changed during device unlock. Try again.')
         const setting = this.bankSetting()
-        if (!setting) throw new Error('Wait for Vault to verify the connected KeepKey wallet, then try again.')
+        if (!setting) throw new Error('Wait for KeepKey Desktop to verify the connected KeepKey wallet, then try again.')
         const stored = this.deps.read(setting)
         if ((create || imported || recoverLegacy) && stored) throw new Error('A password bank already exists for this KeepKey wallet')
         let legacy: string | null = null
@@ -361,22 +388,30 @@ export class PasswordBank {
     this.commit(r)
     return this.view()
   }
-  async rehydrate(id: string, ttlMinutes: number) {
+  private credential(id: string, pending: boolean) {
+    const r = this.active(), p = this.profile(r, id)
+    if (!pending) return p.slot
+    if (!this.deps.rotationEnabled || p.pendingSlot === undefined) throw new Error('No pending change')
+    if (p.rotationState === 'prepared' && r.backedUpRevision !== r.revision) throw new Error('Save a recovery backup first')
+    return p.pendingSlot
+  }
+  async rehydrate(id: string, ttlMinutes: number, pending = false) {
     return this.exclusive(async () => {
       this.ttl(ttlMinutes)
-      const r = this.active(), slot = this.profile(r, id).slot
+      const r = this.active(), slot = this.credential(id, pending)
       const bytes = await this.derive(r.bankId, slot)
       try { this.put(slot, bytes, ttlMinutes) } finally { bytes.fill(0) }
       return this.view()
     })
   }
-  reveal(id: string) {
-    const c = this.cache.get(this.profile(this.active(), id).slot)
+  reveal(id: string, pending = false) {
+    const c = this.cache.get(this.credential(id, pending))
     if (!c) throw new Error('Password cache expired. Rehydrate this entry with KeepKey.')
     return { password: c.bytes.toString('utf8'), expiresAt: Math.min(c.expiresAt, this.now() + 30000) }
   }
   /** Replace an entry's password with a ready one. The user sets it on the website. */
   change(id: string) {
+    if (this.deps.rotationEnabled) throw new Error('Use the staged change flow')
     const r = this.copy(), p = this.profile(r, id)
     const readyIndex = r.ready.findIndex(slot => usesSymbolFormat(r, slot))
     if (readyIndex < 0) throw new Error('Generate a new ready password first')
@@ -386,6 +421,83 @@ export class PasswordBank {
     this.commit(r)
     this.cache.get(retiredSlot)?.bytes.fill(0)
     this.cache.delete(retiredSlot)
+    return this.view()
+  }
+
+  private requireRotation() {
+    this.guard()
+    if (!this.deps.rotationEnabled) throw new Error('Password rotation preview is disabled')
+    if (this.busy) throw new Error('A password operation is already in progress')
+  }
+
+  reportRisk(id: string, kind: PasswordRiskKind, source: PasswordRiskFinding['source']) {
+    this.requireRotation()
+    const registry = this.copy(), profile = this.profile(registry, id)
+    if (!['compromised', 'reused', 'weak'].includes(kind) || !['user', 'chrome-password-checkup'].includes(source)) {
+      throw new Error('Invalid user-reported risk')
+    }
+    const findings = profile.riskFindings ??= []
+    if (findings.some(f => f.slot === profile.slot && f.kind === kind && f.source === source && f.resolvedAt === undefined)) return this.view()
+    if (findings.length >= 100) throw new Error('Risk history is full')
+    findings.push({ kind, source, observedAt: this.now(), mode: 'user-reported', slot: profile.slot })
+    this.commit(registry)
+    return this.view()
+  }
+
+  rotate(id: string, action: 'prepare' | 'submitted' | 'verify' | 'cancel', confirmed: boolean) {
+    this.requireRotation()
+    const r = this.copy(), p = this.profile(r, id)
+    let retire: number | undefined
+    if (action === 'prepare') {
+      if (p.pendingSlot !== undefined) throw new Error('Resolve the current rotation first')
+      const index = r.ready.findIndex(slot => usesSymbolFormat(r, slot))
+      if (index < 0) throw new Error('Generate a new ready password first')
+      p.pendingSlot = r.ready.splice(index, 1)[0]
+      p.rotationState = 'prepared'
+      r.rotationJournal = 1
+    } else if (action === 'submitted') {
+      if (p.rotationState !== 'prepared') throw new Error('Prepare a new password first')
+      if (r.backedUpRevision !== r.revision) throw new Error('Save a recovery backup first')
+      p.rotationState = 'submitted'
+    } else if (action === 'verify') {
+      if (p.rotationState !== 'submitted' || confirmed !== true || p.pendingSlot === undefined) throw new Error('Confirm a successful sign-in with the new password first')
+      retire = p.slot
+      for (const finding of p.riskFindings ?? []) {
+        if (finding.resolvedAt === undefined && (finding.slot === p.slot || finding.slot === null)) finding.resolvedAt = this.now()
+      }
+      p.slot = p.pendingSlot
+      delete p.pendingSlot
+      p.rotationState = 'active'
+      p.changedAt = this.now()
+    } else if (action === 'cancel') {
+      if (p.rotationState !== 'prepared' || p.pendingSlot === undefined) throw new Error('A submitted change cannot be discarded')
+      retire = p.pendingSlot
+      delete p.pendingSlot
+      p.rotationState = 'active'
+    } else throw new Error('Invalid rotation action')
+    this.commit(r)
+    // The persisted transition must succeed before the old cache is retired.
+    if (retire !== undefined) {
+      this.cache.get(retire)?.bytes.fill(0)
+      this.cache.delete(retire)
+    }
+    return this.view()
+  }
+  exportBackup() {
+    this.requireRotation()
+    const next = this.copy()
+    next.backedUpRevision = next.revision
+    const json = JSON.stringify(this.seal(next), null, 2)
+    // Generating a backup is not proof it was saved. Acknowledge after writing.
+    return { json, revision: next.revision }
+  }
+  acknowledgeBackup(revision: number) {
+    this.requireRotation()
+    const next = this.copy()
+    if (revision !== next.revision) throw new Error('The bank changed. Export the latest backup again.')
+    next.backedUpRevision = revision
+    this.saveRegistry(this.registrySetting!, JSON.stringify(this.seal(next)))
+    this.registry = next
     return this.view()
   }
 }

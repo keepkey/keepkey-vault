@@ -64,6 +64,8 @@ test('manifest distinguishes the app certification head from its firmware source
   assert.equal(m.source.headSha, app)
   assert.equal(m.source.firmwareSha, sha)
   assert.equal(m.source.firmwareBranch, 'alpha')
+  // Desktop trusts the emulator with the root its receipt qualified (emulator-receipt.ts).
+  assert.equal(m.clearSignRoot, 'production')
   assert.equal(m.files['libkkemu.dll'].sha256, receipt().files['libkkemu.dll'].sha256)
   assert.equal(m.requiredSymbols.length, 12)
   assert.deepEqual(m.requiredSymbols, REQUIRED_SYMBOLS)

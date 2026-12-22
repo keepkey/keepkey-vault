@@ -4,7 +4,7 @@ const PUBLIC_READS = new Set(['getBtcAccounts', 'getEvmAddresses', 'getPublicKey
   'thorchainGetAddress', 'mayachainGetAddress', 'osmosisGetAddress', 'xrpGetAddress', 'solanaGetAddress', 'tronGetAddress', 'tonGetAddress'])
 const BALANCE_READS = new Set(['getBalances', 'getBalance'])
 const MANAGER_READS = new Set(['getBtcAccounts', 'getEvmAddresses'])
-const DEVICE_ACTIONS = new Set(['btcSignTx', 'btcPsbtSign', 'ethSignTx', 'ethSignMessage', 'ethSignTypedData',
+const DEVICE_ACTIONS = new Set(['getBip85Mnemonic', 'btcSignTx', 'btcPsbtSign', 'ethSignTx', 'ethSignMessage', 'ethSignTypedData',
   'cosmosSignTx', 'thorchainSignTx', 'mayachainSignTx', 'osmosisSignTx', 'xrpSignTx', 'solanaSignTx',
   'solanaSignMessage', 'solanaSignOffchainMessage', 'tronSignTx', 'tronSignMessage', 'tronSignTypedHash', 'tonSignTx', 'tonSignMessage', 'hiveSignTx',
   'addBtcAccount', 'addEvmAddressIndex', 'addUtxoAccount', 'buildTx', 'previewSwapBuild', 'executeSwap', 'auditSweepPath', 'btcWatchOnlyShowAddress'])
@@ -19,6 +19,9 @@ export function gateDeviceRpc<T extends Record<string, any>>(handlers: T, deps: 
   scope: () => Scope; locked: () => boolean
   run: <R>(action: () => Promise<R>, options: DeviceOperationOptions) => Promise<R>
   preflight?: (method: string, params: unknown) => void
+  /** A refresh the user pressed while locked: answer from the saved wallet inventory (no device, no PIN).
+   *  null = nothing usable saved, so the PIN dialog opens as before. */
+  lockedRead?: (method: string, params: unknown) => Promise<unknown | null>
 }): T {
   let scope = { ...deps.scope() }
   const cache = new Map<string, unknown>()
@@ -54,6 +57,10 @@ export function gateDeviceRpc<T extends Record<string, any>>(handlers: T, deps: 
       if (passive && !pressed && cache.has(key) && (!mutableRead || locked)) {
         return cachedResult(key, mutableRead)
       }
+      if (passive && locked && pressed && deps.lockedRead) {
+        const saved = await deps.lockedRead(name, params)
+        if (saved != null) return saved
+      }
       if (passive && locked) throw new DeviceOperationError(423, 'Unlock KeepKey to load this account')
       const read = async () => {
         let dispatched = false
@@ -63,7 +70,10 @@ export function gateDeviceRpc<T extends Record<string, any>>(handlers: T, deps: 
             if (!same(current, deps.scope())) throw changed()
             dispatched = true
             return handler(...args)
-          }, { unlock: !publicRead || display })
+          }, {
+            unlock: !publicRead || display,
+            ...(name === 'executeSwap' ? { swapQuoteId: (args[0] as { quoteId?: string })?.quoteId } : {}),
+          })
         } catch (error) {
           if (!same(current, deps.scope())) throw changed()
           const failure = error as { status?: number; message?: string }

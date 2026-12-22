@@ -190,20 +190,18 @@ describe('proof delivery shares the signer lock', () => {
     expect(calls).toEqual([Messages.MessageType.MESSAGETYPE_GETFEATURES,
       ...(eligible ? [Messages.MessageType.MESSAGETYPE_ETHEREUMTXMETADATA] : []), Messages.MessageType.MESSAGETYPE_COSMOSSIGNTX])
   })
-  test('a rejected certificate aborts before sending the signing request', async () => {
+  test('a proof the device rejects is skipped and the send goes on uncertified, like EVM (Audit v10 S4)', async () => {
     const { wallet, calls } = walletFixture(2)
     installNativeContactProof(wallet, () => ({ enabled: true, passphrase: false, capabilities: [32], certificate: certificate() }))
-    await expect(wallet.cosmosSignTx({ to_address: 'cosmos1CaseSensitive' })).rejects.toThrow('Device rejected')
-    expect(calls).not.toContain(Messages.MessageType.MESSAGETYPE_COSMOSSIGNTX)
+    expect(await wallet.cosmosSignTx({ to_address: 'cosmos1CaseSensitive' })).toEqual({ signature: 'unchanged' })
+    expect(calls).toEqual([Messages.MessageType.MESSAGETYPE_GETFEATURES, Messages.MessageType.MESSAGETYPE_ETHEREUMTXMETADATA, Messages.MessageType.MESSAGETYPE_COSMOSSIGNTX])
   })
   test('a certificate from another KeepKey is skipped and the send goes through uncertified', async () => {
     const cert = { ...certificate(), deviceId: 'device-a' }
     for (const [deviceId, proofs] of [['device-a', 1], ['device-b', 0]] as const) {
       const { wallet, calls } = walletFixture(2)
       installNativeContactProof(wallet, () => ({ enabled: true, passphrase: false, capabilities: [32], certificate: certificateForDevice(cert, deviceId) }))
-      const signing = wallet.cosmosSignTx({ to_address: 'cosmos1CaseSensitive' })
-      if (proofs) await expect(signing).rejects.toThrow('Device rejected')
-      else expect(await signing).toEqual({ signature: 'unchanged' })
+      expect(await wallet.cosmosSignTx({ to_address: 'cosmos1CaseSensitive' })).toEqual({ signature: 'unchanged' })
       expect(calls.filter(n => n === Messages.MessageType.MESSAGETYPE_ETHEREUMTXMETADATA)).toHaveLength(proofs)
     }
   })

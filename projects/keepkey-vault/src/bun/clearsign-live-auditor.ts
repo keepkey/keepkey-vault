@@ -354,7 +354,7 @@ async function discoverAnchorIdlCandidates(
     for (const instruction of idl.instructions) {
       const discriminator = anchorDiscriminator(instruction)
       if (!discriminator || !wanted.has(discriminator)) continue
-      const inputs = (Array.isArray(instruction.args) ? instruction.args : []).map((arg: any) => ({
+      const inputs: Array<{ name: string; type: string }> = (Array.isArray(instruction.args) ? instruction.args : []).map((arg: any) => ({
         name: String(arg?.name || ''), type: anchorType(arg?.type),
       }))
       candidates.push({
@@ -432,7 +432,7 @@ export async function auditSolanaIdentity(draft: ClearSignObservationDraft, endp
       name: instruction.name,
       inputs: (instruction.args || []).map((arg) => ({ name: arg.name, type: arg.type })),
       accounts: (instruction.accounts || []).map((name) => ({ name })),
-      provenance: registry.website || '@pioneer-platform/pioneer-discovery + Vault local registry',
+      provenance: registry.website || '@pioneer-platform/pioneer-discovery + KeepKey Desktop local registry',
     })
   }
   if (candidates.some(candidate => candidate.source === 'anchor-idl')) limitations.push('On-chain IDL labels are audit candidates; publisher authority, byte coverage, effects, and display safety still require independent review.')

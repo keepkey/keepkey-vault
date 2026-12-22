@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Box, Button, Flex, Input, Text } from '@chakra-ui/react'
 import { useUiTranslation } from '../i18n/ui'
 import { rpcRequest } from '../lib/rpc'
+import { moneroNodeError } from '../lib/monero-toggle-error'
 import type { AppSettings } from '../../shared/types'
 import { MONERO_LOCAL_URL, MONERO_REMOTE_NODES, type MoneroNodeStatus } from '../../shared/monero-node'
 
@@ -65,7 +66,7 @@ export function MoneroNodePanel({ client = nodeClient, compact = false }: { clie
   async function action(fn: () => Promise<void>) {
     setBusy(true); setError(null)
     try { await fn(); window.dispatchEvent(new Event('keepkey-settings-changed')); await refresh() }
-    catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : 'Unable to update the Monero node') }
+    catch (e) { if (mounted.current) setError(moneroNodeError(e, uiText)) }
     finally { if (mounted.current) setBusy(false) }
   }
   const activeMode = settings?.moneroNodeMode ?? (settings?.moneroDaemonUrl && settings.moneroDaemonUrl !== MONERO_LOCAL_URL ? 'remote' : 'local')
@@ -88,7 +89,7 @@ export function MoneroNodePanel({ client = nodeClient, compact = false }: { clie
       {running && <progress aria-label={uiText('Blockchain sync by block height')} max={100} {...(node.percent === null ? {} : { value: node.percent })} style={{ width: '100%', accentColor: 'var(--teal)', height: 5 }} />}
       <Text fontSize="13px" color="var(--text-2)">{uiText('Storage used')}: {bytes(node.diskBytes)} · {uiText('Free space')}: {bytes(node.freeBytes)}</Text>
       <Text data-node-location="" fontSize="13px" color="var(--text-2)" overflowWrap="anywhere" mt="1">{node.dataDir}</Text>
-      <Text fontSize="13px" color="var(--text-2)" mt="2">{activeMode === 'local' ? uiText('The first sync can take days. Your wallet connects when the node is ready. Closing Vault pauses the node; Start resumes from the saved blocks.') : uiText('Your local node keeps syncing. Switch back when it is ready.')}</Text>
+      <Text fontSize="13px" color="var(--text-2)" mt="2">{activeMode === 'local' ? uiText('The first sync can take days. Your wallet connects when the node is ready. Closing KeepKey Desktop pauses the node; Start resumes from the saved blocks.') : uiText('Your local node keeps syncing. Switch back when it is ready.')}</Text>
       <details style={{ marginTop: 12 }}><summary style={{ cursor: 'pointer', fontSize: 13 }}>{uiText('Storage and node details')}</summary>
         <Text fontSize="13px" mt="2">{uiText('Pruned blockchain')}: {uiText('about {{size}}; grows over time', { size: bytes(node.estimatedBytes) })}</Text>
         <Text fontSize="13px">{uiText('Free-space reserve')}: {bytes(node.reserveBytes)}</Text>
@@ -133,7 +134,7 @@ export function MoneroNodePanel({ client = nodeClient, compact = false }: { clie
       {activeMode === 'local' && node?.state !== 'ready' && !editing && <Button data-node-use-remote="" variant="outline" size="xs" mt="2" disabled={!settings} onClick={() => { setDraftMode('remote'); setRemote(value => value || MONERO_REMOTE_NODES[0].url); setEditing(true) }}>{uiText('Use a remote node while yours syncs')}</Button>}
       {editing && <Box mt="2" mb="3">{connectionControls}</Box>}
     </> : <>
-      <Text fontSize="13px" color="var(--text-2)" mb="2">{uiText('Run your own node for the most private connection. Vault manages its storage and sync for you.')}</Text>
+      <Text fontSize="13px" color="var(--text-2)" mb="2">{uiText('Run your own node for the most private connection. KeepKey Desktop manages its storage and sync for you.')}</Text>
       {connectionControls}
     </>}
     {(activeMode === 'local' || running) && (compact ? <details><summary style={{ cursor: 'pointer', fontSize: 13 }}>{activeMode === 'local' ? uiText('Your node') : uiText('Local node')}: {state}</summary><Box mt="3">{nodeView}</Box></details> : nodeView)}

@@ -1,4 +1,13 @@
 {
+	"nearDeposit": {
+		"check": "Adres controleren bij NEAR Intents",
+		"checking": "NEAR Intents raadplegen…",
+		"verified": "Storting bij NEAR Intents",
+		"unknown": "NEAR 1Click herkent dit adres niet",
+		"mismatch": "Adres of netwerk wijkt af van NEAR Intents",
+		"unverified": "Controle bij NEAR Intents is mislukt",
+		"scope": "1Click heeft dit adres ondertekend. Controleer de order apart."
+	},
 	"cancel": "Annuleren",
 	"save": "Opslaan",
 	"back": "Terug",
@@ -24,7 +33,10 @@
 		"onChain": "{{chain}} · saldo vernieuwen",
 		"refreshing": "Saldo vernieuwen",
 		"title": "Inkomende betaling",
-		"activityOnChain": "{{chain}} · saldo bijgewerkt"
+		"activityOnChain": "{{chain}} · saldo bijgewerkt",
+		"failedTitle": "Transactie mislukt",
+		"failedOnChain": "{{chain}} · zie Activiteit voor details",
+		"failedSeeActivity": "Zie Activiteit voor details"
 	},
 	"language": "Taal",
 	"currency": "Valuta",
@@ -34,5 +46,21 @@
 	"reload": "Opnieuw laden",
 	"signingCancelled": "Transactie geannuleerd op je KeepKey.",
 	"signingDeviceLost": "Je KeepKey reageert niet meer. Koppel hem los, sluit hem opnieuw aan, start de app opnieuw en probeer het nog eens — dit is vaak nodig direct na een firmware-update.",
-	"signingReconnectHint": "Lukt het nog steeds niet? Koppel je KeepKey los, sluit hem opnieuw aan, start de app opnieuw en probeer het nog eens."
+	"signingReconnectHint": "Lukt het nog steeds niet? Koppel je KeepKey los, sluit hem opnieuw aan, start de app opnieuw en probeer het nog eens.",
+	"supportReport": {
+		"title": "Hulp krijgen",
+		"happening": "Wat gebeurt er?",
+		"state": "Apparaatstatus",
+		"words": "Verwijder herstelwoorden voordat je deelt.",
+		"tag": "Een ID opnemen die mijn hulpverzoeken koppelt",
+		"label": "De naam van mijn KeepKey opnemen",
+		"privacy": "Diagnostiek bevat geen herstelwoorden, pincodes, wachtwoordzinnen, sleutels, adressen, saldi, transacties, gekoppelde apps of ruwe logboeken. Controleer je opmerking voordat je die deelt.",
+		"preview": "Rapportvoorbeeld",
+		"copy": "Rapport kopiëren",
+		"save": "Opslaan in Downloads",
+		"open": "Ondersteuning openen met rapport",
+		"usb": "USB controleren",
+		"saved": "Opgeslagen in Downloads",
+		"error": "De actie is mislukt. Probeer het opnieuw."
+	}
 }

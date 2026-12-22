@@ -1,5 +1,5 @@
 import { useUiTranslation } from "../i18n/ui"
-import { Box, Flex, Text, Button, Input } from "@chakra-ui/react"
+import { chakra, Box, Flex, Text, Button, Input } from "@chakra-ui/react"
 import { useRef, useEffect, useState, useCallback } from "react"
 import { useTranslation } from "react-i18next"
 import jsQR from "jsqr"
@@ -470,7 +470,7 @@ function PairApprovalOverlay({ request, onApprove, onReject }: {
 			>
 				<Flex direction="column" align="center" gap="3">
 					{request.peerIcon ? (
-						<Box as="img" src={request.peerIcon} w="56px" h="56px" borderRadius="lg" bg="rgba(255,255,255,0.04)" />
+						<chakra.img src={request.peerIcon} w="56px" h="56px" borderRadius="lg" bg="rgba(255,255,255,0.04)" />
 					) : (
 						<Flex w="56px" h="56px" borderRadius="lg" bg="rgba(59,153,252,0.1)" align="center" justify="center">
 							<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3B99FC" strokeWidth="2">
@@ -561,7 +561,7 @@ function SessionCard({ session, onDisconnect }: { session: WcSessionInfo; onDisc
 		>
 			<Flex align="flex-start" gap="3">
 				{session.peerIcon ? (
-					<Box as="img" src={session.peerIcon} w="40px" h="40px" borderRadius="md" flexShrink={0} bg="rgba(255,255,255,0.04)" />
+					<chakra.img src={session.peerIcon} w="40px" h="40px" borderRadius="md" flexShrink={0} bg="rgba(255,255,255,0.04)" />
 				) : (
 					<Flex w="40px" h="40px" borderRadius="md" bg="rgba(59,153,252,0.1)" align="center" justify="center" flexShrink={0}>
 						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3B99FC" strokeWidth="2">

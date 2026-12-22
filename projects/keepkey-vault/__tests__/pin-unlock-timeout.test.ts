@@ -69,7 +69,7 @@ describe('requestUnlock', () => {
 
 describe('engine-controller wiring', () => {
   const src = readFileSync(path.join(import.meta.dir, '../src/bun/engine-controller.ts'), 'utf8')
-  const promptPinBody = src.slice(src.indexOf('async promptPin()'), src.indexOf('async sendPin('))
+  const promptPinBody = src.slice(src.indexOf('async promptPin('), src.indexOf('async sendPin('))
 
   test('promptPin uses requestUnlock, not the 5 s getPublicKeys', () => {
     expect(promptPinBody).toContain('requestUnlock(wallet.transport')

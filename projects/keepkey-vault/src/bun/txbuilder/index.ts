@@ -3,18 +3,18 @@
  */
 import { isTokenCaip, type ChainDef } from '../../shared/chains'
 import type { BuildTxParams } from '../../shared/types'
-import { decimalToBaseUnitsStrict, tokenMaxSpendableAmount, tokenMaxSpendableBaseUnits } from '../../shared/max-send'
-import { buildUtxoTx, type BuildUtxoParams, type XpubInfo } from './utxo'
+import { baseUnitsToDecimalString, decimalToBaseUnitsStrict, tokenMaxSpendableAmount, tokenMaxPrecisionReserveUnits } from '../../shared/max-send'
+import { buildUtxoTx, type XpubInfo } from './utxo'
 import { signUtxoTx } from './zcash-transparent'
-import { buildEvmTx, type BuildEvmParams } from './evm'
+import { isBroadcastTimeout, pendingUtxos } from './pending-utxos'
+import { buildEvmTx } from './evm'
 import { confirmAccountTx } from './confirm-account-tx'
-import { buildCosmosTx, type BuildCosmosParams } from './cosmos'
-import { buildXrpTx, type BuildXrpParams } from './xrp'
-import { sendShielded, type ShieldedSendParams } from './zcash-shielded'
+import { buildCosmosTx } from './cosmos'
+import { buildXrpTx } from './xrp'
 import { buildTonTransfer, tonSendAmountNano, assembleTonSignedBoc, getTonSeqno, getTonWalletState, broadcastTonBoc, type TonBuildResult } from './ton'
 import { buildHiveTransfer, broadcastHiveTx } from './hive'
-import { SOLANA_LAMPORTS_PER_SIGNATURE, solanaTransferLamportsForAmount } from './solana'
-import { signSolanaWireTransaction } from '../solana-signing'
+import { associatedTokenAccount, verifySplMaxTransfer, SOLANA_LAMPORTS_PER_SIGNATURE, solanaTransferFeeLamports, solanaTransferLamportsForAmount, solanaTransferTokenProgram } from './solana'
+import { signSolanaWireTransaction, validateSolanaV1SigningRequest } from '../solana-signing'
 import { createRpcAltFetcher, DEFAULT_SOLANA_RPC_ENDPOINT } from '../solana-alt'
 import { getSetting } from '../db'
 import { getBtcBackend } from '../btc-backend'
@@ -210,7 +210,7 @@ export async function buildTx(
   pioneer: any,
   chain: ChainDef,
   params: BuildTxParams & { fromAddress?: string; xpub?: string; allXpubs?: XpubInfo[]; rpcUrl?: string; accountPath?: number[]; evmAddressIndex?: number; publicKeyHex?: string; pioneerBaseUrl?: string; depositAsset?: string },
-): Promise<{ unsignedTx: any; fee: string }> {
+): Promise<import('../../shared/types').BuildTxResult> {
   if (isTokenCaip(params.caip) && !TOKEN_CAIP_BY_FAMILY[chain.chainFamily]?.test(params.caip!)) {
     throw new Error(`Unsupported ${chain.coin} token CAIP — refusing to send as native ${chain.symbol}: ${params.caip}`)
   }
@@ -287,30 +287,45 @@ export async function buildTx(
     }
 
     case 'solana': {
-      // Solana — Pioneer builds the raw tx (with dummy signature header), device signs
+      // Pioneer builds the wire transaction with slots for the required signatures.
       if (!params.fromAddress) throw new Error('fromAddress required for Solana')
 
       // Detect SPL token send from CAIP: "solana:.../token:MintAddress" or "solana:.../spl:MintAddress"
-      const splMintMatch = params.caip?.match(/\/(token|spl):([A-Za-z0-9]+)/)
+      const splMintMatch = params.caip?.match(/^solana:[^/]+\/(token|spl):([1-9A-HJ-NP-Za-km-z]{32,44})$/)
+      if (params.caip && params.caip !== chain.caip && (!splMintMatch || params.caip.split('/')[0] !== chain.caip.split('/')[0])) {
+        throw new Error('Invalid Solana token identity')
+      }
+      let sentAmount: string
       const isSplToken = !!splMintMatch
       const splMintAddress = splMintMatch?.[2]
 
       console.debug(`[buildTx:solana] isSPL=${isSplToken} isMax=${params.isMax}${splMintAddress ? ` mint=${splMintAddress}` : ''}`)
 
       let rawTx: string
+      let maxFee: bigint | undefined
 
       if (isSplToken && splMintAddress) {
         // SPL token transfer — Pioneer builds the ATA-aware transfer instruction
         if (params.tokenDecimals == null) throw new Error('tokenDecimals required for SPL token transfers')
         const tokenDecimals = params.tokenDecimals
-        // For MAX send, use frontend-provided tokenBalance (same pattern as EVM)
-        const sendAmount = params.isMax && params.tokenBalance && parseFloat(params.tokenBalance) > 0
-          ? tokenMaxSpendableAmount(params.tokenBalance, tokenDecimals)
-          : params.amount
-        if (params.isMax && (!sendAmount || parseFloat(sendAmount) <= 0)) {
-          throw new Error('Token balance is zero — cannot send max')
+        const endpoint = getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT
+        let sendAmount = params.amount
+        let maxProgram: string | undefined
+        if (params.isMax) {
+          const { getSolanaTokenBalance, getMintInfo } = await import('../solana-token')
+          const mint = await getMintInfo(endpoint, splMintAddress)
+          if (!mint || mint.decimals !== tokenDecimals) throw new Error('Cannot verify SPL mint and decimals. Refresh the asset before sending.')
+          maxProgram = mint.owner
+          const source = associatedTokenAccount(params.fromAddress, splMintAddress, maxProgram)
+          const live = await getSolanaTokenBalance(params.fromAddress, splMintAddress, endpoint, fetch, source)
+          if (live.decimals !== tokenDecimals) throw new Error('SPL token decimals changed. Refresh the asset before sending.')
+          sendAmount = tokenMaxSpendableAmount(live.amount, tokenDecimals)
         }
-        const tokenAmountBase = decimalToBaseUnitsStrict(sendAmount, tokenDecimals).toString()
+        const units = decimalToBaseUnitsStrict(sendAmount, tokenDecimals)
+        if (units <= 0n) throw new Error(balanceErrorMessage(params.isMax ? 'tokenBalanceZeroMax' : 'amountNotPositive'))
+        if (units > 0xffffffffffffffffn) throw new Error('SPL transfer amount exceeds the token account limit')
+        const tokenAmountBase = units.toString()
+        sentAmount = baseUnitsToDecimalString(units, tokenDecimals)
 
         console.debug(`[buildTx:solana] SPL token: decimals=${tokenDecimals}`)
         try {
@@ -329,6 +344,29 @@ export async function buildTx(
           rawTx = data?.serialized
           if (!rawTx) throw new Error('Pioneer did not return serialized tx for SPL token transfer')
           console.debug(`[buildTx:solana] SPL tx built OK, rawTx length=${rawTx.length}`)
+          // A transfer built for the wrong token program is refused by the network after it is signed. Catch it before the device.
+          const calls = solanaTransferTokenProgram(rawTx)
+          const owns = maxProgram ?? (calls ? await (await import('../solana-token')).getSolanaMintProgram(splMintAddress, endpoint) : null)
+          if (maxProgram) {
+            const bytes = verifySplMaxTransfer(rawTx, {
+              program: maxProgram, owner: params.fromAddress, to: params.to, mint: splMintAddress,
+              units, decimals: tokenDecimals, memo: params.memo,
+            })
+            // The message can contain a priority fee in addition to the signature fee.
+            const feeResponse = await fetch(endpoint, {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getFeeForMessage',
+                params: [Buffer.from(bytes).toString('base64'), { commitment: 'confirmed' }] }),
+              signal: AbortSignal.timeout(8000),
+            })
+            const quote = await feeResponse.json() as any
+            const value = quote?.result?.value
+            if (!feeResponse.ok || quote?.error || !Number.isSafeInteger(value) || value < Number(SOLANA_LAMPORTS_PER_SIGNATURE)) {
+              throw new Error('Could not verify the Solana network fee. Rebuild the transfer.')
+            }
+            maxFee = BigInt(value)
+          }
+          if (calls && owns && calls !== owns) throw new Error(`this token belongs to the ${owns.startsWith('Tokenz') ? 'Token-2022' : 'classic SPL Token'} program, but the transaction was built for the ${calls.startsWith('Tokenz') ? 'Token-2022' : 'classic SPL Token'} program. Nothing was signed`)
         } catch (e: any) {
           throw new Error(`SPL token tx build failed: ${e.message}`)
         }
@@ -341,14 +379,16 @@ export async function buildTx(
           try {
             // Pioneer's GetBalanceAddressByNetwork uses the /evm/balance/ endpoint
             // which rejects non-Ethereum addresses. Use Solana JSON-RPC directly.
-            const rpcResp = await fetch('https://api.mainnet-beta.solana.com', {
+            const rpcResp = await fetch(getSetting('solana_rpc_endpoint') || DEFAULT_SOLANA_RPC_ENDPOINT, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
+              signal: AbortSignal.timeout(8000),
               body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [params.fromAddress, { commitment: 'confirmed' }] }),
             })
             const rpcJson = await rpcResp.json() as any
             if (rpcJson.error) throw new Error(rpcJson.error.message || String(rpcJson.error))
-            const lamports: number = rpcJson.result?.value ?? 0
+            const lamports = rpcJson.result?.value
+            if (!rpcResp.ok || !Number.isSafeInteger(lamports) || lamports < 0) throw new Error('Solana RPC returned no valid lamport balance')
             // Integer arithmetic to avoid floating-point precision loss
             const whole = Math.floor(lamports / 1_000_000_000)
             const frac = String(lamports % 1_000_000_000).padStart(9, '0')
@@ -358,6 +398,7 @@ export async function buildTx(
           }
         }
         const solAmountLamports = String(solanaTransferLamportsForAmount(solAmount, !!params.isMax))
+        sentAmount = baseUnitsToDecimalString(BigInt(solAmountLamports), 9)
 
         console.debug(`[buildTx:solana] Native SOL transfer${params.isMax ? ` (max, reserved ${SOLANA_LAMPORTS_PER_SIGNATURE} lamports for fee)` : ''}`)
         try {
@@ -385,8 +426,7 @@ export async function buildTx(
         rawTx,
       }
       console.debug(`[buildTx:solana] unsignedTx ready, rawTx length=${rawTx.length}`)
-      // Solana fees are per-signature (5000 lamports = 0.000005 SOL)
-      return { unsignedTx, fee: '0.000005' }
+      return { unsignedTx, sentAmount, fee: baseUnitsToDecimalString(maxFee ?? solanaTransferFeeLamports(rawTx), 9) }
     }
 
     case 'tron': {
@@ -431,40 +471,37 @@ export async function buildTx(
         const tronAddressHashHex = (address: string): string => {
           const decoded = base58.default.decode(address)
           if (decoded.length !== 25 || decoded[0] !== 0x41) {
-            throw new Error(`Invalid TRON address: ${address}`)
+            throw new Error(balanceErrorMessage('invalidTronAddress', { address }))
           }
           return Buffer.from(decoded.slice(1, 21)).toString('hex')
         }
 
         let tokenAmountBase: bigint
         if (params.isMax) {
-          if (params.tokenBalance && parseFloat(params.tokenBalance) > 0) {
-            tokenAmountBase = tokenMaxSpendableBaseUnits(params.tokenBalance, tokenDecimals) ?? 0n
-          } else {
-            const ownerHashHex = tronAddressHashHex(params.fromAddress)
-            const ownerParameter = ownerHashHex.padStart(64, '0')
-            try {
-              const resp = await tronWalletFetch('triggerconstantcontract', {
-                owner_address: params.fromAddress,
-                contract_address: tokenContractFromCaip,
-                function_selector: 'balanceOf(address)',
-                parameter: ownerParameter,
-                visible: true,
-              })
-              const respJson = await resp.json() as any
-              if (respJson?.Error) throw new Error(respJson.Error)
-              if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-              const balanceHex = respJson?.constant_result?.[0]
-              if (!balanceHex) throw new Error('missing constant_result')
-              tokenAmountBase = BigInt(`0x${balanceHex}`)
-            } catch (e: any) {
-              throw new Error(`Cannot fetch TRC-20 balance for max send: ${e.message}`)
-            }
+          const ownerHashHex = tronAddressHashHex(params.fromAddress)
+          const ownerParameter = ownerHashHex.padStart(64, '0')
+          try {
+            const resp = await tronWalletFetch('triggerconstantcontract', {
+              owner_address: params.fromAddress,
+              contract_address: tokenContractFromCaip,
+              function_selector: 'balanceOf(address)',
+              parameter: ownerParameter,
+              visible: true,
+            })
+            const respJson = await resp.json() as any
+            if (respJson?.Error) throw new Error(respJson.Error)
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
+            const balanceHex = respJson?.constant_result?.[0]
+            if (respJson.result?.result === false || !Array.isArray(respJson.constant_result) || respJson.constant_result.length !== 1 ||
+              typeof balanceHex !== 'string' || !/^[a-fA-F0-9]{64}$/.test(balanceHex)) throw new Error('missing or invalid balanceOf result')
+            tokenAmountBase = BigInt(`0x${balanceHex}`) - tokenMaxPrecisionReserveUnits(tokenDecimals)
+          } catch (e: any) {
+            throw new Error(`Cannot fetch TRC-20 balance for max send: ${e.message}`)
           }
-          if (tokenAmountBase <= 0n) throw new Error('Token balance is zero — cannot send max')
+          if (tokenAmountBase <= 0n) throw new Error(balanceErrorMessage('tokenBalanceZeroMax'))
         } else {
           tokenAmountBase = decimalToBaseUnitsStrict(params.amount, tokenDecimals)
-          if (tokenAmountBase <= 0n) throw new Error('Amount must be greater than zero')
+          if (tokenAmountBase <= 0n) throw new Error(balanceErrorMessage('amountNotPositive'))
         }
 
         const recipientHashHex = tronAddressHashHex(params.to)
@@ -575,7 +612,7 @@ export async function buildTx(
           rawTx: tronGridTx.raw_data_hex,
           tronGridTx,
         }
-        return { unsignedTx: tronUnsignedTx, fee: displayFeeTrx }
+        return { unsignedTx: tronUnsignedTx, fee: displayFeeTrx, sentAmount: baseUnitsToDecimalString(tokenAmountBase, tokenDecimals) }
       }
 
       // ── Native TRX path (TransferContract) ──
@@ -590,8 +627,8 @@ export async function buildTx(
             return spendableSun
           })()
         : decimalToBaseUnitsStrict(params.amount, 6)
-      if (sunAmountBig <= 0n) throw new Error('Amount must be greater than zero')
-      if (sunAmountBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('TRX amount too large')
+      if (sunAmountBig <= 0n) throw new Error(balanceErrorMessage('amountNotPositive'))
+      if (sunAmountBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(balanceErrorMessage('trxAmountTooLarge'))
       // Keep as Number — TronGrid expects integer, and TRX max supply (99B) fits safely in Number.
       const sunAmount = Number(sunAmountBig)
 
@@ -613,13 +650,16 @@ export async function buildTx(
         tronGridTx = await resp.json() as any
         if (tronGridTx?.Error) {
           if (tronGridTx.Error.includes('no OwnerAccount')) {
-            throw new Error(`Account ${params.fromAddress} is not activated on the Tron network. Send TRX to this address first to activate it.`)
+            throw new Error(balanceErrorMessage('tronNotActivated', { address: params.fromAddress }))
           }
           throw new Error(tronGridTx.Error)
         }
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
         if (!tronGridTx?.raw_data_hex) throw new Error('TronGrid did not return raw_data_hex')
       } catch (e: any) {
+        // Our own "not activated" message goes out as is, so the send form can translate it;
+        // anything the server said keeps the prefix and is never read as one of ours.
+        if (e?.message === balanceErrorMessage('tronNotActivated', { address: params.fromAddress })) throw e
         throw new Error(`Tron tx build failed: ${e.message}`)
       }
 
@@ -741,13 +781,9 @@ export async function signTx(
     case 'xrp':
       return wallet.rippleSignTx(unsignedTx)
     case 'solana': {
-      // Transaction bytes always use firmware message type 752 (SolanaSignTx).
-      // Current firmware parses legacy and v0 messages, classifies them as
-      // verified/opaque/malformed, verifies the derived signer even for
-      // parseable opaque payloads, and rejects malformed transactions. Routing
-      // v0 through SolanaSignMessage loses those transaction-specific checks.
-      // hdwallet's getFirmwareVersion is async and returns "v7.15.0";
-      // versionCompare needs a plain "7.15.0" string.
+      // A firmware-version cache miss can contact the device. Check the message
+      // size first, then use SolanaSignTx for every transaction version.
+      validateSolanaV1SigningRequest(Buffer.from(unsignedTx.rawTx, 'base64'))
       const firmwareVersion = (await wallet.getFirmwareVersion?.())?.replace(/^v/, '')
       return signSolanaWireTransaction(
         unsignedTx,
@@ -969,6 +1005,11 @@ export async function broadcastTx(
     return { txid: rpc.result }
   }
 
+  const submit = () => broadcastSerialized(pioneer, chain, serializedTx)
+  return chain.chainFamily === 'utxo' ? pendingUtxos.submit(chain.networkId, serializedTx, submit) : submit()
+}
+
+async function broadcastSerialized(pioneer: any, chain: ChainDef, serializedTx: string): Promise<{ txid: string }> {
   // BTC self-host: broadcast via the node, not Pioneer (no auto-fallback).
   if (chain.networkId === BTC_NETWORK_ID && getBtcBackend().kind !== 'pioneer') {
     const backend = getBtcBackend()
@@ -982,6 +1023,10 @@ export async function broadcastTx(
     result = await pioneer.Broadcast({ networkId: chain.networkId, serialized: serializedTx })
   } catch (error: any) {
     // Swagger rejects non-2xx responses before the ordinary result parser runs.
+    // A gateway timeout is not a node rejection, even when it has a JSON body.
+    if (chain.chainFamily === 'utxo' && isBroadcastTimeout(error)) {
+      throw new Error('Request timed out. Check Activity before sending again.')
+    }
     const reason = broadcastHttpRejectionReason(error)
     if (reason) throw new Error(`Broadcast rejected: ${reason}`)
     const message = typeof error?.message === 'string' ? error.message : typeof error === 'string' ? error : ''

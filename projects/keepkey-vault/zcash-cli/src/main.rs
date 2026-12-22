@@ -26,7 +26,7 @@ use zcash_protocol::consensus::NetworkType;
 /// reorgs and lightwalletd tree-state lag (see `wallet_db::get_spendable_notes`).
 const MIN_CONFIRMATIONS: u64 = 10;
 /// Paired runtime manifests attest this exact no-private-wallet startup mode.
-const TRANSPARENT_CAPABILITY: &str = "keepkey-zcash-cli:nu7-transparent:v1";
+const TRANSPARENT_CAPABILITY: &str = "keepkey-zcash-cli:nu8-transparent:v1";
 
 /// Global state persisted across IPC commands within a single sidecar session.
 struct State {
@@ -100,8 +100,8 @@ impl State {
                         let _ = db.save_fvk(&fvk_bytes);
                     }
                     let addr = fvk.address_at(0u32, orchard::keys::Scope::External);
-                    let ua = encode_unified_address(&addr)?;
-                    info!("Auto-loaded FVK from database, UA: {}...", &ua[..20]);
+                    encode_unified_address(&addr)?;
+                    info!("Auto-loaded FVK from database");
                     self.fvk = Some(fvk);
                     Ok(true)
                 }
@@ -403,19 +403,11 @@ async fn handle_set_fvk(state: &mut State, params: &Value) -> Result<Value> {
     fvk_bytes[32..64].copy_from_slice(&nk_bytes);
     fvk_bytes[64..96].copy_from_slice(&rivk_bytes);
 
-    debug!("set_fvk: ak  = {}", ak_hex);
-    debug!("set_fvk: nk  = {}", nk_hex);
-    debug!("set_fvk: rivk= {}", rivk_hex);
-
     // Diagnostic: check ak sign bit (must be 0 per Zcash spec §4.2.3)
     let ak_sign_bit = ak_bytes[31] & 0x80;
     if ak_sign_bit != 0 {
         error!(
-            "set_fvk: FIRMWARE BUG — ak sign bit is SET (byte[31]=0x{:02x}). \
-                The orchard crate requires sign bit = 0 (even y-coordinate). \
-                This means the firmware's ask negation failed. \
-                Attempting auto-fix by clearing the sign bit...",
-            ak_bytes[31]
+            "set_fvk: ak sign bit is set. Attempting to clear it before validation."
         );
     }
 
@@ -442,10 +434,6 @@ async fn handle_set_fvk(state: &mut State, params: &Value) -> Result<Value> {
                 "set_fvk: ak decompresses with original sign bit? {}",
                 valid_orig
             );
-
-            let mut x_bytes = ak_arr;
-            x_bytes[31] &= 0x7f;
-            info!("set_fvk: ak x-coord = {}", hex::encode(&x_bytes));
         }
         valid
     };
@@ -484,14 +472,11 @@ async fn handle_set_fvk(state: &mut State, params: &Value) -> Result<Value> {
         };
         anyhow::anyhow!(
             "Invalid FVK bytes — decode failed{}. ak_valid={}, nk_valid={}, rivk_valid={}. \
-                 ak={}, nk={}, rivk={}, orig_decode={}",
+                 orig_decode={}",
             sign_note,
             ak_valid,
             nk_valid,
             rivk_valid,
-            hex::encode(&ak_fixed),
-            nk_hex,
-            rivk_hex,
             orig_result.is_some()
         )
     })?;
@@ -510,7 +495,7 @@ async fn handle_set_fvk(state: &mut State, params: &Value) -> Result<Value> {
     let addr = fvk.address_at(0u32, orchard::keys::Scope::External);
     let ua_string = encode_unified_address(&addr)?;
 
-    info!("FVK set from device, UA: {}...", &ua_string[..20]);
+    info!("FVK set from device");
     state.fvk = Some(fvk);
 
     // Check if FVK changed (e.g. firmware basepoint fix) and auto-reset if so
@@ -715,7 +700,7 @@ async fn handle_build_pczt(state: &mut State, params: &Value) -> Result<Value> {
 
     // Connect first so we can ask the chain for its tip + branch id together.
     let mut lwd_client = scanner::LightwalletClient::connect(None).await?;
-    let branch_id = lwd_client.get_consensus_branch_id().await?;
+    let (branch_id, target_height) = lwd_client.get_signing_consensus_context().await?;
     info!("Using consensus branch ID: 0x{:08x}", branch_id);
 
     // Min-confirmations: skip notes mined within the last MIN_CONFIRMATIONS
@@ -723,7 +708,7 @@ async fn handle_build_pczt(state: &mut State, params: &Value) -> Result<Value> {
     // Halo2 proof verification on broadcast — its position in the local tree
     // may differ from the chain's after a small reorg, or lightwalletd's
     // tree state may lag the cmx scan. 10 matches zcashd / ywallet defaults.
-    let tip = lwd_client.get_latest_block_height().await?;
+    let tip = target_height - 1;
     let max_block_height = tip.saturating_sub(MIN_CONFIRMATIONS);
 
     let db = state.ensure_db()?;
@@ -854,7 +839,7 @@ async fn handle_build_shield_pczt(state: &mut State, params: &Value) -> Result<V
     let address_path = parse_transparent_path(params.get("address_path"))?;
 
     let mut lwd_client = scanner::LightwalletClient::connect(None).await?;
-    let branch_id = lwd_client.get_consensus_branch_id().await?;
+    let (branch_id, _) = lwd_client.get_signing_consensus_context().await?;
     info!("Using consensus branch ID: 0x{:08x}", branch_id);
 
     let db = state.ensure_db()?;
@@ -1129,7 +1114,7 @@ async fn handle_build_transparent_pczt(state: &mut State, params: &Value) -> Res
         })
         .transpose()?;
     let mut lwd_client = scanner::LightwalletClient::connect(server_url).await?;
-    let (branch_id, target_height) = lwd_client.get_transparent_consensus_context().await?;
+    let (branch_id, target_height) = lwd_client.get_signing_consensus_context().await?;
     let tx = pczt_builder::build_transparent_only_with_paths(&inputs, &outputs, &paths, branch_id)?;
     let request_id = hex::encode(rand::random::<[u8; 16]>());
 
@@ -1227,11 +1212,11 @@ async fn handle_build_deshield_pczt(state: &mut State, params: &Value) -> Result
     };
 
     let mut lwd_client = scanner::LightwalletClient::connect(None).await?;
-    let branch_id = lwd_client.get_consensus_branch_id().await?;
+    let (branch_id, target_height) = lwd_client.get_signing_consensus_context().await?;
     info!("Using consensus branch ID: 0x{:08x}", branch_id);
 
     // Min-confirmations gate (see handle_build_pczt for rationale).
-    let tip = lwd_client.get_latest_block_height().await?;
+    let tip = target_height - 1;
     let max_block_height = tip.saturating_sub(MIN_CONFIRMATIONS);
 
     let db = state.ensure_db()?;
@@ -1856,7 +1841,7 @@ async fn dispatch_command(
     transparent_only: bool,
 ) -> Result<Value> {
     if transparent_only && !native_command_allowed(cmd) {
-        return Err(anyhow::anyhow!("Command '{}' is unavailable in transparent-only mode. Only transparent Zcash payments are supported in this Nu7 alpha.", cmd));
+        return Err(anyhow::anyhow!("Command '{}' is unavailable in transparent-only mode.", cmd));
     }
     match cmd {
         "derive_fvk" => handle_derive_fvk(state, params).await,
@@ -2188,7 +2173,9 @@ mod tests {
         let (mut state, _dir) = test_state();
         let garbage = [0xFFu8; 32];
         let result = call_set_fvk(&mut state, &garbage, &garbage, &garbage);
-        assert!(result.is_err(), "garbage should fail");
+        let message = result.unwrap_err().to_string();
+        assert!(message.contains("Invalid FVK"));
+        assert!(!message.contains(&hex::encode(garbage)), "no viewing key in errors");
         assert!(state.fvk.is_none(), "state.fvk must remain None on failure");
     }
 

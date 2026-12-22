@@ -7,7 +7,7 @@ function deferred<T = void>() {
   const promise = new Promise<T>(yes => { resolve = yes })
   return { promise, resolve }
 }
-function fixture<T extends Record<string, any>>(handlers: T, wait?: Promise<void>) {
+function fixture<T extends Record<string, any>>(handlers: T, wait?: Promise<void>, lockedRead?: (method: string, params: unknown) => Promise<unknown | null>) {
   const scope = { wallet: {}, epoch: 1, seed: 'standard' as string | null }
   const state = { locked: false, busy: false, acquisitionError: null as Error | null }
   const runs: DeviceOperationOptions[] = []
@@ -20,11 +20,38 @@ function fixture<T extends Record<string, any>>(handlers: T, wait?: Promise<void
       if (wait) await wait
       return await action()
     },
+    lockedRead,
   })
   return { scope, state, runs, rpc }
 }
 
 describe('Desktop device intent and monitoring', () => {
+  test('only swap execution binds cancellation to the reviewed quote', async () => {
+    const f = fixture({ executeSwap: async (_p: any) => 'ok', previewSwapBuild: async (_p: any) => 'ok' })
+    await f.rpc.previewSwapBuild({ quoteId: 'preview' })
+    await f.rpc.executeSwap({ quoteId: 'reviewed' })
+    expect(f.runs).toEqual([{ unlock: true }, { unlock: true, swapQuoteId: 'reviewed' }])
+  })
+
+  test('BIP-85 takes an interactive lease while saved directory reads remain available', async () => {
+    let displayed = 0
+    const f = fixture({
+      getBip85Mnemonic: async () => { displayed++; return { displayed: true } },
+      listAddressBook: async () => ['contact'],
+      safeList: async () => ['safe'],
+    })
+    f.state.busy = true
+    await expect(f.rpc.getBip85Mnemonic()).rejects.toThrow(/busy/)
+    expect(displayed).toBe(0)
+    expect(await f.rpc.listAddressBook()).toEqual(['contact'])
+    expect(await f.rpc.safeList()).toEqual(['safe'])
+    expect(f.runs).toEqual([{ unlock: true }])
+    f.state.busy = false
+    await f.rpc.getBip85Mnemonic()
+    await f.rpc.getBip85Mnemonic()
+    expect(displayed).toBe(2)
+    expect(f.runs).toHaveLength(3)
+  })
   test('signing and explicit display use the shared foreground operation runner', async () => {
     const calls: string[] = []
     const f = fixture({ ethSignTx: async () => { calls.push('sign'); return 'signature' },
@@ -249,6 +276,21 @@ describe('passive read contention', () => {
     await expect(f.rpc.getBalances({ forceRefresh: true, userInitiated: true })).rejects.toThrow('Unlock KeepKey to load this account')
     // Polls keep the warm cache either way.
     expect(await f.rpc.getBalances({ forceRefresh: true })).toEqual([{ chainId: 'bitcoin', balance: '1', syncState: 'stale' }])
+  })
+
+  test('a pressed refresh on a locked KeepKey runs from the saved inventory: no unlock, no device run', async () => {
+    const saved = [{ chainId: 'bitcoin', balance: '2', syncState: 'confirmed' }]
+    let answer: unknown = saved
+    const f = fixture({ getBalances: async (_params?: unknown) => { throw new Error('device handler must not run') } }, undefined, async () => answer)
+    f.state.locked = true
+    expect(await f.rpc.getBalances({ forceRefresh: true, userInitiated: true })).toEqual(saved)
+    expect(f.runs).toEqual([])
+    // Nothing saved (passphrase wallet, never unlocked): the PIN dialog opens as before.
+    answer = null
+    await expect(f.rpc.getBalances({ forceRefresh: true, userInitiated: true })).rejects.toThrow('Unlock KeepKey to load this account')
+    // A poll never reads the inventory.
+    answer = saved
+    await expect(f.rpc.getBalances({ forceRefresh: true })).rejects.toThrow('Unlock KeepKey to load this account')
   })
 
   test('a forced refresh blocked by an ordinary poll returns the shared warm cache explicitly as stale', async () => {

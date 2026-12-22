@@ -1,4 +1,5 @@
 import { getNumberLocale } from "../lib/number-locale"
+import { openSupportDialog } from "../lib/support-dialog"
 import { useUiTranslation } from "../i18n/ui"
 import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 /**
@@ -32,18 +33,12 @@ import { WATCH_ONLY_IMPORT_EVENT } from "./WatchOnlyImportDialog"
 interface DeviceGridProps {
 	onViewPortfolio: (deviceId: string, label: string) => void
 	onOpenVault: (vault: VaultIdentity) => void
-	onReady?: () => void
 	/** When false, no emulator UI is fetched or rendered (feature flag, default off). */
 	emulatorEnabled?: boolean
 	bitcoinOnly?: boolean
 }
 
-const REVEAL_DELAY_MS = 2500
-const SUPPORT_URL = 'https://support.keepkey.com'
-
-let hasRevealedOnce = false // module-level: skip delay after first reveal (e.g. returning from X)
-
-export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnabled = false, bitcoinOnly = false }: DeviceGridProps) {
+export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = false, bitcoinOnly = false }: DeviceGridProps) {
 	const multisigEnabled = useBtcMultisigEnabled()
   const uiText = useUiTranslation()
 
@@ -62,13 +57,9 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 	const [error, setError] = useState<string | null>(null)
 	const [slow, setSlow] = useState(false)
 	const [showValues, setShowValues] = useState(false)
-	const [revealed, setRevealed] = useState(hasRevealedOnce)
-
-	useEffect(() => {
-		if (hasRevealedOnce) { setRevealed(true); return }
-		const timer = setTimeout(() => { setRevealed(true); hasRevealedOnce = true }, REVEAL_DELAY_MS)
-		return () => clearTimeout(timer)
-	}, [])
+	// The startup dialog now covers this grid. Show it as soon as the user
+	// chooses view-only, even on a fast first click after launch.
+	const [loaded, setLoaded] = useState(false)
 
 	const refresh = useCallback(async () => {
 		try {
@@ -88,7 +79,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 			setError(null)
 		} catch (e: any) {
 			setError(e?.message || String(e))
-		} finally { setSlow(false) }
+		} finally { setSlow(false); setLoaded(true) }
 	}, [emulatorEnabled])
 
 	useEffect(() => {
@@ -186,14 +177,6 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 	const emuRunning = emuStatus?.state === "running"
 	const hasContent = devices.length > 0 || emuWallets.length > 0 || vaults.length > 0
 
-	useEffect(() => {
-		// Always notify parent once revealed — even when empty — so SplashScreen
-		// can slide the logo to the top and reveal the connect-prompt hero.
-		if (revealed) onReady?.()
-	}, [revealed, onReady])
-
-	if (!revealed) return null
-
 	// ── Render ───────────────────────────────────────────────────────
 	return (
 		<Box
@@ -201,7 +184,6 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 			maxW="720px"
 			style={{ animation: 'fadeIn 0.4s ease' }}
 		>
-			{/* Header */}
 			<Flex direction="column" align="center" mb="5" gap="1">
 				<Text
 					fontSize="11px"
@@ -213,6 +195,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 					{hasContent ? uiText("Workspace") : uiText("Welcome")}
 				</Text>
 				<Text
+					as="h2"
 					fontSize="28px"
 					fontWeight="500"
 					color="var(--text-0)"
@@ -228,7 +211,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 				</Text>
 			</Flex>
 
-			{slow && !error && (
+			{(!loaded || slow) && !error && (
 				<Text mb="3" fontSize="11px" color="var(--text-2)" role="status">{uiText("KeepKey Desktop is busy starting up — still loading your wallets…")}</Text>
 			)}
 			{/* Error banner */}
@@ -240,7 +223,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 			)}
 
 			{/* Empty-state hero — when there's nothing registered yet */}
-			{!hasContent && (
+			{loaded && !hasContent && !error && !vaultError && (
 				<Flex direction="column" align="center" gap="3" py="2" mb="4">
 					<Box
 						w="100%"
@@ -267,7 +250,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 							</Box>
 							<Box flex="1" minW="0">
 								<Text fontSize="13px" fontWeight="600" color="var(--text-0)" mb="1">{uiText("Connect a KeepKey to begin")}</Text>
-								<Text fontSize="12px" color="var(--text-2)" lineHeight="1.5">{uiText("Once paired, your wallet keys never leave the device. Vault talks to the device over the cable — no servers in between.")}</Text>
+								<Text fontSize="12px" color="var(--text-2)" lineHeight="1.5">{uiText("Once paired, your wallet keys never leave the device. KeepKey Desktop talks to the device over the cable — no servers in between.")}</Text>
 							</Box>
 						</Flex>
 					</Box>
@@ -430,7 +413,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, onReady, emulatorEnab
 				</svg>
 				<Text
 					as="button"
-					onClick={() => rpcRequest("openUrl", { url: SUPPORT_URL }).catch((e: any) => console.warn("[openUrl]", e?.message))}
+					onClick={openSupportDialog}
 					cursor="pointer"
 					fontSize="11px"
 					color="var(--text-2)"

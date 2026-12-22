@@ -8,7 +8,10 @@ import { actionToneProps } from "./ui/ActionButton"
 import { base64 } from "@scure/base"
 import { BitcoinQrDialog } from "./BitcoinQrDialog"
 import { rpcRequest } from "../lib/rpc"
-import type { BtcWatchOnlyAccounts, BtcWatchOnlyPsbt } from "../../shared/types"
+import { AmountField } from './AmountControls'
+import { nativePriceFromBalance, useMarketPrice } from '../hooks/useMarketPrice'
+import { CHAINS } from '../../shared/chains'
+import type { BtcWatchOnlyAccounts, BtcWatchOnlyPsbt, ChainBalance } from "../../shared/types"
 
 const SCRIPT_LABEL: Record<string, string> = { p2wpkh: "Native SegWit", "p2sh-p2wpkh": "SegWit", p2pkh: "Legacy", p2tr: "Taproot" }
 const FEE_LEVELS = [{ level: 1, label: "Slow" }, { level: 3, label: "Average" }, { level: 5, label: "Fast" }] as const
@@ -26,7 +29,7 @@ const card = { bg: "rgba(255,255,255,0.03)", borderRadius: "lg", border: "1px so
  * device (bun, strict: nothing guessed), saves it to Downloads and copies it.
  * A KeepKey signs it later: on Desktop with the device, or in Electrum.
  */
-export function CreatePsbtPanel({ deviceId }: { deviceId?: string }) {
+export function CreatePsbtPanel({ deviceId, balance }: { deviceId?: string; balance?: ChainBalance }) {
   const uiText = useUiTranslation()
   const { t, i18n } = useTranslation('send')
 
@@ -35,6 +38,9 @@ export function CreatePsbtPanel({ deviceId }: { deviceId?: string }) {
 	const [to, setTo] = useState("")
 	const [amount, setAmount] = useState("")
 	const [isMax, setIsMax] = useState(false)
+	const priceUsd = useMarketPrice(CHAINS.find(c => c.id === 'bitcoin')?.caip, nativePriceFromBalance(balance))
+	// Only a single-account wallet can use the entire watch-only BTC row.
+	const accountBalance = info?.accounts.length === 1 && balance ? balance.balance : info?.accounts[account]?.balance
 	const [feeLevel, setFeeLevel] = useState<1 | 3 | 5>(3)
 	const [busy, setBusy] = useState(false)
 	const [result, setResult] = useState<BtcWatchOnlyPsbt | null>(null)
@@ -48,6 +54,8 @@ export function CreatePsbtPanel({ deviceId }: { deviceId?: string }) {
 		// Another saved wallet: drop the previous wallet's accounts, choice and PSBT before loading.
 		setInfo(null)
 		setAccount(0)
+		setAmount("")
+		setIsMax(false)
 		setResult(null)
 		setShowQr(false)
 		setError(null)
@@ -113,7 +121,7 @@ export function CreatePsbtPanel({ deviceId }: { deviceId?: string }) {
 					{info.accounts.length > 1 && (
 						<Flex gap="2" wrap="wrap">
 							{info.accounts.map((a, i) => (
-								<Box key={`${a.scriptType}:${a.accountIndex}`} {...pick(i === account)} onClick={() => !busy && setAccount(i)}>
+								<Box key={`${a.scriptType}:${a.accountIndex}`} {...pick(i === account)} onClick={() => { if (!busy && i !== account) { setAccount(i); setIsMax(false); setAmount("") } }}>
 									{SCRIPT_LABEL[a.scriptType]}{" "}{uiText("· account")}{" "}{a.accountIndex}
 								</Box>
 							))}
@@ -122,10 +130,11 @@ export function CreatePsbtPanel({ deviceId }: { deviceId?: string }) {
 					<Text fontSize="xs" color="kk.textSecondary">{uiText("From")}{" "}{SCRIPT_LABEL[info.accounts[account].scriptType]} {info.accounts[account].path} · {info.backend === "device-only" ? uiText("Go online to fetch coins and fee estimates.") : `chain data from ${info.backend === "pioneer" ? "Pioneer" : `your own ${info.backend} node`}`}
 					</Text>
 					<Input value={to} onChange={(e) => setTo(e.target.value)} placeholder={uiText("Recipient Bitcoin address (bc1..., 1..., 3...)")} fontFamily="mono" fontSize="xs" disabled={busy} />
-					<Flex gap="2" align="center">
-						<Input value={isMax ? "" : amount} inputMode="decimal" onChange={(e) => setAmount(normalizeAmountInput(e.target.value, getNumberLocale(), i18n.language) ?? e.target.value)} placeholder={isMax ? "Everything in this account, minus the fee" : "Amount in BTC"} fontSize="xs" disabled={busy || isMax} />
-						<Box {...pick(isMax)} onClick={() => !busy && setIsMax(!isMax)} whiteSpace="nowrap">{uiText("Send max")}</Box>
-					</Flex>
+					<AmountField key={account} label={uiText("Amount")} symbol="BTC" decimals={8} priceUsd={priceUsd}
+						amount={amount} onAmountChange={v => { setIsMax(false); setAmount(v) }} disabled={busy}
+						maxAmount={accountBalance} maxLabel={uiText("Send max")} maxActive={isMax}
+						maxTitle={uiText("Everything in this account, minus the fee")}
+						onMax={() => { setAmount(""); setIsMax(!isMax) }} inputProps={{ placeholder: "0.00000000" }} />
 					<Flex gap="2" align="center" wrap="wrap">
 						<Text fontSize="xs" color="kk.textSecondary">{uiText("Fee")}</Text>
 						{FEE_LEVELS.map((f) => (

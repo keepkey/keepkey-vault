@@ -1,26 +1,26 @@
 import { useUiTranslation } from "../../i18n/ui"
 import { useState, useEffect, useCallback, useRef } from "react"
+import type { DeviceStateInfo } from "../../../shared/types"
+import { DeviceStatusCard } from "./DeviceStatusCard"
+import { FlowFrame } from "../flow/FlowFrame"
+import { OledText } from "../v3/DeviceScreens"
+import { Z } from "../../lib/z-index"
 import { useTranslation } from "react-i18next"
 import { DocsLink } from "../DocsLink"
-import { FlowFrame, type FlowTrack } from "../flow/FlowFrame"
-import { OledText } from "../v3"
-import { Z } from "../../lib/z-index"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
 
 interface PassphraseEntryProps {
+	device?: DeviceStateInfo
 	onSubmit: (passphrase: string) => Promise<void>
 	onCancel: () => void
-	/** Unlocking before the wallet opens: show where this sits on the connect flow. */
-	track?: FlowTrack
 }
 
 /**
- * Passphrase entry overlay — full-screen modal with password input.
- * Triggered when the device requests a passphrase (BIP-39 passphrase protection).
+ * Shown when the device requests a BIP-39 passphrase.
  * Submit empty string to use default (no passphrase) wallet.
  */
-export function PassphraseEntry({ onSubmit, onCancel, track }: PassphraseEntryProps) {
-  const uiText = useUiTranslation()
+export function PassphraseEntry({ device, onSubmit, onCancel }: PassphraseEntryProps) {
+	const uiText = useUiTranslation()
 
 	const { t } = useTranslation("device")
 	const [passphrase, setPassphrase] = useState("")
@@ -30,7 +30,9 @@ export function PassphraseEntry({ onSubmit, onCancel, track }: PassphraseEntryPr
 
 	// Auto-focus the input on mount
 	useEffect(() => {
-		if (!submitting) setTimeout(() => inputRef.current?.focus(), 100)
+		if (submitting) return
+		const timer = setTimeout(() => inputRef.current?.focus(), 100)
+		return () => clearTimeout(timer)
 	}, [submitting])
 
 	const handleSubmit = useCallback(async () => {
@@ -54,11 +56,10 @@ export function PassphraseEntry({ onSubmit, onCancel, track }: PassphraseEntryPr
 		onCancel()
 	}, [onCancel, submitting])
 
-	// Keyboard: Enter on input submits; Escape anywhere dismisses (FlowFrame's close)
 	const handleInputKeyDown = useCallback((e: React.KeyboardEvent) => {
-		if (e.key === "Enter") {
+		if (e.key === "Enter" && !e.nativeEvent.isComposing) {
 			e.preventDefault()
-			handleSubmit()
+			void handleSubmit()
 		}
 	}, [handleSubmit])
 
@@ -75,30 +76,26 @@ export function PassphraseEntry({ onSubmit, onCancel, track }: PassphraseEntryPr
 		</svg>
 	)
 
-	// While the device waits for its button there is no close: dismissing would hide
-	// the only sign that the KeepKey expects a press.
-	return (
-		<FlowFrame
-			testId="passphrase"
-			zIndex={Z.overlay}
-			kicker={uiText("Unlock your KeepKey")}
-			title={submitting ? t("passphrase.confirmOnDevice") : t("passphrase.title")}
-			lede={submitting ? t("passphrase.confirmOnDeviceHint") : t("passphrase.description")}
-			screen={<OledText kicker="KEEPKEY" headline={submitting ? uiText("Confirm") : undefined} />}
-			screenLabel={submitting ? uiText("Your KeepKey asks you to confirm") : uiText("KeepKey waiting for a passphrase")}
-			status={submitting
-				? { text: uiText("Press the button on your KeepKey"), color: "var(--gold)", pulse: true }
-				: { text: uiText("Detected · passphrase needed"), color: "var(--gold)" }}
-			track={track}
-			onClose={submitting ? undefined : handleCancel}
-			closeLabel={t("cancel", { ns: "common" })}
-			foot={submitting ? undefined : (
-				<div className="kk-pf-actions">
-					<button type="button" className="kk-pf-cancel" onClick={handleCancel}>{t("cancel", { ns: "common" })}</button>
-					<button type="button" className="kk-pf-go" onClick={handleSubmit}>{t("passphrase.unlock")}</button>
-				</div>
-			)}
-		>
+	const title = submitting ? t("passphrase.confirmOnDevice") : t("passphrase.title")
+	const flow = {
+		testId: "passphrase",
+		kicker: uiText("Unlock your KeepKey"),
+		lede: submitting ? t("passphrase.confirmOnDeviceHint") : t("passphrase.description"),
+		screen: <OledText kicker="KEEPKEY" headline={submitting ? uiText("Confirm") : undefined} />,
+		screenLabel: submitting ? uiText("Your KeepKey asks you to confirm") : uiText("KeepKey waiting for a passphrase"),
+		status: submitting
+			? { text: uiText("Press the button on your KeepKey"), color: "var(--gold)", pulse: true }
+			: { text: uiText("Detected · passphrase needed"), color: "var(--gold)" },
+		foot: !submitting && (
+			<div className="kk-pf-actions">
+				<button type="button" className="kk-pf-cancel" onClick={handleCancel}>{t("cancel", { ns: "common" })}</button>
+				<button type="button" className="kk-pf-go" onClick={handleSubmit}>{t("passphrase.unlock")}</button>
+			</div>
+		),
+	}
+
+	const form = (
+		<div className="kk-flow-body" onKeyDown={e => { if (device && e.key === "Escape" && !e.nativeEvent.isComposing) handleCancel() }}>
 			{submitting ? (
 				<span className="kk-pf-spin" style={{ color: "var(--gold)" }} aria-hidden="true" />
 			) : (
@@ -130,6 +127,13 @@ export function PassphraseEntry({ onSubmit, onCancel, track }: PassphraseEntryPr
 					<p className="kk-pf-note">{t("passphrase.warning")}</p>
 				</>
 			)}
-		</FlowFrame>
+		</div>
 	)
+	if (device) return <DeviceStatusCard device={device} view="passphrase" heading={title}
+		flow={{ ...flow, track: { step: "unlock" } }} actions={form} />
+
+	return <FlowFrame {...flow} title={title} zIndex={Z.overlay}
+		onClose={submitting ? undefined : handleCancel} closeLabel={t("cancel", { ns: "common" })}>
+		{form}
+	</FlowFrame>
 }

@@ -23,26 +23,51 @@ describe('solanaTransferLamportsForAmount', () => {
     expect(solanaTransferLamportsForAmount('1.1234567899')).toBe(1123456789n)
   })
 
+  test.each([{}, {value: null}, {value: -1}, {value: 1.2}, {value: '10000000'}])('SOL max refuses incomplete data %o', async result => {
+    const previous = globalThis.fetch
+    globalThis.fetch = (async () => Response.json({ result })) as typeof fetch
+    try {
+      await expect(buildTx({}, solana, {
+        chainId: 'solana', to: solanaAddress, amount: '0', isMax: true, fromAddress: solanaAddress,
+      })).rejects.toThrow('no valid lamport balance')
+    } finally { globalThis.fetch = previous }
+  })
+
   test('regular native SOL max send uses live balance instead of stale cached balance', async () => {
     let transferParams: any
     const pioneer = {
-      GetBalanceAddressByNetwork: async () => ({ data: { balance: '0.23438859' } }),
       BuildSolanaTransfer: async (params: any) => {
         transferParams = params
         return { data: { serialized: 'solana-max-transfer' } }
       },
     }
 
-    const result = await buildTx(pioneer, solana, {
-      chainId: 'solana',
-      to: solanaAddress,
-      amount: '0',
-      isMax: true,
-      fromAddress: solanaAddress,
-      nativeBalance: '999',
-    })
+    const originalFetch = globalThis.fetch
+    let reads = 0
+    globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+      const rpc = JSON.parse(String(init?.body))
+      expect(init?.method).toBe('POST')
+      expect(rpc.method).toBe('getBalance')
+      expect(rpc.params).toEqual([solanaAddress, { commitment: 'confirmed' }])
+      reads++
+      return Response.json({ jsonrpc: '2.0', id: rpc.id, result: { value: 234388590 } })
+    }) as typeof fetch
+    try {
+      const result = await buildTx(pioneer, solana, {
+        chainId: 'solana',
+        to: solanaAddress,
+        amount: '0',
+        isMax: true,
+        fromAddress: solanaAddress,
+        nativeBalance: '999',
+      })
 
-    expect(transferParams.amount).toBe('234383590')
-    expect(result.fee).toBe('0.000005')
+      expect(transferParams.amount).toBe('234383590')
+      expect(result.sentAmount).toBe('0.23438359')
+      expect(result.fee).toBe('0.000005')
+      expect(reads).toBe(1)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
   })
 })

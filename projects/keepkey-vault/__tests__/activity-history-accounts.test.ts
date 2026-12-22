@@ -4,7 +4,7 @@ import { createTxWatch } from '../src/bun/tx-watch'
 
 // Isolated suite with an in-memory provider. No USB, renderer, DB or network.
 const requests: Array<{ body: any; options: any }> = []
-mock.module('../src/bun/db', () => ({ apiLogScanTxidExists: () => false, insertApiLog: () => { throw new Error('No DB writes in dry run') }, updateApiLogTxMeta: () => { throw new Error('No DB writes in dry run') } }))
+mock.module('../src/bun/db', () => ({ apiLogScanTxidExists: () => false, getApiLogScanMeta: () => null, insertApiLog: () => { throw new Error('No DB writes in dry run') }, updateApiLogTxMeta: () => { throw new Error('No DB writes in dry run') } }))
 mock.module('../src/bun/engine-controller', () => ({ withTimeout: async (promise: Promise<any>) => promise }))
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => ({ GetTransactionHistory: async (body: any, options: any) => {
   requests.push({ body, options })
