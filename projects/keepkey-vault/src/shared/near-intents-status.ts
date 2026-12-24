@@ -1,3 +1,4 @@
+import { oneClickAssetId } from './near-deposit'
 import type { PendingSwap, SwapTrackingStatus } from './types'
 
 // Native 1Click asset identities are stable. Token identities/decimals come
@@ -58,10 +59,10 @@ function positive(raw: unknown): bigint {
   if (typeof raw !== 'string' || !/^\d+$/.test(raw) || BigInt(raw) <= 0n) throw new Error('NEAR status has no positive settlement amount')
   return BigInt(raw)
 }
-function decimalUnits(raw: string, decimals: number): bigint {
+function decimalUnits(raw: string, decimals: number, floor = false): bigint {
   if (!/^\d+(?:\.\d+)?$/.test(raw)) throw new Error('NEAR tracking is missing an exact amount')
   const [whole, fraction = ''] = raw.split('.')
-  if (/[1-9]/.test(fraction.slice(decimals))) throw new Error('NEAR tracking amount exceeds asset precision')
+  if (!floor && /[1-9]/.test(fraction.slice(decimals))) throw new Error('NEAR tracking amount exceeds asset precision')
   return positive(whole + fraction.slice(0, decimals).padEnd(decimals, '0'))
 }
 function decimal(raw: bigint, decimals: number): string {
@@ -72,7 +73,7 @@ function decimal(raw: bigint, decimals: number): string {
 function asset(caip: string, metadataId?: string, metadataDecimals?: number): [string, number] {
   const native = nativeAssets[caip]
   if (native) {
-    if ((metadataId !== undefined && metadataId !== native[0]) || (metadataDecimals !== undefined && metadataDecimals !== native[1])) throw new Error('NEAR quote asset metadata does not match the selected native asset')
+    if ((metadataId !== undefined && oneClickAssetId(metadataId) !== oneClickAssetId(native[0])) || (metadataDecimals !== undefined && metadataDecimals !== native[1])) throw new Error('NEAR quote asset metadata does not match the selected native asset')
     return native
   }
   if (!metadataId || !Number.isInteger(metadataDecimals) || metadataDecimals! < 0 || metadataDecimals! > 255) throw new Error('NEAR tracking lacks verified token identity and decimals')
@@ -91,11 +92,14 @@ export function classifyNearIntentsStatus(swap: PendingSwap, data: any): NearInt
   const [originAsset, sourceDecimals] = asset(sourceCaip, near?.originAsset, near?.sourceDecimals)
   const [destinationAsset, destinationDecimals] = asset(destinationCaip, near?.destinationAsset, near?.destinationDecimals)
   const input = decimalUnits(swap.fromAmount, sourceDecimals)
-  const minimum = decimalUnits(swap.minimumOutput || near?.minimumAmountOut || swap.expectedOutput, destinationDecimals)
+  // Pioneer calculates the minimum in floating point, so it can have too many
+  // decimals or end just above the exact amount that NEAR signed.
+  const quotedMinimum = decimalUnits(swap.minimumOutput || near?.minimumAmountOut || swap.expectedOutput, destinationDecimals, true)
+  const minimum = quotedMinimum - quotedMinimum / 10n ** 15n - 1n
   const request = data?.quoteResponse?.quoteRequest, terms = data?.quoteResponse?.quote
   if (!request || !terms || request.dry !== false || request.swapType !== 'EXACT_INPUT' || request.depositMode !== 'SIMPLE'
     || request.depositType !== 'ORIGIN_CHAIN' || request.refundType !== 'ORIGIN_CHAIN' || request.recipientType !== 'DESTINATION_CHAIN'
-    || request.originAsset !== originAsset || request.destinationAsset !== destinationAsset || request.amount !== input.toString()
+    || oneClickAssetId(request.originAsset) !== oneClickAssetId(originAsset) || oneClickAssetId(request.destinationAsset) !== oneClickAssetId(destinationAsset) || request.amount !== input.toString()
     || !sameAddress(sourceCaip, request.refundTo, sender) || !sameAddress(destinationCaip, request.recipient, recipient)
     || !sameAddress(sourceCaip, terms.depositAddress, deposit) || terms.amountIn !== input.toString()
     || (terms.depositMemo != null && terms.depositMemo !== '') || positive(terms.minAmountOut) < minimum) throw new Error('NEAR status does not match the signed swap intent')
