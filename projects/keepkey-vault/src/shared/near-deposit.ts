@@ -24,10 +24,16 @@ const networks = new Map([
   ['tron:0x2b6653dc', 'tron'],
 ])
 
-/** 1Click has two IDs for native Bitcoin. It signs this one but still echoes
- * the older one (github.com/defuse-protocol/one-click-sdk-typescript/issues/25). */
+/** 1Click renamed these coins. It signs the new ID but still accepts and echoes
+ * the old one (github.com/defuse-protocol/one-click-sdk-typescript/issues/25). */
+const renamed = new Map([
+  ['nep141:btc.omft.near', '1cs_v1:btc:native:coin'],
+  ['nep245:v2_1.omni.hot.tg:43114_11111111111111111111', 'nep141:avax.omdep.near'],
+  ['nep245:v2_1.omni.hot.tg:56_11111111111111111111', 'nep141:bnb.omdep.near'],
+  ['nep245:v2_1.omni.hot.tg:137_11111111111111111111', 'nep141:pol.omdep.near'],
+])
 export function oneClickAssetId(id: unknown): unknown {
-  return id === 'nep141:btc.omft.near' ? '1cs_v1:btc:native:coin' : id
+  return renamed.get(id as string) ?? id
 }
 
 export function nearNetwork(caip: string): string | undefined {

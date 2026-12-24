@@ -7,7 +7,7 @@ import { swapDepositAddressFromTx } from '../src/bun/swap-parsing'
 // Public SDK fixtures, commit 414467b879863661e736eab338b316f567db68fe. See fixtures/LICENSE-1click.txt.
 import { NON_DRY_QUOTE, DRY_QUOTE, STATUS_QUOTE_RESPONSE } from './fixtures/one-click-staging.json'
 import bitcoinPayout from './fixtures/near-ltc-btc-deposit.json'
-import bitcoinOrders from './fixtures/near-btc-orders.json'
+import renamedOrders from './fixtures/near-renamed-orders.json'
 
 const staging = '5J5tkaxyPoR3Q9S8LXfo5bWnXK5Z2bctJ4mB9gENh7co'
 const btc = CHAINS.find(c => c.id === 'bitcoin')!
@@ -165,23 +165,27 @@ test('EVM review takes only the canonical payment recipient, including ERC-20 tr
   expect(swapDepositAddressFromTx({ ...tx, to: address }, caip)).toBeUndefined()
 })
 
-// Three unfunded production quotes for public test-seed addresses, 24 December 2026.
-// 1Click echoes nep141:btc.omft.near but signs 1cs_v1:btc:native:coin (SDK issue 25).
-for (const [pair, id] of [['btc-eth', 'bitcoin'], ['eth-btc', 'ethereum'], ['doge-btc', 'dogecoin']] as const) {
-  test('a real ' + pair + ' order is recognized under both 1Click names of native Bitcoin', async () => {
-    const order = bitcoinOrders[pair], chain = CHAINS.find(c => c.id === id)!
+// Unfunded production quotes for public test-seed addresses, 24 December 2026.
+// 1Click echoes the old ID of a renamed coin but signs the new one (SDK issue 25).
+for (const [pair, id, field, signedId] of [
+  ['btc-eth', 'bitcoin', 'originAsset', '1cs_v1:btc:native:coin'], ['eth-btc', 'ethereum', 'destinationAsset', '1cs_v1:btc:native:coin'],
+  ['doge-btc', 'dogecoin', 'destinationAsset', '1cs_v1:btc:native:coin'], ['eth-avax', 'ethereum', 'destinationAsset', 'nep141:avax.omdep.near'],
+  ['bnb-eth', 'bsc', 'originAsset', 'nep141:bnb.omdep.near'], ['eth-pol', 'ethereum', 'destinationAsset', 'nep141:pol.omdep.near'],
+] as const) {
+  test('a real ' + pair + ' order is recognized under both 1Click names of the renamed coin', async () => {
+    const order = renamedOrders[pair], chain = CHAINS.find(c => c.id === id)!
     const deposit = order.quote.depositAddress
     reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: order })
     expect((await checkNearDepositAddress(chain, deposit)).verdict).toBe('verified')
     // The device receives the bytes 1Click signed, not the echoed name.
     const signed = JSON.parse(new TextDecoder().decode(signedOneClickProof(order)!.projection))
     expect(signed).toMatchObject({ originAsset: order.quoteRequest.originAsset, destinationAsset: order.quoteRequest.destinationAsset,
-      [pair === 'btc-eth' ? 'originAsset' : 'destinationAsset']: '1cs_v1:btc:native:coin' })
+      [field]: signedId })
     for (const edit of [
       (q: any) => { q.quote.depositAddress = q.quoteRequest.refundTo },
       (q: any) => { q.quote.amountOut = q.quote.amountOut + '0' },
-      (q: any) => { q.quoteRequest.refundTo = q.quoteRequest.recipient },
-      (q: any) => { q.quoteRequest.recipient = q.quoteRequest.refundTo },
+      (q: any) => { q.quoteRequest.refundTo = q.quote.depositAddress },
+      (q: any) => { q.quoteRequest.recipient = q.quote.depositAddress },
       (q: any) => { q.quoteRequest.originAsset = 'nep141:ltc.omft.near' },
       (q: any) => { q.quoteRequest.destinationAsset = 'nep141:ltc.omft.near' },
       (q: any) => { q.quoteRequest.destinationAsset += '.fake' },
@@ -196,13 +200,13 @@ for (const [pair, id] of [['btc-eth', 'bitcoin'], ['eth-btc', 'ethereum'], ['dog
 
 test('a Bitcoin payment is verified for the quoted order only', async () => {
   const { assertNearIntentsPlainDeposit } = await import('../src/bun/near-intents-deposit')
-  const { quoteRequest: request, quote, timestamp } = bitcoinOrders['btc-eth']
+  const { quoteRequest: request, quote, timestamp } = renamedOrders['btc-eth']
   const order = { depositAddress: quote.depositAddress, fromCaip: btc.caip, toCaip: eth.caip, from: request.refundTo,
     recipient: request.recipient, amount: quote.amountInFormatted, expectedOutput: quote.amountOutFormatted }
   const originalNow = Date.now
   try {
     Date.now = () => Date.parse(timestamp) + 1000
-    reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: bitcoinOrders['btc-eth'] })
+    reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: renamedOrders['btc-eth'] })
     expect(await assertNearIntentsPlainDeposit(order)).toEqual({ address: quote.depositAddress, network: btc.networkId, verdict: 'verified' })
     await expect(assertNearIntentsPlainDeposit({ ...order, recipient: second })).rejects.toThrow(/pays out to/)
     await expect(assertNearIntentsPlainDeposit({ ...order, from: quote.depositAddress })).rejects.toThrow(/refund/i)

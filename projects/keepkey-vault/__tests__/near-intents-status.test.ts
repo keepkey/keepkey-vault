@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import { classifyNearIntentsStatus } from '../src/shared/near-intents-status'
 import type { PendingSwap } from '../src/shared/types'
 import { CHAINS } from '../src/shared/chains'
-import bitcoinOrders from './fixtures/near-btc-orders.json'
+import { oneClickAssetId } from '../src/shared/near-deposit'
+import renamedOrders from './fixtures/near-renamed-orders.json'
 const sourceHash = '0x' + 'a'.repeat(64), payoutHash = 'b'.repeat(64)
 const deposit = '0x2222222222222222222222222222222222222222', sender = '0x1111111111111111111111111111111111111111'
 const recipient = 'ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9'
@@ -33,20 +34,22 @@ describe('NEAR settlement proof', () => {
   expect(()=>classifyNearIntentsStatus(swap,b)).toThrow();b.swapDetails.originChainTxHashes.push({hash:'0x'+'d'.repeat(64)});
   expect(classifyNearIntentsStatus(swap,b)).toMatchObject({status:'refunded',refundTxid:'0x'+'d'.repeat(64)})
  })
- test('tracks real Bitcoin orders with the minimum that Pioneer calculated in floating point', () => {
+ test('tracks real orders for renamed coins with the minimum that Pioneer calculated in floating point', () => {
   const caip = (id: string) => CHAINS.find(c => c.id === id)!.caip
-  for (const [pair, from, to, decimals] of [['btc-eth', 'bitcoin', 'ethereum', 18], ['eth-btc', 'ethereum', 'bitcoin', 8], ['doge-btc', 'dogecoin', 'bitcoin', 8]] as const) {
-   const order = structuredClone(bitcoinOrders[pair]) as any, { quoteRequest: request, quote } = order
+  for (const [pair, from, to, decimals] of [['btc-eth', 'bitcoin', 'ethereum', 18], ['eth-btc', 'ethereum', 'bitcoin', 8], ['doge-btc', 'dogecoin', 'bitcoin', 8],
+   ['eth-avax', 'ethereum', 'avalanche', 18], ['bnb-eth', 'bsc', 'ethereum', 18], ['eth-pol', 'ethereum', 'polygon', 18]] as const) {
+   const order = structuredClone(renamedOrders[pair]) as any, { quoteRequest: request, quote } = order
    const estimate = Number(BigInt(quote.amountOut)) / 10 ** decimals // As in Pioneer, 1% slippage.
    const placed = (minimumOutput: string) => ({ ...swap, fromCaip: caip(from), toCaip: caip(to), fromAmount: quote.amountInFormatted, expectedOutput: String(estimate), minimumOutput,
-    trackingContext: { fromAddress: request.refundTo, toAddress: request.recipient, nearIntents: { depositAddress: quote.depositAddress } } }) as PendingSwap
+    trackingContext: { fromAddress: request.refundTo, toAddress: request.recipient, nearIntents: { depositAddress: quote.depositAddress, originAsset: request.originAsset, destinationAsset: request.destinationAsset } } }) as PendingSwap
    const minimum = String(estimate * (1 - 0.01)), live = { status: 'PROCESSING', quoteResponse: order, swapDetails: {} }
    expect(classifyNearIntentsStatus(placed(minimum), live).status).toBe('confirming')
-   for (const key of ['originAsset', 'destinationAsset']) if (request[key] === 'nep141:btc.omft.near') request[key] = '1cs_v1:btc:native:coin'
+   for (const key of ['originAsset', 'destinationAsset']) request[key] = oneClickAssetId(request[key])
    expect(classifyNearIntentsStatus(placed(minimum), live).status).toBe('confirming')
    expect(() => classifyNearIntentsStatus(placed(String(Number(minimum) * 1.0001)), live)).toThrow('signed swap intent')
+   const sent = placed(minimum)
    request.destinationAsset += '.fake'
-   expect(() => classifyNearIntentsStatus(placed(minimum), live)).toThrow('signed swap intent')
+   expect(() => classifyNearIntentsStatus(sent, live)).toThrow('signed swap intent')
   }
  })
  test('preserves Solana source signature case',()=>{
