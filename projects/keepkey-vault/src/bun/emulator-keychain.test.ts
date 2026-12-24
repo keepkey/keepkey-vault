@@ -25,7 +25,7 @@ test.if(process.platform === 'darwin')('a Keychain that fails or is slow never c
     const first = ask()
     expect(first.key).toMatch(/^[0-9a-f]{64}$/)
     expect(ask()).toEqual({ key: first.key, paired: true })
-    for (const broken of [{ FAIL: '36' }, { FAIL: '51' }, { SLOW: '1' }]) {
+    for (const broken of [{ FAIL: '36' }, { FAIL: '51' }, { SLOW: '1' }] as Record<string, string>[]) {
       expect(ask(broken)).toEqual({ key: '', paired: true })
       expect(readFileSync(KEYFILE, 'utf8')).toBe(first.key)
     }
