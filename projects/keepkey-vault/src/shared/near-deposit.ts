@@ -24,6 +24,12 @@ const networks = new Map([
   ['tron:0x2b6653dc', 'tron'],
 ])
 
+/** 1Click has two IDs for native Bitcoin. It signs this one but still echoes
+ * the older one (github.com/defuse-protocol/one-click-sdk-typescript/issues/25). */
+export function oneClickAssetId(id: unknown): unknown {
+  return id === 'nep141:btc.omft.near' ? '1cs_v1:btc:native:coin' : id
+}
+
 export function nearNetwork(caip: string): string | undefined {
   return networks.get(normalizeChainCaip2(caip.split('/')[0]))
 }

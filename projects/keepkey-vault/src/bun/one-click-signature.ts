@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { base58 } from '@scure/base'
+import { oneClickAssetId } from '../shared/near-deposit'
 
 // @defuse-protocol/one-click-sdk-typescript 0.1.26, src/quote-signature.ts.
 // Pin the production key locally. Never accept a key from a status/quote or RPC.
@@ -40,8 +41,6 @@ export function signedOneClickProof(response: unknown, trustedKey = ONE_CLICK_KE
     for (const value of Object.values(flat)) {
       if (typeof value !== 'string' && typeof value !== 'boolean' && !Number.isSafeInteger(value)) return
     }
-    const payload = JSON.stringify(flat, Object.keys(flat).sort())
-    const message = base58.encode(Uint8Array.from(createHash('sha256').update(payload).digest()))
     const sig = base58.decode(signature.replace(/^ed25519:/, ''))
     if (sig.length !== 64) return
     const rawKey = base58.decode(trustedKey)
@@ -50,7 +49,12 @@ export function signedOneClickProof(response: unknown, trustedKey = ONE_CLICK_KE
     der.write('302a300506032b6570032100', 'hex') // Ed25519 SPKI
     der.set(rawKey, 12)
     const key = createPublicKey({ key: der, type: 'spki', format: 'der' })
-    if (!verify(null, new TextEncoder().encode(message), key, sig)) return
+    // The signed Bitcoin ID can differ from the echoed one. Both name the same
+    // coin, so accept either and return the exact bytes that were signed.
+    const payload = [flat, { ...flat, originAsset: oneClickAssetId(flat.originAsset), destinationAsset: oneClickAssetId(flat.destinationAsset) }]
+      .map(fields => JSON.stringify(fields, Object.keys(fields).sort()))
+      .find(text => verify(null, Buffer.from(base58.encode(Uint8Array.from(createHash('sha256').update(text).digest()))), key, sig))
+    if (!payload) return
     return { address: quote.depositAddress as string, originAsset: request.originAsset as string,
       projection: new TextEncoder().encode(payload), managerSignature: Uint8Array.from(sig) }
   } catch {
