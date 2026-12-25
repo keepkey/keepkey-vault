@@ -113,6 +113,7 @@ jobs:
       - id: pin
         run: echo "sha=$(git rev-parse HEAD:modules/electrobun)" >> "$GITHUB_OUTPUT"
       - id: cache
+        if: needs.npm-audit.outputs.reuse-dependencies == 'true'
         uses: actions/cache@v4
         with:
           path: electrobun-devkit-${{ matrix.platform }}.tar.gz
@@ -125,8 +126,9 @@ jobs:
         with:
           node-version: '24'
       - if: steps.cache.outputs.cache-hit != 'true'
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: true
           # The fork's build scripts run on the Bun its devkit pins.
           bun-version: ${{ env.PACKAGED_BUN_VERSION }}
 
@@ -152,7 +154,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             libpipewire-0.3-dev build-essential cmake pkg-config
-          npm ci
+          npm ci --ignore-scripts
           # HUTCH_BINARY=bun: the fork's scripts run their Bun steps through Hutch
           # by default; plain Bun is the same runtime without Hutch's glibc 2.38.
           export HUTCH_BINARY=bun
@@ -262,8 +264,9 @@ jobs:
           git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: true
           bun-version: ${{ env.BUN_VERSION }}
 
       - name: Setup Node.js (for yarn / hdwallet build)
@@ -324,22 +327,8 @@ jobs:
             projects/keepkey-vault/zcash-cli/target
           key: zcash-cli-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('projects/keepkey-vault/zcash-cli/Cargo.lock') }}
 
-      - name: Build modules (hdwallet + proto-tx-builder)
-        shell: bash
-        run: |
-          cd modules/hdwallet
-          yarn install --frozen-lockfile
-          yarn tsc --build
-
-          cd ../proto-tx-builder
-          git submodule update --init osmosis-frontend
-          yarn install --frozen-lockfile
-          yarn tsc -p .
-          test -f dist/index.js
-
-      - name: Build device-protocol lib/ from the pinned submodule
-        shell: bash
-        run: make device-protocol-build
+      - name: Build modules (device-protocol, hdwallet, proto-tx-builder)
+        run: make modules-build
 
       - name: Install vault dependencies and project the devkit
         # --frozen-lockfile: install exactly what bun.lock pins. Without it, bun
@@ -785,12 +774,16 @@ jobs:
           cp ../scripts/linux-apprun.sh "$APPDIR/AppRun"
           chmod +x "$APPDIR/AppRun"
 
-          # Download appimagetool
-          curl -fsSL -o "$WORK/appimagetool" "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          # Without --runtime-file, appimagetool downloads the program that starts the AppImage unchecked.
+          curl -fsSL --retry 3 -o "$WORK/appimagetool" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          curl -fsSL --retry 3 -o "$WORK/runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          printf '%s  %s\n' \
+            ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 "$WORK/appimagetool" \
+            2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d "$WORK/runtime" | sha256sum -c -
           chmod +x "$WORK/appimagetool"
 
           # Build AppImage (--appimage-extract-and-run for CI without FUSE)
-          ARCH=x86_64 "$WORK/appimagetool" --appimage-extract-and-run "$APPDIR" "KeepKey-Vault-x86_64.AppImage"
+          ARCH=x86_64 "$WORK/appimagetool" --appimage-extract-and-run --runtime-file "$WORK/runtime" "$APPDIR" "KeepKey-Vault-x86_64.AppImage"
 
           # Cleanup
           rm -rf "$WORK"
@@ -1026,7 +1019,7 @@ jobs:
       # msys perl and make build OpenSSL; no git, so Core's version string cannot pick up
       # this repository's commit.
       - name: Install MSYS2 UCRT64 toolchain
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           msystem: UCRT64
           update: false
@@ -1308,8 +1301,9 @@ jobs:
         run: git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
+          no-cache: true
           bun-version: ${{ env.BUN_VERSION }}
 
       - name: Setup Node.js
@@ -1351,7 +1345,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          (cd modules/proto-tx-builder && git submodule update --init osmosis-frontend && yarn install --frozen-lockfile && yarn tsc -p . && test -f dist/index.js)
+          (cd modules/proto-tx-builder && git submodule update --init osmosis-frontend && yarn install --frozen-lockfile --ignore-scripts && yarn tsc -p . && test -f dist/index.js)
 
       - name: Install Zig 0.15.1 (wrapper EXE, as on the Windows box)
         shell: pwsh
@@ -1582,7 +1576,7 @@ jobs:
           fi
 
       - name: Create draft release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           target_commitish: ${{ github.sha }}

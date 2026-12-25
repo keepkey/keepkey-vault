@@ -18,7 +18,7 @@ test('protocol preflight requires the live upstream release head in Vault, HDWal
   const canonical = makefile.slice(makefile.indexOf('\techo "3. CANONICAL BRANCHES'), makefile.indexOf('\techo "4. CI STATUS'))
     .split('\n').map(line => line.replace(/\\$/, '')).join('\n').replaceAll('$$', '$')
   expect(canonical).toContain('node scripts/preflight-protocol.mjs || fail=1')
-  expect(makefile).toContain('cd modules/hdwallet && yarn install --frozen-lockfile')
+  expect(makefile).toContain('node scripts/install-windows-hdwallet.mjs')
   expect(makefile).toContain('bun test __tests__/device-protocol-install.test.ts')
   const dir = mkdtempSync(join(tmpdir(), 'preflight-protocol-'))
   const sha = 'a'.repeat(40)

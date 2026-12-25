@@ -1,5 +1,5 @@
 PROJECT_DIR := projects/keepkey-vault
-NPM_AUDIT := python3 -I -S scripts/audit_npm.py
+override NPM_AUDIT := python3 -I -S scripts/audit_npm.py
 export SCARF_ANALYTICS := false
 # Keep release-only tooling selectable from an isolated Makefile while build
 # inputs, .env and artifacts still resolve against the caller's working tree.
@@ -41,7 +41,10 @@ ZCASH_CLI_SOURCES := $(shell find $(PROJECT_DIR)/zcash-cli/src -name '*.rs' 2>/d
 # Auto-load .env if present (only export signing-related vars to sub-processes)
 ifneq (,$(wildcard .env))
 include .env
-export ELECTROBUN_DEVELOPER_ID ELECTROBUN_TEAMID ELECTROBUN_APPLEID ELECTROBUN_APPLEIDPASS
+export ELECTROBUN_DEVELOPER_ID ELECTROBUN_TEAMID
+# Installs, compilers and Vite run code we did not write, so the Apple login goes only to the targets that use it.
+sign-check notary-check dmg _sign-one-dmg: export ELECTROBUN_APPLEID := $(ELECTROBUN_APPLEID)
+sign-check notary-check dmg _sign-one-dmg: export ELECTROBUN_APPLEIDPASS := $(ELECTROBUN_APPLEIDPASS)
 endif
 
 .PHONY: test-emu-device-state-7142 FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle release-sums monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements publish release upload-dmg upload-all-dmgs sign-release sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-solana test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
@@ -62,6 +65,15 @@ $(SUBMODULES_STAMP): .gitmodules | $(STAMP_DIR)
 submodules: $(SUBMODULES_STAMP)
 	@git -C modules/proto-tx-builder submodule update --init osmosis-frontend
 
+# Every install checks the locks first. It reruns only when a lock or a pin changed.
+NPM_AUDIT_STAMP := $(STAMP_DIR)/npm-audit.stamp
+NPM_LOCKS := $(wildcard modules/*/yarn.lock modules/*/package-lock.json modules/electrobun/package/package-lock.json scripts/protobufjs-cli/package-lock.json $(PROJECT_DIR)/bun.lock)
+$(NPM_AUDIT_STAMP): $(NPM_LOCKS) $(SUBMODULES_STAMP) | $(STAMP_DIR)
+	git -C modules/proto-tx-builder submodule update --init osmosis-frontend
+	$(NPM_AUDIT)
+	@touch $@
+$(DEVICE_PROTOCOL_BUILD_STAMP) $(PROTO_INSTALL_STAMP) $(HDWALLET_INSTALL_STAMP) $(ELECTROBUN_DEVKIT_STAMP) $(VAULT_INSTALL_STAMP): $(NPM_AUDIT_STAMP)
+
 # --- Device Protocol Build ---
 
 $(DEVICE_PROTOCOL_BUILD_STAMP): $(DEVICE_PROTOCOL_INPUTS) $(SUBMODULES_STAMP) | $(STAMP_DIR)
@@ -72,6 +84,11 @@ $(DEVICE_PROTOCOL_BUILD_STAMP): $(DEVICE_PROTOCOL_INPUTS) $(SUBMODULES_STAMP) | 
 	cp scripts/protobufjs-cli/package*.json modules/device-protocol/node_modules/protobufjs/cli/
 	cd modules/device-protocol/node_modules/protobufjs/cli && npm ci --ignore-scripts --no-audit --no-fund
 	cd modules/device-protocol && npm rebuild grpc-tools protobufjs
+	@# That hook downloads protoc without a checksum. protoc writes the code that talks to the device.
+	@case "$$(uname -s)" in \
+		Darwin) sum=5785f0d436d8654e8d125443bf08e4c840c85a1a7e0dbc1935914ede2e9dee2e ;; \
+		Linux) sum=8aafd4723ad44d3495e05ad30dc8be3b4a1f890b9a28fe8f06d471ca10717a8f ;; \
+	esac; echo "$$sum  modules/device-protocol/node_modules/grpc-tools/bin/protoc" | shasum -a 256 -c -
 	@# Bin-link collision guard: BOTH the `pbjs` package (evanw's, a dep) and
 	@# `protobufjs` (whose CLI the build:json flags actually belong to —
 	@# `--keep-case -t json`) install a .bin/pbjs. Which one wins the link is
@@ -87,7 +104,7 @@ $(DEVICE_PROTOCOL_BUILD_STAMP): $(DEVICE_PROTOCOL_INPUTS) $(SUBMODULES_STAMP) | 
 $(PROTO_INSTALL_STAMP): modules/proto-tx-builder/package.json modules/proto-tx-builder/yarn.lock $(SUBMODULES_STAMP) | $(STAMP_DIR)
 	@# Init the nested osmosis-frontend submodule (provides Cosmos/Osmosis proto codegen)
 	cd modules/proto-tx-builder && git submodule update --init osmosis-frontend
-	cd modules/proto-tx-builder && yarn install --frozen-lockfile
+	cd modules/proto-tx-builder && yarn install --frozen-lockfile --ignore-scripts
 	@touch $@
 
 $(PROTO_BUILD_STAMP): $(PROTO_BUILD_INPUTS) $(PROTO_INSTALL_STAMP) | $(STAMP_DIR)
@@ -96,8 +113,8 @@ $(PROTO_BUILD_STAMP): $(PROTO_BUILD_INPUTS) $(PROTO_INSTALL_STAMP) | $(STAMP_DIR
 	@test -f modules/proto-tx-builder/dist/index.js || (echo "ERROR: proto-tx-builder/dist/index.js missing after build"; exit 1)
 	@touch $@
 
-$(HDWALLET_INSTALL_STAMP): modules/hdwallet/package.json modules/hdwallet/packages/hdwallet-keepkey/package.json modules/hdwallet/yarn.lock $(SUBMODULES_STAMP) | $(STAMP_DIR)
-	cd modules/hdwallet && yarn install --frozen-lockfile
+$(HDWALLET_INSTALL_STAMP): modules/hdwallet/package.json modules/hdwallet/packages/hdwallet-keepkey/package.json modules/hdwallet/yarn.lock $(DEVICE_PROTOCOL_BUILD_STAMP) | $(STAMP_DIR)
+	node scripts/install-windows-hdwallet.mjs
 	@touch $@
 
 modules-install: $(PROTO_INSTALL_STAMP) $(HDWALLET_INSTALL_STAMP)
@@ -112,7 +129,7 @@ device-protocol-build: $(DEVICE_PROTOCOL_BUILD_STAMP)
 
 modules-clean:
 	cd modules/proto-tx-builder && rm -rf dist node_modules
-	cd modules/hdwallet && yarn clean 2>/dev/null || (rm -rf packages/*/dist node_modules)
+	cd modules/hdwallet && yarn clean 2>/dev/null || (rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo node_modules)
 	cd modules/device-protocol && rm -rf lib/*.js lib/*.ts lib/*.json node_modules 2>/dev/null || true
 	rm -rf $(STAMP_DIR)
 
@@ -122,9 +139,9 @@ modules-clean:
 
 $(ZCASH_CLI_STAMP): $(ZCASH_CLI_SOURCES) | $(STAMP_DIR)
 	@echo "=== Zcash CLI: testing ==="
-	cd $(PROJECT_DIR)/zcash-cli && cargo test
+	cd $(PROJECT_DIR)/zcash-cli && cargo test --locked
 	@echo "=== Zcash CLI: building (release) ==="
-	cd $(PROJECT_DIR)/zcash-cli && cargo build --release
+	cd $(PROJECT_DIR)/zcash-cli && cargo build --locked --release
 ifdef ELECTROBUN_DEVELOPER_ID
 	@echo "Signing zcash-cli binary..."
 	codesign --force --verbose --timestamp \
@@ -141,7 +158,7 @@ build-zcash-cli: $(ZCASH_CLI_STAMP)
 	@ls -lh $(PROJECT_DIR)/zcash-cli/target/release/zcash-cli
 
 test-zcash-cli:
-	cd $(PROJECT_DIR)/zcash-cli && cargo test
+	cd $(PROJECT_DIR)/zcash-cli && cargo test --locked
 	cd $(PROJECT_DIR)/zcash-cli && cargo test --locked --manifest-path tests/nu7-reference/Cargo.toml
 
 .PHONY: test-emu-zcash-nu7
@@ -150,14 +167,14 @@ test-emu-zcash-nu7:
 	cd $(PROJECT_DIR) && VAULT_API_URL=http://127.0.0.1:9 KK_EMU_DYLIB="$(KK_EMU_DYLIB)" bun test tests/emulator/14-zcash-nu7.test.ts
 
 build-zcash-cli-debug:
-	cd $(PROJECT_DIR)/zcash-cli && cargo test
-	cd $(PROJECT_DIR)/zcash-cli && cargo build
+	cd $(PROJECT_DIR)/zcash-cli && cargo test --locked
+	cd $(PROJECT_DIR)/zcash-cli && cargo build --locked
 	cd $(PROJECT_DIR) && bun scripts/write-zcash-nu7-manifest.ts zcash-cli/target/debug/zcash-cli
 
 # Cross-compile zcash-cli for Intel Mac from Apple Silicon
 build-zcash-cli-intel:
 	@echo "=== Zcash CLI: cross-compiling for x86_64-apple-darwin ==="
-	cd $(PROJECT_DIR)/zcash-cli && cargo build --release --target x86_64-apple-darwin
+	cd $(PROJECT_DIR)/zcash-cli && cargo build --locked --release --target x86_64-apple-darwin
 ifdef ELECTROBUN_DEVELOPER_ID
 	@echo "Signing zcash-cli (Intel) binary..."
 	codesign --force --verbose --timestamp \
@@ -259,7 +276,7 @@ ifndef ELECTROBUN_DEVKIT_PREBUILT
 		echo "  $(ELECTROBUN_DEVKIT_BUILT). Unset it, or pass ELECTROBUN_DEVKIT_PREBUILT=1 to use a devkit built elsewhere."; exit 1; }
 	@command -v hutch >/dev/null || (echo "ERROR: Hutch not installed (~/.hutch/bin/hutch). See modules/electrobun docs/guides/hutch."; exit 1)
 	cd modules/electrobun/package && hutch run install && \
-		ELECTROBUN_MACOS_DEPLOYMENT_TARGET=$(MACOS_DEPLOYMENT_TARGET) hutch run build:release
+		ELECTROBUN_MACOS_DEPLOYMENT_TARGET=$(MACOS_DEPLOYMENT_TARGET) hutch build.ts --release --core-only
 	node scripts/verify-electrobun-devkit.mjs --record "$(HUTCH_ELECTROBUN_DEVKIT_ROOT)"
 else
 	node scripts/verify-electrobun-devkit.mjs "$(HUTCH_ELECTROBUN_DEVKIT_ROOT)"
@@ -345,7 +362,7 @@ verify-bundle:
 #    breaking every Cosmos tx with "createFeegrantAminoConverters is not a function".)
 #    Clearing the stamps forces modules-build from the pinned source before the vault install copies it.
 # Nothing rewrites the archive after Hutch packs it: its update-v2.json pins the tar bytes.
-build-signed: audit-npm-build notary-check release-devkit-guard
+build-signed: release-inputs audit-npm-build notary-check release-devkit-guard
 	@rm -f $(ZCASH_CLI_STAMP) $(PROTO_BUILD_STAMP) $(HDWALLET_BUILD_STAMP) $(DEVICE_PROTOCOL_BUILD_STAMP)
 	@node scripts/verify-certified-emulator.mjs
 	$(MAKE) electrobun-macos-helpers
@@ -949,6 +966,57 @@ clean-emulator:
 clean: modules-clean
 	cd $(PROJECT_DIR) && rm -rf dist node_modules build _build artifacts
 
+# Yarn and Bun don't check their shared caches again, so the packages for a release come from empty ones.
+.PHONY: release-install
+release-install build-signed: export YARN_CACHE_FOLDER := $(abspath $(STAMP_DIR))/cache/yarn
+release-install build-signed: export BUN_INSTALL_CACHE_DIR := $(abspath $(STAMP_DIR))/cache/bun
+release-install: install
+
+# What gets signed must be what was audited: no local changes, no old installs, no other Bun.
+.PHONY: release-inputs
+release-inputs:
+	@test -z "$$(git status --porcelain)" || { echo "ERROR: commit or remove these changes first:"; git status --short; exit 1; }
+	@old=$$(find $(STAMP_DIR) -name '*.stamp' ! -newer "$$(git rev-parse --git-path logs/HEAD)" 2>/dev/null); \
+		test -z "$$old" || { echo "ERROR: installs or builds here are older than this checkout. Use a new clone, or run make clean."; exit 1; }
+	@test -d $(STAMP_DIR)/cache/yarn -a -d $(STAMP_DIR)/cache/bun || { echo "ERROR: install the packages with make release-install, in a new clone."; exit 1; }
+	@bun=$$(sed -n "s/^  BUN_VERSION: '\(.*\)'/\1/p" .github/workflows/build.yml); \
+		test "$$(bun --version)" = "$$bun" || { echo "ERROR: release builds use Bun $$bun like CI. This shell has $$(bun --version)."; exit 1; }
+	@bun=$$(sed -n "s/^  PACKAGED_BUN_VERSION: '\(.*\)'/\1/p" .github/workflows/build.yml); \
+		test "$$("$${MONERO_BUILD_BUN:-bun}" --version)" = "$$bun" || { echo "ERROR: set MONERO_BUILD_BUN to Bun $$bun."; exit 1; }
+
+# The Intel app from the successful build run of exactly this commit.
+.PHONY: ci-x64-app compare-release
+CI_X64_DIR = artifacts/release/ci-x64-$(shell git rev-parse HEAD)
+CI_X64_APP = $(CI_X64_DIR)/stable-macos-x64-keepkey-vault.app.tar.zst
+ci-x64-app:
+	@test -f $(CI_X64_APP) || { sha=$$(git rev-parse HEAD); \
+		run=$$(gh run list --repo $(GITHUB_REPO) --workflow build.yml --commit $$sha --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId'); \
+		test -n "$$run" || { echo "ERROR: GitHub has no successful build of this commit"; exit 1; }; \
+		gh run download $$run --repo $(GITHUB_REPO) --name keepkey-vault-macos-x64-$$sha --dir $(CI_X64_DIR); }
+
+# For a person to read before the owner approves the commit: changes to the build itself and to the
+# packages since the published app. An ordinary release shows a handful of files.
+.PHONY: release-diff
+release-diff:
+	@prev=$${PREV:-$$(gh release view --repo $(GITHUB_REPO) --json tagName --jq .tagName)}; \
+	git --no-pager diff --submodule=log $$prev HEAD -- scripts Makefile .github modules $(PROJECT_DIR)/scripts '*.config.ts' \
+		'*package.json' '*.sh' '*.ps1' '*.bat' '*.iss' '*.plist' '*.rs' '*.toml' '*.npmrc' '*.yarnrc*' .gitmodules .husky .claude .cursor .vscode .mcp.json
+
+# Run after build-signed and before any upload. The list needs a reason for every line. The second
+# comparison fails by itself when this Mac and GitHub did not build the same code.
+compare-release: ci-x64-app
+	@prev=$${PREV:-$$(gh release view --repo $(GITHUB_REPO) --json tagName --jq .tagName)}; app=stable-macos-arm64-keepkey-vault.app.tar.zst; \
+	test -f artifacts/release/$$prev/$$app || gh release download $$prev --repo $(GITHUB_REPO) --pattern $$app --dir artifacts/release/$$prev || exit 1; \
+	echo "=== Changed since $$prev"; \
+	python3 -I -S scripts/compare_release.py artifacts/release/$$prev/$$app $(PROJECT_DIR)/artifacts/$$app --report artifacts/release/changes-since-$$prev.json || exit 1; \
+	echo "=== GitHub's Intel build and this Mac's build"; \
+	python3 -I -S scripts/compare_release.py --same-code $(CI_X64_APP) $(PROJECT_DIR)/artifacts/$$app
+
+# Only after the owner said so. A pre-release, never Latest. DRY_RUN=1 checks without publishing.
+.PHONY: publish-release
+publish-release: audit-npm
+	scripts/publish-release.sh $(VERSION) $(GITHUB_REPO) $(PROJECT_DIR)/artifacts
+
 # --- Audit & SBOM ---
 
 .PHONY: audit-npm audit-npm-release audit-npm-build audit-npm-installed test-audit-npm
@@ -959,11 +1027,18 @@ audit-npm:
 
 test-audit-npm:
 	python3 -I -S scripts/test_audit_npm.py
+	python3 -I -S scripts/test_compare_release.py
+	python3 -I -S scripts/test_publish_release.py
 
 # Only a build may initialize gitlinks. A stand-alone audit or signing handoff
 # must verify the operator's existing checkout without updating it.
+.PHONY: audit-npm-heads
+audit-npm-heads:
+	git fetch --quiet --prune --no-tags --no-recurse-submodules https://github.com/keepkey/keepkey-vault.git '+refs/heads/*:refs/remotes/audit-upstream/*'
+	git fetch --quiet --prune --no-tags --no-recurse-submodules https://github.com/BitHighlander/keepkey-vault.git '+refs/heads/*:refs/remotes/audit-fork/*'
+
 audit-npm-build: submodules
-audit-npm-build audit-npm-release: test-audit-npm
+audit-npm-build audit-npm-release: test-audit-npm audit-npm-heads
 	$(NPM_AUDIT) --branches --archives --report release
 
 audit-npm-installed:
@@ -1157,10 +1232,9 @@ sign-release-intel: audit-npm-release notary-check
 	@rm -f $(PROJECT_DIR)/artifacts/stable-macos-x64-keepkey-vault.app.tar.zst
 	@rm -f $(PROJECT_DIR)/artifacts/stable-macos-x64-update.json $(PROJECT_DIR)/artifacts/stable-macos-x64-update-v2.json
 	@mkdir -p $(PROJECT_DIR)/artifacts/ci-x64
-	@echo "Downloading CI-built x64 artifact..."
-	@gh release download v$(VERSION) --repo $(GITHUB_REPO) \
-		--pattern "stable-macos-x64-keepkey-vault.app.tar.zst" \
-		--dir $(PROJECT_DIR)/artifacts/ci-x64 --clobber
+	@$(MAKE) -f "$(RELEASE_TOOLING_MAKEFILE)" ci-x64-app
+	python3 -I -S scripts/compare_release.py --same-code $(CI_X64_APP) $(PROJECT_DIR)/artifacts/stable-macos-arm64-keepkey-vault.app.tar.zst
+	@cp $(CI_X64_APP) $(PROJECT_DIR)/artifacts/ci-x64/
 	@echo ""
 	@echo "--- Signing x86_64 artifact ---"
 	@$(MAKE) -f "$(RELEASE_TOOLING_MAKEFILE)" _sign-one-dmg \
@@ -1321,6 +1395,9 @@ help:
 	@echo "  make audit-npm      - Check lockfiles, source and OSV before install"
 	@echo "  make audit-npm-release - Also scan branch tips and verified npm archives"
 	@echo "  make audit-npm-installed - Scan the installed dependencies"
+	@echo "  make release-diff   - What a person reads before a release: build changes and new packages"
+	@echo "  make compare-release - What changed since the published app, and does GitHub's build match"
+	@echo "  make publish-release - Check the draft once more and publish it as a pre-release"
 	@echo "  make sign-check     - Verify signing env vars are configured"
 	@echo "  make notary-check   - Verify Apple notary accepts the credentials (agreements in effect)"
 	@echo "  make verify         - Verify .app bundle signature + Gatekeeper"

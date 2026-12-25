@@ -22,8 +22,23 @@ env:
   MACOS_DEPLOYMENT_TARGET: '13.0'
 
 jobs:
+  npm-audit:
+    name: npm malware audit before install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+          git -C modules/proto-tx-builder submodule update --init osmosis-frontend
+          python3 -I -S scripts/test_audit_npm.py
+          python3 -I -S scripts/audit_npm.py
+
   # Match the release devkit recipe, omitting the Intel packaging job.
   devkit:
+    needs: npm-audit
     name: Electrobun devkit (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -57,7 +72,7 @@ jobs:
         with:
           node-version: '24'
       - if: steps.cache.outputs.cache-hit != 'true'
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           # The fork's build scripts run on the Bun its devkit pins.
           bun-version: ${{ env.PACKAGED_BUN_VERSION }}
@@ -84,7 +99,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             libpipewire-0.3-dev build-essential cmake pkg-config
-          npm ci
+          npm ci --ignore-scripts
           # HUTCH_BINARY=bun: the fork's scripts run their Bun steps through Hutch
           # by default; plain Bun is the same runtime without Hutch's glibc 2.38.
           export HUTCH_BINARY=bun
@@ -179,7 +194,7 @@ jobs:
           tar xzf "$RUNNER_TEMP/electrobun-devkit/electrobun-devkit-${{ matrix.devkit }}.tar.gz" -C "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
           node scripts/verify-electrobun-devkit.mjs "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
@@ -188,7 +203,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install Yarn
-        run: npm install -g yarn
+        run: npm install -g --ignore-scripts yarn@1.22.22
 
       - name: Install Hutch
         uses: ./.github/actions/install-hutch
@@ -213,20 +228,8 @@ jobs:
           path: projects/keepkey-vault/node_modules
           key: vault-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('projects/keepkey-vault/package.json', 'projects/keepkey-vault/bun.lock') }}
 
-      - name: Build modules (hdwallet + proto-tx-builder)
-        shell: bash
-        run: |
-          cd modules/hdwallet
-          yarn install --frozen-lockfile
-          yarn tsc --build
-          cd ../proto-tx-builder
-          git submodule update --init osmosis-frontend
-          yarn install --frozen-lockfile
-          npx tsc -p .
-          test -f dist/index.js
-
-      - name: Build device-protocol lib/ from the pinned submodule
-        run: make device-protocol-build
+      - name: Build modules (device-protocol, hdwallet, proto-tx-builder)
+        run: make modules-build
 
       # Exercise the Git dependency before Vault's local override is installed.
       - name: Test the pinned standalone HDWallet

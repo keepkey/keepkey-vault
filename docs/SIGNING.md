@@ -5,6 +5,9 @@ notarization, and checksum verification prove artifact identity; they do not
 prove that an application can execute. Structural and runtime verification are
 separate mandatory gates.
 
+The order of all release steps is in [Vault malware audit](npm-malware-audit.md#release-steps). This
+page explains the macOS part of it.
+
 The supported deployment target is macOS 13.0 or later for both Apple Silicon
 and Intel. Changing that floor is a product decision and must not be folded into
 an emergency packaging repair.
@@ -51,9 +54,10 @@ The conversion must audit the complete result, not only `launcher` and `bun`.
 3. Confirm all submodule gitlinks point to reviewed canonical commits.
 4. Before installing anything, [refresh all heads and review repository access](npm-malware-audit.md).
    Run `make audit-npm-release` and review dependency and hook changes.
-5. After a pass, run `make install` and `make preflight` in the clean checkout.
+5. After a pass, run `make release-install` and `make preflight` in the clean checkout.
 6. Record the commit, submodule SHAs and npm reports in the release evidence.
-7. Do not create a public release or tag yet.
+7. Do not create a public release yet. The signed tag follows when the owner approves the commit,
+   before anything gets signed.
 
 ## 2. Prepare and pin the Intel Electrobun core
 
@@ -171,7 +175,7 @@ Changed inputs require another full audit and rebuild.
    install flows fail the one-click release contract.
 5. Confirm release notes state the tested OS floor and architectures.
 6. Have a second operator review the evidence and approve prerelease publication.
-7. Publish as a **prerelease**, never as Latest, for platform smoke testing. Verify
+7. Publish with `make publish-release`: a **prerelease**, never Latest, for platform smoke testing. Verify
    GitHub's `/releases/latest` endpoint still identifies the prior stable Vault
    release and not this candidate or an auxiliary Electrobun-core release.
 8. Test the public prerelease downloads, including a version-pinned website

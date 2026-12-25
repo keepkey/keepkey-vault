@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// Windows protoc cannot execute the TypeScript plugin in the Git dependency's
-// prepare step. Give Yarn Classic the prebuilt Git package via its offline mirror
-// while keeping the real manifest, frozen lockfile and ordinary lifecycle scripts.
+// The HDWallet install on every platform. Building the Git dependency inside Yarn
+// makes pbjs download its CLI packages without a lock, and Windows protoc cannot run
+// the TypeScript plugin there. Give Yarn Classic the prebuilt Git package via its
+// offline mirror while keeping the real manifest and frozen lockfile. Third-party
+// lifecycle scripts stay off. HDWallet's own postinstall applies its patches.
 import { execFileSync, execSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -47,12 +49,16 @@ export function installWindowsHDWallet(root, sha, { offline = false } = {}) {
   // mirror. Use a private cache so a previous build cannot supply stale files.
   const mirror = mkdtempSync(join(tmpdir(), 'kk-dp-'))
   try {
-    const archive = execFileSync('tar', ['-cf', '-', 'package.json', ...files], { cwd: source, maxBuffer: 16 * 1024 * 1024 })
+    // Without COPYFILE_DISABLE, macOS tar adds a ._ file next to every file.
+    const archive = execFileSync('tar', ['-cf', '-', 'package.json', ...files],
+      { cwd: source, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, COPYFILE_DISABLE: '1' } })
     writeFileSync(join(mirror, 'device-protocol.git-' + sha), archive)
-    execSync('yarn install --frozen-lockfile --non-interactive --force' + (offline ? ' --offline' : ''), {
+    const options = {
       cwd: hdwallet, stdio: 'inherit',
       env: { ...process.env, YARN_YARN_OFFLINE_MIRROR: mirror, YARN_CACHE_FOLDER: join(mirror, 'cache') },
-    })
+    }
+    execSync('yarn install --frozen-lockfile --non-interactive --force --ignore-scripts' + (offline ? ' --offline' : ''), options)
+    if (JSON.parse(readFileSync(join(hdwallet, 'package.json'), 'utf8')).scripts?.postinstall) execSync('yarn run postinstall', options)
     // Resolve from the consumer. A stale nested package can shadow a correct
     // hoisted copy even if the install succeeded.
     const require = createRequire(join(hdwallet, 'packages/hdwallet-keepkey/package.json'))

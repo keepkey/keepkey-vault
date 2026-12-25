@@ -4,7 +4,9 @@ import argparse
 import base64
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+import gzip
 import hashlib
 import http.client
 import io
@@ -44,24 +46,30 @@ HOOKS = ('preinstall', 'install', 'postinstall', 'prepublish', 'preprepare', 'pr
 NAME = r'(?:@[\w.-]+/)?[\w.-]+'
 VERSION = r'\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?'
 PACKAGE = re.compile(fr'({NAME})@({VERSION})', re.ASCII)
-CONFIG = re.compile(r'\.config\.[^/]+$|^(vite|vitest|webpack|postcss|tailwind|rollup|jest|babel|next|svelte|astro|tsup|esbuild)\.[cm]?[jt]sx?$', re.I)
+CONFIG = re.compile(r'\.config\.[cm]?[jt]sx?$', re.I)
 CODE = re.compile(r'\.[cm]?[jt]sx?$|^init$', re.I)
 MARKERS = {'setup_bun.js', 'bun_environment.js', 'Math_Symbol.js', 'Math_init.js',
            'bw_setup.js', 'router_init.js', 'tanstack_runner.js', 'gh-token-monitor'}
 # Search all parsed scripts, including chained commands, relative paths,
 # extensionless targets, quotes and JSON escapes.
-NODE_INIT = re.compile(r"""(?<![\w-])node(?:\.exe)?["']?\s+(?:--?[\w.=/-]+\s+)*["']?(?:\.[/\\])?init(?:\.[cm]?[jt]s)?(?=["'\s;&|)]|$)""", re.I)
+NODE_INIT = re.compile(r"""(?<![\w-])node(?:\.exe)?["']?\s+(?:-[\w.=/-]+\s+)*["']?(?:\.[/\\])?init(?:\.[cm]?[jt]s)?(?=["'\s;&|)]|$)""", re.I)
 DROPPER = re.compile(r'(?:curl|wget)\b[^|;\n]{0,500}\|\s*(?:ba)?sh\b|(?:powershell|pwsh)\b.*?-(?:enc|encodedcommand)\b|eval\s*\(\s*(?:atob|Buffer\.from|await\s+fetch)\b', re.I)
 CAMPAIGN = re.compile(rb"""global(?:\[\s*["'][^"']{1,3}["']\s*\]|\.i)\s*=\s*["'][A-Z]?\d{1,3}-[\d*]{1,6}|(?:var|let|const)\s+[\w$]+\s*=\s*["']-\d{4,6}-\d{1,3}["']""")
 # Parser tables can contain hundreds of tabs between control bytes.
 PADDING = re.compile(rb'(?<![ \t])[ \t]{200,}[^\x00-\x20]')
 OBFUSCATED = re.compile(rb"""while\s*\(\s*!!\[\]\s*\)|require\s*\(\s*['"][^'"\n]*\\u00[\da-fA-F]{2}|function\s+_0x[\da-fA-F]+\s*\(\s*\)\s*\{""")
-DECODE_EVAL = re.compile(rb'\beval\s*\(\s*(?:atob|Buffer\.from|await\s+fetch)\b')
+DECODE_EVAL = re.compile(rb'\b(?:eval|Function)\s*\(\s*(?:function|atob|Buffer\.from|await\s+fetch)\b')
 # A subdivision flag uses a black flag plus five tag letters and a terminator.
 # Remove only those standard emoji sequences, even inside third-party tests.
 FLAGS = [('\U0001F3F4' + ''.join(chr(0xE0000 + ord(c)) for c in code) + '\U000E007F').encode()
          for code in ('gbeng', 'gbsct', 'gbwls')]
-INVISIBLE = re.compile(rb'(?:\xe2\x80[\x8b-\x8d]|\xf3\xa0[\x80-\x87][\x80-\xbf]){6,}')
+INVISIBLE = re.compile(rb'(?:\xe2\x80[\x8b-\x8d]|\xf3\xa0[\x80-\x87][\x80-\xbf]|\xef\xb8[\x80-\x8f]|\xe3\x85\xa4|\xef\xbe\xa0){6,}')
+
+
+AGENT = re.compile(r'(?:^|/)(?:\.(?:claude|cursor|gemini|codex)/|\.mcp\.json$)')
+AGENT_RUN = re.compile(rb'SessionStart|"hooks"|"command"|mcpServers|mcp_servers|alwaysApply:\s*true')
+WORKFLOW = re.compile(rb'SHA1HULUD|shai-hulud|ci-artifacts\.dev|toJSON\(\s*secrets\s*\)|^\s*discussion:'
+                      rb'|(?:curl|wget)\b[^\n]*(?:\$\{\{\s*secrets\.|https?://\d+\.\d+\.\d+\.\d+|\|\s*(?:sudo\s+)?(?:ba|z)?sh\b)', re.I | re.M)
 
 
 def require(condition, message):
@@ -119,6 +127,9 @@ def parse_yarn(text, protocol_sha):
         require(match, 'unreviewed Yarn resolution')
         identity = package_id(match[1], fields['version'])
         require(url.split('#')[0].endswith(tar_path(identity)), 'Yarn version/URL mismatch')
+        for selector in header[:-1].split(', '):
+            require(re.match(fr'"?(?:{NAME}@npm:)?{re.escape(match[1])}(?:@|"?$)', selector),
+                    f'{selector} resolves to {identity}')
         yield identity, fields['integrity']
 
 
@@ -149,10 +160,13 @@ def parse_lock(path, data, manifest, local, protocol_sha):
                         'unknown Bun file dependency')
                 continue
             require(len(entry) == 4 and entry[1] == '', 'unreviewed Bun resolution')
+            require(f'/{location}'.endswith(f'/{name}'), f'{location} resolves to {entry[0]}')
             yield package_id(name, target), entry[3]
         elif location:
             require(location.startswith('node_modules/') and not entry.get('link'), 'unexpected npm link')
-            identity = package_id(entry.get('name', location.split('node_modules/')[-1]), entry['version'])
+            name = location.split('node_modules/')[-1]
+            identity = package_id(name, entry['version'])
+            require(entry.get('name', name) == name, f"{location} resolves to {entry.get('name')}")
             if 'resolved' in entry:
                 require(entry['resolved'] == 'https://registry.npmjs.org' + tar_path(identity),
                         'unreviewed npm resolution')
@@ -211,7 +225,8 @@ def read_locks(root, report):
 def selected(path):
     name = path.rsplit('/', 1)[-1]
     return (name == 'package.json' or name in MARKERS or CONFIG.search(name) or CODE.search(name)
-            or path.endswith('.vscode/tasks.json') or path.startswith('.github/workflows/'))
+            or path.endswith('.vscode/tasks.json') or path.startswith(('.github/workflows/', '.github/actions/'))
+            or AGENT.search(path))
 
 
 def inspect_file(path, data, findings, hooks, indicators, *, required=False):
@@ -248,7 +263,9 @@ def inspect_file(path, data, findings, hooks, indicators, *, required=False):
         return pkg
     if name == 'tasks.json' and b'folderOpen' in data:
         findings.append([path, 'automatic editor task'])
-    if '/.github/workflows/' in '/' + path and re.search(rb'SHA1HULUD|shai-hulud|ci-artifacts\.dev', data, re.I):
+    if AGENT.search(path) and AGENT_RUN.search(data):
+        findings.append([path, 'agent settings that run a command'])
+    if re.search(r'/\.github/(?:workflows|actions)/', '/' + path) and WORKFLOW.search(data):
         findings.append([path, 'workflow indicator'])
     if CONFIG.search(name):
         for line, content in enumerate(data.splitlines(), 1):
@@ -263,9 +280,9 @@ def inspect_file(path, data, findings, hooks, indicators, *, required=False):
         checks.append((CAMPAIGN, 'campaign tag'))
     if b'!![]' in data or b'\\u00' in data or b'_0x' in data:
         checks.append((OBFUSCATED, 'obfuscated JS'))
-    if b'eval' in data:
+    if b'eval' in data or b'Function(' in data:
         checks.append((DECODE_EVAL, 'dynamic execution of decoded or downloaded code'))
-    if b'\xe2\x80' in data or b'\xf3\xa0' in data:
+    if any(start in data for start in (b'\xe2\x80', b'\xf3\xa0', b'\xef\xb8', b'\xe3\x85\xa4', b'\xef\xbe\xa0')):
         for flag in FLAGS:
             data = data.replace(flag, b'')
         checks.append((INVISIBLE, 'invisible characters'))
@@ -318,7 +335,7 @@ def verify_heads(trees, report):
         require(heads and not missing, f'refresh all {owner} heads per docs/npm-malware-audit.md')
 
 
-def scan_branches(root, report, indicators, *, live=False):
+def scan_branches(root, report, indicators, *, live=False, reviewed=()):
     """Read branch tip blobs directly. No checkout, Git filters or commit-date assumptions."""
     refs = git(root, 'for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads', 'refs/remotes')
     trees = defaultdict(list)
@@ -340,7 +357,7 @@ def scan_branches(root, report, indicators, *, live=False):
                     continue
                 meta, path = line.split(b'\t', 1)
                 mode, kind, blob = meta.split()
-                if kind != b'blob' or (blob, path) in seen:
+                if kind != b'blob' or (blob, path) in seen or blob.decode() in reviewed:
                     continue
                 seen.add((blob, path))
                 name = path.decode()
@@ -392,7 +409,7 @@ def scan_tree(root, tree, report, indicators, allowed=None):
                 allowed is not None or parent.parent == tree or parent.parent.parent == tree):
             raise ValueError(f'missing package manifest: {parent.relative_to(root)}')
         for file in files:
-            if not selected(file):
+            if not selected(f'{parent.name}/{file}'):
                 continue
             path = parent / file
             relative = path.relative_to(root).as_posix()
@@ -415,19 +432,53 @@ def scan_tree(root, tree, report, indicators, allowed=None):
     return identities
 
 
-def request(host, path, limit, body=None):
+def compare_staged(tree, pins, report):
+    """Every file that ships must be the file in the pinned archive. Runs before anything gets signed."""
+    folders = defaultdict(list)
+    for manifest in tree.rglob('package.json'):
+        folder = manifest.parent
+        parent = folder.parent.parent if folder.parent.name.startswith('@') else folder.parent
+        if parent == tree or parent.name == 'node_modules':
+            pkg = json.loads(manifest.read_bytes())
+            folders[package_id(pkg['name'], pkg['version'])].append(folder)
+    for place in [tree, *(folder / 'node_modules' for found in folders.values() for folder in found)]:
+        # Node and Bun load node_modules/usb.js before the usb package.
+        report['findings'] += [[path.relative_to(tree).as_posix(), 'file outside any package']
+                               for path in [*place.glob('*'), *place.glob('@*/*')] if path.is_file()]
+
+    def compare(key):
+        data = request('registry.npmjs.org', tar_path(key), 128 << 20)
+        require(hashlib.sha512(data).digest() == base64.b64decode(pins[key][7:]), f'archive integrity mismatch: {key}')
+        with tarfile.open(fileobj=io.BytesIO(data), mode='r|gz') as archive:
+            known = {member.name.split('/', 1)[-1]: sha256(archive.extractfile(member).read()) for member in archive if member.isfile()}
+        return [[path.relative_to(tree).as_posix(), 'not the file in the pinned archive', key]
+                for folder in folders[key] for path in sorted(folder.rglob('*'))
+                if path.is_file() and path.relative_to(folder).parts[0] != 'node_modules'
+                and known.get(path.relative_to(folder).as_posix()) != sha256(path.read_bytes())]
+    keys = sorted(folders.keys() & pins.keys())
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for findings in pool.map(compare, keys):
+            report['findings'] += findings
+    report['stagedCompared'] = len(keys)
+
+
+def request(host, path, limit, body=None, head=False):
     """Fixed public hosts only. No credentials, redirects, or repository npm configuration."""
     for attempt in range(3):
         connection = http.client.HTTPSConnection(host, timeout=45)
         try:
-            connection.request('POST' if body else 'GET', path, body,
+            connection.request('HEAD' if head else 'POST' if body else 'GET', path, body,
                                {'Content-Type': 'application/json', 'User-Agent': 'Vault-npm-audit'})
             response = connection.getresponse()
-            if response.status in (408, 429, 500, 502, 503, 504):
+            if response.status in (408, 429) or response.status >= 500:
                 raise OSError(f'{host} HTTP {response.status}')
             require(response.status == 200, f'{host} HTTP {response.status}')
+            if head:
+                return response.getheader('last-modified')
             data = response.read(limit + 1)
             require(0 < len(data) <= limit, f'{host} empty or oversized response')
+            if response.length:
+                raise OSError(f'{host} download was cut off')
             return data
         except (OSError, http.client.HTTPException):
             if attempt == 2:
@@ -437,16 +488,16 @@ def request(host, path, limit, body=None):
             connection.close()
 
 
-def query_osv(identities, report):
+def query_osv(identities, report, ecosystem='npm', control=OSV_CONTROL, control_id=OSV_CONTROL_ID):
     """OSV returns results in request order. Ordinary advisories stay separate from MAL IDs."""
-    pending = [(key, None) for key in sorted(set(identities) | {OSV_CONTROL})]
+    pending = [(key, None) for key in sorted(set(identities) | {control})]
     seen = set()
     while pending:
         batch, pending = pending[:250], pending[250:]
         queries = []
         for key, token in batch:
             name, version = key.rsplit('@', 1)
-            query = {'package': {'ecosystem': 'npm', 'name': name}, 'version': version}
+            query = {'package': {'ecosystem': ecosystem, 'name': name}, 'version': version}
             if token:
                 query['page_token'] = token
             queries.append(query)
@@ -459,7 +510,7 @@ def query_osv(identities, report):
             for item in result.get('vulns', []):
                 identifier = item['id']
                 require(isinstance(identifier, str) and identifier, 'invalid OSV identifier')
-                if key == OSV_CONTROL and identifier == OSV_CONTROL_ID:
+                if key == control and identifier == control_id:
                     report['osvControl'] = identifier
                 if key not in identities:
                     continue
@@ -475,8 +526,19 @@ def query_osv(identities, report):
                 pending.append((key, token))
             elif key in identities:
                 report['osvChecked'] += 1
-    require(report.get('osvControl') == OSV_CONTROL_ID, 'OSV malware positive control missing')
+    require(report.get('osvControl') == control_id, 'OSV malware positive control missing')
     require(report['osvChecked'] == len(identities), 'incomplete OSV coverage')
+
+
+def block_embedded_malware(report):
+    """xrpl 4.2.1 stole wallet keys and has no MAL ID. Its advisory is marked CWE-506, embedded malicious code."""
+    ids = sorted({i for found in report['otherAdvisories'].values() for i in found})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        records = pool.map(lambda i: json.loads(request('api.osv.dev', '/v1/vulns/' + i, 16 << 20)), ids)
+        malware = {i for i, record in zip(ids, records)
+                   if 'CWE-506' in (record.get('database_specific', {}).get('cwe_ids') or [])}
+    for key, found in report['otherAdvisories'].items():
+        report['findings'].extend([key, 'OSV malware', i] for i in found if i in malware)
 
 
 def inspect_archive(key, integrity, data, indicators):
@@ -486,7 +548,10 @@ def inspect_archive(key, integrity, data, indicators):
     manifest = None
     size = 0
     # Never extract paths, follow links, import code or invoke a package manager.
-    with tarfile.open(fileobj=io.BytesIO(data), mode='r|gz') as archive:
+    raw = gzip.GzipFile(fileobj=io.BytesIO(data)).read((512 << 20) + 1)
+    require(len(raw) <= 512 << 20, f'archive too large: {key}')
+    names = {}
+    with tarfile.open(fileobj=io.BytesIO(raw), mode='r:') as archive:
         for number, member in enumerate(archive):
             size += member.size
             require(size <= 512 << 20 and number < 100000, f'archive too large: {key}')
@@ -497,6 +562,7 @@ def inspect_archive(key, integrity, data, indicators):
                 continue
             require(len(parts) >= 2, f'archive file without a package prefix: {key}')
             path = '/'.join(parts[1:])
+            require(names.setdefault(path.lower(), path) == path, f'names differ only in case: {key}/{path}')
             if not selected(path):
                 continue
             require(member.isfile() and member.size <= 64 << 20, f'unsupported archive member: {key}/{path}')
@@ -506,29 +572,53 @@ def inspect_archive(key, integrity, data, indicators):
                 require(manifest is None and package_id(pkg['name'], pkg['version']) == key,
                         f'archive identity mismatch: {key}')
                 manifest = pkg
+        require(not archive.pax_headers and not raw[archive.offset:].strip(b'\0'), f'ambiguous archive: {key}')
     require(manifest is not None, f'no package.json in {key}')
     return findings, hooks
+
+
+def check_age(pins, report, urgent=()):
+    """The malware database learns of a hijacked version only hours or days later. So nobody installs one in its first week."""
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+
+    def too_young(key):
+        try:
+            if parsedate_to_datetime(request('registry.npmjs.org', tar_path(key), 0, head=True)) <= week_ago:
+                return None
+            # npm also renews the date of old files. The package's own page has the real one.
+            name, version = key.rsplit('@', 1)
+            published = json.loads(request('registry.npmjs.org', '/' + name.replace('/', '%2F'), 128 << 20))['time'][version]
+            if datetime.fromisoformat(published.replace('Z', '+00:00')) > week_ago:
+                return [key, 'published less than 7 days ago', published]
+        except Exception as error:
+            raise ValueError(f'failed to read the age of {key}: {error}') from error
+
+    with ThreadPoolExecutor(max_workers=32) as pool:
+        report['findings'] += filter(None, pool.map(too_young, sorted(pins.keys() - set(urgent))))
 
 
 def scan_archives(pins, report, indicators):
     def scan(key):
         try:
-            data = request('registry.npmjs.org', tar_path(key), 128 << 20)
-            return inspect_archive(key, pins[key], data, indicators)
+            return inspect_archive(key, pins[key], request('registry.npmjs.org', tar_path(key), 128 << 20), indicators)
         except Exception as error:
             raise ValueError(f'failed to audit {key}: {error}') from error
 
-    keys = sorted(pins)
     with ThreadPoolExecutor(max_workers=8) as pool:
-        # Limit queued downloads if a registry fails or an archive is invalid.
-        for start in range(0, len(keys), 64):
-            for findings, hooks in pool.map(scan, keys[start:start + 64]):
-                report['findings'].extend(findings)
-                report['hooks'].extend(hooks)
-                report['archivesChecked'] += 1
-                if report['archivesChecked'] % 250 == 0:
-                    print(f"Checked {report['archivesChecked']}/{len(pins)} npm archives", flush=True)
+        # The first error cancels the queued downloads.
+        for findings, hooks in pool.map(scan, sorted(pins)):
+            report['findings'].extend(findings)
+            report['hooks'].extend(hooks)
+            report['archivesChecked'] += 1
+            if report['archivesChecked'] % 250 == 0:
+                print(f"Checked {report['archivesChecked']}/{len(pins)} npm archives", flush=True)
     require(report['archivesChecked'] == len(pins), 'incomplete archive coverage')
+
+
+def read_reviewed(root):
+    """First word per line: a name@version somebody looked at, or the Git ID of a file a rule wrongly matched."""
+    lines = source_bytes(root, root / 'scripts/npm-reviewed.txt').decode().splitlines()
+    return {key: note for key, _, note in (line.partition(' ') for line in lines) if key and not key.startswith('#')}
 
 
 def audit(root, options, report):
@@ -549,9 +639,12 @@ def audit(root, options, report):
     report['locked'] = sorted(pins)
     report['bootstrap'] = sorted(BOOTSTRAP)
     pins.update(BOOTSTRAP)
+    reviewed = read_reviewed(root)
+    report['findings'] += [[key, 'new package, not in scripts/npm-reviewed.txt'] for key in sorted(pins.keys() - reviewed)]
+    report['uncommitted'] = git(root, 'status', '--porcelain').decode().splitlines()
     scan_sources(root, report, indicators)
     if options.branches:
-        scan_branches(root, report, indicators, live=not options.offline)
+        scan_branches(root, report, indicators, live=not options.offline, reviewed=reviewed)
     observed = set()
     if options.installed:
         for directory in dict.fromkeys((root / lock).parent for lock in LOCKS):
@@ -565,18 +658,34 @@ def audit(root, options, report):
     if options.staged:
         tree = root / VAULT / '_build/_ext_modules'
         observed.update(scan_tree(root, tree, report, indicators, vault))
+        if not options.offline:
+            compare_staged(tree, pins, report)
     if options.bundle:
         tree = Path(options.bundle).absolute()
         require(tree.name == 'node_modules', 'expected a bundled node_modules directory')
         observed.update(scan_tree(tree.parent, tree, report, indicators, vault))
+        for path in [tree.parent / 'bun/index.js', *sorted((tree.parent / 'views').rglob('*'))]:
+            if selected(path.name) and not path.is_dir():
+                inspect_file(path.relative_to(tree.parent).as_posix(), path.read_bytes(), report['findings'], None, indicators)
     report['additionalInstalled'] = sorted(observed - local - pins.keys())
     identities = set(pins) | (observed - local)
     for key in sorted(identities):
         if key in indicators or key.rsplit('@', 1)[0] in indicators:
             report['findings'].append([key, 'agent-security npm indicator'])
-    if not options.offline and not report['findings']:
+    if not options.offline:
         print(f'Checking {len(identities)} exact npm versions with OSV', flush=True)
         query_osv(identities, report)
+        block_embedded_malware(report)
+        lock = source_bytes(root, root / VAULT / 'zcash-cli/Cargo.lock').decode()
+        crates = {f'{name}@{version}' for name, version in
+                  re.findall(r'^name = "(.+)"\nversion = "(.+)"\nsource = "registry', lock, re.M)}
+        require(len(crates) == lock.count('\nsource = ') and len(crates) > 100, 'unexpected Rust lock entries')
+        report['rust'] = {'crates': sorted(crates), 'osvChecked': 0, 'findings': [], 'otherAdvisories': {}}
+        query_osv(crates, report['rust'], 'crates.io', 'rustdecimal@1.23.1', 'MAL-2022-1')
+        block_embedded_malware(report['rust'])
+        report['findings'] += report['rust']['findings']
+        if not (options.installed or options.staged or options.bundle):
+            check_age(pins, report, {key for key in reviewed if reviewed[key].startswith('urgent:')})
         if options.archives and not report['findings']:
             print(f'Checking {len(pins)} pinned npm archives', flush=True)
             scan_archives(pins, report, indicators)
@@ -597,6 +706,9 @@ def main():
     result = {'date': datetime.now(timezone.utc).isoformat(), 'options': {**vars(options), 'bundle': bool(options.bundle)},
               'pins': {}, 'locks': {}, 'trees': {}, 'sourceFiles': {}, 'sourceSha256': {}, 'branchFiles': 0,
               'osvChecked': 0, 'archivesChecked': 0, 'hooks': [], 'findings': [], 'otherAdvisories': {}}
+    directory = ROOT / 'artifacts/npm-audit'
+    output = directory / (options.report + ('-offline' if options.offline else '') + '.json')
+    output.unlink(missing_ok=True)
     try:
         # A quick check must never overwrite a full audit with a weaker PASS.
         if options.report == 'release':
@@ -618,10 +730,8 @@ def main():
         result['error'] = str(error)
         print(f'npm audit could not complete: {str(error)!r}', file=sys.stderr)
     result['status'] = status
-    directory = ROOT / 'artifacts/npm-audit'
     require(directory.resolve() == directory, 'symlinked audit output')
     directory.mkdir(parents=True, exist_ok=True)
-    output = directory / (options.report + ('-offline' if options.offline else '') + '.json')
     with tempfile.NamedTemporaryFile('w', dir=directory, delete=False) as stream:
         json.dump(result, stream, indent=2, sort_keys=True)
         stream.write('\n')

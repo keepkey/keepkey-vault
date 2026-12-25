@@ -471,7 +471,7 @@ if (-not $SkipBuild) {
 
     Write-Step "Building proto-tx-builder"
     Push-Location (Join-Path $RepoRoot "modules\proto-tx-builder")
-    yarn install --frozen-lockfile
+    yarn install --frozen-lockfile --ignore-scripts
     if ($LASTEXITCODE -ne 0) { throw "Frozen Yarn install failed for proto-tx-builder (exit $LASTEXITCODE)" }
     # Build the dist (tsc -p .). WITHOUT this, the gitignored dist/ ships STALE
     # from a previous pin: this step only ran `bun install` and skipped the
