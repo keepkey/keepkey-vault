@@ -1,4 +1,6 @@
 PROJECT_DIR := projects/keepkey-vault
+NPM_AUDIT := python3 -I -S scripts/audit_npm.py
+export SCARF_ANALYTICS := false
 # Keep release-only tooling selectable from an isolated Makefile while build
 # inputs, .env and artifacts still resolve against the caller's working tree.
 RELEASE_TOOLING_MAKEFILE ?= $(abspath $(firstword $(MAKEFILE_LIST)))
@@ -17,7 +19,7 @@ HDWALLET_BUILD_INPUTS := $(shell find modules/hdwallet/packages -type f \( -name
 PROTO_BUILD_STAMP := $(STAMP_DIR)/proto-build.stamp
 PROTO_BUILD_INPUTS := $(shell find modules/proto-tx-builder/src -type f \( -name '*.ts' -o -name '*.js' \) 2>/dev/null) modules/proto-tx-builder/tsconfig.json
 DEVICE_PROTOCOL_BUILD_STAMP := $(STAMP_DIR)/device-protocol-build.stamp
-DEVICE_PROTOCOL_INPUTS := $(shell find modules/device-protocol -maxdepth 1 -name '*.proto' -o -name 'package.json' 2>/dev/null)
+DEVICE_PROTOCOL_INPUTS := $(shell find modules/device-protocol -maxdepth 1 -name '*.proto' -o -name 'package.json' -o -name 'package-lock.json' 2>/dev/null) scripts/protobufjs-cli/package.json scripts/protobufjs-cli/package-lock.json
 ZCASH_CLI_STAMP := $(STAMP_DIR)/zcash-cli.stamp
 # Electrobun 2.x: our fork (modules/electrobun, keepkey/2.x) built as a Hutch devkit.
 # HUTCH_ELECTROBUN_DEVKIT_ROOT makes Hutch use it instead of downloading upstream's.
@@ -58,19 +60,25 @@ $(SUBMODULES_STAMP): .gitmodules | $(STAMP_DIR)
 	@touch $@
 
 submodules: $(SUBMODULES_STAMP)
+	@git -C modules/proto-tx-builder submodule update --init osmosis-frontend
 
 # --- Device Protocol Build ---
 
 $(DEVICE_PROTOCOL_BUILD_STAMP): $(DEVICE_PROTOCOL_INPUTS) $(SUBMODULES_STAMP) | $(STAMP_DIR)
 	@echo "=== device-protocol: installing + building ==="
-	cd modules/device-protocol && npm install
+	@# prepare invokes pbjs, which otherwise installs unpinned CLI dependencies.
+	@# Seed its private module tree before allowing the two required install hooks.
+	cd modules/device-protocol && npm ci --ignore-scripts --no-audit --no-fund
+	cp scripts/protobufjs-cli/package*.json modules/device-protocol/node_modules/protobufjs/cli/
+	cd modules/device-protocol/node_modules/protobufjs/cli && npm ci --ignore-scripts --no-audit --no-fund
+	cd modules/device-protocol && npm rebuild grpc-tools protobufjs
 	@# Bin-link collision guard: BOTH the `pbjs` package (evanw's, a dep) and
 	@# `protobufjs` (whose CLI the build:json flags actually belong to —
 	@# `--keep-case -t json`) install a .bin/pbjs. Which one wins the link is
 	@# an npm implementation detail that flipped under newer npm/Node, making
 	@# build:json fail on `reserved` inside enums. Force the right target.
 	cd modules/device-protocol && ln -sf ../protobufjs/bin/pbjs node_modules/.bin/pbjs
-	cd modules/device-protocol && npm run build
+	cd modules/device-protocol && npm_config_offline=true npm run build
 	@test -f modules/device-protocol/lib/messages_pb.js || (echo "ERROR: device-protocol build failed (messages_pb.js missing)"; exit 1)
 	@touch $@
 
@@ -84,7 +92,7 @@ $(PROTO_INSTALL_STAMP): modules/proto-tx-builder/package.json modules/proto-tx-b
 
 $(PROTO_BUILD_STAMP): $(PROTO_BUILD_INPUTS) $(PROTO_INSTALL_STAMP) | $(STAMP_DIR)
 	@echo "=== proto-tx-builder: building ==="
-	cd modules/proto-tx-builder && npx tsc -p .
+	cd modules/proto-tx-builder && yarn tsc -p .
 	@test -f modules/proto-tx-builder/dist/index.js || (echo "ERROR: proto-tx-builder/dist/index.js missing after build"; exit 1)
 	@touch $@
 
@@ -313,11 +321,10 @@ dev-hmr: install build-zcash-cli
 build: install build-zcash-cli
 	cd $(PROJECT_DIR) && bun run build
 
-build-stable: install build-zcash-cli
-	cd $(PROJECT_DIR) && bun run build:stable
-
-build-canary: install build-zcash-cli
-	cd $(PROJECT_DIR) && bun run build:canary
+# A separate recipe keeps install behind the audit even with parallel make.
+build-stable build-canary: audit-npm-build
+	$(MAKE) install build-zcash-cli
+	cd $(PROJECT_DIR) && bun run build:$(patsubst build-%,%,$@)
 
 # Read-only gate on the archive Hutch packed: update manifests match its bytes,
 # postBuild pruning and camera copy reached it, emulator universal, zcash-cli per
@@ -338,11 +345,13 @@ verify-bundle:
 #    breaking every Cosmos tx with "createFeegrantAminoConverters is not a function".)
 #    Clearing the stamps forces modules-build from the pinned source before the vault install copies it.
 # Nothing rewrites the archive after Hutch packs it: its update-v2.json pins the tar bytes.
-build-signed: notary-check release-devkit-guard
+build-signed: audit-npm-build notary-check release-devkit-guard
 	@rm -f $(ZCASH_CLI_STAMP) $(PROTO_BUILD_STAMP) $(HDWALLET_BUILD_STAMP) $(DEVICE_PROTOCOL_BUILD_STAMP)
 	@node scripts/verify-certified-emulator.mjs
 	$(MAKE) electrobun-macos-helpers
-	$(MAKE) build-stable audit
+	$(MAKE) install build-zcash-cli
+	cd $(PROJECT_DIR) && bun run build:stable
+	$(MAKE) audit
 	@# The devkit Hutch packed: the pinned fork commit, built from a clean tree.
 	node scripts/verify-electrobun-devkit.mjs --release "$(HUTCH_ELECTROBUN_DEVKIT_ROOT)"
 	$(MAKE) verify-bundle VERIFY_SIGNED=1
@@ -376,6 +385,7 @@ dmg: verify-arch release-devkit-guard
 	APP=$$(find "$$STAGING" -name "*.app" -maxdepth 1 | head -1); \
 	if [ -z "$$APP" ]; then echo "ERROR: No .app found after extraction"; exit 1; fi; \
 	echo "Verifying extracted app..."; \
+	$(NPM_AUDIT) --bundle "$$APP/Contents/Resources/app/node_modules" --report bundle-$(ARCH); \
 	./scripts/audit-macos-bundle.sh "$$APP" "$(ARCH)" "$(MACOS_DEPLOYMENT_TARGET)"; \
 	codesign --verify --deep --strict "$$APP" || { echo "ERROR: codesign verification failed"; exit 1; }; \
 	DMG_OUT="$$DMG_DIR/$(DMG_NAME)"; \
@@ -941,6 +951,24 @@ clean: modules-clean
 
 # --- Audit & SBOM ---
 
+.PHONY: audit-npm audit-npm-release audit-npm-build audit-npm-installed test-audit-npm
+
+# No package manager is needed to run the audit. See docs/npm-malware-audit.md.
+audit-npm:
+	$(NPM_AUDIT)
+
+test-audit-npm:
+	python3 -I -S scripts/test_audit_npm.py
+
+# Only a build may initialize gitlinks. A stand-alone audit or signing handoff
+# must verify the operator's existing checkout without updating it.
+audit-npm-build: submodules
+audit-npm-build audit-npm-release: test-audit-npm
+	$(NPM_AUDIT) --branches --archives --report release
+
+audit-npm-installed:
+	$(NPM_AUDIT) --installed --report installed
+
 audit:
 	cd $(PROJECT_DIR) && bun scripts/audit-deps.ts
 
@@ -1005,7 +1033,7 @@ REQUIRE_DRAFT = @test "$$(gh release view v$(VERSION) --repo $(GITHUB_REPO) --js
 	  echo "Push to a release/* branch or v* tag for CI to create the draft, or run 'make release'."; exit 1; }
 
 # Upload signed macOS DMG to existing CI-created draft release
-upload-dmg: sign-check
+upload-dmg: audit-npm sign-check
 	@echo "Uploading signed DMG to draft release v$(VERSION)..."
 	@test -f $(PROJECT_DIR)/artifacts/$(DMG_NAME) || (echo "ERROR: DMG not found. Run 'make build-signed' first." && exit 1)
 	@echo "Checking for existing draft release v$(VERSION)..."
@@ -1044,7 +1072,7 @@ release: sign-check build-signed
 # NOTE: For arm64, prefer `make build-signed` (builds from source locally).
 # CI-built arm64 artifacts may fail notarization because the binaries were
 # built on a different machine. Use `make sign-release-intel` for x64 only.
-sign-release: notary-check
+sign-release: audit-npm-release notary-check
 	@echo "=== Signing macOS release v$(VERSION) ==="
 	@# Verify draft release exists before doing any work
 	$(REQUIRE_DRAFT)
@@ -1121,7 +1149,7 @@ sign-release: notary-check
 # Sign Intel (x86_64) macOS release artifact from CI.
 # For arm64, use `make build-signed` instead — local builds notarize reliably.
 # Usage: make sign-release-intel
-sign-release-intel: notary-check
+sign-release-intel: audit-npm-release notary-check
 	@echo "=== Signing macOS Intel release v$(VERSION) ==="
 	$(REQUIRE_DRAFT)
 	@# Clean stale x64 artifacts only (preserve arm64 from local build-signed)
@@ -1173,6 +1201,7 @@ _sign-one-dmg:
 	APP=$$(find "$$STAGING" -name "*.app" -maxdepth 1 | head -1); \
 	if [ -z "$$APP" ]; then echo "ERROR: No .app found after extraction"; exit 1; fi; \
 	echo "  Running mandatory pre-sign bundle audit ($(_DMG_ARCH))..."; \
+	$(NPM_AUDIT) --bundle "$$APP/Contents/Resources/app/node_modules" --report bundle-$(_DMG_ARCH); \
 	./scripts/audit-macos-bundle.sh "$$APP" "$(_DMG_ARCH)" "$(MACOS_DEPLOYMENT_TARGET)"; \
 	./scripts/sign-macos-app.sh "$$APP" "$(PROJECT_DIR)/entitlements.plist"; \
 	echo "  Running post-sign structural audit..."; \
@@ -1251,7 +1280,7 @@ verify-entitlements:
 	echo "All MacOS/ binaries have required entitlements."
 
 # Upload all signed DMGs to the draft release
-upload-all-dmgs: sign-check
+upload-all-dmgs: audit-npm sign-check
 	@echo "Uploading all signed DMGs for v$(VERSION)..."
 	$(REQUIRE_DRAFT)
 	@FOUND=0; \
@@ -1289,6 +1318,9 @@ help:
 	@echo "  make build-zcash-cli-debug - Test + build Zcash CLI sidecar (debug)"
 	@echo "  make test-zcash-cli       - Run Zcash CLI unit tests only"
 	@echo "  make audit          - Generate dependency manifest + SBOM"
+	@echo "  make audit-npm      - Check lockfiles, source and OSV before install"
+	@echo "  make audit-npm-release - Also scan branch tips and verified npm archives"
+	@echo "  make audit-npm-installed - Scan the installed dependencies"
 	@echo "  make sign-check     - Verify signing env vars are configured"
 	@echo "  make notary-check   - Verify Apple notary accepts the credentials (agreements in effect)"
 	@echo "  make verify         - Verify .app bundle signature + Gatekeeper"
@@ -1313,7 +1345,8 @@ help:
 # Vault's own CI builds both, and its Intel smoke test boots the packaged app.
 PREFLIGHT_NO_CI_OK := modules/proto-tx-builder modules/electrobun
 
-preflight: submodules
+preflight: submodules audit-npm-build
+	$(MAKE) audit-npm-installed
 	@echo "╔══════════════════════════════════════════╗"
 	@echo "║   PRE-RELEASE VALIDATION                 ║"
 	@echo "╚══════════════════════════════════════════╝"
@@ -1369,7 +1402,7 @@ preflight: submodules
 	echo "5. LOCAL BUILD ARTIFACTS"; \
 	test -f modules/hdwallet/packages/hdwallet-keepkey/dist/typeRegistry.js && echo "   ✅ hdwallet dist/" || { echo "   ❌ hdwallet dist/ — run: make modules-build"; fail=1; }; \
 	test -f modules/proto-tx-builder/dist/index.js && echo "   ✅ proto-tx-builder dist/" || { echo "   ❌ proto-tx-builder dist/ — run: make modules-build"; fail=1; }; \
-	test -f modules/device-protocol/lib/messages_pb.js && echo "   ✅ device-protocol lib/" || { echo "   ❌ device-protocol lib/ — run: cd modules/device-protocol && npm run build"; fail=1; }; \
+	test -f modules/device-protocol/lib/messages_pb.js && echo "   ✅ device-protocol lib/" || { echo "   ❌ device-protocol lib/ — run make device-protocol-build"; fail=1; }; \
 	node $(PROJECT_DIR)/scripts/verify-zcash-ironwood-protocol.mjs modules/device-protocol >/dev/null 2>&1 \
 		&& echo "   ✅ device-protocol Ironwood fields" \
 		|| { echo "   ❌ device-protocol pin is missing Ironwood fields 19/20"; fail=1; }; \

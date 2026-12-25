@@ -8,10 +8,44 @@ import { parse } from 'yaml'
 const project = resolve(import.meta.dir, '..')
 const root = resolve(project, '../..')
 const workflow = parse(readFileSync(join(root, '.github/workflows/build.yml'), 'utf8'))
-interface Step { uses?: string; run?: string; with?: Record<string, string> }
+interface Step { uses?: string; run?: string; if?: string; with?: Record<string, string> }
 interface Job { steps?: Step[] }
 const directories: string[] = []
 afterEach(() => { for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true }) })
+
+test('release builds require the pre-install npm gate and keep its evidence out of draft assets', () => {
+  const jobs = workflow.jobs
+  const gate = jobs['npm-audit']
+  expect(gate.permissions.contents).toBe('read')
+  const commands = gate.steps.map((step: Step) => step.run ?? '').join('\n')
+  expect(commands).toContain('scripts/audit_npm.py --branches --archives --report release')
+  expect(commands).toContain('+refs/heads/*:refs/remotes/')
+  expect(commands).not.toMatch(/\b(?:npm ci|(?:npm|yarn|bun) install)\b/)
+  for (const name of ['devkit', 'device-protocol-lib', 'build', 'release']) {
+    expect([jobs[name].needs].flat()).toContain('npm-audit')
+  }
+  // The build matrix runs even when individual devkit legs fail.
+  expect(jobs.build.if).toContain("needs.npm-audit.result == 'success'")
+  const dependencyCaches = jobs.build.steps.filter((step: Step) =>
+    step.uses?.startsWith('actions/cache@') && step.with?.path?.includes('node_modules'))
+  expect(dependencyCaches).toHaveLength(3)
+  for (const step of dependencyCaches) {
+    expect(step.if).toBe("needs.npm-audit.outputs.reuse-dependencies == 'true'")
+  }
+  expect(commands).toMatch(/else\s+python3 -I -S scripts\/audit_npm\.py\s+(?:#[^\n]*\s+)?echo "reuse-dependencies=true"/)
+  const download = jobs.release.steps.filter((step: Step) => step.uses?.startsWith('actions/download-artifact@'))
+  const saved = Object.values(jobs).flatMap(job => (job as Job).steps ?? [])
+    .filter(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.path === 'artifacts/npm-audit/*.json')
+  expect(saved.length).toBeGreaterThanOrEqual(3)
+  for (const step of saved) {
+    const name = step.with!.name
+    expect(name.startsWith('npm-audit-')).toBe(true)
+    for (const selection of download) {
+      expect(selection.with.name).not.toBe(name)
+      if (selection.with.pattern) expect(new Bun.Glob(selection.with.pattern).match(name)).toBe(false)
+    }
+  }
+})
 
 test('macOS updater manifests pass the full Python archive regression suite', () => {
   if (!Bun.which('zstd')) throw new Error('zstd is required to run the macOS updater manifest regressions without skips')

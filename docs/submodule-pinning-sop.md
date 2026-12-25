@@ -255,7 +255,7 @@ git submodule status modules/hdwallet modules/proto-tx-builder modules/device-pr
 
 ## Integration with Release Process
 
-The release skill (`~/.claude/skills/keepkey-vault-release.md`) Step 1 (Pre-flight
+The release skill (`~/.claude/skills/keepkey-vault-release/SKILL.md`) Step 1 (Pre-flight
 Checks) must include the pinning checklist above. The release branch MUST NOT be
 created until all release-gated submodules show `[OK]` and `dirty=0`.
 
@@ -270,7 +270,10 @@ Before `git checkout -b release/X.Y.Z develop`:
 5. Verify the HDWallet gitlink is available from the reviewed branch on `keepkey/hdwallet`.
 6. Do not inspect or modify `modules/keepkey-firmware`.
 7. Run the bundled emulator artifact gate in `docs/emulator-release-sop.md`.
-8. Run `make build-stable` to confirm build succeeds with current runtime pins.
+8. Before installing dependencies, complete the [npm malware audit](npm-malware-audit.md).
+   Refresh all heads, run `make audit-npm-release` and review the hook changes.
+   Repeat on the final release commit and after any pin or lock change.
+9. Run `make build-stable` to confirm the build succeeds with the reviewed pins.
 
 ### Post-Release
 

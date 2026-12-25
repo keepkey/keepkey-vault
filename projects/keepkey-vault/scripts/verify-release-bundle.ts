@@ -76,6 +76,11 @@ try {
   const backend = [...new Bun.Glob('**/Resources/app/bun/index.js').scanSync({ cwd: work, onlyFiles: true })][0]
   if (!backend) fail('archive has no Resources/app/bun/index.js')
   else {
+    const audit = run([os === 'win' ? 'python' : 'python3', '-I', '-S',
+      join(project, '../../scripts/audit_npm.py'), '--bundle', join(work, backend, '..', '..', 'node_modules'),
+      '--report', 'bundle'])
+    if (audit.code !== 0) fail('Packaged npm malware audit failed. ' + audit.out)
+    else ok('packaged npm dependencies')
     const fixProblems = electrobunFixProblems(join(work, backend, '..', '..', '..'))
     fixProblems.length === 0 ? ok('Electrobun fork fixes (RPC non-Error reply, preload crypto.subtle wait)') : fixProblems.forEach(fail)
     // macOS checks Monero below, after the outer seal. Elsewhere the raw reviewed bytes ship

@@ -82,14 +82,18 @@ jobs:
           bun-version: '1.3.14'
 
       - name: Build Desktop test dependencies
+        env:
+          SCARF_ANALYTICS: 'false'
         run: |
-          git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol
-          npm install -g yarn
+          git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+          git -C modules/proto-tx-builder submodule update --init osmosis-frontend
+          python3 -I -S scripts/audit_npm.py
+          npm install -g --ignore-scripts yarn@1.22.22
           (cd modules/hdwallet && yarn install --frozen-lockfile && yarn tsc --build)
-          (cd modules/proto-tx-builder && git submodule update --init osmosis-frontend && \
-            yarn install --frozen-lockfile && npx tsc -p . && test -f dist/index.js)
+          (cd modules/proto-tx-builder && yarn install --frozen-lockfile && yarn tsc -p . && test -f dist/index.js)
           make device-protocol-build
-          cd projects/keepkey-vault && bun install --frozen-lockfile
+          (cd projects/keepkey-vault && bun install --frozen-lockfile)
+          python3 -I -S scripts/audit_npm.py --installed --report installed
 
       - name: Test PIN entry on the library to certify
         env:

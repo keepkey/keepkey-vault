@@ -8,6 +8,11 @@ The build, signing, and installer steps are all driven by **one PowerShell scrip
 
 ## TL;DR
 
+Complete the [npm malware audit](npm-malware-audit.md) before the first
+dependency install. Refresh all upstream and fork heads, check the exact CI
+commit and review install hooks on a clean machine before connecting the
+signing token. Never disable TLS verification for a release.
+
 ```powershell
 # From the repo root (PowerShell 5.1+), USB EV signing token plugged in:
 # First download the matching CI artifact's emulator-build-input DLL and save it as:
@@ -40,6 +45,7 @@ A fully provisioned build machine. If this is a fresh box, follow [`WINDOWS-DEV-
 
 **Tools** (all must be on PATH or in their standard install location):
 - Bun, Yarn, Git
+- Python 3.9+ available as `python`
 - Windows SDK (provides `signtool.exe`)
 - Inno Setup 6 (provides `ISCC.exe`)
 - Zig compiler (`winget install zig.zig`) — builds the launcher wrapper EXE
@@ -77,6 +83,11 @@ Only initializes the modules the build actually needs:
 - `modules/hdwallet`
 - `modules/proto-tx-builder`
 - `modules/device-protocol`
+- `modules/electrobun`
+
+The script checks the source and live OSV data before installing packages.
+Signed builds also scan fetched branches and verified npm archives. A missing
+or failed audit blocks signing, including when reusing a build.
 
 The Windows machine does not compile firmware. CI cross-builds the DLL from the
 Vault's exact firmware gitlink, verifies 7.16.0, the ClearSign alpha root, all
@@ -87,9 +98,10 @@ verified DLL and Authenticode-signs the copy inside the app.
 Checks that `modules/device-protocol/lib/messages_pb.js` is present. If missing, the script aborts with instructions. This file is gitignored — see [The device-protocol pitfall](#the-device-protocol-pitfall).
 
 ### 4. Dependency builds (lines ~285-304)
-- `bun install` inside `modules/proto-tx-builder`
-- `yarn install && yarn build` inside `modules/hdwallet`
-- `bun install` inside `projects/keepkey-vault` (tolerates ENOENT on deeply nested `file:` deps — `collect-externals.ts` resolves these later)
+- Use `yarn install --frozen-lockfile` for the proto builder and HDWallet.
+- Use `bun install --frozen-lockfile` for Vault. Resolve all integrity and lockfile errors.
+- Inspect the installed modules before building. Check both the collected and
+  copied runtime modules before signing, including on `-SkipBuild`.
 
 ### 5. zcash-cli sidecar (lines ~306-316)
 `cargo build --release` inside `projects/keepkey-vault/zcash-cli`. If the directory is missing, Zcash shielded features are silently disabled in the resulting build (non-fatal).
@@ -142,29 +154,19 @@ FATAL: modules/device-protocol/lib/messages_pb.js is MISSING
 This file is gitignored and must be built before the Windows build runs.
 ```
 
-**Three ways to get `lib/`**:
+Build the bindings from this exact release commit on macOS or Linux, or
+use the corresponding CI job's `device-protocol-lib` artifact. In a clean
+checkout follow the [npm audit SOP](npm-malware-audit.md) first. From the
+repository root use the audited build target.
 
-1. **Build it on macOS / Linux**, then copy `modules/device-protocol/lib/` to the Windows machine. This is what the script docstring suggests. Works but is annoying.
+```sh
+make audit-npm-release && make device-protocol-build
+test -f modules/device-protocol/lib/messages_pb.js
+```
 
-2. **Use WSL** on the same Windows box:
-   ```bash
-   wsl
-   cd /mnt/c/Users/<you>/kk/keepkey-vault/modules/device-protocol
-   npm install
-   npm run build
-   exit
-   ```
-   The `lib/` directory is shared between WSL and Windows because of the `/mnt/c` path.
-
-3. **Use Git Bash** with a real `sed` (Git Bash ships GNU sed):
-   ```bash
-   cd modules/device-protocol
-   npm install
-   npm run build
-   ```
-   Verify with `ls lib/messages_pb.js` afterward. This is the lightest-weight option and works on most setups.
-
-After the file exists once, subsequent builds reuse it. Commit-or-don't is a separate policy question — currently we don't commit it.
+Copy the resulting `modules/device-protocol/lib/` to the same path on the
+Windows machine. Record the commit and artifact digest. Rebuild on pin changes.
+The Make target seeds a locked protobufjs CLI before code generation.
 
 ---
 
@@ -307,6 +309,8 @@ $ts       = "http://timestamp.digicert.com"
 Before tagging and uploading:
 
 - [ ] Working tree is clean on the release branch (`git status` is empty)
+- [ ] Reviewed the passing full npm audit, changes to hooks and repository access
+- [ ] Saved the installed and packaged npm reports for this commit and installer
 - [ ] `package.json` version matches the intended release
 - [ ] `modules/device-protocol/lib/messages_pb.js` is present
 - [ ] Matching CI DLL is staged at `projects\keepkey-vault\emulator-bundle\libkkemu.dll`

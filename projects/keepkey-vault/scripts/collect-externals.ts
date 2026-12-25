@@ -764,8 +764,17 @@ function removeBannedPackages(dirPath: string) {
 }
 removeBannedPackages(nmDest)
 
-// Code-sign all native .node binaries and .dylib files
 const DEVELOPER_ID = process.env.ELECTROBUN_DEVELOPER_ID
+// Scan the bytes that survived collection before signing even a single addon.
+if (process.argv.includes('--release') || DEVELOPER_ID) {
+  const audit = Bun.spawnSync([
+    process.platform === 'win32' ? 'python' : 'python3', '-I', '-S',
+    join(projectRoot, '../../scripts/audit_npm.py'), '--staged', '--report', 'staged',
+  ], { stdout: 'inherit', stderr: 'inherit' })
+  if (audit.exitCode !== 0) throw new Error('Staged npm malware audit failed')
+}
+
+// Code-sign all native .node binaries and .dylib files
 if (DEVELOPER_ID) {
   console.log(`[collect-externals] Signing native binaries with: ${DEVELOPER_ID}`)
   let signedCount = 0

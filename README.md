@@ -25,12 +25,20 @@ Electrobun Desktop App
 
 - [Bun](https://bun.sh) >= 1.3.5
 - [Yarn](https://yarnpkg.com) (for hdwallet monorepo build)
+- Python 3.9+ for the npm malware audit (standard library only)
 - KeepKey hardware wallet connected via USB
 - For signing/notarization: Apple Developer ID certificate + Xcode CLI tools
 
 ## Quick Start
 
+For every release, hotfix or canary follow the [npm malware audit SOP](docs/npm-malware-audit.md)
+before installing dependencies. Use a clean checkout and keep the reports with
+the release evidence.
+
 ```bash
+git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+git -C modules/proto-tx-builder submodule update --init osmosis-frontend
+make audit-npm  # Check source, locks and OSV before a development install
 make vault      # Build modules + install deps + run dev mode
 make dev        # Build and run in dev mode
 make dev-hmr    # Dev mode with Vite HMR
@@ -50,6 +58,9 @@ make dev-hmr    # Dev mode with Vite HMR
 | `make upload-dmg` | Upload signed DMG to CI draft release |
 | `make release` | Build, sign, and create new GitHub release |
 | `make modules-build` | Build hdwallet + proto-tx-builder from source |
+| `make audit-npm` | Check source, lockfiles and live OSV malware records |
+| `make audit-npm-release` | Also check fetched branch tips and SHA-512 verified npm archives |
+| `make audit-npm-installed` | Inspect installed packages and lifecycle hooks |
 | `make audit` | Generate dependency manifest + SBOM |
 | `make clean` | Remove all build artifacts |
 

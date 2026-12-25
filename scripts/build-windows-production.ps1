@@ -354,6 +354,7 @@ if (-not $ISCC) {
 Write-Success "Inno Setup found: $ISCC"
 
 Assert-Command "git"
+Assert-Command "python"
 Assert-Command "bun"
 Assert-Command "yarn"
 Assert-Command "node"
@@ -410,12 +411,24 @@ if (-not $SkipBuild) {
     Push-Location $RepoRoot
     # Compile only host-side submodules here. The verified firmware DLL is a
     # required CI build input checked above, so Windows does not compile it.
-    git submodule update --init modules/hdwallet
-    git submodule update --init modules/proto-tx-builder
-    git submodule update --init modules/device-protocol
-    git submodule update --init modules/electrobun
+    git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+    if ($LASTEXITCODE -ne 0) { throw "Could not initialize pinned build dependencies" }
+    git -C modules/proto-tx-builder submodule update --init osmosis-frontend
+    if ($LASTEXITCODE -ne 0) { throw "Could not initialize osmosis-frontend" }
     Pop-Location
+}
 
+$env:SCARF_ANALYTICS = 'false'
+$NpmAudit = Join-Path $RepoRoot "scripts\audit_npm.py"
+Write-Step "Auditing npm sources before install or signing"
+if ($SkipSign) {
+    python -I -S $NpmAudit
+} else {
+    python -I -S $NpmAudit --archives --branches --report release
+}
+if ($LASTEXITCODE -ne 0) { throw "Pre-install npm malware audit failed" }
+
+if (-not $SkipBuild) {
     # Electrobun 2.x devkit from our fork (modules/electrobun, keepkey/2.x), the
     # same release flavour the Makefile builds. Hutch packs it into the app via
     # HUTCH_ELECTROBUN_DEVKIT_ROOT. A devkit built elsewhere for win-x64 can be
@@ -449,8 +462,8 @@ if (-not $SkipBuild) {
     if (-not (Test-Path "lib\messages_pb.js")) {
         Write-Error "FATAL: modules/device-protocol/lib/messages_pb.js is MISSING"
         Write-Error "This file is gitignored and must be built before the Windows build runs."
-        Write-Error "On macOS: cd modules/device-protocol && npm install && npm run build"
-        Write-Error "Copy lib/ from the same source revision to this machine."
+        Write-Error "On macOS run make audit-npm-release and then make device-protocol-build"
+        Write-Error "Then commit or copy lib/ to this machine."
         exit 1
     }
     Write-Host "  lib/messages_pb.js present"
@@ -458,15 +471,15 @@ if (-not $SkipBuild) {
 
     Write-Step "Building proto-tx-builder"
     Push-Location (Join-Path $RepoRoot "modules\proto-tx-builder")
-    bun install
-    if ($LASTEXITCODE -ne 0) { throw "bun install failed for proto-tx-builder (exit $LASTEXITCODE)" }
+    yarn install --frozen-lockfile
+    if ($LASTEXITCODE -ne 0) { throw "Frozen Yarn install failed for proto-tx-builder (exit $LASTEXITCODE)" }
     # Build the dist (tsc -p .). WITHOUT this, the gitignored dist/ ships STALE
     # from a previous pin: this step only ran `bun install` and skipped the
     # build, so v1.4.6/1.4.7/1.4.8 shipped a pre-fix proto-tx-builder on Windows
     # and EVERY Cosmos tx crashed with "createFeegrantAminoConverters is not a
     # function". macOS rebuilds via the Makefile (+#290 stamp-clear); Windows
     # must run the build too (mirrors the hdwallet `yarn build` below).
-    bun run build
+    yarn tsc -p .
     if ($LASTEXITCODE -ne 0) { throw "build failed for proto-tx-builder (exit $LASTEXITCODE) -- if tsc can't resolve osmosis codecimpl, copy modules/proto-tx-builder/osmosis-frontend/src/proto/generated/codecimpl.{js,d.ts} as in the macOS setup" }
     Pop-Location
 
@@ -488,12 +501,13 @@ if (-not $SkipBuild) {
     # transitive deps inside file-linked workspace packages. These are not
     # needed at build time (collect-externals resolves them). Tolerate this.
     $ErrorActionPreference = 'Continue'
-    $vaultInstallOutput = bun install 2>&1
+    $vaultInstallOutput = bun install --frozen-lockfile 2>&1
     $vaultInstallExit = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($vaultInstallExit -ne 0) {
         $vaultInstallText = @($vaultInstallOutput) -join "`n"
-        if ($vaultInstallText -match 'ENOENT' -and $vaultInstallText -match 'node_modules') {
+        if ($vaultInstallText -match 'ENOENT' -and $vaultInstallText -match 'node_modules' -and
+            $vaultInstallText -notmatch 'integrity|checksum|lockfile|frozen') {
             Write-Warning "bun install exited $vaultInstallExit with nested node_modules ENOENT; continuing per Windows packaging workaround."
         } else {
             Write-Host $vaultInstallText -ForegroundColor Gray
@@ -524,6 +538,8 @@ if (-not $SkipBuild) {
         }
     }
     Write-Host "  Hydrated and verified $($localPackages.Count) pinned local packages"
+    python -I -S $NpmAudit --installed --report installed
+    if ($LASTEXITCODE -ne 0) { throw "Installed npm malware audit failed" }
 
     # Project the devkit's SDK into .hutch\devkit (tsconfig and `electrobun/*`
     # imports resolve through it).
@@ -630,6 +646,11 @@ if (-not (Test-Path $ExtModulesDir)) {
 if (-not (Test-Path $BundledEmulatorDll)) {
     throw "Release gate failed: Electrobun did not bundle the 7.17 emulator at $BundledEmulatorDll"
 }
+# Inspect both copies even with -SkipBuild. The installer overlays the staged
+# dependencies again after signing the app.
+python -I -S $NpmAudit --staged --bundle $AppNodeModulesDir --report bundle
+if ($LASTEXITCODE -ne 0) { throw "Packaged npm malware audit failed" }
+
 # The RPC and preload fixes live only in our Electrobun fork; 1.x refused to package without them.
 bun (Join-Path $ProjectDir "scripts\electrobun-fixes.ts") (Join-Path $BuildDir "Resources")
 if ($LASTEXITCODE -ne 0) { throw "Release gate failed: the app lacks the Electrobun fork's RPC/preload fixes" }

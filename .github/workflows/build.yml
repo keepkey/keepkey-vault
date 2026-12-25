@@ -22,6 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  SCARF_ANALYTICS: 'false'
   # Host scripts and tests. Two Solana certified-envelope tests fail when the
   # host install and tests run on 1.4.4 (run 43550115521: "token mint must
   # decode to exactly 32 bytes, got 33"); keep develop's green version until
@@ -34,6 +35,49 @@ env:
   MONERO_NATIVE_RELEASE_TAG: 'monero-native-20261117'
 
 jobs:
+  npm-audit:
+    name: npm malware audit before install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      reuse-dependencies: ${{ steps.scan.outputs.reuse-dependencies }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the scanner and initialize the four build dependencies
+        run: |
+          python3 -I -S scripts/test_audit_npm.py
+          git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
+          git -C modules/proto-tx-builder submodule update --init osmosis-frontend
+      - name: Check locks, scripts and malware advisories
+        id: scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/release/* || "$GITHUB_REF" == refs/tags/v* || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # One commit per head is enough. Never check out or run old branches.
+            for owner in keepkey BitHighlander; do
+              git fetch --no-tags --depth=1 --no-recurse-submodules "https://github.com/$owner/keepkey-vault.git" \
+                "+refs/heads/*:refs/remotes/$owner/*"
+            done
+            python3 -I -S scripts/audit_npm.py --branches --archives --report release
+          else
+            python3 -I -S scripts/audit_npm.py
+            # Only ordinary CI builds may restore a previously installed tree.
+            echo "reuse-dependencies=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save npm audit evidence separately from release assets
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-source
+          path: artifacts/npm-audit/*.json
+          if-no-files-found: error
+          retention-days: 30
+
   # Electrobun 2.x devkit (launcher, core, native wrapper, update manager and
   # helpers) built from the pinned modules/electrobun (keepkey/electrobun
   # keepkey/2.x). Hutch packs it into the app via HUTCH_ELECTROBUN_DEVKIT_ROOT.
@@ -45,6 +89,7 @@ jobs:
   # release: a core release on this repo once became "Latest" and hijacked
   # keepkey.com downloads. Its name must never match keepkey-vault-*.
   devkit:
+    needs: npm-audit
     name: Electrobun devkit (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     permissions:
@@ -164,16 +209,15 @@ jobs:
     name: Build (${{ matrix.name }})
     # The Monero native jobs only produce helper artifacts; a leg stages them once its
     # platform is pinned in both manifests, and until then builds without them.
-    needs: [devkit, monero-native-linux-x64, monero-native-darwin-x64]
+    needs: [npm-audit, devkit, monero-native-linux-x64, monero-native-darwin-x64]
     # Each leg needs only its own devkit (the download fails if it is missing),
     # so one platform's devkit failure does not hide the others' results. The
     # release job still requires every job to succeed.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.npm-audit.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     permissions:
       actions: read
       contents: read
-    continue-on-error: ${{ matrix.experimental || false }}
     timeout-minutes: 60
 
     strategy:
@@ -228,7 +272,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install Yarn
-        run: npm install -g yarn
+        run: npm install -g --ignore-scripts yarn@1.22.22
 
       - name: Install Hutch
         uses: ./.github/actions/install-hutch
@@ -248,12 +292,14 @@ jobs:
           node scripts/verify-electrobun-devkit.mjs "$HUTCH_ELECTROBUN_DEVKIT_ROOT"
 
       - name: Cache proto-tx-builder
+        if: needs.npm-audit.outputs.reuse-dependencies == 'true'
         uses: actions/cache@v4
         with:
           path: modules/proto-tx-builder/node_modules
           key: proto-tx-builder-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/proto-tx-builder/package.json', 'modules/proto-tx-builder/yarn.lock') }}
 
       - name: Cache hdwallet
+        if: needs.npm-audit.outputs.reuse-dependencies == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -262,6 +308,7 @@ jobs:
           key: hdwallet-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/hdwallet/yarn.lock') }}
 
       - name: Cache vault node_modules
+        if: needs.npm-audit.outputs.reuse-dependencies == 'true'
         uses: actions/cache@v4
         with:
           path: projects/keepkey-vault/node_modules
@@ -287,7 +334,7 @@ jobs:
           cd ../proto-tx-builder
           git submodule update --init osmosis-frontend
           yarn install --frozen-lockfile
-          npx tsc -p .
+          yarn tsc -p .
           test -f dist/index.js
 
       - name: Build device-protocol lib/ from the pinned submodule
@@ -308,6 +355,9 @@ jobs:
           rm -rf .hutch/devkit .hutch/devkit.lock
           hutch electrobun sync
         shell: bash
+
+      - name: Scan installed npm packages before tests
+        run: python3 -I -S scripts/audit_npm.py --installed --report installed
 
       - name: Test emulator artifact selection
         run: node --test scripts/stage-pinned-emulator.test.mjs
@@ -467,6 +517,15 @@ jobs:
       - name: Verify release bundle
         run: cd projects/keepkey-vault && bun scripts/verify-release-bundle.ts stable
         shell: bash
+
+      - name: Save installed and packaged npm audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-${{ matrix.artifact-suffix }}
+          path: artifacts/npm-audit/*.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Unlock a disposable wallet in the packaged macOS app
         if: runner.os == 'macOS'
@@ -913,6 +972,7 @@ jobs:
           retention-days: 30
 
   device-protocol-lib:
+    needs: npm-audit
     # device-protocol's protoc plugins don't run on Windows; the Windows box
     # copies lib/ from another machine, so this check does the same.
     name: device-protocol lib/ (for the Windows check)
@@ -1259,7 +1319,8 @@ jobs:
 
       - name: Install Yarn, Inno Setup and protoc
         run: |
-          npm install -g yarn
+          npm install -g --ignore-scripts yarn@1.22.22
+          if ($LASTEXITCODE -ne 0) { throw "Pinned Yarn installation failed" }
           choco install innosetup protoc -y --no-progress
 
       - name: Install pinned Hutch
@@ -1290,7 +1351,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          (cd modules/proto-tx-builder && git submodule update --init osmosis-frontend && yarn install --frozen-lockfile && npx tsc -p . && test -f dist/index.js)
+          (cd modules/proto-tx-builder && git submodule update --init osmosis-frontend && yarn install --frozen-lockfile && yarn tsc -p . && test -f dist/index.js)
 
       - name: Install Zig 0.15.1 (wrapper EXE, as on the Windows box)
         shell: pwsh
@@ -1348,6 +1409,15 @@ jobs:
         run: |
           cd projects/keepkey-vault
           bun monero-cli/package-smoke.ts --app-dir="$PWD/_build/dev-win-x64/keepkey-vault-dev/Resources/app"
+
+      - name: Save Windows npm audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-windows
+          path: artifacts/npm-audit/*.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload Windows build
         if: always()
@@ -1446,7 +1516,7 @@ jobs:
 
   release:
     name: Create Draft Release
-    needs: [build, intel-smoke, windows-unsigned]
+    needs: [npm-audit, build, intel-smoke, windows-unsigned]
     # Releases come only from v* tags or release/* branches (pushed or
     # dispatched). A dispatch on any other branch builds and tests without
     # creating a draft release.

@@ -109,7 +109,7 @@ if (Test-Path $messagesPb) {
     Pass "modules/device-protocol/lib/messages_pb.js present"
 } else {
     Fail "modules/device-protocol/lib/messages_pb.js MISSING" "quirk 8"
-    Write-Host "         Build via Git-Bash: cd modules/device-protocol && npm install && npm run build" -ForegroundColor DarkGray
+    Write-Host "         On macOS run make audit-npm-release and then make device-protocol-build" -ForegroundColor DarkGray
 }
 
 # ── _build/ staleness (quirk 9) ──────────────────────────────────────────
@@ -317,13 +317,17 @@ if ($gitLp -eq "true") {
 
 # ── npm/Bun TLS state (quirk 2) ──────────────────────────────────────────
 Section "TLS / package fetch state"
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    Fail "Python 3.9 or newer is required for the npm malware audit"
+}
+if ($env:NODE_TLS_REJECT_UNAUTHORIZED -eq '0' -or $env:npm_config_strict_ssl -eq 'false') {
+    Fail "Restore TLS certificate verification before installing release dependencies"
+}
 $npmrc = Join-Path $env:USERPROFILE ".npmrc"
 if (Test-Path $npmrc) {
     $npmContent = Get-Content $npmrc -Raw
     if ($npmContent -match "strict-ssl\s*=\s*false") {
-        Warn "~/.npmrc has strict-ssl=false (corporate TLS inspection likely)" "quirk 2"
-        Write-Host "         Bun does NOT honor this. If bun install fails with UNABLE_TO_VERIFY_LEAF_SIGNATURE," -ForegroundColor DarkGray
-        Write-Host "         run: `$env:NODE_TLS_REJECT_UNAUTHORIZED='0'; bun install" -ForegroundColor DarkGray
+        Fail "Restore strict-ssl in ~/.npmrc and configure the trusted CA before release"
     } else {
         Pass "~/.npmrc TLS config looks default"
     }

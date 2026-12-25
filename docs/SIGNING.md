@@ -13,6 +13,8 @@ an emergency packaging repair.
 
 Do not sign or publish a macOS artifact when any of these is true:
 
+- the [npm malware audit](npm-malware-audit.md) is missing, stale, offline, incomplete or blocked
+- an installed package, lifecycle hook or runtime version remains unexplained
 - the complete application bundle has not passed `audit-macos-bundle.sh`;
 - any Mach-O file lacks the advertised architecture;
 - any Mach-O file requires a newer macOS than the declared release floor;
@@ -47,9 +49,11 @@ The conversion must audit the complete result, not only `launcher` and `bun`.
 1. Work from a clean release branch based on the intended `develop` commit.
 2. Confirm `projects/keepkey-vault/package.json` contains the intended version.
 3. Confirm all submodule gitlinks point to reviewed canonical commits.
-4. Run `make preflight`.
-5. Record the source commit and submodule SHAs in the release evidence.
-6. Do not create a public release or tag yet.
+4. Before installing anything, [refresh all heads and review repository access](npm-malware-audit.md).
+   Run `make audit-npm-release` and review dependency and hook changes.
+5. After a pass, run `make install` and `make preflight` in the clean checkout.
+6. Record the commit, submodule SHAs and npm reports in the release evidence.
+7. Do not create a public release or tag yet.
 
 ## 2. Prepare and pin the Intel Electrobun core
 
@@ -150,6 +154,10 @@ firmware, artifact SHA-256, and result.
 
 ## 6. Publish safely
 
+Repeat `make audit-npm` before publication and before promoting a prerelease.
+Match the passing CI and local reports to this commit and the approved artifacts.
+Changed inputs require another full audit and rebuild.
+
 1. Keep the GitHub release as a draft until both desired architectures pass.
    CI must fail rather than upload to an existing public release with the same
    tag; a draft release cannot be used to repair or silently replace public
@@ -188,6 +196,7 @@ language for “signed/notarized,” “structurally audited,” and “runtime 
 Store or attach:
 
 - release source commit and submodule SHAs;
+- npm source, installed, staged and bundle reports, hook review and access review
 - CI run URL and conclusion;
 - Intel-core provenance and SHA-256;
 - recursive bundle-audit output for both architectures;

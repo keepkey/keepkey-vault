@@ -93,30 +93,15 @@ error: UNABLE_TO_VERIFY_LEAF_SIGNATURE downloading package manifest bs58
 ```
 Other packages download fine. Only a handful fail.
 
-**Root cause**: Corporate proxy / antivirus / Windows TLS inspection presents a different cert chain for specific CDN edges. Some npm packages route through CDNs whose certs Bun's bundled TLS stack doesn't trust. `~/.npmrc` may have `strict-ssl=false` — but **Bun does not honor `strict-ssl=false` from npmrc**. Bun has its own TLS stack and config.
+A proxy, antivirus product or TLS inspection service may be changing the
+certificate chain. Stop the release until the build host can verify the
+registry, OSV and the package manager's download hosts. Confirm the expected
+chain with the administrator and configure the approved CA on the builder.
+Keep certificate verification enabled. Never print registry credentials or
+copy a user's entire npm configuration into the audit report.
 
-**Diagnostic**:
-```powershell
-# Check existing npmrc / bunfig state:
-Get-Content "$env:USERPROFILE\.npmrc" -ErrorAction SilentlyContinue
-Test-Path "$env:USERPROFILE\.bunfig.toml"
-
-# Reproduce in isolation:
-cd projects\keepkey-vault
-bun install
-# Look for UNABLE_TO_VERIFY_LEAF_SIGNATURE lines
-```
-
-**Fix** (workaround for one install):
-```powershell
-$env:NODE_TLS_REJECT_UNAUTHORIZED = "0"
-bun install
-Remove-Item Env:\NODE_TLS_REJECT_UNAUTHORIZED
-```
-
-**Why this is acceptable**: if the user already has `strict-ssl=false` in `.npmrc`, TLS verification is already disabled for npm. This just matches that posture in Bun.
-
-**Permanent prevention**: install the corporate / AV root CA into Bun's trust store, OR add `bunfig.toml` with a CA bundle pointer once Bun ships proper TLS config. Until then, the workaround is fine for builds.
+Rerun `scripts/preflight-windows.ps1 -Strict` and the
+[npm audit](npm-malware-audit.md) before installing again.
 
 ---
 
@@ -273,28 +258,19 @@ FATAL: modules/device-protocol/lib/messages_pb.js is MISSING
 Test-Path "modules\device-protocol\lib\messages_pb.js"
 ```
 
-**Fix**: three options, in order of preference:
+Build the bindings from this exact release commit on macOS or Linux, or
+use the corresponding CI job's `device-protocol-lib` artifact. In a clean
+checkout follow the [npm audit SOP](npm-malware-audit.md) first. From the
+repository root use the audited build target.
 
-1. **Git Bash** (ships GNU sed which works fine):
-   ```bash
-   cd modules/device-protocol
-   npm install
-   npm run build
-   ls lib/messages_pb.js   # should print
-   ```
+```sh
+make audit-npm-release && make device-protocol-build
+test -f modules/device-protocol/lib/messages_pb.js
+```
 
-2. **WSL**:
-   ```bash
-   wsl
-   cd /mnt/c/Users/.../keepkey-vault/modules/device-protocol
-   npm install && npm run build
-   ```
-
-3. **Copy from another machine** where lib/ is built.
-
-After the first successful build the files persist; you don't need to redo this until someone deletes the submodule or `lib/`.
-
-**Permanent prevention**: see `docs/retro-windows-1.2.6.md`. Long-term fix would be to either commit `lib/` (controversial) or rewrite `build:postprocess` to not require BSD sed.
+Copy the resulting `modules/device-protocol/lib/` to the same path on the
+Windows machine. Record the commit and artifact digest. Rebuild on pin changes.
+The Make target seeds a locked protobufjs CLI before code generation.
 
 ---
 
@@ -349,16 +325,10 @@ ENOENT: Failed to open node_modules folder for @cosmjs/socket in C:\Users\...\pr
 
 **Root cause**: Bun's handling of `file:`-linked workspace packages doesn't recurse correctly through deeply nested transitive deps. The packages reported as missing aren't actually needed at build time — `collect-externals.ts` walks deps separately and resolves them.
 
-**Diagnostic**: harmless if the build later succeeds. If `collect-externals` reports `Verified: all externals resolved`, ignore the ENOENT noise.
-
-**Fix**: tolerate. The build script already does:
-```powershell
-$ErrorActionPreference = 'Continue'
-bun install
-$ErrorActionPreference = 'Stop'
-```
-
-**Permanent prevention**: not really fixable from our side — it's a Bun limitation. Watch Bun release notes for `file:` link improvements. If we ever rip out the `@keepkey/*` `file:` deps and publish them, this goes away.
+Use the production script's frozen install and hydration checks. Only the
+documented nested link issue can proceed to verification. Treat an integrity,
+checksum or lockfile error as a hard stop. Require the installed and bundled
+npm checks to pass before signing.
 
 ---
 
@@ -794,7 +764,7 @@ Before any release build, run through this list. The `preflight-windows.ps1` scr
 - [ ] `_build/` is absent OR you intend to use it ([quirk 9](#9-electrobun-build-is-incremental))
 - [ ] `zig version` reports 0.15.x ([quirk 1](#1-zig-version-drift))
 - [ ] `bun --version` is recent (no specific pin yet)
-- [ ] `~/.npmrc` has expected `strict-ssl=false` if behind corporate TLS inspection ([quirk 2](#2-bun-tls-unable_to_verify_leaf_signature))
+- [ ] TLS certificate verification is enabled and the approved CA is trusted ([quirk 2](#2-bun-tls-unable_to_verify_leaf_signature))
 - [ ] All `.sh` scripts have LF line endings (`file projects/keepkey-vault/scripts/*.sh`) ([quirk 3](#3-git-autocrlf-breaks-bash-scripts))
 - [ ] Defender exclusions present (`(Get-MpPreference).ExclusionPath`) ([quirk 27](#27-defender-real-time-scan))
 - [ ] EV token unlocked, cert visible (`Get-ChildItem Cert:\CurrentUser\My | Where Thumbprint -eq <yours>`) ([quirk 19](#19-cert-in-currentuser-vs-localmachine))
