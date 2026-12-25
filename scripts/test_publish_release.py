@@ -32,7 +32,7 @@ class Publish(unittest.TestCase):
         self.commit = self.git('rev-parse', 'HEAD')
         self.run_time = [{'createdAt': '2026-12-25T18:00:00Z', 'updatedAt': '2026-12-25T19:10:00Z'}]
         self.assets = {}
-        for name in ('KeepKey-Vault-1.0.0-arm64.dmg', 'KeepKey-Vault-1.0.0-x86_64.dmg',
+        for name in ('KeepKey-Vault-1.0.0-arm64.dmg', 'KeepKey-Vault-1.0.0-x86_64.dmg', 'KeepKey-Vault-1.0.0-win-x64-setup.exe',
                      'stable-macos-arm64-keepkey-vault.app.tar.zst', 'KeepKey-Vault-x86_64.AppImage', 'SHA256SUMS.txt'):
             (root / 'files' / name).write_text(name)
             self.assets[name] = {'name': name, 'digest': 'sha256:' + hashlib.sha256(name.encode()).hexdigest(),
@@ -58,9 +58,14 @@ class Publish(unittest.TestCase):
 
     def test_publishes_as_prerelease_only(self):
         message, published = self.publish()
-        self.assertIn('5 files checked', message)
+        self.assertIn('6 files checked', message)
         self.assertEqual(published, ['release edit v1.0.0 --repo o/r --draft=false --prerelease'])
         self.assertEqual(self.publish(DRY_RUN='1')[1], [])
+
+    def test_waits_for_windows_unless_told_not_to(self):
+        del self.assets['KeepKey-Vault-1.0.0-win-x64-setup.exe']
+        self.assertIn('win-x64-setup.exe is missing', self.publish()[0])
+        self.assertIn('5 files checked', self.publish(WITHOUT_WINDOWS='1')[0])
 
     def test_stops(self):
         good = json.dumps(self.assets)

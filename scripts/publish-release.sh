@@ -2,7 +2,7 @@
 # Publishes the draft as a pre-release, after the owner said so. First it makes sure that people
 # download what was audited and built: the tag, this checkout and the draft are one commit, the macOS
 # files are the ones signed on this Mac, and nobody touched the Linux files after GitHub built them.
-# usage: [DRY_RUN=1] scripts/publish-release.sh <version> <owner/repo> <artifacts dir>
+# usage: [DRY_RUN=1] [WITHOUT_WINDOWS=1] scripts/publish-release.sh <version> <owner/repo> <artifacts dir>
 set -euo pipefail
 TAG=v$1 REPO=$2 DIR=$3
 stop() { echo "ERROR: $*"; exit 1; }
@@ -18,7 +18,10 @@ read -r START END <<< "$BUILT"
 ASSETS=$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\" and .draft and .target_commitish == \"$COMMIT\")
   | .assets[] | \"\(.digest | ltrimstr(\"sha256:\")) \(.created_at) \(.updated_at) \(.name)\"")
 test -n "$ASSETS" || stop "no draft $TAG made from this commit"
-for need in "KeepKey-Vault-$1-arm64.dmg" "KeepKey-Vault-$1-x86_64.dmg" KeepKey-Vault-x86_64.AppImage SHA256SUMS.txt; do
+NEED="KeepKey-Vault-$1-arm64.dmg KeepKey-Vault-$1-x86_64.dmg KeepKey-Vault-x86_64.AppImage SHA256SUMS.txt"
+# 1.7.9 went out while the Windows box was still packing its installer.
+test -n "${WITHOUT_WINDOWS:-}" || NEED+=" KeepKey-Vault-$1-win-x64-setup.exe"
+for need in $NEED; do
   grep -q " $need\$" <<< "$ASSETS" || stop "$need is missing on the draft"
 done
 while read -r hash created updated name; do
