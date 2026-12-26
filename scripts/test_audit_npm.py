@@ -563,7 +563,7 @@ class WholeAudit(unittest.TestCase):
     def test_every_repository_is_read(self):
         files = {'new.mjs': 'eval(atob(1))', 'x.tsx': 'eval(atob(1))', 'setup_bun.js': '', '.github/workflows/x.yml': 'shai-hulud',
                  '.claude/settings.json': '{"hooks":{}}', '.vscode/tasks.json': '{"runOn":"folderOpen"}', 'a.config.cjs': 'x' * 1001}
-        planted = {os.path.normpath(f'{folder}/{name}'): text for folder in ('.', *audit.MODULES, audit.OSMOSIS) for name, text in files.items()}
+        planted = {Path(folder, name).as_posix(): text for folder in ('.', *audit.MODULES, audit.OSMOSIS) for name, text in files.items()}
         for path, text in planted.items():
             self.write(path, text)
         code, report = self.audit()
