@@ -13395,10 +13395,10 @@ if (autostartEmulatorFlash) {
 // swaps as permanent dashboard banners. Deferred 5s so the DB is fully open.
 setTimeout(() => {
 	import('./swap-tracker').then(({ cleanupStalePendingSwaps }) => {
-		cleanupStalePendingSwaps()
+		if (!offlineMode) return cleanupStalePendingSwaps()
 	}).catch((e: any) => console.warn('[Vault] swap cleanup failed:', e.message))
 	setInterval(() => {
-		import('./swap-tracker').then(({ cleanupStalePendingSwaps }) => cleanupStalePendingSwaps()).catch(() => {})
+		if (!offlineMode) import('./swap-tracker').then(({ cleanupStalePendingSwaps }) => cleanupStalePendingSwaps()).catch(() => {})
 	}, 60 * 60 * 1000)
 }, 5_000)
 
