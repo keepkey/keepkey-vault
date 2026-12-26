@@ -19,6 +19,14 @@ const pioneer = {
 }
 mock.module('../src/bun/pioneer', () => ({ getPioneer: async () => pioneer, getPioneerApiBase: () => 'https://fixture.invalid', getQueryKey: () => 'fixture' }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/private/tmp/vault-swap-thorchain-quote-test' } }))
+// NEAR's own record of the order, which Desktop checks before it shows the deposit address.
+globalThis.fetch = (async (url: any) => {
+  if (!near || !String(url).includes('r4ZJ3WhSp38McWK1Mf6ociajpPRby1mYLZ')) throw new Error(`unexpected request ${url}`)
+  return Response.json({ status: 'PENDING_DEPOSIT', quoteResponse: {
+    quoteRequest: { depositType: 'ORIGIN_CHAIN', refundTo: 'rNaqKtKrMSwpwZSzRckPf7S96DkimjkF4H', refundType: 'ORIGIN_CHAIN',
+      recipient: ETH, recipientType: 'DESTINATION_CHAIN', deadline: new Date(Date.now() + 3_600_000).toISOString() },
+    quote: { depositAddress: 'r4ZJ3WhSp38McWK1Mf6ociajpPRby1mYLZ' } } })
+}) as unknown as typeof fetch
 const { getSwapQuote } = await import('../src/bun/swap')
 const sell = (fromCaip: string, slippageBps: number, firmwareVersion = '7.14.2') => getSwapQuote({
   fromCaip, toCaip: 'eip155:1/slip44:60', amount: fromCaip === XRP_CAIP ? '120' : '0.004', slippageBps, toAddress: ETH,
