@@ -81,32 +81,41 @@ export function isEmulatorSupported(): boolean {
   return isMacOS() || isWindows()
 }
 
+/** `security` exits with this when there is no such item (errSecItemNotFound). */
+const KEYCHAIN_NOT_FOUND = 44
+
 /**
  * Read the encryption key from macOS Keychain.
- * Returns null if not found (first run).
+ *   - returns null ONLY when there is none (first run)
+ *   - THROWS when the Keychain is locked, slow or refuses. Taking that for
+ *     "none" made a new key over the old one, and no wallet saved before could
+ *     ever be opened again.
  */
 function readKeychainKey(): Buffer | null {
+  let out: string
   try {
-    const out = execSync(
+    out = execSync(
       `security find-generic-password -s "${KEYCHAIN_SERVICE}" -a "${KEYCHAIN_ACCOUNT}" -w 2>/dev/null`,
       { encoding: 'utf-8', timeout: 5000 }
     ).trim()
-    if (!out) return null
-    return Buffer.from(out, 'hex')
-  } catch {
-    return null
+  } catch (err: any) {
+    if (err.status === KEYCHAIN_NOT_FOUND) return null
+    throw new Error(`Cannot read the emulator key from the macOS Keychain (${err.status ?? err.code}). Unlock the Keychain and try again.`)
   }
+  const key = Buffer.from(out, 'hex')
+  if (key.length !== KEY_SIZE) throw new Error(`The emulator key in the macOS Keychain is the wrong size (${key.length} bytes)`)
+  return key
 }
 
 /**
- * Store the encryption key in macOS Keychain.
- * Uses `-U` to update if already exists.
+ * Store a new encryption key in macOS Keychain.
+ * No `-U`: a key that is already there is never replaced, the call fails.
  */
 function writeKeychainKey(key: Buffer): void {
   const hex = key.toString('hex')
   try {
     execSync(
-      `security add-generic-password -s "${KEYCHAIN_SERVICE}" -a "${KEYCHAIN_ACCOUNT}" -w "${hex}" -U`,
+      `security add-generic-password -s "${KEYCHAIN_SERVICE}" -a "${KEYCHAIN_ACCOUNT}" -w "${hex}"`,
       { timeout: 5000 }
     )
   } catch (err: any) {
@@ -210,7 +219,7 @@ export function hasKeychainKey(): boolean {
   // pairing-status path which must never throw.
   if (isWindows()) return existsSync(getWinKeyPath())
   if (!isMacOS()) return false
-  return readKeychainKey() !== null
+  try { return readKeychainKey() !== null } catch { return true } // there is one, it just cannot be read now
 }
 
 /**
