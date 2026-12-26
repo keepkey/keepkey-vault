@@ -424,6 +424,8 @@ describe('parseQuoteResponse', () => {
   test('UTXO memo limit is measured in bytes, not JavaScript characters', () => {
     const btcCaip = 'bip122:000000000019d6689c085ae165831e93/slip44:0'
     expect(() => assertSwapMemoFitsSource('a'.repeat(80), btcCaip)).not.toThrow()
+    // XRP leaves out a blank memo and trims the rest: what is checked must be what is signed.
+    for (const memo of [' ', ' =:ETH.ETH:0xother:1']) expect(() => assertSwapMemoFitsSource(memo, 'xrpl:0/slip44:144')).toThrow('spaces')
     expect(() => assertSwapMemoFitsSource('é'.repeat(41), btcCaip))
       .toThrow(/82 bytes; maximum 80/)
   })

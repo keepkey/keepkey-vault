@@ -25,13 +25,14 @@ function isAsset(caip: string, id: string): boolean {
 /** The signed order must be the swap on screen: both assets, the amount, the
  * output and the minimum. The formatted amounts are part of the signed text. */
 export function isReviewedOrder(swap: SwapTerms, { quoteRequest: request, quote }: any): boolean {
-  // Pioneer sends floating point amounts and an unrounded minimum: allow less than one unit, nothing more.
-  const same = (shown: unknown, signed: string, units: string, coins: string) =>
-    Math.abs(Number(shown) * Number(units) / Number(coins) - Number(signed)) < 1 + Number(signed) * 1e-12
+  // The wallet pays the amount entered, so that one is exact.
+  const paid = canonicalSwapAmount(String(swap.amount), 36)
+  // Pioneer sends a floating point output and an unrounded minimum: about one unit may differ.
+  const same = (shown: unknown, signed: string) =>
+    Math.abs(Number(shown) * Number(quote.amountOut) / Number(quote.amountOutFormatted) - Number(signed)) < 1 + Number(signed) * 1e-12
   return isAsset(swap.fromCaip, request.originAsset) && isAsset(swap.toCaip, request.destinationAsset) &&
-    same(swap.amount, quote.amountIn, quote.amountIn, quote.amountInFormatted) &&
-    same(swap.expectedOutput, quote.amountOut, quote.amountOut, quote.amountOutFormatted) &&
-    same(swap.minimumOutput, quote.minAmountOut, quote.amountOut, quote.amountOutFormatted)
+    paid !== null && paid === canonicalSwapAmount(String(quote.amountInFormatted), 36) &&
+    same(swap.expectedOutput, quote.amountOut) && same(swap.minimumOutput, quote.minAmountOut)
 }
 
 /** Final check of a NEAR payment from any EVM network. This does not

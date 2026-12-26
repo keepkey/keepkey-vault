@@ -165,6 +165,8 @@ let initPromise: Promise<void> | null = null
 let getActiveDeviceId: () => string | undefined = () => undefined
 let getActiveWalletId: () => string | undefined = () => undefined
 const rehydratedWalletIds = new Set<string>()
+/** Swaps of a wallet that is not open, while cleanupStalePendingSwaps asks about them: saved, not announced. */
+const quietSwaps = new Set<string>()
 
 // Required Pioneer SDK methods — app MUST NOT start without these
 const REQUIRED_METHODS = ['CreatePendingSwap', 'GetPendingSwap'] as const
@@ -431,7 +433,8 @@ export async function cleanupStalePendingSwaps(): Promise<void> {
       if (now - r.createdAt < STALE_MS) continue
       // Nobody asked about this swap since its window closed. Ask now. No answer is
       // not a failure: try again for a week. Pioneer never knows a NEAR swap.
-      const swap = await refreshSwap(r.txid, r.deviceId, r.walletId)
+      if (r.walletId !== getActiveWalletId()) quietSwaps.add(r.txid)
+      const swap = await refreshSwap(r.txid, r.deviceId, r.walletId).finally(() => quietSwaps.delete(r.txid))
       const unanswered = swap?.statusCheck?.error === 'unavailable' || (!!swap?.statusCheck?.error && isNearIntentsSwap(swap))
       if (swap && (swap.status !== 'pending' || (unanswered && now - r.createdAt < 7 * STALE_MS))) continue
       updateSwapHistoryStatus(r.txid, 'failed', {
@@ -1460,6 +1463,7 @@ function mapPioneerStatus(status: string): SwapTrackingStatus {
 // ── RPC message pushing ─────────────────────────────────────────────
 
 function pushUpdate(swap: PendingSwap): void {
+  if (quietSwaps.has(swap.txid)) return
   if (!sendMessage) {
     console.warn(`${TAG} sendMessage not initialized — cannot push swap-update`)
     return
@@ -1492,7 +1496,7 @@ function pushUpdate(swap: PendingSwap): void {
 }
 
 function pushComplete(swap: PendingSwap): void {
-  if (!sendMessage) return
+  if (!sendMessage || quietSwaps.has(swap.txid)) return
   swapLog(`${TAG} Pushing swap-complete: ${swap.txid} status=${swap.status}`)
   sendMessage('swap-complete', swap)
 }

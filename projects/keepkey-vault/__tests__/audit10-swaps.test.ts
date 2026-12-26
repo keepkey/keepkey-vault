@@ -155,3 +155,19 @@ test('Relay refuses an ERC-20 swap when the token balance is below the amount, i
     expect(signed).toHaveLength(0)
   } finally { pioneer.GetTokenBalance = async () => ({ data: { data: '100' } }) }
 })
+
+test('a NEAR token payment that asks for an approval is refused before anything is signed', async () => {
+  const signed: any[] = []
+  await expect(executeSwap({ ...relayUsdt, integration: 'nearIntents', swapper: 'NEAR Intents' }, evmContext(signed, 1))).rejects.toThrow(/NEAR Intents.*approval/)
+  expect(signed).toHaveLength(0)
+  expect(broadcasts).toHaveLength(0)
+})
+
+test('an XRP swap quoted for another account is refused: the KeepKey signs with the first one', async () => {
+  const signed: any[] = []
+  const wallet = { rippleGetAddress: async () => 'rFirstAccount', rippleSignTx: async (tx: any) => { signed.push(tx); throw new Error('TEST_STOP_BEFORE_DEVICE') } }
+  await expect(executeSwap({ fromChainId: 'ripple', toChainId: 'ethereum', fromCaip: CHAINS.find(c => c.id === 'ripple')!.caip, toCaip: 'eip155:1/slip44:60',
+    amount: '25', expectedOutput: '0.01', minimumOutput: '0.0099', inboundAddress: 'rVault', memo: `=:ETH.ETH:${EVM_RECIPIENT}:990000`, integration: 'thorchain', swapper: 'THORChain',
+    fromAddressOverride: 'rSecondAccount', toAddressOverride: EVM_RECIPIENT }, { ...evmContext([], 1), wallet } as any)).rejects.toThrow('This quote belongs to another account')
+  expect(signed).toHaveLength(0)
+})

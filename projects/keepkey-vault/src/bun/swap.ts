@@ -934,7 +934,8 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   // override is not proof of which key signs.
   let derivedFromAddress: string | undefined
   // With an account path the address is always read again: the quote's payer must be the key that signs.
-  if (!fromAddress || params.fromPath) {
+  // XRP too: the KeepKey writes its own address into the payment and does not compare it.
+  if (!fromAddress || params.fromPath || fromChain.id === 'ripple') {
     const fromPath = fromChain.chainFamily === 'evm' && params.fromEvmAddressIndex != null
       ? evmAddressPath(params.fromEvmAddressIndex)
       : fromChain.defaultPath
@@ -1136,6 +1137,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       const result = await buildRelaySwapTx(params, fromChain, fromAddress, getEvmRpcSource, isErc20Source, /* previewMode */ false, certifiedSupported, runtimeGate)
       if (oneClick || nearEth) requireOneClick(!result.runtimeSigner && !result.approveTx && !('resetApproveTx' in result && result.resetApproveTx),
         'A 1Click deposit cannot request an approval or signer')
+      if (isNearIntentsRoute(params) && result.approveTx) throw new Error('NEAR Intents: this payment asks for a token approval instead of paying the deposit address. Get a new quote.')
       unsignedTx = result.unsignedTx
       fromAmountBaseUnits = result.fromAmountBaseUnits
 

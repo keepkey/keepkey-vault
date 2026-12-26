@@ -2087,7 +2087,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           try { assertXrpMemoSupported(reqBody?.tx?.value?.memo, engine.getDeviceState().firmwareVersion) }
           catch (error: any) { return json({ error: error.message }, 501) }
         }
-        if (method === 'POST' && path === '/thorchain/sign-amino-transfer') {
+        if (method === 'POST' && path.startsWith('/thorchain/sign-amino-')) {
           auth.requireAuth(req)
           const fw = engine.getDeviceState().firmwareVersion
           const messages = [reqBody?.signDoc?.msgs || reqBody?.signDoc?.msg || []].flat()

@@ -209,6 +209,11 @@ test('a Bitcoin payment is verified for the quoted order only', async () => {
     Date.now = () => Date.parse(timestamp) + 1000
     reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: renamedOrders['btc-eth'] })
     expect(await assertNearIntentsPlainDeposit(order)).toEqual({ address: quote.depositAddress, network: btc.networkId, verdict: 'verified' })
+    // The wallet pays what was entered: one satoshi less is an order NEAR never completes.
+    const sats = Number(quote.amountIn)
+    for (const [amount, verdict] of [[sats - 1, 'unverified'], [sats + 1, 'unverified'], [sats, 'verified']] as const) {
+      expect((await assertNearIntentsPlainDeposit({ ...order, amount: (amount / 1e8).toFixed(8) })).verdict).toBe(verdict)
+    }
     await expect(assertNearIntentsPlainDeposit({ ...order, recipient: second })).rejects.toThrow(/pays out to/)
     await expect(assertNearIntentsPlainDeposit({ ...order, from: quote.depositAddress })).rejects.toThrow(/refund/i)
     Date.now = () => Date.parse(request.deadline) + 1

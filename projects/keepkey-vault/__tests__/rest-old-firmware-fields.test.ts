@@ -47,11 +47,15 @@ test('an XRP memo needs 7.15; payments without one are unchanged', async () => {
   expect(await post('/xrp/sign-transaction', xrp(' '), '7.14.2')).toMatchObject(asked)
 })
 test('a THORChain transfer of another coin than RUNE needs 7.15', async () => {
-  for (const key of ['msgs', 'msg'] as const) {
-    const old = await post('/thorchain/sign-amino-transfer', thor('tcy', key), '7.14.2')
+  // Both endpoints sign the message they are given.
+  for (const [end, key] of [['transfer', 'msgs'], ['transfer', 'msg'], ['deposit', 'msgs']] as const) {
+    const old = await post('/thorchain/sign-amino-' + end, thor('tcy', key), '7.14.2')
     expect(old).toMatchObject(refused)
     expect(old.error).toContain('firmware 7.14.2 can only sign RUNE')
   }
   expect(await post('/thorchain/sign-amino-transfer', thor('tcy'), '7.17.0')).toMatchObject(asked)
   expect(await post('/thorchain/sign-amino-transfer', thor('rune'), '7.14.2')).toMatchObject(asked)
+  // A deposit of TCY names it in `asset`, which 7.14.2 signs correctly.
+  const deposit = { ...thor('rune'), signDoc: { ...thor('rune').signDoc, msgs: [{ type: 'thorchain/MsgDeposit', value: { memo: '=:ETH.ETH', signer: 'thor1x', coins: [{ asset: 'THOR.TCY', amount: '1' }] } }] } }
+  expect(await post('/thorchain/sign-amino-deposit', deposit, '7.14.2')).toMatchObject(asked)
 })
