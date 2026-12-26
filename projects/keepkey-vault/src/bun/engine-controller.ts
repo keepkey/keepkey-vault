@@ -32,6 +32,7 @@ import { wipeOwningDevice, WIPE_BUSY_MESSAGE, WIPE_REPLUG_PENDING_MESSAGE, type 
 import { awaitingInput, DEVICE_NOT_ASKING_MESSAGE, gateRestWrites, guardInputWait, restRequest } from './device-gate'
 import { DeviceOperationCoordinator, backgroundDeviceRead, deviceOperationContext, type DeviceOperationOptions } from './device-operation'
 import { installNativeContactProof } from './native-contact-proof'
+import { installXrpMemoGuard } from './xrp-memo'
 import type { AddressBookCertification } from './addressbook-clearsign'
 import { isPairTimeout } from '../shared/usb-connection-error'
 import { DEVICE_UNRESPONSIVE_MESSAGE, DEVICE_RECONNECTING_MESSAGE, PAIR_GAVE_UP_MESSAGE, DEVICE_READ_FAILED_PREFIX } from '../shared/device-messages'
@@ -546,6 +547,7 @@ export class EngineController extends EventEmitter {
       passphrase: this.isPassphraseWallet,
       capabilities: this.cachedFeatures?.capabilitiesList,
     }))
+    installXrpMemoGuard(this.wallet, () => this.getDeviceState().firmwareVersion)
 
     // Clean up any existing listeners to prevent leaks on re-pair
     this.cleanupTransportListeners()

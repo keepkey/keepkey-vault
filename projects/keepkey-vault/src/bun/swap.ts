@@ -59,6 +59,7 @@ import * as txb from './txbuilder'
 import { normalizeBchAddress } from './txbuilder'
 import { deriveUtxoKeys } from './audit-utxo'
 import { utxoAccountScriptPaths } from './chain-scan'
+import { assertXrpMemoSupported } from './xrp-memo'
 import type { XpubInfo } from './txbuilder/utxo'
 import { isBurnAddress, sameAddress, validateAddress } from '../shared/address-validation'
 import { thorMemoDestination } from '../shared/swap-risk'
@@ -477,6 +478,7 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
   // Pass the validated/clamped slippageBps so parseQuoteResponse's fallback
   // calc lines up with what was actually requested upstream.
   let result = parseQuoteResponse(quoteResp, { ...params, slippageBps })
+  if (sellCaip.startsWith('ripple:')) assertXrpMemoSupported(result.memo, device.firmwareVersion)
   if (sellCaip.startsWith('eip155:') && device.firmwareVersion) {
     const entries = Array.isArray(qDebug) ? qDebug : [qDebug]
     const candidates = entries.flatMap(entry => {
@@ -524,7 +526,9 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
       throw new Error('Expected payout after fees is below the transaction minimum. Refresh the quote or increase the amount.')
     }
     if (minimum + 1e-8 < expected * (1 - slippageBps / 10000)) {
-      throw new Error(`The transaction minimum allows more slippage than requested (${((1 - minimum / expected) * 100).toFixed(2)}% quoted, ${(slippageBps / 100).toFixed(2)}% requested). Refresh the quote.`)
+      // A new quote brings the same limit, so name the setting that does help. Rounded up: that setting must pass.
+      const quoted = (Math.ceil((1 - minimum / expected) * 10000 - 1e-3) / 100).toFixed(2)
+      throw new Error(`This route only quotes with ${quoted}% slippage, more than the ${(slippageBps / 100).toFixed(2)}% you allow. To use it, set the slippage to ${quoted}%.`)
     }
   } else if (feeBps >= slippageBps) {
     throw new Error(
