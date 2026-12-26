@@ -65,7 +65,7 @@ for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches it
     fromAddressOverride: source.sender || 'source-wallet', toAddressOverride: '0x1111111111111111111111111111111111111111',
   }
   let signingBoundary = false
-  const ctx: any = { wallet: {}, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('EVM builder must never run') },
+  const ctx: any = { wallet: { rippleGetAddress: async () => params.fromAddressOverride }, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('EVM builder must never run') },
     getBtcXpub: () => undefined, getAllBtcXpubs: () => [], getFirmwareVersion: () => '7.16.0', isAdvancedModeEnabled: () => false,
     pushSubStage: () => {}, wrapSign: async () => { signingBoundary = true; throw new Error('TEST_STOP_BEFORE_DEVICE') },
   }
@@ -124,7 +124,7 @@ test('unsupported non-EVM prebuilt transactions stop before the EVM builder or d
     fromChainId: 'ripple', toChainId: 'ethereum', amount: '10', expectedOutput: '0.01', inboundAddress: '', memo: '',
     fromAddressOverride: 'source-wallet', toAddressOverride: '0x1111111111111111111111111111111111111111', relayTx: { to: 'rDeposit', data: '0x12345678', value: '0', chainId: 0 },
   }
-  const ctx: any = { wallet: {}, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('EVM builder must never run') }, pushSubStage: () => {}, wrapSign: async () => { throw new Error('Device must never run') } }
+  const ctx: any = { wallet: { rippleGetAddress: async () => 'source-wallet' }, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('EVM builder must never run') }, pushSubStage: () => {}, wrapSign: async () => { throw new Error('Device must never run') } }
   await expect(previewSwapBuild(params, ctx)).rejects.toThrow('Unsupported prebuilt swap transaction for Ripple')
   await expect(executeSwap(params, ctx)).rejects.toThrow('Unsupported prebuilt swap transaction for Ripple')
 })
