@@ -1,3 +1,4 @@
+import { base58, hex } from '@scure/base'
 import { normalizeChainCaip2 } from './swap-support-matrix'
 
 /** Only address provenance. Never use this result as permission to sign. */
@@ -24,16 +25,16 @@ const networks = new Map([
   ['tron:0x2b6653dc', 'tron'],
 ])
 
-/** 1Click renamed these coins. It signs the new ID but still accepts and echoes
- * the old one (github.com/defuse-protocol/one-click-sdk-typescript/issues/25). */
-const renamed = new Map([
-  ['nep141:btc.omft.near', '1cs_v1:btc:native:coin'],
-  ['nep245:v2_1.omni.hot.tg:43114_11111111111111111111', 'nep141:avax.omdep.near'],
-  ['nep245:v2_1.omni.hot.tg:56_11111111111111111111', 'nep141:bnb.omdep.near'],
-  ['nep245:v2_1.omni.hot.tg:137_11111111111111111111', 'nep141:pol.omdep.near'],
-])
+/** 1Click renamed native Bitcoin and everything on BNB Chain, Polygon and
+ * Avalanche. It signs the new ID but still accepts and echoes the old one
+ * (github.com/defuse-protocol/one-click-sdk-typescript/issues/25). */
 export function oneClickAssetId(id: unknown): unknown {
-  return renamed.get(id as string) ?? id
+  if (id === 'nep141:btc.omft.near') return '1cs_v1:btc:native:coin'
+  const old = /^nep245:v2_1\.omni\.hot\.tg:(56|137|43114)_([1-9A-HJ-NP-Za-km-z]{20,28})$/.exec(String(id))
+  if (!old) return id
+  // The old ID holds the contract in base58; twenty zero bytes are the coin itself.
+  const contract = hex.encode(base58.decode(old[2]))
+  return `nep141:${old[1] === '56' ? 'bnb' : old[1] === '137' ? 'pol' : 'avax'}${/^0+$/.test(contract) ? '' : '-0x' + contract}.omdep.near`
 }
 
 export function nearNetwork(caip: string): string | undefined {

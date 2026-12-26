@@ -253,6 +253,13 @@ export type VaultRPCSchema = {
       // persisted via addUtxoAccount (asset-page "+" or audit "track").
       getUtxoAccounts: { params: { chainId: string }; response: { accounts: number[] } }
 
+      // ── Accounts of THORChain, Maya, Cosmos, Osmosis, XRP, Solana, TRON, TON ──
+      // One path is one account (shared/chain-accounts.ts). The coin's own path comes first and is never removed.
+      getChainAccounts: { params: { chainId: string }; response: { accounts: Array<{ path: string; address?: string }> } }
+      // Without a path: the next account number. The KeepKey must give an address for it before it is saved.
+      addChainAccount: { params: { chainId: string; path?: string }; response: { accounts: Array<{ path: string; address?: string }>; path: string } }
+      removeChainAccount: { params: { chainId: string; path: string }; response: { accounts: Array<{ path: string; address?: string }> } }
+
       // ── EVM multi-address ──────────────────────────────────────────────
       safeList: { params: void | { saved?: boolean }; response: SafeContext }
       safeDiscover: { params: { force?: boolean }; response: import('./safe-multisig').SafeDiscoveryResult }
@@ -483,7 +490,7 @@ export type VaultRPCSchema = {
       executeSwap: { params: ExecuteSwapParams; response: SwapResult }
       /** One-time Solana durable-nonce account setup. One blind-signed device
        *  signature; the UI must have shown the rent and got consent first. */
-      setupSolanaNonce: { params: { rentLamports: string }; response: SolanaNonceSetupResult }
+      setupSolanaNonce: { params: { rentLamports: string; fromPath?: number[] }; response: SolanaNonceSetupResult }
       /** Build the unsigned swap tx(s) without signing — used to surface the
        *  hdwallet payload on the Confirm Quote screen for auditing. Returns
        *  `approveTx` only when an ERC-20 allowance bump is required, and

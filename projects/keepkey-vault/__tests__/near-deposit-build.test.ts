@@ -43,11 +43,11 @@ test('an expired EVM router deadline is refused instead of silently extended', a
 })
 
 const sources = [
-  { chain: 'solana', caip: CHAINS.find(chain => chain.id === 'solana')!.caip, amount: '0.25', kind: 'sol', base: '250000000', deposit: 'ALUVVWPJb2XY1AXzh3mxAnGVGxgwbLvYZKufs5hk1kzK' },
-  { chain: 'solana', caip: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', amount: '12.345678', decimals: 6, kind: 'spl', base: '12345678', deposit: 'ALUVVWPJb2XY1AXzh3mxAnGVGxgwbLvYZKufs5hk1kzK' },
-  { chain: 'ripple', caip: CHAINS.find(chain => chain.id === 'ripple')!.caip, amount: '10.123456', kind: 'xrp', base: '10123456', deposit: 'rDepositFixture' },
-  { chain: 'tron', caip: CHAINS.find(chain => chain.id === 'tron')!.caip, amount: '10.123456', kind: 'trx', base: '10123456', deposit: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax', sender: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax' },
-  { chain: 'tron', caip: 'tron:0x2b6653dc/token:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', amount: '12.345678', decimals: 6, kind: 'trc20', base: '12345678', deposit: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax', sender: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax' },
+  { chain: 'solana', caip: CHAINS.find(chain => chain.id === 'solana')!.caip, amount: '0.25', kind: 'sol', asset: 'nep141:sol.omft.near', base: '250000000', deposit: 'ALUVVWPJb2XY1AXzh3mxAnGVGxgwbLvYZKufs5hk1kzK' },
+  { chain: 'solana', caip: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', amount: '12.345678', decimals: 6, kind: 'spl', asset: 'nep141:sol-c800a4bd850783ccb82c2b2c7e84175443606352.omft.near', base: '12345678', deposit: 'ALUVVWPJb2XY1AXzh3mxAnGVGxgwbLvYZKufs5hk1kzK' },
+  { chain: 'ripple', caip: CHAINS.find(chain => chain.id === 'ripple')!.caip, amount: '10.123456', kind: 'xrp', asset: 'nep141:xrp.omft.near', base: '10123456', deposit: 'rDepositFixture' },
+  { chain: 'tron', caip: CHAINS.find(chain => chain.id === 'tron')!.caip, amount: '10.123456', kind: 'trx', asset: 'nep141:tron.omft.near', base: '10123456', deposit: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax', sender: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax' },
+  { chain: 'tron', caip: 'tron:0x2b6653dc/token:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', amount: '12.345678', decimals: 6, kind: 'trc20', asset: 'nep141:tron-d28a265909efecdcee7c5028585214ea0b96f015.omft.near', base: '12345678', deposit: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax', sender: 'TKzxdSv2FZKQrEqkKVgp5DcwEXBEKMg2Ax' },
 ]
 
 for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches its own transfer builder in preview and execution`, async () => {
@@ -61,10 +61,11 @@ for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches it
   const params: ExecuteSwapParams = { fromCaip: source.caip, toCaip: 'eip155:1/slip44:60', fromChainId: source.chain, toChainId: 'ethereum',
     amount: source.amount, expectedOutput: quote.expectedOutput, inboundAddress: quote.inboundAddress, memo: quote.memo,
     integration: quote.integration, swapper: quote.swapper, relayTx: quote.relayTx, tokenDecimals: source.decimals,
+    minimumOutput: quote.minimumOutput,
     fromAddressOverride: source.sender || 'source-wallet', toAddressOverride: '0x1111111111111111111111111111111111111111',
   }
   let signingBoundary = false
-  const ctx: any = { wallet: {}, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('EVM builder must never run') },
+  const ctx: any = { wallet: { rippleGetAddress: async () => params.fromAddressOverride }, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('EVM builder must never run') },
     getBtcXpub: () => undefined, getAllBtcXpubs: () => [], getFirmwareVersion: () => '7.16.0', isAdvancedModeEnabled: () => false,
     pushSubStage: () => {}, wrapSign: async () => { signingBoundary = true; throw new Error('TEST_STOP_BEFORE_DEVICE') },
   }
@@ -82,8 +83,10 @@ for (const source of sources) test(`NEAR ${source.kind} plain deposit reaches it
       return Response.json({ status: 'PENDING_DEPOSIT', quoteResponse: {
         quoteRequest: { refundTo: params.fromAddressOverride, refundType: 'ORIGIN_CHAIN',
           recipient: params.toAddressOverride, recipientType: 'DESTINATION_CHAIN', depositType: 'ORIGIN_CHAIN',
+          originAsset: source.asset, destinationAsset: 'nep141:eth.omft.near',
           deadline: new Date(Date.now() + 3_600_000).toISOString() },
-        quote: { depositAddress: source.deposit },
+        quote: { depositAddress: source.deposit, amountIn: source.base, amountInFormatted: source.amount,
+          amountOut: '10000000000000000', amountOutFormatted: '0.01', minAmountOut: '9900000000000000' },
       } })
     }
     if (source.chain === 'tron') return grid.handler(input, init)
@@ -121,7 +124,7 @@ test('unsupported non-EVM prebuilt transactions stop before the EVM builder or d
     fromChainId: 'ripple', toChainId: 'ethereum', amount: '10', expectedOutput: '0.01', inboundAddress: '', memo: '',
     fromAddressOverride: 'source-wallet', toAddressOverride: '0x1111111111111111111111111111111111111111', relayTx: { to: 'rDeposit', data: '0x12345678', value: '0', chainId: 0 },
   }
-  const ctx: any = { wallet: {}, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('EVM builder must never run') }, pushSubStage: () => {}, wrapSign: async () => { throw new Error('Device must never run') } }
+  const ctx: any = { wallet: { rippleGetAddress: async () => 'source-wallet' }, getAllChains: () => CHAINS, getEvmRpcSource: () => { throw new Error('EVM builder must never run') }, pushSubStage: () => {}, wrapSign: async () => { throw new Error('Device must never run') } }
   await expect(previewSwapBuild(params, ctx)).rejects.toThrow('Unsupported prebuilt swap transaction for Ripple')
   await expect(executeSwap(params, ctx)).rejects.toThrow('Unsupported prebuilt swap transaction for Ripple')
 })

@@ -202,12 +202,18 @@ test('a Bitcoin payment is verified for the quoted order only', async () => {
   const { assertNearIntentsPlainDeposit } = await import('../src/bun/near-intents-deposit')
   const { quoteRequest: request, quote, timestamp } = renamedOrders['btc-eth']
   const order = { depositAddress: quote.depositAddress, fromCaip: btc.caip, toCaip: eth.caip, from: request.refundTo,
-    recipient: request.recipient, amount: quote.amountInFormatted, expectedOutput: quote.amountOutFormatted }
+    recipient: request.recipient, amount: quote.amountInFormatted, expectedOutput: quote.amountOutFormatted,
+    minimumOutput: String(Number(quote.amountOutFormatted) * Number(quote.minAmountOut) / Number(quote.amountOut)) }
   const originalNow = Date.now
   try {
     Date.now = () => Date.parse(timestamp) + 1000
     reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: renamedOrders['btc-eth'] })
     expect(await assertNearIntentsPlainDeposit(order)).toEqual({ address: quote.depositAddress, network: btc.networkId, verdict: 'verified' })
+    // The wallet pays what was entered: one satoshi less is an order NEAR never completes.
+    const sats = Number(quote.amountIn)
+    for (const [amount, verdict] of [[sats - 1, 'unverified'], [sats + 1, 'unverified'], [sats, 'verified']] as const) {
+      expect((await assertNearIntentsPlainDeposit({ ...order, amount: (amount / 1e8).toFixed(8) })).verdict).toBe(verdict)
+    }
     await expect(assertNearIntentsPlainDeposit({ ...order, recipient: second })).rejects.toThrow(/pays out to/)
     await expect(assertNearIntentsPlainDeposit({ ...order, from: quote.depositAddress })).rejects.toThrow(/refund/i)
     Date.now = () => Date.parse(request.deadline) + 1
@@ -268,8 +274,8 @@ test('an LTC → BTC order must also match the quoted assets and amounts', async
 test('a plain deposit can be verified again without trusting a previous response', async () => {
   const { nearOrderFixture } = await import('./fixtures/near-swap-order-fixture')
   const { assertNearIntentsPlainDeposit } = await import('../src/bun/near-intents-deposit')
-  const { status, expected, now } = nearOrderFixture('zec-eth')
-  const order = { ...expected, depositAddress: expected.deposit }
+  const { status, expected, now, terms } = nearOrderFixture('zec-eth')
+  const order = { ...expected, depositAddress: expected.deposit, minimumOutput: String(Number(terms.minAmountOut) / 1e18) }
   const originalNow = Date.now
   try {
     Date.now = () => now
@@ -295,23 +301,26 @@ test('native ETH deposit identity is independent of the payout asset and recheck
     Date.now = () => now
     const calls = reply(200, status)
     const payment = { ...tx, to: spec.deposit }
+    const q = status.quoteResponse.quote
+    const terms = { fromCaip: spec.fromCaip, toCaip: spec.toCaip, amount: q.amountInFormatted, expectedOutput: q.amountOutFormatted,
+      minimumOutput: String(Number(q.amountOutFormatted) * Number(q.minAmountOut) / Number(q.amountOut)) }
     const preview = await readNearEvmDeposit(payment, spec.fromCaip, eth.networkId)
     expect(preview?.identity).toEqual({ address: spec.deposit, network: eth.networkId, verdict: 'verified' })
-    await assertNearEthDeposit(payment, spec.from, spec.recipient)
+    await assertNearEthDeposit(payment, spec.from, spec.recipient, terms)
     expect(calls).toHaveLength(2)
     // No other payout can reuse that order, even though the ETH address is genuine.
-    await expect(assertNearEthDeposit(payment, spec.from, 't1Rv7QGamKCVGQgUvJNLYYaxPMq5t4cBgua')).rejects.toThrow(/match this swap/)
-    await expect(assertNearEthDeposit(payment, second, spec.recipient)).rejects.toThrow(/match this swap/)
+    await expect(assertNearEthDeposit(payment, spec.from, 't1Rv7QGamKCVGQgUvJNLYYaxPMq5t4cBgua', terms)).rejects.toThrow(/match this swap/)
+    await expect(assertNearEthDeposit(payment, second, spec.recipient, terms)).rejects.toThrow(/match this swap/)
     for (const changed of [{ to: second }, { chainId: 8453 }, { data: '0x12345678' }]) {
-      await expect(assertNearEthDeposit({ ...payment, ...changed }, spec.from, spec.recipient)).rejects.toThrow(/signature/)
+      await expect(assertNearEthDeposit({ ...payment, ...changed }, spec.from, spec.recipient, terms)).rejects.toThrow(/signature/)
     }
     reply(200, { ...status, status: 'SUCCESS' })
-    await expect(assertNearEthDeposit(payment, spec.from, spec.recipient)).rejects.toThrow(/pending/)
+    await expect(assertNearEthDeposit(payment, spec.from, spec.recipient, terms)).rejects.toThrow(/pending/)
     status.quoteResponse.quote.depositAddress = second
     reply(200, status)
-    await expect(assertNearEthDeposit({ ...payment, to: second }, spec.from, spec.recipient)).rejects.toThrow(/signature/)
+    await expect(assertNearEthDeposit({ ...payment, to: second }, spec.from, spec.recipient, terms)).rejects.toThrow(/signature/)
     reply(503, {})
-    await expect(assertNearEthDeposit(payment, spec.from, spec.recipient)).rejects.toThrow(/signature/)
+    await expect(assertNearEthDeposit(payment, spec.from, spec.recipient, terms)).rejects.toThrow(/signature/)
   } finally {
     Date.now = originalNow
   }

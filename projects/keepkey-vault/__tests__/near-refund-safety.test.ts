@@ -180,7 +180,7 @@ function execute(source: typeof sources[number], overrides: Record<string, unkno
     fromAddressOverride: source.sender, toAddressOverride: RECIPIENT,
     integration: 'nearIntents', swapper: 'NEAR Intents', ...overrides,
   } as any, {
-    wallet: {}, getAllChains: () => CHAINS, getEvmRpcSource: () => undefined,
+    wallet: { rippleGetAddress: async () => source.sender }, getAllChains: () => CHAINS, getEvmRpcSource: () => undefined,
     getBtcXpub: () => undefined, getAllBtcXpubs: () => [],
     wrapSign: (sign: any) => sign(), pushSubStage: () => {},
   } as any)

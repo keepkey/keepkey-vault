@@ -182,7 +182,7 @@ test('TRX to USDT checks the net memo payout at default tolerance despite high f
     thorLimit = '1010000000'
     await expect(get()).rejects.toThrow(/below the transaction minimum/)
     thorLimit = '800000000'
-    await expect(get()).rejects.toThrow(/more slippage/)
+    await expect(get()).rejects.toThrow(/set the slippage to 20\.00%/)
     thorLimit = '0'
     await expect(get()).rejects.toThrow(/cannot verify/)
   } finally { thorLimit = undefined }

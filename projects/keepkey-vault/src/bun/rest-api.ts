@@ -34,6 +34,7 @@ import { getEvmSimulationEndpoint } from './evm-simulation-config'
 import { prepareRestEvmTransaction, restEvmHardwareMessage } from './rest-evm-transaction'
 import { addContractFacts } from './contract-facts'
 import { versionCompare, HIVE_OPERATIONS_MIN_FIRMWARE, firmwareSupportsHiveOperations } from '../shared/firmware-versions'
+import { THORCHAIN_BANK_TOKEN_MIN_FW } from '../shared/swap-support-matrix'
 import { HIVE_POSTING_AUTHORITY, isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
 import {
   initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance,
@@ -44,6 +45,7 @@ import { isSidecarReady, getCachedFvk } from './zcash-sidecar'
 import { swaggerJson } from './api-docs-spec'
 import * as S from './schemas'
 import { parseRequest, validateResponse, validationErrorMessage } from './validate'
+import { assertXrpMemoSupported } from './xrp-memo'
 import { SIGNING_ROUTES, SOLANA_SWAP_TWO_STEP_ROUTE, requiredSigningFields } from './signing-routes'
 import {
   bitcoinOnlyActivityList,
@@ -64,6 +66,7 @@ import { listDashboards, savedDeviceLabel, listDashboardTiles, getSetting, findA
 import { dashboardsSnapshot } from './dashboard-snapshot'
 import { detectSpamToken } from '../shared/spamFilter'
 import { rebuildActivityHistory, type ActivityHistoryRebuildOptions, type BtcFlowContinuationJob } from './activity-history'
+import { addedAccounts } from './chain-accounts'
 import type { SwapTrackingStatus } from '../shared/types'
 import { checkJupiterZRequest, readJupiterZOrder, type JupiterZOrder } from '../shared/solana-jupiterz'
 import { awaitSolanaApproval, jupiterZBuildMatched, requireLiveOrder, simulateOrder } from './solana-rfq'
@@ -2074,6 +2077,23 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
           const fw = engine.getDeviceState().firmwareVersion
           if (!firmwareSupportsHiveOperations(fw)) {
             return json({ error: `Hive ${path === '/hive/sign-message' ? 'message' : 'operation'} signing requires firmware ≥ ${HIVE_OPERATIONS_MIN_FIRMWARE} (device has ${fw ?? 'unknown'})` }, 501)
+          }
+        }
+
+        // Older firmware ignores two fields without an error: the memo of an XRP payment and the coin of a
+        // THORChain transfer (it signs RUNE). Refuse before the approval window.
+        if (method === 'POST' && path === '/xrp/sign-transaction') {
+          auth.requireAuth(req)
+          try { assertXrpMemoSupported(reqBody?.tx?.value?.memo, engine.getDeviceState().firmwareVersion) }
+          catch (error: any) { return json({ error: error.message }, 501) }
+        }
+        if (method === 'POST' && path.startsWith('/thorchain/sign-amino-')) {
+          auth.requireAuth(req)
+          const fw = engine.getDeviceState().firmwareVersion
+          const messages = [reqBody?.signDoc?.msgs || reqBody?.signDoc?.msg || []].flat()
+          const coins = messages.flatMap((message: any) => message?.value?.amount ?? [])
+          if (coins.some((coin: any) => coin?.denom && coin.denom !== 'rune') && versionCompare(fw ?? '0', THORCHAIN_BANK_TOKEN_MIN_FW) < 0) {
+            return json({ error: `KeepKey firmware ${fw ?? 'unknown'} can only sign RUNE transfers on THORChain. Nothing was signed.` }, 501)
           }
         }
 
@@ -5314,6 +5334,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             options: { ...body, accountIndices: body.accountIndices ?? (body.accountIndex == null ? bitcoin?.accountIndices : undefined) },
             btcWalletXpubs: bitcoin?.btcWalletXpubs,
             btcContinue: bitcoin?.btcContinue,
+            addedAccounts: chain => addedAccounts(chain, { seed: engine.currentSeedEthAddress, deviceId: scope.deviceId, hidden: false }),
             isCurrent,
           })
           callbacks?.onActivityChanged?.()

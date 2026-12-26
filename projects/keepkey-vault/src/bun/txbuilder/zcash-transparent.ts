@@ -15,6 +15,7 @@ import type { NearSwapOrderProof } from '../near-swap-order-wire'
 import { deviceOperationContext } from '../device-operation'
 import { decodeTexAddress, isTexAddress, p2pkhScript } from './zcash-tex'
 import { pendingUtxos } from './pending-utxos'
+import { withoutMweb } from './litecoin-swap-inputs'
 import { CHAINS } from '../../shared/chains'
 
 const H = 0x80000000
@@ -280,7 +281,9 @@ export async function signZcashTransparentTx(wallet: any, unsignedTx: any, depen
 export async function signUtxoTx(wallet: any, params: any, dependencies?: ZcashTransparentDependencies): Promise<any> {
   const chain = CHAINS.find(c => c.chainFamily === 'utxo' && c.coin === (params?.coin || 'Bitcoin'))
   if (chain) pendingUtxos.assertAvailable(chain.networkId, params?.inputs)
-  return params?.coin === 'Zcash'
-    ? signZcashTransparentTx(wallet, params, dependencies)
-    : wallet.btcSignTx(params)
+  if (params?.coin === 'Zcash') return signZcashTransparentTx(wallet, params, dependencies)
+  if (params?.coin === 'Litecoin') {
+    params = { ...params, inputs: params.inputs.map((input: any) => input.hex ? { ...input, hex: withoutMweb(input.hex) } : input) }
+  }
+  return wallet.btcSignTx(params)
 }

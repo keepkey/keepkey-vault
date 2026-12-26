@@ -55,6 +55,8 @@ export function swapMemoLimitForSource(fromCaip: string): number {
 
 export function assertSwapMemoFitsSource(memo: string, fromCaip: string): void {
   if (!memo) return
+  // The XRP builder trims it, so the memo checked would not be the memo signed.
+  if (memo !== memo.trim()) throw new Error('The swap memo has spaces around it. Get a new quote.')
   const byteLength = Buffer.byteLength(memo, 'utf8')
   const limit = swapMemoLimitForSource(fromCaip)
   if (limit === 0) throw new Error(ZCASH_SWAP_MEMO_UNSUPPORTED)

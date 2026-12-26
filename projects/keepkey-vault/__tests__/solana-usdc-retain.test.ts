@@ -230,3 +230,15 @@ test('storage failure prevents broadcasting and processed status is never proof 
   await expect(pending.submit('abc', { chainId: 'solana' }, send)).rejects.toThrow('may still go through')
   expect(sent).toBe(0)
 })
+
+test('an expired transfer is not sent and the message says what to do', async () => {
+  let sent = 0
+  const submit = (answer: () => { valid: boolean; slot: number }) => createSolanaSubmissions({
+    readStatus: async () => ({ state: 'unknown' }), checkBlockhash: async () => answer(), settleChecks: 0,
+  }).submit('5'.repeat(88), { chainId: 'solana', from: 'fixture-owner', blockhash: 'H'.repeat(32) }, async () => { sent++; return { txid: 'x' } })
+  await expect(submit(() => ({ valid: false, slot: 100 }))).rejects.toThrow(/expired before it was sent.*Nothing was sent.*again/)
+  await expect(submit(() => { throw new Error('offline') })).rejects.toThrow('Could not verify the signed Solana blockhash')
+  expect(sent).toBe(0)
+  await submit(() => ({ valid: true, slot: 100 })).catch(() => {}) // control: a valid one is sent
+  expect(sent).toBe(1)
+})

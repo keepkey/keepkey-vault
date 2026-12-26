@@ -2,7 +2,45 @@
 
 The linear procedure for cutting a signed KeepKey Vault Windows release. Pairs with [`WINDOWS-DEV-SETUP.md`](./WINDOWS-DEV-SETUP.md) (first-time machine setup), [`WINDOWS-BUILD-QUIRKS.md`](./WINDOWS-BUILD-QUIRKS.md) (build/sign/package gotchas), and [`WINDOWS-QUIRKS.md`](./WINDOWS-QUIRKS.md) (runtime gotchas).
 
-The build, signing, and installer steps are all driven by **one PowerShell script**: [`scripts/build-windows-production.ps1`](../scripts/build-windows-production.ps1). This document explains what the script does, what to verify, and how to recover from common failures.
+---
+
+## A release: sign GitHub's build
+
+GitHub builds and tests the Windows app of every release. The PC with the token only signs it.
+Plug in the token and run in PowerShell, in a new folder so nothing from an older build is around:
+
+```powershell
+git clone --depth 1 --branch vX.Y.Z https://github.com/keepkey/keepkey-vault.git C:\kk-X.Y.Z
+cd C:\kk-X.Y.Z
+python -I scripts\sign_windows_release.py
+```
+
+Type the token's PIN when it asks. The command ends with `DONE` when the installer is on the draft release,
+or with `STOP` and the reason. After a `STOP` or a lost connection run the same command again: it goes on with
+what is finished. It never replaces a file on the draft and never touches a public release.
+
+It needs Git, `gh` (logged in), Python 3.9+, Bun, the Windows SDK, Inno Setup 6 and the token. It installs
+nothing. What it does, with the UTC time of every line in `release-windows\<commit>\log.txt`:
+
+1. Checks that the tag is signed and is the commit checked out here, that GitHub has a green build of it and
+   that its release is still a draft.
+2. Downloads that build (`ci-windows-app`), compares its SHA-256 with GitHub's and unpacks it to `C:\tmp\kk`.
+3. Runs `build-windows-production.ps1 -FromStage`: signs all programs, packs the installer and checks its
+   signature and timestamp.
+4. Uploads the installer, then compares GitHub's SHA-256 with the file on this PC.
+
+Then run `make release-sums` on the Mac: it writes the checksum files. Before the release becomes public,
+install the EXE from the draft and open it once.
+
+GitHub rehearses steps 2 and 3 with every build, on a fresh Windows and with a throwaway certificate (job
+*Windows signing rehearsal*). Tag only when that job is green.
+
+---
+
+## Building on the PC instead
+
+Only for test builds, or when GitHub can't build. Everything below describes this way. It is driven by
+**one PowerShell script**: [`scripts/build-windows-production.ps1`](../scripts/build-windows-production.ps1).
 
 ---
 
@@ -295,6 +333,8 @@ $ts       = "http://timestamp.digicert.com"
 |---|---|---|
 | `-SkipBuild` | off | Reuse existing `_build/`; only sign + package |
 | `-SkipSign` | off | Build + package without signing (test builds) |
+| `-FromStage` | off | Build nothing: sign the app in `C:\tmp\kk` and pack it. `sign_windows_release.py` calls it with GitHub's build |
+| `-KeepStage` | off | Leave the finished app in `C:\tmp\kk`. GitHub's build uploads it from there |
 | `-Thumbprint` | hardcoded | Cert thumbprint override; also reads `$env:KK_SIGN_THUMBPRINT` |
 | `-TimestampUrls` | digicert/sectigo/globalsign | First-success retry list; pass a custom array if your CA is different |
 | `-OutputDir` | `release-windows` | Final artifact directory |
@@ -304,7 +344,8 @@ $ts       = "http://timestamp.digicert.com"
 
 ## Release checklist
 
-Before tagging and uploading:
+For a release signed with `sign_windows_release.py` only the tests of the installer are left. The other lines are
+for a build made on the PC, before tagging and uploading:
 
 - [ ] Working tree is clean on the release branch (`git status` is empty)
 - [ ] `package.json` version matches the intended release

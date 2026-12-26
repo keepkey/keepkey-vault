@@ -165,6 +165,8 @@ let initPromise: Promise<void> | null = null
 let getActiveDeviceId: () => string | undefined = () => undefined
 let getActiveWalletId: () => string | undefined = () => undefined
 const rehydratedWalletIds = new Set<string>()
+/** Swaps of a wallet that is not open, while cleanupStalePendingSwaps asks about them: saved, not announced. */
+const quietSwaps = new Set<string>()
 
 // Required Pioneer SDK methods — app MUST NOT start without these
 const REQUIRED_METHODS = ['CreatePendingSwap', 'GetPendingSwap'] as const
@@ -422,13 +424,19 @@ export function getPendingSwaps(deviceId?: string, walletId?: string): PendingSw
 /** Age out pending swaps that have been stuck for more than 24 hours.
  *  Called at startup and periodically so old test/failed swaps don't
  *  accumulate as permanent dashboard banners. */
-export function cleanupStalePendingSwaps(): void {
+export async function cleanupStalePendingSwaps(): Promise<void> {
   const now = Date.now()
   const STALE_MS = 24 * 60 * 60 * 1000
   try {
     const records = getSwapHistory({ status: 'pending', limit: 100 })
     for (const r of records) {
       if (now - r.createdAt < STALE_MS) continue
+      // Nobody asked about this swap since its window closed. Ask now. No answer is
+      // not a failure: try again for a week. Pioneer never knows a NEAR swap.
+      if (r.walletId !== getActiveWalletId()) quietSwaps.add(r.txid)
+      const swap = await refreshSwap(r.txid, r.deviceId, r.walletId).finally(() => quietSwaps.delete(r.txid))
+      const unanswered = swap?.statusCheck?.error === 'unavailable' || (!!swap?.statusCheck?.error && isNearIntentsSwap(swap))
+      if (swap && (swap.status !== 'pending' || (unanswered && now - r.createdAt < 7 * STALE_MS))) continue
       updateSwapHistoryStatus(r.txid, 'failed', {
         deviceId: r.deviceId,
         walletId: r.walletId,
@@ -871,7 +879,7 @@ export async function refreshSwap(txid: string, deviceId?: string, walletId?: st
   // Pioneer registration often fails for NEAR Intents swaps (400 at broadcast
   // time), so GetPendingSwap returns not_found forever. 1Click is the
   // authoritative source — check it on every refresh until terminal.
-  const oneClickDepositAddress = swap.nearIntentsDepositAddress || swap.inboundAddress
+  const oneClickDepositAddress = swap.trackingContext?.nearIntents?.depositAddress || swap.nearIntentsDepositAddress || swap.inboundAddress
   if ((isNearIntentsSwap(swap) || swap.integration === 'nearIntents') && !isTerminalSwapStatus(swap.status) && oneClickDepositAddress) {
     try {
       const resp = await fetch(
@@ -1455,6 +1463,7 @@ function mapPioneerStatus(status: string): SwapTrackingStatus {
 // ── RPC message pushing ─────────────────────────────────────────────
 
 function pushUpdate(swap: PendingSwap): void {
+  if (quietSwaps.has(swap.txid)) return
   if (!sendMessage) {
     console.warn(`${TAG} sendMessage not initialized — cannot push swap-update`)
     return
@@ -1487,7 +1496,7 @@ function pushUpdate(swap: PendingSwap): void {
 }
 
 function pushComplete(swap: PendingSwap): void {
-  if (!sendMessage) return
+  if (!sendMessage || quietSwaps.has(swap.txid)) return
   swapLog(`${TAG} Pushing swap-complete: ${swap.txid} status=${swap.status}`)
   sendMessage('swap-complete', swap)
 }

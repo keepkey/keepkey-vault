@@ -249,10 +249,10 @@ const THORCHAIN_DENOM_ASSETS = new Set<string>([
 // the backend build/sign path.
 export const THORCHAIN_BANK_TOKEN_MIN_FW = '7.15.0'
 
-/** A THORChain/Maya bank-module token (TCY, RUJI, secured assets) — `/denom:` caip. */
+/** A THORChain/Maya bank-module token (TCY, RUJI, secured assets) — `/denom:` caip, or `/bank:`, which buildCosmosTx takes too. */
 export function isThorchainBankToken(caip: string): boolean {
   return (caip.startsWith('cosmos:thorchain-') || caip.startsWith('cosmos:mayachain-'))
-    && caip.includes('/denom:')
+    && /\/(?:denom|bank):/.test(caip)
 }
 
 /** True if the connected firmware can safely sign this asset. Non-bank-tokens

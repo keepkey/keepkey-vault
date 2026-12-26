@@ -46,7 +46,10 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
     const expires = Math.min(created + risk.quoteMaxAgeMs, quote.expiry == null ? Infinity : quote.expiry * 1000,
       quote.oneClickReview?.expiresAt ?? Infinity, quote.nearOrderReview?.expiresAt ?? Infinity)
     if (!Number.isFinite(expires) || expires <= created) throw new Error('Swap quote has expired. Get a new quote.')
-    const result = { ...quote, quoteId: id(), quoteCreatedAt: created, quoteExpiresAt: expires, risk }
+    // Pioneer's NEAR answer has no decimals. The tracker cannot settle a token without them.
+    const near = quote.nearIntentsTracking
+    const result = { ...quote, quoteId: id(), quoteCreatedAt: created, quoteExpiresAt: expires, risk,
+      ...(near && { nearIntentsTracking: { ...near, sourceDecimals: near.sourceDecimals ?? from.decimals, destinationDecimals: near.destinationDecimals ?? to.decimals } }) }
     entries.set(result.quoteId, structuredClone({ params, quote: result, from, to, session, consumed: false }))
     return result
   }
@@ -80,6 +83,7 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
     if (input.toAddressOverride != null) same('destination address', params.toAddress, input.toAddressOverride)
     if (input.receiveAccount != null) same('receive account', params.receiveAccount, input.receiveAccount)
     same('source account', params.fromEvmAddressIndex ?? 0, input.fromEvmAddressIndex ?? 0)
+    same('source account path', params.fromPath ?? null, input.fromPath ?? null)
     if (input.tokenDecimals != null) same('token decimals', from.decimals, input.tokenDecimals)
     for (const key of routeFields) same(key, quote[key], input[key])
     if (quote.risk!.blocked) throw new Error('This route exceeds the 5% cost limit for trades of $1,000 or more.')

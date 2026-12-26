@@ -13,6 +13,13 @@
 .PARAMETER SkipSign
     Skip code signing (for testing build process)
 
+.PARAMETER KeepStage
+    Leave the finished app in C:\tmp\kk. GitHub's unsigned build uploads it for the signing PC.
+
+.PARAMETER FromStage
+    Build nothing: sign the app in C:\tmp\kk and pack its installer. For releases run
+    scripts\sign_windows_release.py, which unpacks GitHub's build there and calls this.
+
 .PARAMETER Thumbprint
     Certificate thumbprint for code signing
 
@@ -29,6 +36,8 @@
 param(
     [switch]$SkipBuild = $false,
     [switch]$SkipSign = $false,
+    [switch]$KeepStage = $false,
+    [switch]$FromStage = $false,
     # Cert thumbprint: CLI arg > $env:KK_SIGN_THUMBPRINT > hardcoded KEY HODLERS LLC EV cert.
     # The env var lets CI / a new signer override without editing the script.
     [string]$Thumbprint = $(if ($env:KK_SIGN_THUMBPRINT) { $env:KK_SIGN_THUMBPRINT } else { "986AEBA61CF6616393E74D8CBD3A09E836213BAA" }),
@@ -48,6 +57,9 @@ param(
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# Drawing the progress bar makes downloads many times slower in PowerShell 5.1.
+$ProgressPreference = 'SilentlyContinue'
+if ($FromStage) { $SkipBuild = $true }
 
 # ============================================================================
 # Configuration
@@ -92,7 +104,9 @@ if ($PSCommandPath) {
 }
 $RepoRoot = Split-Path -Path $ScriptDir -Parent
 $ProjectDir = Join-Path $RepoRoot "projects\keepkey-vault"
-$BuildDir = Join-Path $ProjectDir "_build\dev-win-x64\keepkey-vault-dev"
+# Inno Setup packs from this short path. A longer one would push deep node_modules files past 260 characters.
+$ShortStage = "C:\tmp\kk"
+$BuildDir = if ($FromStage) { $ShortStage } else { Join-Path $ProjectDir "_build\dev-win-x64\keepkey-vault-dev" }
 $ExtModulesDir = Join-Path $ProjectDir "_build\_ext_modules"
 $AppNodeModulesDir = Join-Path $BuildDir "Resources\app\node_modules"
 $EmulatorDllSource = Join-Path $ProjectDir "emulator-bundle\libkkemu.dll"
@@ -355,19 +369,21 @@ Write-Success "Inno Setup found: $ISCC"
 
 Assert-Command "git"
 Assert-Command "bun"
-Assert-Command "yarn"
-Assert-Command "node"
-Assert-Command "hutch"
-# Hutch builds the devkit and packs the app that gets signed: only the pinned build.
-. (Join-Path $PSScriptRoot "hutch-windows.ps1")
-$hutchProblem = Test-PinnedHutch
-if ($hutchProblem) {
-    throw "Hutch: $hutchProblem. Install the pinned build: powershell -ExecutionPolicy Bypass -File scripts\hutch-windows.ps1 -Install"
+if (-not $FromStage) {
+    Assert-Command "yarn"
+    Assert-Command "node"
+    Assert-Command "hutch"
+    # Hutch builds the devkit and packs the app that gets signed: only the pinned build.
+    . (Join-Path $PSScriptRoot "hutch-windows.ps1")
+    $hutchProblem = Test-PinnedHutch
+    if ($hutchProblem) {
+        throw "Hutch: $hutchProblem. Install the pinned build: powershell -ExecutionPolicy Bypass -File scripts\hutch-windows.ps1 -Install"
+    }
+    if ((Resolve-Path (Get-Command hutch).Source).Path -ne (Resolve-Path (Join-Path $HutchHome "bin\hutch.exe")).Path) {
+        throw "Hutch on PATH is $((Get-Command hutch).Source), not the pinned $HutchHome\bin\hutch.exe"
+    }
+    Write-Success "Build tools available (git, bun, yarn, node, hutch $HutchVersion pinned)"
 }
-if ((Resolve-Path (Get-Command hutch).Source).Path -ne (Resolve-Path (Join-Path $HutchHome "bin\hutch.exe")).Path) {
-    throw "Hutch on PATH is $((Get-Command hutch).Source), not the pinned $HutchHome\bin\hutch.exe"
-}
-Write-Success "Build tools available (git, bun, yarn, node, hutch $HutchVersion pinned)"
 
 if (-not $SkipBuild) {
     if (-not (Test-Path $EmulatorDllSource)) {
@@ -624,7 +640,7 @@ if (-not $SkipBuild) {
 if (-not (Test-Path $BuildDir)) {
     throw "Build directory not found: $BuildDir`nRun without -SkipBuild flag."
 }
-if (-not (Test-Path $ExtModulesDir)) {
+if (-not $FromStage -and -not (Test-Path $ExtModulesDir)) {
     throw "External modules staging directory not found: $ExtModulesDir`nRun without -SkipBuild to regenerate collect-externals output."
 }
 if (-not (Test-Path $BundledEmulatorDll)) {
@@ -657,18 +673,22 @@ if ($LASTEXITCODE -ne 0) { throw "Windows emulator image verification failed" }
 # took it from, then that the shipped one is that Bun plus an icon.
 $BunExe = Join-Path $BuildDir "bin\bun.exe"
 if (-not (Test-Path $BunExe)) { throw "Release gate failed: $BunExe missing" }
-$HutchHomeDir = if ($env:HUTCH_HOME) { $env:HUTCH_HOME } else { Join-Path $HOME ".hutch" }
-$ToolchainBun = Join-Path $HutchHomeDir "toolchains\bun\1.4.4\windows-x64\bun.exe"
-if (-not (Test-Path $ToolchainBun)) { throw "Release gate failed: Hutch's Bun 1.4.4 toolchain is missing at $ToolchainBun" }
-$toolchainHash = (Get-FileHash $ToolchainBun -Algorithm SHA256).Hash.ToLower()
-if ($toolchainHash -ne $ExpectedBunExeSha256) {
-    throw "Release gate failed: Hutch's Bun toolchain ($ToolchainBun) is $toolchainHash, not the pinned Bun 1.4.4 Windows x64 baseline build ($ExpectedBunExeSha256)"
+if (-not $FromStage) {
+    $HutchHomeDir = if ($env:HUTCH_HOME) { $env:HUTCH_HOME } else { Join-Path $HOME ".hutch" }
+    $ToolchainBun = Join-Path $HutchHomeDir "toolchains\bun\1.4.4\windows-x64\bun.exe"
+    if (-not (Test-Path $ToolchainBun)) { throw "Release gate failed: Hutch's Bun 1.4.4 toolchain is missing at $ToolchainBun" }
+    $toolchainHash = (Get-FileHash $ToolchainBun -Algorithm SHA256).Hash.ToLower()
+    if ($toolchainHash -ne $ExpectedBunExeSha256) {
+        throw "Release gate failed: Hutch's Bun toolchain ($ToolchainBun) is $toolchainHash, not the pinned Bun 1.4.4 Windows x64 baseline build ($ExpectedBunExeSha256)"
+    }
 }
 $shippedVersion = (& $BunExe --version | Out-String).Trim()
 if ($shippedVersion -ne "1.4.4") { throw "Release gate failed: bin\bun.exe reports '$shippedVersion', not 1.4.4" }
-$sizeDelta = [Math]::Abs((Get-Item $BunExe).Length - (Get-Item $ToolchainBun).Length)
-if ($sizeDelta -gt 1MB) { throw "Release gate failed: bin\bun.exe differs from Hutch's Bun toolchain by $sizeDelta bytes, more than an icon" }
-Write-Success "Verified bin\bun.exe is the pinned Bun 1.4.4 baseline (plus app icon, +$sizeDelta bytes)"
+if (-not $FromStage) {
+    $sizeDelta = [Math]::Abs((Get-Item $BunExe).Length - (Get-Item $ToolchainBun).Length)
+    if ($sizeDelta -gt 1MB) { throw "Release gate failed: bin\bun.exe differs from Hutch's Bun toolchain by $sizeDelta bytes, more than an icon" }
+    Write-Success "Verified bin\bun.exe is the pinned Bun 1.4.4 baseline (plus app icon, +$sizeDelta bytes)"
+}
 
 # ============================================================================
 # Sign Executables and DLLs
@@ -865,7 +885,11 @@ Write-Step "Building wrapper EXE"
 $WrapperExe = Join-Path $BuildDir "KeepKeyVault.exe"
 $WrapperSrc = Join-Path $ScriptDir "wrapper-launcher.zig"
 
-if ((Test-Path $WrapperExe) -and $SkipBuild) {
+if ($FromStage) {
+    # Never build one here: it would miss the signing loop above.
+    if (-not (Test-Path $WrapperExe)) { throw "GitHub's build has no KeepKeyVault.exe: $WrapperExe" }
+    Write-Success "KeepKeyVault.exe comes from GitHub's build"
+} elseif ((Test-Path $WrapperExe) -and $SkipBuild) {
     Write-Warning "Using existing wrapper EXE because -SkipBuild was supplied"
 } else {
     # Zig version pin: wrapper-launcher.zig was last updated for 0.15.2
@@ -948,43 +972,45 @@ if (Test-Path $ManifestSrc) {
 # (https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-beginupdateresourcea).
 # The bulk sign loop above runs before the wrapper EXE exists, so it gets
 # signed in the next step.
-$RceditExe = Join-Path $ProjectDir "_build\rcedit-x64.exe"
-if (-not ((Test-Path $RceditExe) -and ((Get-FileHash $RceditExe -Algorithm SHA256).Hash.ToLower() -eq $RceditSha256))) {
-    Invoke-WebRequest -Uri $RceditUrl -OutFile $RceditExe -UseBasicParsing
-    $rceditHash = (Get-FileHash $RceditExe -Algorithm SHA256).Hash.ToLower()
-    if ($rceditHash -ne $RceditSha256) { Remove-Item $RceditExe -Force; throw "rcedit download hash $rceditHash does not match the pinned $RceditSha256" }
-}
-if (-not (Test-Path $IconIco)) { throw "App icon missing: $IconIco" }
-$rceditTouched = @()
-if (Test-Path $WrapperExe) {
-    Write-Host "    Embedding icon into KeepKeyVault.exe..." -ForegroundColor Gray
-    & $RceditExe $WrapperExe --set-icon $IconIco
-    if ($LASTEXITCODE -ne 0) { throw "rcedit failed to embed the icon into KeepKeyVault.exe (exit $LASTEXITCODE)" }
-    Write-Success "Icon embedded into KeepKeyVault.exe"
-    $rceditTouched += $WrapperExe
-}
-
-# Re-sign EXEs whose .rsrc was modified by rcedit (signatures invalidated above).
-# Also sign the wrapper after the Zig build. On a clean build it did not exist
-# during the bulk signing pass; when rcedit is unavailable it still must not ship
-# unsigned.
-$finalExeSignTargets = @()
-if (Test-Path $WrapperExe) { $finalExeSignTargets += $WrapperExe }
-foreach ($exePath in $rceditTouched) {
-    if ($finalExeSignTargets -notcontains $exePath) { $finalExeSignTargets += $exePath }
-}
-if (-not $SkipSign -and $finalExeSignTargets.Count -gt 0) {
-    Write-Step "Final signing wrapper/launcher EXEs"
-    $resignFailed = 0
-    foreach ($exePath in $finalExeSignTargets) {
-        # Force re-sign because rcedit invalidates Authenticode signatures and
-        # Get-AuthenticodeSignature can briefly report stale validity.
-        if (-not (Sign-File -FilePath $exePath -Description $AppName -Force)) {
-            $resignFailed++
-        }
+if (-not $FromStage) {  # a staged wrapper has its icon and was signed with the others above
+    $RceditExe = Join-Path $ProjectDir "_build\rcedit-x64.exe"
+    if (-not ((Test-Path $RceditExe) -and ((Get-FileHash $RceditExe -Algorithm SHA256).Hash.ToLower() -eq $RceditSha256))) {
+        Invoke-WebRequest -Uri $RceditUrl -OutFile $RceditExe -UseBasicParsing
+        $rceditHash = (Get-FileHash $RceditExe -Algorithm SHA256).Hash.ToLower()
+        if ($rceditHash -ne $RceditSha256) { Remove-Item $RceditExe -Force; throw "rcedit download hash $rceditHash does not match the pinned $RceditSha256" }
     }
-    if ($resignFailed -gt 0 -and -not $AllowSignFailures) {
-        throw "Aborting: $resignFailed wrapper/launcher EXE(s) failed final signing."
+    if (-not (Test-Path $IconIco)) { throw "App icon missing: $IconIco" }
+    $rceditTouched = @()
+    if (Test-Path $WrapperExe) {
+        Write-Host "    Embedding icon into KeepKeyVault.exe..." -ForegroundColor Gray
+        & $RceditExe $WrapperExe --set-icon $IconIco
+        if ($LASTEXITCODE -ne 0) { throw "rcedit failed to embed the icon into KeepKeyVault.exe (exit $LASTEXITCODE)" }
+        Write-Success "Icon embedded into KeepKeyVault.exe"
+        $rceditTouched += $WrapperExe
+    }
+
+    # Re-sign EXEs whose .rsrc was modified by rcedit (signatures invalidated above).
+    # Also sign the wrapper after the Zig build. On a clean build it did not exist
+    # during the bulk signing pass; when rcedit is unavailable it still must not ship
+    # unsigned.
+    $finalExeSignTargets = @()
+    if (Test-Path $WrapperExe) { $finalExeSignTargets += $WrapperExe }
+    foreach ($exePath in $rceditTouched) {
+        if ($finalExeSignTargets -notcontains $exePath) { $finalExeSignTargets += $exePath }
+    }
+    if (-not $SkipSign -and $finalExeSignTargets.Count -gt 0) {
+        Write-Step "Final signing wrapper/launcher EXEs"
+        $resignFailed = 0
+        foreach ($exePath in $finalExeSignTargets) {
+            # Force re-sign because rcedit invalidates Authenticode signatures and
+            # Get-AuthenticodeSignature can briefly report stale validity.
+            if (-not (Sign-File -FilePath $exePath -Description $AppName -Force)) {
+                $resignFailed++
+            }
+        }
+        if ($resignFailed -gt 0 -and -not $AllowSignFailures) {
+            throw "Aborting: $resignFailed wrapper/launcher EXE(s) failed final signing."
+        }
     }
 }
 
@@ -1044,52 +1070,53 @@ Write-Success "Verified offline WebView2 runtime installer: ${sizeMB} MB"
 # Build Installer EXE with Inno Setup
 # ============================================================================
 
-Write-Step "Preparing short-path staging for Inno Setup (MAX_PATH workaround)"
-# Inno Setup silently skips files whose FULL SOURCE PATH exceeds 260 chars.
-# The build tree path is ~88 chars before any file, leaving only ~172 chars for
-# nested node_modules paths (e.g. @walletconnect has 4+ levels of nesting).
-# Fix: copy build output to a short temp path (C:\tmp\kk) before running ISCC.
-$ShortStage = "C:\tmp\kk"
-if (Test-Path $ShortStage) { Remove-Item -Recurse -Force $ShortStage }
-Write-Host "    Copying build to $ShortStage ..."
-# robocopy can handle source paths >260 chars when long-path support remains enabled.
-# Critical flags (learned the hard way):
-#   /MT:16     -- 16-thread copy. Single-threaded robocopy + Defender real-time
-#                scan = ~30 min for 14k files. Multi-threaded = ~1-2 min.
-#   /R:1 /W:1  -- retry ONCE with a 1-sec wait. Defaults are /R:1000000 /W:30
-#                (one million retries, 30-sec wait), which means a single
-#                Defender-locked file hangs the entire copy for hours.
-#   /XJ        -- skip junction points / reparse points. Without this, symlink
-#                loops inside nested node_modules can trap robocopy forever.
-# robocopy exits 0-7 on success (0=no files, 1=copied, 2=extra, etc.) -- normalize to 0
-$rcStart = Get-Date
-robocopy $BuildDir $ShortStage /E /MT:16 /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP /NS | Out-Null
-$stageCopyExit = $LASTEXITCODE
-if ($stageCopyExit -gt 7) {
-    throw "robocopy failed while staging build for Inno Setup (exit $stageCopyExit)"
-}
-$global:LASTEXITCODE = 0
-$rcSeconds = [math]::Round(((Get-Date) - $rcStart).TotalSeconds, 1)
-$StagedFiles = (Get-ChildItem -Recurse -File $ShortStage -ErrorAction SilentlyContinue | Measure-Object).Count
-Write-Host "    Staged $StagedFiles files in ${rcSeconds}s (source path: $($ShortStage.Length) chars)"
-
-# The build tree path itself is still long enough to drop very deep
-# WalletConnect nested files while mirroring into Resources\app\node_modules.
-# Overlay the collected externals directly into the short Inno source tree so
-# installer packaging sees the complete dependency tree from a short path.
-$StagedNodeModules = Join-Path $ShortStage "Resources\app\node_modules"
-if (Test-Path $ExtModulesDir) {
-    Write-Host "    Overlaying external node_modules into short stage ..."
-    robocopy $ExtModulesDir $StagedNodeModules /MIR /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP /NS | Out-Null
-    if ($LASTEXITCODE -gt 7) {
-        throw "robocopy failed while overlaying external node_modules into short stage (exit $LASTEXITCODE)"
+if (-not $FromStage) {
+    Write-Step "Preparing short-path staging for Inno Setup (MAX_PATH workaround)"
+    # Inno Setup silently skips files whose FULL SOURCE PATH exceeds 260 chars.
+    # The build tree path is ~88 chars before any file, leaving only ~172 chars for
+    # nested node_modules paths (e.g. @walletconnect has 4+ levels of nesting).
+    # Fix: copy build output to a short temp path (C:\tmp\kk) before running ISCC.
+    if (Test-Path $ShortStage) { Remove-Item -Recurse -Force $ShortStage }
+    Write-Host "    Copying build to $ShortStage ..."
+    # robocopy can handle source paths >260 chars when long-path support remains enabled.
+    # Critical flags (learned the hard way):
+    #   /MT:16     -- 16-thread copy. Single-threaded robocopy + Defender real-time
+    #                scan = ~30 min for 14k files. Multi-threaded = ~1-2 min.
+    #   /R:1 /W:1  -- retry ONCE with a 1-sec wait. Defaults are /R:1000000 /W:30
+    #                (one million retries, 30-sec wait), which means a single
+    #                Defender-locked file hangs the entire copy for hours.
+    #   /XJ        -- skip junction points / reparse points. Without this, symlink
+    #                loops inside nested node_modules can trap robocopy forever.
+    # robocopy exits 0-7 on success (0=no files, 1=copied, 2=extra, etc.) -- normalize to 0
+    $rcStart = Get-Date
+    robocopy $BuildDir $ShortStage /E /MT:16 /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP /NS | Out-Null
+    $stageCopyExit = $LASTEXITCODE
+    if ($stageCopyExit -gt 7) {
+        throw "robocopy failed while staging build for Inno Setup (exit $stageCopyExit)"
     }
     $global:LASTEXITCODE = 0
-    $WalletConnectProbe = Join-Path $StagedNodeModules "@walletconnect\sign-client\node_modules\@walletconnect\core\node_modules\@walletconnect\relay-auth\node_modules\uint8arrays\cjs\src\concat.js"
-    if (-not (Test-Path $WalletConnectProbe)) {
-        throw "Short-stage node_modules is incomplete; missing WalletConnect probe file: $WalletConnectProbe"
+    $rcSeconds = [math]::Round(((Get-Date) - $rcStart).TotalSeconds, 1)
+    $StagedFiles = (Get-ChildItem -Recurse -File $ShortStage -ErrorAction SilentlyContinue | Measure-Object).Count
+    Write-Host "    Staged $StagedFiles files in ${rcSeconds}s (source path: $($ShortStage.Length) chars)"
+
+    # The build tree path itself is still long enough to drop very deep
+    # WalletConnect nested files while mirroring into Resources\app\node_modules.
+    # Overlay the collected externals directly into the short Inno source tree so
+    # installer packaging sees the complete dependency tree from a short path.
+    $StagedNodeModules = Join-Path $ShortStage "Resources\app\node_modules"
+    if (Test-Path $ExtModulesDir) {
+        Write-Host "    Overlaying external node_modules into short stage ..."
+        robocopy $ExtModulesDir $StagedNodeModules /MIR /R:1 /W:1 /XJ /NFL /NDL /NJH /NJS /NP /NS | Out-Null
+        if ($LASTEXITCODE -gt 7) {
+            throw "robocopy failed while overlaying external node_modules into short stage (exit $LASTEXITCODE)"
+        }
+        $global:LASTEXITCODE = 0
+        $WalletConnectProbe = Join-Path $StagedNodeModules "@walletconnect\sign-client\node_modules\@walletconnect\core\node_modules\@walletconnect\relay-auth\node_modules\uint8arrays\cjs\src\concat.js"
+        if (-not (Test-Path $WalletConnectProbe)) {
+            throw "Short-stage node_modules is incomplete; missing WalletConnect probe file: $WalletConnectProbe"
+        }
+        Write-Success "Short-stage external node_modules overlay verified"
     }
-    Write-Success "Short-stage external node_modules overlay verified"
 }
 
 Write-Step "Building installer EXE with Inno Setup"
@@ -1125,7 +1152,7 @@ if (-not $SkipSign) {
 & $ISCC @isccArgs
 
 # Clean up staging
-Remove-Item -Recurse -Force $ShortStage -ErrorAction SilentlyContinue
+if (-not $KeepStage) { Remove-Item -Recurse -Force $ShortStage -ErrorAction SilentlyContinue }
 
 if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
@@ -1144,6 +1171,14 @@ if (-not $SkipSign) {
         } else {
             throw "Failed to sign the installer EXE."
         }
+    }
+}
+
+if (-not $SkipSign -and -not $AllowSignFailures) {
+    $installerSignature = Get-AuthenticodeSignature -LiteralPath $InstallerExe
+    if ($installerSignature.Status -ne 'Valid' -or $installerSignature.SignerCertificate.Thumbprint -ne $Thumbprint -or
+        -not $installerSignature.TimeStamperCertificate) {
+        throw "The installer has no valid, timestamped signature by the release certificate ($($installerSignature.Status))"
     }
 }
 

@@ -11,13 +11,14 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
 const React = await import('react')
 const { act } = React
 const { CHAINS } = await import('../../src/shared/chains')
-const chain = CHAINS.find(c => c.id === 'cosmos')!
+const chain = CHAINS.find(c => c.id === 'ethereum')!
 mock.module('../../src/mainview/lib/rpc', () => ({
   rpcRequest: async (method: string) => {
     if (method === 'getAppSettings') return { zcashPrivacyEnabled: false, moneroEnabled: false, btcMultisigEnabled: false }
     if (method === 'getSwappableChainIds') return []
     if (method === 'getTokenVisibilityMap') return {}
     if (method === 'getActivityScanState') return { running: false }
+    if (method === 'getEvmAddresses') return { selectedIndex: 0, totalBalanceUsd: 0, addresses: [{ addressIndex: 0, address: 'saved-default-path-address', chainBalances: {} }] }
     if (method === chain.rpcMethod) throw new Error('Device busy')
     return new Promise(() => {})
   },
@@ -38,7 +39,7 @@ const snapshot = () => ({ address: view?.address ?? null, error: !!view?.error, 
 
 const container = document.createElement('div'); document.body.appendChild(container)
 const root = createRoot(container)
-const balance = { chainId: chain.id, address: 'cosmos1savedaddress', balance: '0', balanceUsd: 0, tokens: [], symbol: chain.symbol }
+const balance = { chainId: chain.id, address: 'saved-default-path-address', balance: '0', balanceUsd: 0, tokens: [], symbol: chain.symbol }
 const result: any = {}
 try {
   await act(async () => root.render(<ChakraProvider value={defaultSystem}><AssetPage chain={chain} balance={balance as any} onBack={() => {}} firmwareVersion="7.17.0" /></ChakraProvider>))

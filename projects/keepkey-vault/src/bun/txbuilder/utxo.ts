@@ -105,7 +105,7 @@ const DEFAULT_FEES: Record<string, { slow: number; average: number; fast: number
 
 // SLIP-44 coin type by chain id
 const COIN_TYPE: Record<string, number> = {
-  bitcoin: 0, litecoin: 2, dogecoin: 3, dash: 5, bitcoincash: 145, zcash: 133,
+  bitcoin: 0, litecoin: 2, dogecoin: 3, dash: 5, digibyte: 20, bitcoincash: 145, zcash: 133,
 }
 
 // Purpose by scriptType
@@ -413,7 +413,7 @@ export function enforceDogeMinFee(outputs: any[], fee: number, canReduceSpend: b
  * change cannot pay it, select again with the minimum added to the target and
  * return that headroom as change, so the spend output stays exactly the amount
  * (a swap router refunds a short deposit). Shared by build and estimate. */
-export function selectDogeCoins(utxos: any[], to: string, satoshis: number, feeRate: number, isMax: boolean, memo?: string) {
+export function selectDogeCoins(utxos: any[], to: string, satoshis: number, feeRate: number, isMax: boolean, memo?: string): any {
   const result = selectUtxoCoins(utxos, to, satoshis, feeRate, isMax, memo)
   if (!result?.inputs) return result
   try {
@@ -423,7 +423,12 @@ export function selectDogeCoins(utxos: any[], to: string, satoshis: number, feeR
     if (isMax) throw e
   }
   const wider = selectUtxoCoins(utxos, to, satoshis + DOGE_MIN_FEE, feeRate, false, memo)
-  if (!wider?.inputs) throw new Error(balanceErrorMessage('dogeMinimumFee'))
+  if (!wider?.inputs) {
+    // A MAX quote priced exactly this amount by spending every coin, small ones too: build it the same way.
+    const all = selectDogeCoins(utxos, to, satoshis, feeRate, true, memo)
+    if (all?.outputs?.length !== 1 || all.outputs[0].value !== satoshis) throw new Error(balanceErrorMessage('dogeMinimumFee'))
+    return all
+  }
   wider.outputs.find((o: any) => o.address).value = satoshis
   const change = wider.outputs.find((o: any) => !o.address)
   if (change) change.value += DOGE_MIN_FEE
@@ -545,7 +550,8 @@ export async function buildUtxoTx(
   const scriptType = scriptTypeOverride || getScriptTypeFromAccountPath(accountPath)
     || getScriptTypeFromXpub(primaryXpub) || chain.scriptType || 'p2pkh'
   console.log(`${TAG} scriptType=${scriptType} (override=${scriptTypeOverride}, account-path=${getScriptTypeFromAccountPath(accountPath)}, xpub-prefix=${getScriptTypeFromXpub(primaryXpub)}, chain-default=${chain.scriptType})`)
-  const coinType = COIN_TYPE[chain.id] ?? 0
+  const coinType = COIN_TYPE[chain.id]
+  if (coinType === undefined) throw new Error(`No coin type for ${chain.coin}; refusing to guess where its change goes`)
   const purpose = PURPOSE[scriptType] ?? 84
 
   // Account index: extract from accountPath if provided (for BTC multi-account)

@@ -115,7 +115,9 @@ export function classifyNearIntentsStatus(swap: PendingSwap, data: any): NearInt
     return { status: 'completed', outboundTxid: payout, receivedOutput: decimal(positive(details.amountOut), destinationDecimals), nearTxHash }
   }
   if (state === 'REFUNDED') {
-    const refund = origins.find(hash => !sameHash(sourceCaip, hash, swap.txid))
+    // 1Click has listed a refund under the destination transactions too (Gateway audit, 2026-12-22).
+    const refund = [...details.originChainTxHashes ?? [], ...details.destinationChainTxHashes ?? []].map((tx: any) => tx?.hash)
+      .find(hash => validHash(sourceCaip, hash) && !sameHash(sourceCaip, hash, swap.txid))
     if (!sourceKnown || !refund || positive(details.refundedAmount) <= 0n) throw new Error('NEAR refund lacks a bound deposit and source-chain refund payout')
     return { status: 'refunded', refundTxid: refund, refundReason: details.refundReason || 'NEAR Intents returned the deposit', nearTxHash }
   }

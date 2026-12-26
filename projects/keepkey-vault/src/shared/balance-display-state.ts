@@ -58,13 +58,15 @@ export function requestedTokenOwner(entry: { caip?: string; address?: string; pu
  * replaces only the same contract at the same owner. Carry its value once. */
 export function keepLastKnownTokens<T extends { caip: string; balanceUsd: number }>(
   current: { chainId: string; address: string; tokens?: T[]; balanceUsd: number },
-  previous?: { chainId: string; address: string; tokens?: T[] },
+  previous?: { chainId: string; address: string; tokens?: T[]; breakdown?: Array<{ address?: string; tokens?: T[] }> },
 ): { tokens?: T[]; balanceUsd: number; tokensIncomplete: true } {
   const { tokens, balanceUsd } = current
   const unchanged = { tokens, balanceUsd, tokensIncomplete: true as const }
   if (!previous?.tokens?.length || current.chainId !== previous.chainId || !current.address || !previous.address) return unchanged
   const seen = new Set(tokens?.map(t => normalizeAssetCaip(t.caip)))
-  const missing = previous.tokens.filter(t => {
+  // The row of a coin with several accounts is their sum: only this address's own part.
+  const part = previous.breakdown?.find(row => row.address === current.address)
+  const missing = ((part ? part.tokens : previous.tokens) ?? []).filter(t => {
     const caip = normalizeAssetCaip(t.caip)
     if (!caip || seen.has(caip) || ownerKey(caip, current.address) !== ownerKey(caip, previous.address)) return false
     seen.add(caip)

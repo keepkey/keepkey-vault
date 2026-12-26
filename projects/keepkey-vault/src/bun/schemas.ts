@@ -164,10 +164,13 @@ export const UTXO_SCRIPT_TYPES = ['p2pkh', 'cashaddr', 'p2sh', 'p2sh-p2wpkh', 'p
 /** Change/transfer outputs: hdwallet's output translator has no cashaddr. */
 const UTXO_OUTPUT_SCRIPT_TYPES: readonly string[] = UTXO_SCRIPT_TYPES.filter(t => t !== 'cashaddr')
 const SEGWIT_MULTISIG = new Set(['p2wsh', 'p2sh-p2wsh'])
+const btoaUtf8 = (text: string) => Buffer.from(text).toString('base64')
 export const UtxoSignTransactionRequest = z.object({
   coin: z.string().optional(),
   inputs: z.array(UtxoSignEntry).min(1),
   outputs: z.array(UtxoSignEntry).min(1),
+  // A swap memo beside the outputs, as plain text: SwapKit, ShapeShift and the Pioneer SDK. Becomes an output below.
+  opReturnData: z.string().nullish(),
   version: z.number().int().optional(),
   locktime: z.number().int().optional(),
   // Zcash Nu7 transparent plan: the marker selects Desktop's validated signer, which checks every field itself.
@@ -192,6 +195,11 @@ export const UtxoSignTransactionRequest = z.object({
       ctx.addIssue({ code: 'custom', path: [...path, 'scriptType'], message: `${type} is a multisig script type and needs a multisig object` })
     }
   }
+  if (tx.opReturnData) {
+    if (Buffer.byteLength(tx.opReturnData) > 80) ctx.addIssue({ code: 'custom', path: ['opReturnData'], message: 'A memo can have at most 80 bytes' })
+    if (tx.outputs.some(output => output.opReturnData != null && output.opReturnData !== btoaUtf8(tx.opReturnData!)))
+      ctx.addIssue({ code: 'custom', path: ['opReturnData'], message: 'The memo differs from the memo in the outputs' })
+  }
   tx.inputs.forEach((input, i) => check(input, ['inputs', i], UTXO_SCRIPT_TYPES))
   tx.outputs.forEach((output, i) => {
     const path = ['outputs', i]
@@ -212,9 +220,11 @@ export const UtxoSignTransactionRequest = z.object({
       ctx.addIssue({ code: 'custom', path: [...path, 'amount'], message: 'Output amount must be an exact nonnegative integer' })
     }
   })
-}).transform(tx => {
+}).transform(({ opReturnData: memo, ...tx }) => {
   const coin = tx.coin || 'Bitcoin'
-  const outputs = tx.outputs.map(output => {
+  // hdwallet compares this with the previous transaction as text.
+  const inputs = tx.inputs.map(input => typeof input.amount === 'number' ? { ...input, amount: String(input.amount) } : input)
+  const outputs = tx.outputs.map((output): Record<string, unknown> => {
     const normalized = { ...output }
     if (normalized.opReturnData === null) delete normalized.opReturnData
     if (normalized.opReturnData !== undefined && normalized.amount === undefined) normalized.amount = '0'
@@ -222,7 +232,8 @@ export const UtxoSignTransactionRequest = z.object({
       normalized.address = 'bitcoincash:' + normalized.address
     return normalized
   })
-  return { ...tx, coin, outputs }
+  if (memo && !outputs.some(output => output.opReturnData !== undefined)) outputs.push({ amount: '0', opReturnData: btoaUtf8(memo) })
+  return { ...tx, coin, inputs, outputs }
 })
 
 /** POST /api/v2/tx/build — browser extension asks Desktop to build a native send.

@@ -841,8 +841,9 @@ export interface ChainBalance {
   txPending?: boolean
   /** Assets verified directly against a chain RPC during this refresh. */
   confirmedAssetCaips?: string[]
-  /** Per-xpub split of `balance` for multi-xpub UTXO chains (LTC/DOGE/…). Absent when not live-fetched. */
-  breakdown?: Array<{ xpub: string; path: string; scriptType: string; balance: string; balanceUsd: number }>
+  /** Per-xpub split of `balance` for multi-xpub UTXO chains (LTC/DOGE/…). Absent when not live-fetched.
+   *  A coin with added accounts (chain-accounts.ts) has one row per account: `address` instead of `xpub`, with its tokens. */
+  breakdown?: Array<{ xpub: string; path: string; scriptType: string; balance: string; balanceUsd: number; address?: string; tokens?: TokenBalance[] }>
 }
 
 // DeFi position. The server-side merged path (includeDefi=true) is the
@@ -902,6 +903,7 @@ export interface BuildTxParams {
   scriptTypeOverride?: string  // BTC multi-account: use this scriptType instead of default
   accountPath?: number[]       // BTC multi-account: account-level path [purpose+H, coinType+H, account+H]
   evmAddressIndex?: number     // EVM multi-address: derivation index (default 0)
+  fromPath?: number[]          // THORChain, XRP, Solana…: the account to send from (chain-accounts.ts); default the coin's own path
   // Custom (free-form) fee overrides — when present, replace the feeLevel preset.
   gasPriceGwei?: string        // EVM custom gas price in gwei (legacy gasPrice)
   gasLimit?: string            // EVM custom gas limit (gas units)
@@ -910,6 +912,7 @@ export interface BuildTxParams {
 
 // ── Staking / delegation types ───────────────────────────────────────────
 export interface BuildStakingTxParams {
+  fromPath?: number[]          // the account that signs (chain-accounts.ts); default the coin's own path
   chainId: string
   validatorAddress: string
   amount: string
@@ -950,6 +953,7 @@ export interface NameQuote {
 }
 
 export interface BuildNameRegTxParams {
+  fromPath?: number[]          // the account that signs (chain-accounts.ts); default the coin's own path
   chainId: string                // 'thorchain' | 'mayachain'
   name: string                   // ^[a-zA-Z0-9+_-]+$, <=30 chars
   years: number                  // years of rent to prepay
@@ -2473,6 +2477,8 @@ export interface SwapQuoteParams {
   /** Explicitly request a signed 1Click order for the connected device. */
   preferNearOneClick?: boolean
   fromEvmAddressIndex?: number
+  /** THORChain, XRP, Solana…: the account that pays (chain-accounts.ts); fromAddress is its address. */
+  fromPath?: number[]
   fromCaip: string         // CAIP-19 of the sell asset
   toCaip: string           // CAIP-19 of the buy asset
   amount: string           // human-readable amount
@@ -2513,6 +2519,7 @@ export interface ExecuteSwapParams {
   fromAddressOverride?: string    // pre-resolved sender address (skips defaultPath derivation)
   toAddressOverride?: string      // pre-resolved destination address (skips defaultPath derivation)
   fromEvmAddressIndex?: number    // EVM address derivation index (0 = default m/44'/60'/0'/0/0)
+  fromPath?: number[]             // THORChain, XRP, Solana…: the account that pays (chain-accounts.ts); its address must be fromAddressOverride
   integration?: string            // DEX source (relay quotes skip memo+router flow)
   swapper?: string                // underlying protocol when integration is an aggregator
   relayTx?: RelayTxParams         // pre-built tx for relay/bridge integrations

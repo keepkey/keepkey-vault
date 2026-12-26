@@ -992,5 +992,8 @@
   "me9624ae": "Gửi văn bản cho bạn bè; họ dán vào Nhập và nhận bảng điều khiển này. Mặc định chỉ gồm token, liên kết và ghi chú. Để chia sẻ một ô, hãy dùng nút sao chép trên ô.",
   "mc03fc84c": "Đã chuyển {{name}} đến vị trí {{position}} trên {{count}}",
   "m66270ad6": "{{name}} giờ rộng {{w}} và cao {{h}}",
-  "m99f3a081": "Đổi kích thước: kéo góc hoặc dùng phím mũi tên"
+  "m99f3a081": "Đổi kích thước: kéo góc hoặc dùng phím mũi tên",
+  "me8da9544": "Đường dẫn không hợp lệ. Hãy dùng m/44'/0'/0'/0/0 (tối đa 10 cấp)",
+  "m7a584db5": "Tài khoản tại đường dẫn này được lưu lại và số dư của nó được kiểm tra cùng các tài khoản khác của bạn.",
+  "mc8bb5bf2": "Xóa khỏi danh sách này. Tiền vẫn nằm ở địa chỉ này."
 }
