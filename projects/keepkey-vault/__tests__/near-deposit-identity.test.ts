@@ -2,11 +2,12 @@ import { afterEach, expect, test } from 'bun:test'
 import { CHAINS } from '../src/shared/chains'
 import { nearNetwork, sameNearDeposit } from '../src/shared/near-deposit'
 import { checkNearDepositAddress, depositVerdict, oneClickOrigin, readNearDeposit, readNearEvmDeposit } from '../src/bun/near-deposit-identity'
-import { signedOneClickDeposit } from '../src/bun/one-click-signature'
+import { signedOneClickDeposit, signedOneClickProof } from '../src/bun/one-click-signature'
 import { swapDepositAddressFromTx } from '../src/bun/swap-parsing'
 // Public SDK fixtures, commit 414467b879863661e736eab338b316f567db68fe. See fixtures/LICENSE-1click.txt.
 import { NON_DRY_QUOTE, DRY_QUOTE, STATUS_QUOTE_RESPONSE } from './fixtures/one-click-staging.json'
 import bitcoinPayout from './fixtures/near-ltc-btc-deposit.json'
+import renamedOrders from './fixtures/near-renamed-orders.json'
 
 const staging = '5J5tkaxyPoR3Q9S8LXfo5bWnXK5Z2bctJ4mB9gENh7co'
 const btc = CHAINS.find(c => c.id === 'bitcoin')!
@@ -164,9 +165,59 @@ test('EVM review takes only the canonical payment recipient, including ERC-20 tr
   expect(swapDepositAddressFromTx({ ...tx, to: address }, caip)).toBeUndefined()
 })
 
+// Unfunded production quotes for public test-seed addresses, 24 December 2026.
+// 1Click echoes the old ID of a renamed coin but signs the new one (SDK issue 25).
+for (const [pair, id, field, signedId] of [
+  ['btc-eth', 'bitcoin', 'originAsset', '1cs_v1:btc:native:coin'], ['eth-btc', 'ethereum', 'destinationAsset', '1cs_v1:btc:native:coin'],
+  ['doge-btc', 'dogecoin', 'destinationAsset', '1cs_v1:btc:native:coin'], ['eth-avax', 'ethereum', 'destinationAsset', 'nep141:avax.omdep.near'],
+  ['bnb-eth', 'bsc', 'originAsset', 'nep141:bnb.omdep.near'], ['eth-pol', 'ethereum', 'destinationAsset', 'nep141:pol.omdep.near'],
+] as const) {
+  test('a real ' + pair + ' order is recognized under both 1Click names of the renamed coin', async () => {
+    const order = renamedOrders[pair], chain = CHAINS.find(c => c.id === id)!
+    const deposit = order.quote.depositAddress
+    reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: order })
+    expect((await checkNearDepositAddress(chain, deposit)).verdict).toBe('verified')
+    // The device receives the bytes 1Click signed, not the echoed name.
+    const signed = JSON.parse(new TextDecoder().decode(signedOneClickProof(order)!.projection))
+    expect(signed).toMatchObject({ originAsset: order.quoteRequest.originAsset, destinationAsset: order.quoteRequest.destinationAsset,
+      [field]: signedId })
+    for (const edit of [
+      (q: any) => { q.quote.depositAddress = q.quoteRequest.refundTo },
+      (q: any) => { q.quote.amountOut = q.quote.amountOut + '0' },
+      (q: any) => { q.quoteRequest.refundTo = q.quote.depositAddress },
+      (q: any) => { q.quoteRequest.recipient = q.quote.depositAddress },
+      (q: any) => { q.quoteRequest.originAsset = 'nep141:ltc.omft.near' },
+      (q: any) => { q.quoteRequest.destinationAsset = 'nep141:ltc.omft.near' },
+      (q: any) => { q.quoteRequest.destinationAsset += '.fake' },
+      (q: any) => { q.signature = 'ed25519:' + '2'.repeat(88) },
+    ]) {
+      const changed = structuredClone(order)
+      edit(changed)
+      expect(signedOneClickDeposit(changed)).toBeUndefined()
+    }
+  })
+}
+
+test('a Bitcoin payment is verified for the quoted order only', async () => {
+  const { assertNearIntentsPlainDeposit } = await import('../src/bun/near-intents-deposit')
+  const { quoteRequest: request, quote, timestamp } = renamedOrders['btc-eth']
+  const order = { depositAddress: quote.depositAddress, fromCaip: btc.caip, toCaip: eth.caip, from: request.refundTo,
+    recipient: request.recipient, amount: quote.amountInFormatted, expectedOutput: quote.amountOutFormatted }
+  const originalNow = Date.now
+  try {
+    Date.now = () => Date.parse(timestamp) + 1000
+    reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: renamedOrders['btc-eth'] })
+    expect(await assertNearIntentsPlainDeposit(order)).toEqual({ address: quote.depositAddress, network: btc.networkId, verdict: 'verified' })
+    await expect(assertNearIntentsPlainDeposit({ ...order, recipient: second })).rejects.toThrow(/pays out to/)
+    await expect(assertNearIntentsPlainDeposit({ ...order, from: quote.depositAddress })).rejects.toThrow(/refund/i)
+    Date.now = () => Date.parse(request.deadline) + 1
+    await expect(assertNearIntentsPlainDeposit(order)).rejects.toThrow(/passed|expired/)
+  } finally { Date.now = originalNow }
+})
+
 // Unfunded 1Click response for synthetic LTC and BTC addresses, December 2026.
 // Keep the original manager signature and the legacy identifier echoed by status.
-test('only a matching LTC → BTC order can reconcile the 1Click Bitcoin asset ID', async () => {
+test('an LTC → BTC order must also match the quoted assets and amounts', async () => {
   const { assertNearIntentsPlainDeposit } = await import('../src/bun/near-intents-deposit')
   const ltc = CHAINS.find(c => c.id === 'litecoin')!
   const { quoteRequest: request, quote } = bitcoinPayout
@@ -179,15 +230,12 @@ test('only a matching LTC → BTC order can reconcile the 1Click Bitcoin asset I
       reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: record })
       return assertNearIntentsPlainDeposit({ ...order, ...override })
     }
-    // The standalone address check must never infer a BTC payout from this record.
-    expect(signedOneClickDeposit(bitcoinPayout)).toBeUndefined()
     expect(await check(bitcoinPayout)).toEqual({ address: quote.depositAddress, network: ltc.networkId,
       verdict: 'verified', signedMinimumOutput: '0.00021353' })
     expect((await check(bitcoinPayout, { minimumOutput: '0.00021353' })).verdict).toBe('verified')
-    expect((await readNearDeposit(quote.depositAddress, ltc.caip)).identity.verdict).toBe('unverified')
-    expect((await assertNearIntentsPlainDeposit(order, () => {})).verdict).toBe('unverified')
+    await expect(check(bitcoinPayout, { fromCaip: btc.caip })).rejects.toThrow(/network mismatch/)
     for (const change of [
-      { fromCaip: btc.caip }, { toCaip: eth.caip }, { toCaip: btc.networkId + '/slip44:2' },
+      { toCaip: eth.caip }, { toCaip: btc.networkId + '/slip44:2' },
       { amount: '0.250000001' }, { amount: '0.26' }, { expectedOutput: '0.00021568' },
       { minimumOutput: '0.00021354' }, { minimumOutput: '0.00021352' }, { minimumOutput: undefined },
     ]) expect((await check(bitcoinPayout, change)).verdict).toBe('unverified')
