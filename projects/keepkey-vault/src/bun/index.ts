@@ -374,7 +374,7 @@ import { firmwareShowsFullHiveKeys, versionCompare } from "../shared/firmware-ve
 import { supportsZcashPrivacyBuild } from "./zcash-capability"
 import type { ChainDef } from "../shared/chains"
 import { assertAccountIndex, isPathElement } from "../shared/bip32-account"
-import { accountNumber, chainAtPath, hasPathAccounts, nextAccountPath, parseAccountPath } from "../shared/chain-accounts"
+import { accountNumber, chainAtPath, hasPathAccounts, nextAccountPath, parseAccountPath, rowAt } from "../shared/chain-accounts"
 import { addAccount, addedAccounts, chainAccounts, clearHiddenAccounts, removeAccount, sumAccounts, type AccountOwner } from "./chain-accounts"
 import { BtcAccountManager, cachedBtcAccountSource, saveBtcAccountXpubs } from "./btc-accounts"
 import { alreadySigned, analyze as analyzePsbt, deriveAddress as deriveBtcAddress, feeFromPrevTxs, finalizeSigned, parseForBroadcast, toSignTx, type BtcPsbtScriptType, type PsbtAnalysis } from "./btc-psbt/psbt"
@@ -3484,9 +3484,10 @@ async function getChainBalance(params: { chainId: string; forceRefresh?: boolean
 		}
 		// A held SPL token the read left out is checked on chain before it is dropped (KEEPKEY-279).
 		const solanaOwner = chain.id === 'solana' && !severalAccounts ? pubkeys[0]?.pubkey : undefined
-		if (solanaOwner && pioneerConfirmed && cachedBalance?.tokens?.length) {
+		const solanaHeld = rowAt(chain, cachedBalance)?.tokens
+		if (solanaOwner && pioneerConfirmed && solanaHeld?.length) {
 			const { getSolanaTokenBalance } = await import('./solana-token')
-			const retained = await retainHeldSplTokens(cachedBalance.tokens, tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
+			const retained = await retainHeldSplTokens(solanaHeld, tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
 			assertCurrent()
 			tokens = retained.tokens
 			balanceUsd += retained.keptUsd
@@ -7409,7 +7410,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						const accounts = await progress.task(chain.id, () => deriveChainAccounts(wallet, chain, accountOwner(liveSeedIdentity)))
 						const ms = Date.now() - t0
 						for (const { address, path } of accounts) {
-							console.log(`[getBalances] ${chain.id} address derived in ${ms}ms: ${address.substring(0, 20)}... caip=${chain.caip}`)
+							console.log(`[getBalances] ${chain.id} address derived in ${ms}ms caip=${chain.caip}`)
 							pubkeys.push({ caip: chain.caip, pubkey: address, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path })
 						}
 						if (accounts.length > 1) severalAccounts.add(chain.id)
@@ -7902,14 +7903,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 
 					assertServerCurrent()
 					console.log(`[getBalances] GetPortfolioBalances response: ${allEntries.length} entries`)
-					// Log TRON-specific entries for debugging
-					const tronEntries = allEntries.filter((d: any) => d.caip?.includes('tron') || d.networkId?.includes('tron'))
-					if (tronEntries.length > 0) {
-						console.log(`[getBalances] TRON entries from Pioneer: ${tronEntries.length}`)
-						for (const t of tronEntries) console.log(`  TRON: caip=${t.caip}, pubkey=${t.pubkey}, address=${t.address}, balance=${t.balance}, usd=${t.valueUsd}, type=${t.type}`)
-					} else {
-						console.warn(`[getBalances] TRON: NO entries returned from Pioneer`)
-					}
 					// Classify entries into natives vs tokens (shared isTokenEntry)
 					const pureNatives: any[] = []
 					const tokenEntries: any[] = []
@@ -8268,7 +8261,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					{
 						const solanaResult = results.find(row => row.chainId === 'solana')
 						const solanaOwner = pubkeys.find(p => p.chainId === 'solana')?.pubkey
-						const previousSolana = previousSnapshots?.find(row => row.chainId === 'solana')
+						const previousSolana = rowAt(CHAINS.find(c => c.id === 'solana')!, previousSnapshots?.find(row => row.chainId === 'solana'))
 						if (solanaResult && solanaOwner && !severalAccounts.has('solana') && cacheConfirmed.has('solana') && previousSolana?.tokens?.length) {
 							const { getSolanaTokenBalance } = await import('./solana-token')
 							const retained = await retainHeldSplTokens(previousSolana.tokens, solanaResult.tokens, mint => getSolanaTokenBalance(solanaOwner, mint, solanaRpcEndpoint()))
@@ -12047,7 +12040,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				}
 				if (params.dryRun) return { ...summary, dryRun: true }
 				if (engine.wallet !== captured) throw new Error('Device changed — re-run the scan')
-				const signed = await engine.wallet.btcSignTx(sweep.unsignedTx)
+				const signed = await signUtxoTx(engine.wallet, sweep.unsignedTx)
 				const pioneer = await getPioneer()
 				const { txid } = await broadcastTx(pioneer, chain, signed)
 				return { ...summary, txid, explorerTxUrl: chain.explorerTxUrl ? chain.explorerTxUrl.replace('{{txid}}', txid) : null }

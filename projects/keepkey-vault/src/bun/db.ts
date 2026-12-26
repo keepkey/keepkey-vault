@@ -2909,6 +2909,9 @@ export function deleteDeviceSnapshot(deviceId: string) {
     db.run('DELETE FROM device_snapshot WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM pin_history WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM cached_pubkeys WHERE device_id = ?', [deviceId])
+    // Added accounts belong to the wallet: another KeepKey with the same one keeps them.
+    db.run(`UPDATE tracked_accounts SET device_id = COALESCE((SELECT s.device_id FROM device_snapshot s
+      JOIN settings t ON t.key = 'seed_eth_' || s.device_id AND lower(t.value) = tracked_accounts.seed LIMIT 1), device_id) WHERE device_id = ?`, [deviceId])
     db.run('DELETE FROM tracked_accounts WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM balances WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM reports WHERE device_id = ?', [deviceId])
@@ -3094,11 +3097,12 @@ export function saveTrackedAccount(seed: string, deviceId: string, chainId: stri
     [seed.toLowerCase(), chainId, path, address, deviceId, Date.now()])
 }
 
-export function removeTrackedAccount(seed: string, deviceId: string, chainId: string, path: string): void {
+export function removeTrackedAccount(seed: string, chainId: string, path: string): void {
   if (!db) throw new Error('The account could not be removed: the database is not open')
-  db.run('DELETE FROM tracked_accounts WHERE seed = ? AND chain_id = ? AND path = ?', [seed.toLowerCase(), chainId, path])
+  const account = [seed.toLowerCase(), chainId, path]
   // The saved address too, or a refresh with the KeepKey locked would go on counting it.
-  db.run('DELETE FROM cached_pubkeys WHERE device_id = ? AND chain_id = ? AND path = ?', [deviceId, chainId, path])
+  db.run('DELETE FROM cached_pubkeys WHERE chain_id = ?2 AND address = (SELECT address FROM tracked_accounts WHERE seed = ?1 AND chain_id = ?2 AND path = ?3)', account)
+  db.run('DELETE FROM tracked_accounts WHERE seed = ? AND chain_id = ? AND path = ?', account)
 }
 
 /** Clear all cached pubkeys for a device (e.g. when passphrase changes the seed). */

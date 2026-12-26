@@ -18,7 +18,7 @@ import { useAppSettingsLoader } from "../hooks/useAppSettingsLoader"
 import type { ChainDef } from "../../shared/chains"
 import { CHAINS, LTC_SCRIPT_TYPES, btcScriptTypeConfig, btcAccountPath, evmAddressPath, isChainSupported } from "../../shared/chains"
 import { hardenedAccount, isAccountIndex } from "../../shared/bip32-account"
-import { accountBalance, chainAtPath, hasPathAccounts, parseAccountPath } from "../../shared/chain-accounts"
+import { accountBalance, chainAtPath, hasPathAccounts, parseAccountPath, requestPath } from "../../shared/chain-accounts"
 import type { ChainBalance, TokenBalance, TokenVisibilityStatus, AppSettings, SwapAsset, BtcWatchOnlyReceive } from "../../shared/types"
 import { SWAP_ASSET_RPC_TIMEOUT_MS, VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
 import { getAssetIcon } from "../../shared/assetLookup"
@@ -2007,7 +2007,8 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 				)}
 
 				{/* NFTs (KEEPKEY-215): opt-in scan, cards from the local DB. */}
-				{!selectedToken && (isEvmChain || chain.id === 'solana') && <NftSection chain={chain} />}
+				{/* The scan reads the coin's own address: not on the page of an added account. */}
+				{!selectedToken && (isEvmChain || chain.id === 'solana') && !requestPath(chain) && <NftSection chain={chain} />}
 
 				{showAddToken && (
 					<AddTokenDialog

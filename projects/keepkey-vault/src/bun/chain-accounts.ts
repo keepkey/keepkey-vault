@@ -48,7 +48,7 @@ export function addAccount(chain: ChainDef, owner: AccountOwner, { path, address
 
 export function removeAccount(chain: ChainDef, owner: AccountOwner, path: string): void {
   if (!owner.seed) throw new Error(UNKNOWN_WALLET)
-  if (!owner.hidden) return removeTrackedAccount(owner.seed, owner.deviceId, chain.id, path)
+  if (!owner.hidden) return removeTrackedAccount(owner.seed, chain.id, path)
   const key = hiddenKey(owner, chain.id)
   hiddenAccounts.set(key, (hiddenAccounts.get(key) ?? []).filter(account => account.path !== path))
 }
@@ -77,8 +77,10 @@ export async function sumAccounts(input: {
   const own = pathToBip32(chain.defaultPath)
   const breakdown: AccountRow[] = []
   let total = 0n, nativeBalanceUsd = 0, verified = true
+  const unused = new Set(natives)
   for (const { path, address } of accounts) {
-    const native = portfolioNativeMatch(natives, { caip: chain.caip, pubkey: address })
+    const native = portfolioNativeMatch([...unused], { caip: chain.caip, pubkey: address })
+    unused.delete(native)
     const balanceUsd = Number(native?.valueUsd ?? 0)
     if (native?.balance == null || !String(native.balance).trim() || !(Number(native.balance) >= 0) || !Number.isFinite(balanceUsd)) return null
     const amount = units(native.balance)

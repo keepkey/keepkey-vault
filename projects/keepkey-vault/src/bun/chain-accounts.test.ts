@@ -72,10 +72,16 @@ describe('saved accounts', () => {
   })
 
   test('a removed account is gone, and its saved address too', () => {
-    db.saveCachedPubkey(owner.deviceId, 'thorchain', "m/44'/931'/2'/0/0", '', 'thor1two', '')
+    const address = "address of m/44'/931'/2'/0/0"
+    db.saveCachedPubkey(owner.deviceId, 'thorchain', "m/44'/931'/2'/0/0", '', address, '')
+    // "Verify on Device" saves the same address with the path as a list; another KeepKey with this wallet has it too.
+    db.saveCachedPubkey(owner.deviceId, 'thorchain', '[2147483692,2147484579,2147483650,0,0]', '', address, '')
+    db.saveCachedPubkey('replacement', 'thorchain', "m/44'/931'/2'/0/0", '', address, '')
+    db.saveCachedPubkey(owner.deviceId, 'thorchain', 'thor1own', '', 'thor1own', '')
     accounts.removeAccount(thor, owner, "m/44'/931'/2'/0/0")
     expect(pathsOf(thor, owner)).not.toContain("m/44'/931'/2'/0/0")
-    expect(db.getCachedPubkeys(owner.deviceId)).toEqual([])
+    expect(db.getCachedPubkeys(owner.deviceId).map(key => key.address)).toEqual(['thor1own'])
+    expect(db.getCachedPubkeys('replacement')).toEqual([])
   })
 
   test('a hidden wallet: nothing on disk, nothing from the standard wallet, gone with the session', () => {
@@ -92,7 +98,17 @@ describe('saved accounts', () => {
 
   test('nothing is added without a known wallet; forgetting the KeepKey forgets its accounts', () => {
     expect(() => add(thor, { ...owner, seed: null }, "m/44'/931'/3'/0/0")).toThrow('Unlock the KeepKey')
+    // The same wallet on a replacement KeepKey keeps them until that one is forgotten too.
+    const count = pathsOf(thor, owner).length
+    expect(count).toBeGreaterThan(1)
+    for (const id of [owner.deviceId, 'replacement', 'other-wallet']) db.saveDeviceSnapshot(id, id, '7.14.2', '{}')
+    db.setSetting('seed_eth_replacement', owner.seed)
+    db.setSetting('seed_eth_other-wallet', '0xdef')
     db.deleteDeviceSnapshot(owner.deviceId)
+    expect(pathsOf(thor, owner)).toHaveLength(count)
+    db.deleteDeviceSnapshot('other-wallet')
+    expect(pathsOf(thor, owner)).toHaveLength(count)
+    db.deleteDeviceSnapshot('replacement')
     expect(pathsOf(thor, owner)).toHaveLength(1)
   })
 })
@@ -113,6 +129,10 @@ describe('balances per account', () => {
     expect(row.breakdown!.map(r => [r.path, r.address, r.balance, r.balanceUsd, r.tokens?.length])).toEqual([
       ["m/44'/931'/0'/0/0", 'thor1zero', '0.1', 1, undefined], ["m/44'/931'/1'/0/0", 'thor1one', '0.2', 2, 1]])
     expect((await sum([native('thor1one', 1e-8), native('thor1zero', 0)]))!.row.breakdown!.map(r => r.balance)).toEqual(['0', '0.00000001'])
+  })
+
+  test('one amount in the answer belongs to one account', async () => {
+    expect(await sum([{ ...native('thor1zero', '5'), address: 'thor1one' }])).toBeNull()
   })
 
   test('an account that is missing or unreadable is not an empty one', async () => {
@@ -163,5 +183,10 @@ test('with the KeepKey locked: the saved addresses of all accounts are asked, th
   ]
   const { pubkeys, incomplete } = watchOnlyPortfolioKeys([thor], [{ chainId: 'thorchain', symbol: 'RUNE', address: 'thor1zero', balance: '1', balanceUsd: 1 }], saved)
   expect(pubkeys.map(p => [p.pubkey, p.path])).toEqual([['thor1zero', ''], ['thor1one', "m/44'/931'/1'/0/0"]])
+  // The same after "Verify on Device" on both pages, which saves each address once more with the path as a list.
+  const verified = [
+    { chainId: 'thorchain', xpub: '', address: 'thor1one', path: '[2147483692,2147484579,2147483649,0,0]', scriptType: '' },
+    { chainId: 'thorchain', xpub: '', address: 'thor1zero', path: '[2147483692,2147484579,2147483648,0,0]', scriptType: '' }, ...saved]
+  expect(watchOnlyPortfolioKeys([thor], [{ chainId: 'thorchain', symbol: 'RUNE', address: 'thor1zero', balance: '1', balanceUsd: 1 }], verified).pubkeys).toEqual(pubkeys)
   expect(incomplete.size).toBe(0)
 })

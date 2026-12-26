@@ -77,10 +77,12 @@ export function watchOnlyPortfolioKeys(chains: ChainDef[], balances: ChainBalanc
         chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: p.path, scriptType: p.scriptType,
       })
     } else {
-      // `path` only for an account added to the coin (chain-accounts.ts); the coin's own address comes first.
-      const added = (p: { path?: string }) => hasPathAccounts(chain) && p.path?.startsWith('m/') ? p.path : ''
-      for (const p of [...rows.filter(p => !added(p)), { address: balance?.address, path: '' }, ...rows.filter(added)]) {
-        if (p.address) pubkeys.push({ caip: chain.caip, pubkey: p.address, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: added(p), scriptType: '' })
+      // `path` only for an account added to the coin (chain-accounts.ts); the coin's own address comes first. "Verify on
+      // Device" saves the address of an added account once more, without that path: the account's own row counts.
+      const added = hasPathAccounts(chain) ? rows.filter(p => p.path.startsWith('m/')) : []
+      const others = rows.filter(p => !added.some(account => account.address === p.address))
+      for (const p of [...others.map(p => ({ ...p, path: '' })), { address: balance?.address, path: '' }, ...added]) {
+        if (p.address) pubkeys.push({ caip: chain.caip, pubkey: p.address, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: p.path, scriptType: '' })
       }
     }
   }
