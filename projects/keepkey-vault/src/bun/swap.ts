@@ -24,7 +24,7 @@ import { nameRuntimeProvider, resolveProviderTxMetadata } from './clearsign-prov
 import { evmCallRequiresAdvancedMode } from './evm-signing-policy'
 import { selectSwapRoute, isRelaySolverDeposit } from './swap-route-selection'
 import { resolveSwapEvmSchema } from './swap-evm-review'
-import { supportsOneClick, oneClickDirection, ONE_CLICK_TOKENS, ONE_CLICK_USDT } from '../shared/near-oneclick'
+import { supportsOneClick, oneClickDirection, ONE_CLICK_USDT } from '../shared/near-oneclick'
 import { bindOneClickQuote, quoteOneClick, requireOneClick, oneClickExpectation } from './near-oneclick'
 import { oneClickRoute, previewOneClickPayment, signOneClickSwap } from './near-oneclick-sign'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
@@ -560,6 +560,10 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
   //      returned its minimum (not the user's amount). Detect and throw early so the
   //      user sees "too small" at quote time instead of "insufficient balance" at build.
   if (isNearIntentsRoute(result)) {
+    // The order is for an exact amount. A full coin balance leaves nothing for the network fee.
+    if (params.isMax && !params.fromCaip.startsWith('bip122:') && !parseCaip(params.fromCaip).isToken) {
+      throw new Error('NEAR Intents needs an exact amount. Enter less than the balance, so that the network fee can be paid.')
+    }
     // Bind the selected order in place. Never create a second order or
     // downgrade a failed verification to a plain deposit.
     if (supportsOneClick(params.fromCaip, params.toCaip, device.capabilities)) {
@@ -1287,7 +1291,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       amount: params.amount,
       memo: params.memo,
       feeLevel: params.feeLevel,
-      isMax: params.isMax,
+      isMax: params.isMax && !isNearIntentsRoute(params), // a NEAR order is for exactly params.amount
       isSwapDeposit: true, // C1 fix: explicit flag for MsgDeposit (not inferred from memo)
       fromAddress,
       caip: sourceCaip,
@@ -1435,9 +1439,9 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
         maxPriorityFeePerGas: unsignedTx.maxPriorityFeePerGas,
       })
     }
-    if (!oneClick && !nearEth && isNearIntentsRoute(params) && params.fromCaip === ONE_CLICK_TOKENS.eth) {
-      // Vault-only routes still verify the final ETH deposit independently of the UI.
-      await assertNearEthDeposit(unsignedTx, fromAddress, toAddress)
+    if (!oneClick && !nearEth && isNearIntentsRoute(params)) {
+      // Vault-only routes still verify the final deposit independently of the UI.
+      await assertNearEthDeposit(unsignedTx, fromAddress, toAddress, params)
     }
     assertEvmSignable(unsignedTx)
   }
@@ -1984,7 +1988,7 @@ export async function previewSwapBuild(
   const buildResult = await txb.buildTx(pioneer, fromChain, {
     chainId: fromChain.id,
     to: params.inboundAddress || fromAddress,
-    amount: params.amount, memo: params.memo, feeLevel: params.feeLevel, isMax: params.isMax,
+    amount: params.amount, memo: params.memo, feeLevel: params.feeLevel, isMax: params.isMax && !isNearIntentsRoute(params),
     isSwapDeposit: true, fromAddress,
     // Prefer Pioneer's canonical CAIP (correct case for TRON tokens) but fall
     // back to the picker-supplied CAIP for synthesized selections. Same for
@@ -2283,7 +2287,7 @@ async function buildRelaySwapTx(
   if (nativeBalance === undefined) {
     throw new Error(`Unable to verify ${fromChain.symbol} balance for Relay transaction — refusing to sign. Try refreshing the quote.`)
   }
-  // sendMax trim for deposit-channel swaps (Chainflip / NEAR Intents):
+  // sendMax trim for deposit-channel swaps (Chainflip). NEAR Intents refunds a short deposit, so it is never trimmed:
   // For these the deposited value is fully under our control. Trim to fit when:
   //   (a) isMax=true — frontend sent full balance, no gas reserve subtracted yet
   //   (b) isMax=false + wouldExceed — balance changed since the quote was fetched
@@ -2291,7 +2295,7 @@ async function buildRelaySwapTx(
   // encodes the route and the value must match what was quoted. A large mismatch means
   // the quote was fetched from a different address; fail loudly so the user re-quotes.
   let effectiveRelayValue = relayValue
-  if (!signedDeposit && relay.isDepositChannel && !isErc20Source && nativeBalance > relayGasReserve) {
+  if (!signedDeposit && !isNearIntentsRoute(params) && relay.isDepositChannel && !isErc20Source && nativeBalance > relayGasReserve) {
     const wouldExceed = relayValue + relayGasReserve > nativeBalance
     if (params.isMax || wouldExceed) {
       effectiveRelayValue = nativeBalance - relayGasReserve

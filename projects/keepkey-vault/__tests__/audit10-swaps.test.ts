@@ -91,8 +91,10 @@ test('V10-1: a NEAR Intents UTXO deposit short of the quoted amount is refused b
     if (url.origin !== 'https://1click.chaindefuser.com') throw new Error(`unexpected fetch ${url}`)
     return Response.json({ status: 'PENDING_DEPOSIT', quoteResponse: {
       quoteRequest: { refundTo: 'DSender', refundType: 'ORIGIN_CHAIN', recipient: EVM_RECIPIENT, recipientType: 'DESTINATION_CHAIN',
-        depositType: 'ORIGIN_CHAIN', deadline: new Date(Date.now() + 3_600_000).toISOString() },
-      quote: { depositAddress: DOGE_DEPOSIT },
+        depositType: 'ORIGIN_CHAIN', deadline: new Date(Date.now() + 3_600_000).toISOString(),
+        originAsset: 'nep141:doge.omft.near', destinationAsset: 'nep141:eth.omft.near' },
+      quote: { depositAddress: DOGE_DEPOSIT, amountIn: '10500000000', amountInFormatted: '105.0',
+        amountOut: '10000000000000000', amountOutFormatted: '0.01', minAmountOut: '9900000000000000' },
     } })
   }) as typeof fetch
   const signed: any[] = []
@@ -103,7 +105,7 @@ test('V10-1: a NEAR Intents UTXO deposit short of the quoted amount is refused b
   }
   const params: ExecuteSwapParams = {
     fromChainId: 'dogecoin', toChainId: 'ethereum', fromCaip: CHAINS.find(c => c.id === 'dogecoin')!.caip, toCaip: 'eip155:1/slip44:60',
-    amount: '105', isMax: true, expectedOutput: '0.01', inboundAddress: DOGE_DEPOSIT, memo: '',
+    amount: '105', isMax: true, expectedOutput: '0.01', minimumOutput: '0.0099', inboundAddress: DOGE_DEPOSIT, memo: '',
     integration: 'nearIntents', swapper: 'NEAR Intents', fromAddressOverride: 'DSender', toAddressOverride: EVM_RECIPIENT,
   }
   await expect(executeSwap(params, ctx)).rejects.toThrow(/NEAR Intents: deposit shortfall/)

@@ -1,18 +1,45 @@
+import { keccak_256 } from '@noble/hashes/sha3'
+import { base58, hex } from '@scure/base'
 import { nearIntentsDepositFindings } from './swap-parsing'
-import { readNearDeposit, readNearEvmDeposit } from './near-deposit-identity'
+import { oneClickOrigin, readNearDeposit, readNearEvmDeposit } from './near-deposit-identity'
 import { validateAddress } from '../shared/address-validation'
 import { baseUnitsToDecimalString } from '../shared/max-send'
 import { canonicalSwapAmount } from '../shared/swap-amount'
 import { nearSwapAsset } from '../shared/near-swap-order'
-import { oneClickAssetId, type NearDepositIdentity } from '../shared/near-deposit'
-import { ONE_CLICK_TOKENS } from '../shared/near-oneclick'
+import { nearNetwork, oneClickAssetId, type NearDepositIdentity } from '../shared/near-deposit'
+import { CHAINS } from '../shared/chains'
+import { parseCaip } from '../shared/swap-discovery'
 
-/** Source-side verification for a NEAR native ETH payment. This does not
- * grant hardware 1Click review or certify the destination asset or rate. */
+type SwapTerms = Pick<PlainDeposit, 'fromCaip' | 'toCaip' | 'amount' | 'expectedOutput' | 'minimumOutput'>
+
+function isAsset(caip: string, id: string): boolean {
+  const { chainCaip2, isToken, contractAddress = '' } = parseCaip(caip)
+  if (!isToken) return !!nearSwapAsset(CHAINS.find(c => c.networkId === chainCaip2)?.caip ?? '')?.ids.includes(id)
+  // A token ID holds the contract in hex or base58, or (Solana, Tron) the end of its keccak hash.
+  const evm = caip.startsWith('eip155:')
+  const raw = evm ? hex.decode(contractAddress.slice(2).toLowerCase()) : base58.decode(contractAddress)
+  return oneClickOrigin(id) === nearNetwork(caip) &&
+    (id.toLowerCase().includes(hex.encode(evm ? raw : keccak_256(raw).slice(-20))) || id.endsWith(base58.encode(raw)))
+}
+
+/** The signed order must be the swap on screen: both assets, the amount, the
+ * output and the minimum. The formatted amounts are part of the signed text. */
+export function isReviewedOrder(swap: SwapTerms, { quoteRequest: request, quote }: any): boolean {
+  // Pioneer sends floating point amounts and an unrounded minimum: allow less than one unit, nothing more.
+  const same = (shown: unknown, signed: string, units: string, coins: string) =>
+    Math.abs(Number(shown) * Number(units) / Number(coins) - Number(signed)) < 1 + Number(signed) * 1e-12
+  return isAsset(swap.fromCaip, request.originAsset) && isAsset(swap.toCaip, request.destinationAsset) &&
+    same(swap.amount, quote.amountIn, quote.amountIn, quote.amountInFormatted) &&
+    same(swap.expectedOutput, quote.amountOut, quote.amountOut, quote.amountOutFormatted) &&
+    same(swap.minimumOutput, quote.minAmountOut, quote.amountOut, quote.amountOutFormatted)
+}
+
+/** Final check of a NEAR payment from any EVM network. This does not
+ * grant hardware 1Click review. */
 export async function assertNearEthDeposit(
-  tx: { to?: string; data?: string; value?: string; chainId?: number }, from: string, recipient: string,
+  tx: { to?: string; data?: string; value?: string; chainId?: number }, from: string, recipient: string, swap: SwapTerms,
 ) {
-  const record = await readNearEvmDeposit(tx, ONE_CLICK_TOKENS.eth, 'eip155:1')
+  const record = await readNearEvmDeposit(tx, swap.fromCaip, swap.fromCaip.split('/')[0])
   if (record?.identity.verdict !== 'verified') {
     throw new Error('NEAR Intents: could not verify the 1Click signature for this Ethereum deposit address. Get a new quote.')
   }
@@ -20,11 +47,13 @@ export async function assertNearEthDeposit(
   // Checking a signed deposit alone cannot distinguish another user's order.
   // Reuse the preview checks for pending status, payout, refund and deadline.
   const { findings } = nearIntentsDepositFindings(status, { depositAddress: identity.address, from, recipient })
-  const { quoteRequest, quote } = status.quoteResponse
+  const { quote } = status.quoteResponse
   if (quote.deadline != null && !(Date.parse(quote.deadline) > Date.now())) {
     throw new Error('NEAR Intents: quote expired. Get a new quote.')
   }
-  if (!from || !recipient || quoteRequest.originAsset !== 'nep141:eth.omft.near' ||
+  // A canonical token transfer ends with its amount.
+  const paid = parseCaip(swap.fromCaip).isToken ? '0x' + tx.data!.slice(-64) : tx.value || 0
+  if (!from || !recipient || !isReviewedOrder(swap, status.quoteResponse) || BigInt(paid) !== BigInt(quote.amountIn) ||
       findings.some(f => f.severity === 'danger')) {
     throw new Error('NEAR Intents: the ETH deposit is no longer pending or does not match this swap. Get a new quote.')
   }
@@ -122,6 +151,9 @@ export async function assertNearIntentsPlainDeposit(
         oneClickAssetId(destinationAsset) === '1cs_v1:btc:native:coin') {
       const signedMinimumOutput = signedBitcoinPayout(expected, status.quoteResponse)
       return signedMinimumOutput ? { ...identity, signedMinimumOutput } : { ...identity, verdict: 'unverified' }
+    }
+    if (identity.verdict === 'verified' && !verifyOrder && !isReviewedOrder(expected, status.quoteResponse)) {
+      return { ...identity, verdict: 'unverified' }
     }
     verifyOrder?.(status)
     return identity

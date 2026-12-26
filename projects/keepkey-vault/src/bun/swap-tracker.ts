@@ -422,13 +422,18 @@ export function getPendingSwaps(deviceId?: string, walletId?: string): PendingSw
 /** Age out pending swaps that have been stuck for more than 24 hours.
  *  Called at startup and periodically so old test/failed swaps don't
  *  accumulate as permanent dashboard banners. */
-export function cleanupStalePendingSwaps(): void {
+export async function cleanupStalePendingSwaps(): Promise<void> {
   const now = Date.now()
   const STALE_MS = 24 * 60 * 60 * 1000
   try {
     const records = getSwapHistory({ status: 'pending', limit: 100 })
     for (const r of records) {
       if (now - r.createdAt < STALE_MS) continue
+      // Nobody asked about this swap since its window closed. Ask now. No answer is
+      // not a failure: try again for a week. Pioneer never knows a NEAR swap.
+      const swap = await refreshSwap(r.txid, r.deviceId, r.walletId)
+      const unanswered = swap?.statusCheck?.error === 'unavailable' || (!!swap?.statusCheck?.error && isNearIntentsSwap(swap))
+      if (swap && (swap.status !== 'pending' || (unanswered && now - r.createdAt < 7 * STALE_MS))) continue
       updateSwapHistoryStatus(r.txid, 'failed', {
         deviceId: r.deviceId,
         walletId: r.walletId,
@@ -871,7 +876,7 @@ export async function refreshSwap(txid: string, deviceId?: string, walletId?: st
   // Pioneer registration often fails for NEAR Intents swaps (400 at broadcast
   // time), so GetPendingSwap returns not_found forever. 1Click is the
   // authoritative source — check it on every refresh until terminal.
-  const oneClickDepositAddress = swap.nearIntentsDepositAddress || swap.inboundAddress
+  const oneClickDepositAddress = swap.trackingContext?.nearIntents?.depositAddress || swap.nearIntentsDepositAddress || swap.inboundAddress
   if ((isNearIntentsSwap(swap) || swap.integration === 'nearIntents') && !isTerminalSwapStatus(swap.status) && oneClickDepositAddress) {
     try {
       const resp = await fetch(
