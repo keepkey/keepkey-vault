@@ -32,6 +32,7 @@ const NON_BITCOIN_RPC_METHODS = new Set([
   'getDefiPositions', 'getStakingPositions', 'buildDelegateTx',
   'buildUndelegateTx', 'lookupName', 'getNameQuote',
   'buildNameRegistrationTx', 'addUtxoAccount', 'getUtxoAccounts',
+  'getChainAccounts', 'addChainAccount', 'removeChainAccount',
   'getEvmAddresses', 'addEvmAddressIndex', 'removeEvmAddressIndex',
   'setEvmSelectedIndex', 'browseChains', 'addCustomToken',
   'removeCustomToken', 'getCustomTokens', 'setCustomTokenIcon',

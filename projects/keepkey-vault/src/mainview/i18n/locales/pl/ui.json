@@ -989,5 +989,8 @@
   "me9624ae": "Wyślij tekst znajomemu; wkleja go w Importuj i dostaje ten pulpit. Domyślnie tylko tokeny, linki i notatki. Aby udostępnić jeden kafelek, użyj przycisku kopiowania na kafelku.",
   "mc03fc84c": "Przeniesiono {{name}} na pozycję {{position}} z {{count}}",
   "m66270ad6": "{{name}} ma teraz {{w}} szerokości i {{h}} wysokości",
-  "m99f3a081": "Zmień rozmiar: przeciągnij róg lub użyj strzałek"
+  "m99f3a081": "Zmień rozmiar: przeciągnij róg lub użyj strzałek",
+  "me8da9544": "Nieprawidłowa ścieżka. Użyj m/44'/0'/0'/0/0 (maks. 10 poziomów)",
+  "m7a584db5": "Konto z tej ścieżki zostanie zapisane, a jego saldo będzie sprawdzane razem z pozostałymi kontami.",
+  "mc8bb5bf2": "Usuń z tej listy. Monety pozostają pod tym adresem."
 }

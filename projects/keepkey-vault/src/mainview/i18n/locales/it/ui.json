@@ -987,5 +987,8 @@
   "me9624ae": "Invia il testo a un amico: lo incolla in Importa e riceve questa dashboard. Per impostazione predefinita solo token, link e note. Per condividere un riquadro, usa il pulsante copia sul riquadro.",
   "mc03fc84c": "{{name}} spostato in posizione {{position}} di {{count}}",
   "m66270ad6": "{{name}} ora è largo {{w}} e alto {{h}}",
-  "m99f3a081": "Ridimensiona: trascina l’angolo o usa i tasti freccia"
+  "m99f3a081": "Ridimensiona: trascina l’angolo o usa i tasti freccia",
+  "me8da9544": "Percorso non valido. Usa m/44'/0'/0'/0/0 (massimo 10 livelli)",
+  "m7a584db5": "L’account di questo percorso viene salvato e il suo saldo viene controllato insieme agli altri account.",
+  "mc8bb5bf2": "Rimuovi da questo elenco. Le monete restano a questo indirizzo."
 }

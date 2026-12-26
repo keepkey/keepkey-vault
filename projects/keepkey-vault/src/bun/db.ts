@@ -329,6 +329,20 @@ export function initDb() {
 
     migratePublicKeyCache(db, 'pubkeys')
 
+    // Accounts the user added to a coin (chain-accounts.ts). Kept by wallet seed (its first Ethereum address), not in
+    // cached_pubkeys: that cache is cleared whenever the wallet changes, and a replacement KeepKey has another device id.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS tracked_accounts (
+        seed      TEXT NOT NULL,
+        chain_id  TEXT NOT NULL,
+        path      TEXT NOT NULL,
+        address   TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        added_at  INTEGER NOT NULL,
+        PRIMARY KEY (seed, chain_id, path)
+      )
+    `)
+
     db.exec(`
       CREATE TABLE IF NOT EXISTS reports (
         id          TEXT PRIMARY KEY,
@@ -2895,6 +2909,7 @@ export function deleteDeviceSnapshot(deviceId: string) {
     db.run('DELETE FROM device_snapshot WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM pin_history WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM cached_pubkeys WHERE device_id = ?', [deviceId])
+    db.run('DELETE FROM tracked_accounts WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM balances WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM reports WHERE device_id = ?', [deviceId])
     db.run('DELETE FROM api_log WHERE device_id = ?', [deviceId])
@@ -3059,6 +3074,31 @@ export function getCachedPubkeys(deviceId: string): Array<{ chainId: string; pat
     console.warn('[db] getCachedPubkeys failed:', e.message)
     return []
   }
+}
+
+/** The accounts the user added to a coin, oldest first. Never call it for a hidden wallet. */
+export function getTrackedAccounts(seed: string, chainId: string): Array<{ path: string; address: string }> {
+  if (!db) return []
+  return db.query('SELECT path, address FROM tracked_accounts WHERE seed = ? AND chain_id = ? ORDER BY added_at, rowid')
+    .all(seed.toLowerCase(), chainId) as Array<{ path: string; address: string }>
+}
+
+export function anyTrackedAccount(chainId: string): boolean {
+  return !!db?.query('SELECT 1 FROM tracked_accounts WHERE chain_id = ? LIMIT 1').get(chainId)
+}
+
+/** Throws when it cannot be saved: an account must not look added and be gone after a restart. */
+export function saveTrackedAccount(seed: string, deviceId: string, chainId: string, path: string, address: string): void {
+  if (!db) throw new Error('The account could not be saved: the database is not open')
+  db.run('INSERT INTO tracked_accounts (seed, chain_id, path, address, device_id, added_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(seed, chain_id, path) DO NOTHING',
+    [seed.toLowerCase(), chainId, path, address, deviceId, Date.now()])
+}
+
+export function removeTrackedAccount(seed: string, deviceId: string, chainId: string, path: string): void {
+  if (!db) throw new Error('The account could not be removed: the database is not open')
+  db.run('DELETE FROM tracked_accounts WHERE seed = ? AND chain_id = ? AND path = ?', [seed.toLowerCase(), chainId, path])
+  // The saved address too, or a refresh with the KeepKey locked would go on counting it.
+  db.run('DELETE FROM cached_pubkeys WHERE device_id = ? AND chain_id = ? AND path = ?', [deviceId, chainId, path])
 }
 
 /** Clear all cached pubkeys for a device (e.g. when passphrase changes the seed). */

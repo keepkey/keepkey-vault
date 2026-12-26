@@ -66,6 +66,7 @@ import { listDashboards, savedDeviceLabel, listDashboardTiles, getSetting, findA
 import { dashboardsSnapshot } from './dashboard-snapshot'
 import { detectSpamToken } from '../shared/spamFilter'
 import { rebuildActivityHistory, type ActivityHistoryRebuildOptions, type BtcFlowContinuationJob } from './activity-history'
+import { addedAccounts } from './chain-accounts'
 import type { SwapTrackingStatus } from '../shared/types'
 import { checkJupiterZRequest, readJupiterZOrder, type JupiterZOrder } from '../shared/solana-jupiterz'
 import { awaitSolanaApproval, jupiterZBuildMatched, requireLiveOrder, simulateOrder } from './solana-rfq'
@@ -5333,6 +5334,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
             options: { ...body, accountIndices: body.accountIndices ?? (body.accountIndex == null ? bitcoin?.accountIndices : undefined) },
             btcWalletXpubs: bitcoin?.btcWalletXpubs,
             btcContinue: bitcoin?.btcContinue,
+            addedAccounts: chain => addedAccounts(chain, { seed: engine.currentSeedEthAddress, deviceId: scope.deviceId, hidden: false }),
             isCurrent,
           })
           callbacks?.onActivityChanged?.()

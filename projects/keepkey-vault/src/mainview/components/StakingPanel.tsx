@@ -9,6 +9,7 @@ import { actionToneProps } from "./ui/ActionButton"
 import { FaCoins, FaExternalLinkAlt, FaMinus, FaPlus, FaSyncAlt, FaCopy, FaCheck } from "react-icons/fa"
 import { useTranslation } from "react-i18next"
 import type { ChainDef } from "../../shared/chains"
+import { requestPath } from "../../shared/chain-accounts"
 import type { BuildTxResult, BroadcastResult, StakingPosition } from "../../shared/types"
 import { rpcRequest } from "../lib/rpc"
 import { useFiat } from "../lib/fiat-context"
@@ -93,7 +94,7 @@ function useStakeTransaction(action: StakeAction, { chain, address, watchOnly, o
 		const failure = action === 'delegate' ? t('failedToBuildDelegation') : t('failedToBuildUndelegation')
 		try {
 			const { isMax, ...fields } = request
-			const params = { chainId: chain.id, ...fields }
+			const params = { chainId: chain.id, fromPath: requestPath(chain), ...fields }
 			const result = action === 'delegate'
 				? await rpcRequest<BuildTxResult>('buildDelegateTx', { ...params, isMax }, 60000)
 				: await rpcRequest<BuildTxResult>('buildUndelegateTx', params, 60000)

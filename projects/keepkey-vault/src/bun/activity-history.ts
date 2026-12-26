@@ -420,6 +420,8 @@ export async function rebuildActivityHistory(params: {
     btcWalletXpubs?: () => Array<{ pubkey: string; path?: string }> | null
     /** Receives the lookups left over the per-scan cap. Without it they wait for the next scan. */
     btcContinue?: (job: BtcFlowContinuationJob) => void
+    /** The accounts added to a coin (shared/chain-accounts.ts), read beside its own address. */
+    addedAccounts?: (chain: ChainDef) => Array<{ path: string; address: string }>
   }): Promise<ActivityHistoryRebuildResult> {
   const options = params.options || {}
   const dryRun = !!options.dryRun
@@ -568,6 +570,7 @@ export async function rebuildActivityHistory(params: {
           }
           queries.push(...accountQueries)
         }
+        for (const { path, address } of params.addedAccounts?.(chain) ?? []) queries.push({ caip: chain.caip, pubkey: address, label: 'default', path })
       }
       result.totals.queries += queries.length
 

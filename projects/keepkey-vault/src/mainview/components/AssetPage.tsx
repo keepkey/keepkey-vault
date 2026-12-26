@@ -18,12 +18,14 @@ import { useAppSettingsLoader } from "../hooks/useAppSettingsLoader"
 import type { ChainDef } from "../../shared/chains"
 import { CHAINS, LTC_SCRIPT_TYPES, btcScriptTypeConfig, btcAccountPath, evmAddressPath, isChainSupported } from "../../shared/chains"
 import { hardenedAccount, isAccountIndex } from "../../shared/bip32-account"
+import { accountBalance, chainAtPath, hasPathAccounts, parseAccountPath } from "../../shared/chain-accounts"
 import type { ChainBalance, TokenBalance, TokenVisibilityStatus, AppSettings, SwapAsset, BtcWatchOnlyReceive } from "../../shared/types"
 import { SWAP_ASSET_RPC_TIMEOUT_MS, VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
 import { getAssetIcon } from "../../shared/assetLookup"
 import { AnimatedUsd } from "./AnimatedUsd"
 import { AssetIcon } from "./AssetIcon"
 import { formatBalance } from "../lib/formatting"
+import { pathToString } from "../lib/bip44"
 import { useFiat } from "../lib/fiat-context"
 import { ReceiveView } from "./ReceiveView"
 import { btcAddressIndexLimit } from "../lib/btc-receive"
@@ -52,6 +54,7 @@ import { ReportDialog } from "./ReportDialog"
 import { useRecentActivity } from "../hooks/useRecentActivity"
 import { BtcXpubSelector } from "./BtcXpubSelector"
 import { UtxoAccountSelector } from "./UtxoAccountSelector"
+import { PathAccountSelector } from "./PathAccountSelector"
 import { EvmAddressSelector } from "./EvmAddressSelector"
 import { useBtcAccounts } from "../hooks/useBtcAccounts"
 import { isBalanceUnverified } from "../../shared/balance-display-state"
@@ -126,10 +129,91 @@ interface AssetPageProps {
 
 export function AssetPage(props: AssetPageProps) {
 	if (props.vault) return <VaultAssetPage {...props} vault={props.vault} />
+	if (hasPathAccounts(props.chain)) return <AccountAssetPage {...props} />
 	return <PersonalAssetPage {...props} />
 }
 
-function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack }: AssetPageProps) {
+/** THORChain, XRP, Solana…: the page shows one account of the coin (shared/chain-accounts.ts). Everything below sees
+ *  that account as the coin itself, and is mounted anew per account: nothing of one account can stay on another's page. */
+function AccountAssetPage(props: AssetPageProps) {
+	const { chain, balance, watchOnly, isHiddenWallet } = props
+	const own = pathToString(chain.defaultPath)
+	const inRow = balance?.breakdown?.filter(row => row.address).map(row => row.path).join(' ') ?? ''
+	const [saved, setSaved] = useState<Array<{ path: string; address?: string }>>()
+	// A token opened from the Dashboard may be on another account than the coin's own one.
+	const [selected, setSelected] = useState(() => props.initialToken
+		&& balance?.breakdown?.find(row => row.address && row.tokens?.some(token => token.caip === props.initialToken!.caip))?.path || own)
+	const [opened, setOpened] = useState<Pick<AssetPageProps, 'initialAction' | 'initialToken'>>({ initialAction: props.initialAction, initialToken: props.initialToken })
+	const [busy, setBusy] = useState(false)
+	const [reading, setReading] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+	const view = useRef<AssetView>('receive')
+	const wallet = useRef(0)
+	useEffect(() => {
+		if (watchOnly) return
+		let live = true
+		const load = () => {
+			rpcRequest<{ accounts: Array<{ path: string; address?: string }> }>('getChainAccounts', { chainId: chain.id }, 15000)
+				.then(r => { if (live) setSaved(r.accounts) })
+				.catch(e => console.warn(`[AssetPage] ${chain.coin} getChainAccounts failed:`, e))
+		}
+		load()
+		const off = onRpcMessage('wallet-data-purged', () => { wallet.current++; setSaved(undefined); setError(null); load() })
+		return () => { live = false; off() }
+	// Again with every new read: right after the KeepKey is plugged in the wallet is not known yet, and this is refused.
+	}, [chain.id, chain.coin, watchOnly, isHiddenWallet, inRow, balance?.updatedAt])
+	const paths = !watchOnly && saved ? saved.map(account => account.path) : inRow ? inRow.split(' ') : [own]
+	// Never stay on an account this wallet does not have (removed, or another wallet was connected).
+	const path = paths.includes(selected) ? selected : own
+	const at = useMemo(() => path === own ? chain : chainAtPath(chain, parseAccountPath(path)), [chain, own, path])
+	const row = useMemo(() => accountBalance(balance, path, own), [balance, path, own])
+	const select = (next: string) => {
+		if (next === path) return
+		setOpened({ initialAction: view.current === 'send' ? 'send' : 'receive' })
+		setSelected(next)
+	}
+	// The amounts follow with the coin's next read; until then a new account shows "—", never zero.
+	const readCoin = () => {
+		setReading(true)
+		rpcRequest('getBalance', { chainId: chain.id }, 90000)
+			.catch(e => console.warn(`[AssetPage] ${chain.id} accounts not read yet:`, e)).finally(() => setReading(false))
+	}
+	const change = async (request: () => Promise<{ accounts: Array<{ path: string; address?: string }>; path?: string }>) => {
+		const before = wallet.current
+		setBusy(true)
+		setError(null)
+		try {
+			const result = await request()
+			if (before !== wallet.current) return
+			setSaved(result.accounts)
+			if (result.path) select(result.path)
+			readCoin()
+		} catch (e: any) {
+			if (before === wallet.current) setError(String(e?.message ?? e))
+		} finally { setBusy(false) }
+	}
+	const add = (text?: string) => { void change(() => rpcRequest('addChainAccount', { chainId: chain.id, path: text }, 120000)) }
+	const remove = (text: string) => { void change(() => rpcRequest('removeChainAccount', { chainId: chain.id, path: text }, 15000)) }
+	return <PersonalAssetPage key={path} {...props} {...opened} chain={at} balance={row}
+		savedAddress={row?.address || saved?.find(account => account.path === path)?.address}
+		initialToken={opened.initialToken && (row?.tokens?.find(token => token.caip === opened.initialToken!.caip) ?? opened.initialToken)}
+		balanceLoading={props.balanceLoading || reading}
+		onView={next => { view.current = next }}
+		onCustomPath={watchOnly ? undefined : next => add(pathToString(next))}
+		accountSelector={(!watchOnly || paths.length > 1) && <PathAccountSelector coin={chain} paths={paths} selected={path} balance={balance}
+			onSelect={select} onAdd={watchOnly ? undefined : add} onRemove={watchOnly ? undefined : remove} busy={busy} error={error} />} />
+}
+
+interface PersonalAssetPageProps extends AssetPageProps {
+	/** Address of `chain.defaultPath` before the balance row has it. */
+	savedAddress?: string
+	accountSelector?: React.ReactNode
+	onView?: (view: AssetView) => void
+	/** An edited receive path becomes an account of its own. */
+	onCustomPath?: (path: number[]) => void
+}
+
+function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack, savedAddress = balance?.address, accountSelector, onView, onCustomPath }: PersonalAssetPageProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("asset")
@@ -153,6 +237,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 		}
 		setViewRaw(v)
 	}
+	useEffect(() => { onView?.(view) }, [view]) // eslint-disable-line react-hooks/exhaustive-deps
 	const [selectedTokenState, setSelectedTokenState] = useState<SelectedTokenState | null>(() => initialToken && !(chain.id === 'zcash' && initialToken.type === 'shielded') ? {
 		token: initialToken, chainId: chain.id,
 		// EVM dashboard tokens may aggregate owners. Bind their amounts only
@@ -161,7 +246,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	} : null)
 	const [copiedCaip, setCopiedCaip] = useState<string | null>(null)
 	// Aggregate EVM addresses/amounts cannot stand in for the selected owner.
-	const [address, setAddress] = useState<string | null>(chain.chainFamily === 'evm' && !watchOnly ? null : balance?.address || null)
+	const [address, setAddress] = useState<string | null>(chain.chainFamily === 'evm' && !watchOnly ? null : savedAddress || null)
 	const [loading, setLoading] = useState(chain.chainFamily === 'evm' && !watchOnly)
 	const [deriveError, setDeriveError] = useState<string | null>(null)
 	const [currentPath, setCurrentPath] = useState<number[]>(chain.defaultPath)
@@ -426,7 +511,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 		// path it is a DIFFERENT address than Verify on device checks, so it must not
 		// stand in while that path derives or when the device can't answer (audit v6 U1).
 		const atDefaultPath = usePath.length === chain.defaultPath.length && usePath.every((n, i) => n === chain.defaultPath[i])
-		const dbAddress = chain.chainFamily !== 'utxo' && atDefaultPath && balance?.address || null
+		const dbAddress = chain.chainFamily !== 'utxo' && atDefaultPath && savedAddress || null
 		await addressRequests.run(async () => {
 			const params: any = {
 				addressNList: usePath,
@@ -452,7 +537,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 			},
 			settled: () => setLoading(false),
 		})
-	}, [chain, effectivePath, effectiveScriptType, isTon, tonBounceable, watchOnly, balance?.address, addressRequests])
+	}, [chain, effectivePath, effectiveScriptType, isTon, tonBounceable, watchOnly, balance?.address, savedAddress, addressRequests])
 
 	// Re-derive address when BTC xpub selection or change/index changes
 	// Cancellation guard prevents stale responses from overwriting current address (Finding 5)
@@ -1585,6 +1670,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 							</Box>
 						) : null}
 						{shieldedSelected && <Text fontSize="12px" color="var(--text-2)">{uiText('Account #')}0</Text>}
+						{accountSelector}
 						{!watchOnly && !isHiddenWallet && isAltUtxo && !shieldedSelected && (
 							<UtxoAccountSelector
 								accounts={utxoAccounts}
@@ -1740,7 +1826,8 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 							loading={loading || btcAddressDiscoveryLoading}
 							error={deriveError}
 							currentPath={isBtc && btcSelected && !watchOnly ? btcSelected.fullPath : currentPath}
-							onDerive={deriveAddress}
+							onDerive={path => path && onCustomPath ? onCustomPath(path) : deriveAddress(path)}
+							pathAddsAccount={!!onCustomPath}
 							// BTC addresses come from the account/change/index controls, which the device check also uses (audit v6 U1).
 							pathEditable={!isBtc}
 							scriptType={watchOnly && isBtc ? woReceive?.scriptType : effectiveScriptType}

@@ -4,6 +4,7 @@ import { utxoDiscoveryKey } from './btc-backend/types'
 import { pathToBip32, utxoAccountScriptPaths } from './chain-scan'
 import { baseUnitsToDecimalString } from '../shared/max-send'
 import { isAccountIndex } from '../shared/bip32-account'
+import { hasPathAccounts } from '../shared/chain-accounts'
 import type { BtcBackend } from './btc-backend/types'
 
 export interface SavedPublicKey {
@@ -76,8 +77,10 @@ export function watchOnlyPortfolioKeys(chains: ChainDef[], balances: ChainBalanc
         chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: p.path, scriptType: p.scriptType,
       })
     } else {
-      for (const address of [...rows.map(p => p.address), balance?.address].filter((p): p is string => !!p)) {
-        pubkeys.push({ caip: chain.caip, pubkey: address, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: '', scriptType: '' })
+      // `path` only for an account added to the coin (chain-accounts.ts); the coin's own address comes first.
+      const added = (p: { path?: string }) => hasPathAccounts(chain) && p.path?.startsWith('m/') ? p.path : ''
+      for (const p of [...rows.filter(p => !added(p)), { address: balance?.address, path: '' }, ...rows.filter(added)]) {
+        if (p.address) pubkeys.push({ caip: chain.caip, pubkey: p.address, chainId: chain.id, symbol: chain.symbol, networkId: chain.networkId, path: added(p), scriptType: '' })
       }
     }
   }
@@ -97,7 +100,7 @@ export function watchOnlyPortfolioKeys(chains: ChainDef[], balances: ChainBalanc
 }
 
 /** Match BOTH network and owner; only EVM addresses are case insensitive. */
-export function portfolioNativeMatch(entries: any[], key: PortfolioKey) {
+export function portfolioNativeMatch(entries: any[], key: Pick<PortfolioKey, 'caip' | 'pubkey' | 'sourcePubkey'>) {
   const normalize = (s: unknown) => typeof s === 'string' ? (key.caip.startsWith('eip155:') ? s.toLowerCase() : s) : ''
   const owners = [key.pubkey, key.sourcePubkey].filter(Boolean).map(normalize)
   return entries.find(d => {

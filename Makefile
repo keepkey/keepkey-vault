@@ -665,6 +665,10 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/activity-history-accounts.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/btc-saved-accounts.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/btc-history-accounts.test.ts
+	# Accounts and custom paths of THORChain, Maya, Cosmos, Osmosis, XRP, Solana, TRON and TON
+	cd $(PROJECT_DIR) && bun test src/bun/chain-accounts.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/path-account-swap.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/path-accounts-ui.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/btc-history-flow.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/btc-history-amounts.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/partial-history.test.ts

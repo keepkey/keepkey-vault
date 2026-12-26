@@ -60,6 +60,7 @@ import { normalizeBchAddress } from './txbuilder'
 import { deriveUtxoKeys } from './audit-utxo'
 import { utxoAccountScriptPaths } from './chain-scan'
 import { assertXrpMemoSupported } from './xrp-memo'
+import { chainAtPath } from '../shared/chain-accounts'
 import type { XpubInfo } from './txbuilder/utxo'
 import { isBurnAddress, sameAddress, validateAddress } from '../shared/address-validation'
 import { thorMemoDestination } from '../shared/swap-risk'
@@ -913,8 +914,9 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
 
   // Resolve source chain
   const allChains = getAllChains()
-  const fromChain = allChains.find(c => c.id === params.fromChainId)
-  if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  const source = allChains.find(c => c.id === params.fromChainId)
+  if (!source) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  const fromChain = chainAtPath(source, params.fromPath)
   if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
     validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
   }
@@ -927,7 +929,8 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   // Set only when the device derived it from the signing path. A quote's
   // override is not proof of which key signs.
   let derivedFromAddress: string | undefined
-  if (!fromAddress) {
+  // With an account path the address is always read again: the quote's payer must be the key that signs.
+  if (!fromAddress || params.fromPath) {
     const fromPath = fromChain.chainFamily === 'evm' && params.fromEvmAddressIndex != null
       ? evmAddressPath(params.fromEvmAddressIndex)
       : fromChain.defaultPath
@@ -937,10 +940,12 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       coin: fromChain.chainFamily === 'evm' ? 'Ethereum' : fromChain.coin,
     }
     if (fromChain.scriptType) addrParams.scriptType = fromChain.scriptType
+    if (params.fromPath && fromChain.chainFamily === 'ton') addrParams.bounceable = false // as the account list shows it
     const addrMethod = fromChain.id === 'ripple' ? 'rippleGetAddress' : fromChain.rpcMethod
     const addrResult = await wallet[addrMethod](addrParams)
-    fromAddress = typeof addrResult === 'string' ? addrResult : addrResult?.address
-    derivedFromAddress = fromAddress
+    derivedFromAddress = typeof addrResult === 'string' ? addrResult : addrResult?.address
+    if (fromAddress && fromAddress !== derivedFromAddress) throw new Error('This quote belongs to another account. Get a new quote.')
+    fromAddress = derivedFromAddress
   }
   if (!fromAddress) throw new Error('Could not derive sender address')
   const protectSign = (tx: any, kind: 'approval' | 'swap', sign: () => Promise<any>) =>
@@ -1821,10 +1826,11 @@ export async function buildRelaySolanaSwapTx(
  * caller (UI) must have shown the rent and got explicit consent. Idempotent:
  * an existing valid account returns without signing anything.
  */
-export async function setupSolanaNonce(ctx: SwapContext, consentedRentLamports: string, rpc: NonceRpc | undefined = ctx.solanaNonceDeps?.rpc): Promise<SolanaNonceSetupResult> {
+export async function setupSolanaNonce(ctx: SwapContext, consentedRentLamports: string, rpc: NonceRpc | undefined = ctx.solanaNonceDeps?.rpc, fromPath?: number[]): Promise<SolanaNonceSetupResult> {
   if (!/^[0-9]{1,15}$/.test(String(consentedRentLamports))) throw new Error('Nonce setup needs the deposit the user agreed to')
-  const chain = ctx.getAllChains().find(c => c.chainFamily === 'solana')
-  if (!chain) throw new Error('Solana is not available on this wallet')
+  const solana = ctx.getAllChains().find(c => c.chainFamily === 'solana')
+  if (!solana) throw new Error('Solana is not available on this wallet')
+  const chain = chainAtPath(solana, fromPath)
   const derived = await ctx.wallet.solanaGetAddress({ addressNList: chain.defaultPath, showDisplay: false })
   const owner: string | undefined = typeof derived === 'string' ? derived : derived?.address
   if (!owner) throw new Error('Could not derive the Solana address')
@@ -1878,8 +1884,9 @@ export async function previewSwapBuild(
   const { wallet, getAllChains, getEvmRpcSource } = ctx
 
   const allChains = getAllChains()
-  const fromChain = allChains.find(c => c.id === params.fromChainId)
-  if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  const source = allChains.find(c => c.id === params.fromChainId)
+  if (!source) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  const fromChain = chainAtPath(source, params.fromPath)
   if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
     validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
   }

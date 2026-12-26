@@ -80,6 +80,7 @@ export function createSwapQuoteLeases(now = Date.now, id = () => crypto.randomUU
     if (input.toAddressOverride != null) same('destination address', params.toAddress, input.toAddressOverride)
     if (input.receiveAccount != null) same('receive account', params.receiveAccount, input.receiveAccount)
     same('source account', params.fromEvmAddressIndex ?? 0, input.fromEvmAddressIndex ?? 0)
+    same('source account path', params.fromPath ?? null, input.fromPath ?? null)
     if (input.tokenDecimals != null) same('token decimals', from.decimals, input.tokenDecimals)
     for (const key of routeFields) same(key, quote[key], input[key])
     if (quote.risk!.blocked) throw new Error('This route exceeds the 5% cost limit for trades of $1,000 or more.')

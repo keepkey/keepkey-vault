@@ -982,5 +982,8 @@
   "me9624ae": "Stuur de tekst naar een vriend; die plakt hem in Importeren en krijgt dit dashboard. Standaard alleen tokens, links en notities. Om één tegel te delen, gebruik je de kopieerknop op de tegel.",
   "mc03fc84c": "{{name}} verplaatst naar positie {{position}} van {{count}}",
   "m66270ad6": "{{name}} is nu {{w}} breed en {{h}} hoog",
-  "m99f3a081": "Formaat wijzigen: sleep de hoek of gebruik de pijltjestoetsen"
+  "m99f3a081": "Formaat wijzigen: sleep de hoek of gebruik de pijltjestoetsen",
+  "me8da9544": "Ongeldig pad. Gebruik m/44'/0'/0'/0/0 (maximaal 10 niveaus)",
+  "m7a584db5": "Het account op dit pad wordt opgeslagen en het saldo wordt samen met je andere accounts gecontroleerd.",
+  "mc8bb5bf2": "Verwijderen uit deze lijst. De munten blijven op dit adres."
 }
