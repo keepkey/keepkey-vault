@@ -1,4 +1,5 @@
 import bs58 from 'bs58'
+import { SOLANA_SIGN_SECONDS } from '../shared/solana-sign-window'
 import { parseSolanaMessage, parseSolanaTx, solanaMessageSlice, startsWithAdvanceNonce } from './solana-tx'
 
 export type SolanaSignatureStatus =
@@ -141,6 +142,9 @@ export function createSolanaSubmissions(deps: {
           return { txid: signature, alreadySettled: true }
         }
         const validSlot = block?.valid && Number.isSafeInteger(block.slot) && block.slot >= 0 ? block.slot : undefined
+        if (meta.blockhash && block?.valid === false) {
+          throw new Error(`This Solana transfer expired before it was sent: it stays valid for only about ${SOLANA_SIGN_SECONDS} seconds after signing starts. Nothing was sent. Start the transfer again and confirm it on your KeepKey without a long pause.`)
+        }
         if (meta.blockhash && deps.checkBlockhash && validSlot === undefined) {
           throw new Error('Could not verify the signed Solana blockhash. No transfer was submitted.')
         }

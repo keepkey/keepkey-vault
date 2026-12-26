@@ -45,7 +45,7 @@ import { resolveEnsContact } from './addressbook-ens'
 import { previewCertificationEntries, selectCertificationContacts } from './addressbook-clearsign'
 import { singleFlight } from './single-flight'
 import { createSolanaPendingStore } from './solana-pending-store'
-import { solanaRpc as readSolanaSendRpc } from './solana-effects'
+import { solanaRpc as readSolanaSendRpc, withFreshBlockhash } from './solana-effects'
 import { createSolanaSubmissions, solanaSendIdentity, readSolanaSignatureStatus, solanaTxSignature, SolanaSubmissionUnknownError } from './solana-submission'
 import { retainHeldSplTokens } from '../shared/solana-retain'
 import { DEFAULT_SOLANA_RPC_ENDPOINT } from './solana-alt'
@@ -6830,6 +6830,11 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						}
 						throw cause
 					}
+				}
+				// Solana accepts a transfer for about 33 s, and it was built at Review: reading it there and on the KeepKey
+				// takes longer. The time starts now instead. A certificate covers the exact bytes, so those stay.
+				if (!params.schema && !params.certificate && !params.lutProof) {
+					params = { ...params, rawTx: await withFreshBlockhash(String(params.rawTx), solanaRpcEndpoint()) }
 				}
 				const promotedResolution = (params as any)?.schema
 					? undefined : resolvePromotedSolanaArtifact(String((params as any).rawTx), engine.getDeviceState().firmwareVersion)
