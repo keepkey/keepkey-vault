@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { addressToScriptPubKeyHex, buildUtxoTx, enforceDogeMinFee, estimateUtxoFee, selectUtxoCoins, witnessScriptPubKeyHex } from './utxo'
 import { changeDustLimit, foldDustChange, outputDustLimit } from './utxo-dust'
+import { CHAINS } from '../../shared/chains'
 import { describeDustError, dustErrorMessage, formatBaseUnits } from '../../shared/utxo-dust-errors'
 
 // Audit v6 B4: coinselect adds change above 148 × rate (444 sat at 3 sat/vB),
@@ -363,5 +364,34 @@ describe('coin selection counts the OP_RETURN memo (audit v8 B3)', () => {
 		expect(memo.fee - plain.fee).toBe((9 + 1 + 1 + 40) * 10)
 		expect(memo.outputs).toHaveLength(2)
 		expect(memo.inputs[0]).toBe(utxos[0])
+	})
+})
+
+// Until 1.7.9 the app sent DigiByte change to Bitcoin's account (m/44'/0'/0'): no balance ever looked there.
+describe('DigiByte change', () => {
+	const H = 0x80000000, NEW = [H + 44, H + 20, H], OLD = [H + 44, H, H]
+	const OLD_XPUB = LEGACY_XPUB.replace('9nMdj', '9nMdk')
+	const DIGIBYTE = { id: 'digibyte', coin: 'DigiByte', symbol: 'DGB', networkId: 'bip122:4da631f2ac1bed857bd968c67c913978', decimals: 8, scriptType: 'p2pkh' } as any
+	const to = 'dgb1qqypqxpq9qcrsszg2pvxq6rs0zqg3yyc57rkd6l'
+	const paths = (tx: any) => ({ inputs: tx.inputs.map((i: any) => i.addressNList), change: tx.outputs.find((o: any) => o.isChange)?.addressNList })
+
+	it('returns to the DigiByte account', async () => {
+		const tx = await buildUtxoTx(pioneerWith([{ ...legacyUtxo(100_000_000), path: "m/44'/20'/0'/0/3" }]), DIGIBYTE, { to, amount: '0.5', xpub: LEGACY_XPUB })
+		expect(paths(tx)).toEqual({ inputs: [[...NEW, 0, 3]], change: [...NEW, 1, 0] })
+	})
+	it('that older releases misplaced can be spent, and comes back to the DigiByte account', async () => {
+		// The server names every key's coins by DigiByte's own path, whichever account the key belongs to.
+		const pioneer = { ...pioneerWith([]), ListUnspent: async (q: any) => ({ data: q.xpub === OLD_XPUB ? [{ ...legacyUtxo(100_000_000), path: "m/44'/20'/0'/1/0" }] : [] }) }
+		const tx = await buildUtxoTx(pioneer, DIGIBYTE, { to, amount: '0.5', xpub: LEGACY_XPUB,
+			allXpubs: [{ xpub: LEGACY_XPUB, scriptType: 'p2pkh', accountPath: NEW }, { xpub: OLD_XPUB, scriptType: 'p2pkh', accountPath: OLD }] })
+		const { inputs, change } = paths(tx)
+		expect(inputs).toEqual([[...OLD, 1, 0]])
+		expect(change.slice(0, 4)).toEqual([...NEW, 1])
+	})
+	it('every Bitcoin-type chain sends change to the account it receives on', async () => {
+		for (const chain of CHAINS.filter(c => c.chainFamily === 'utxo' && !['bitcoin', 'litecoin', 'zcash'].includes(c.id))) {
+			const tx = await buildUtxoTx(pioneerWith([{ ...legacyUtxo(100_000_000_000), path: undefined }]), chain, { to: TO, amount: '500', xpub: LEGACY_XPUB }).catch(e => e)
+			expect([chain.id, paths(tx).change?.slice(0, 3)]).toEqual([chain.id, chain.defaultPath.slice(0, 3)])
+		}
 	})
 })

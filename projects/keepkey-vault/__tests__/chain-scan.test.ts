@@ -318,6 +318,13 @@ describe('utxoAccountScriptPaths — per-account xpub paths for UTXO altcoins', 
     expect(utxoAccountScriptPaths(DOGE, 2)).toEqual([{ scriptType: 'p2pkh', path: [0x8000002C, 0x80000003, 0x80000002] }])
   })
 
+  test('DigiByte account 0 also reads Bitcoin\'s account, where releases up to 1.7.9 sent its change', () => {
+    const DGB = { id: 'digibyte', scriptType: 'p2pkh', defaultPath: [0x8000002C, 0x80000014, 0x80000000, 0, 0] } as ChainDef
+    const own = (n: number) => ({ scriptType: 'p2pkh', path: [0x8000002C, 0x80000014, 0x80000000 + n] })
+    expect(utxoAccountScriptPaths(DGB, 0)).toEqual([own(0), { scriptType: 'p2pkh', path: [0x8000002C, 0x80000000, 0x80000000] }])
+    expect(utxoAccountScriptPaths(DGB, 1)).toEqual([own(1)])
+  })
+
   test('Litecoin walks all three script types (44/49/84) at coinType 2, plus the historical p2wpkh-on-44 branch', () => {
     const r = utxoAccountScriptPaths(LTC, 1)
     expect(r.map(x => x.scriptType)).toEqual(['p2pkh', 'p2sh-p2wpkh', 'p2wpkh', 'p2wpkh'])

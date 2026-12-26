@@ -8,6 +8,9 @@ const DGB = {
   scriptType: 'p2pkh',
 } as any
 
+// Change that releases up to 1.7.9 sent to Bitcoin's account; see chain-scan.test.ts.
+const MISPLACED = { scriptType: 'p2pkh', path: [0x80000000 + 44, 0x80000000, 0x80000000] }
+
 describe('DigiByte Taproot account discovery', () => {
   it.each([
     [false, '7.17.0', false],
@@ -21,13 +24,14 @@ describe('DigiByte Taproot account discovery', () => {
   })
 
   it('fails closed when the firmware capability gate is off', () => {
-    expect(utxoAccountScriptPaths(DGB, 0).map((entry) => entry.scriptType)).toEqual(['p2pkh'])
+    expect(utxoAccountScriptPaths(DGB, 0).map((entry) => entry.scriptType)).toEqual(['p2pkh', 'p2pkh'])
   })
 
   it('adds exactly the BIP86 account when the 7.17 gate is on', () => {
     const paths = utxoAccountScriptPaths(DGB, 0, false, true)
     expect(paths).toEqual([
       { scriptType: 'p2pkh', path: [0x80000000 + 44, 0x80000000 + 20, 0x80000000] },
+      MISPLACED,
       { scriptType: 'p2tr', path: [0x80000000 + 86, 0x80000000 + 20, 0x80000000] },
     ])
   })

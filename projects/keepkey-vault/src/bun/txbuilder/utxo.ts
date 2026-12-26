@@ -105,7 +105,7 @@ const DEFAULT_FEES: Record<string, { slow: number; average: number; fast: number
 
 // SLIP-44 coin type by chain id
 const COIN_TYPE: Record<string, number> = {
-  bitcoin: 0, litecoin: 2, dogecoin: 3, dash: 5, bitcoincash: 145, zcash: 133,
+  bitcoin: 0, litecoin: 2, dogecoin: 3, dash: 5, digibyte: 20, bitcoincash: 145, zcash: 133,
 }
 
 // Purpose by scriptType
@@ -545,7 +545,8 @@ export async function buildUtxoTx(
   const scriptType = scriptTypeOverride || getScriptTypeFromAccountPath(accountPath)
     || getScriptTypeFromXpub(primaryXpub) || chain.scriptType || 'p2pkh'
   console.log(`${TAG} scriptType=${scriptType} (override=${scriptTypeOverride}, account-path=${getScriptTypeFromAccountPath(accountPath)}, xpub-prefix=${getScriptTypeFromXpub(primaryXpub)}, chain-default=${chain.scriptType})`)
-  const coinType = COIN_TYPE[chain.id] ?? 0
+  const coinType = COIN_TYPE[chain.id]
+  if (coinType === undefined) throw new Error(`No coin type for ${chain.coin}; refusing to guess where its change goes`)
   const purpose = PURPOSE[scriptType] ?? 84
 
   // Account index: extract from accountPath if provided (for BTC multi-account)
