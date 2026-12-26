@@ -676,7 +676,7 @@ def audit(root, options, report):
         print(f'Checking {len(identities)} exact npm versions with OSV', flush=True)
         query_osv(identities, report)
         block_embedded_malware(report)
-        lock = source_bytes(root, root / VAULT / 'zcash-cli/Cargo.lock').decode()
+        lock = source_bytes(root, root / VAULT / 'zcash-cli/Cargo.lock').decode().replace('\r\n', '\n')
         crates = {f'{name}@{version}' for name, version in
                   re.findall(r'^name = "(.+)"\nversion = "(.+)"\nsource = "registry', lock, re.M)}
         require(len(crates) == lock.count('\nsource = ') and len(crates) > 100, 'unexpected Rust lock entries')

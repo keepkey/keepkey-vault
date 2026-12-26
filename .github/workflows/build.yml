@@ -1300,6 +1300,10 @@ jobs:
       - name: Init required submodules
         run: git submodule update --init modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun
 
+      # The signing PC runs this audit too, on files with Windows line endings.
+      - name: Test the npm audit on Windows
+        run: python -I -S scripts/test_audit_npm.py
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:

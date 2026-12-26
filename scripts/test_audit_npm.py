@@ -458,7 +458,7 @@ class WholeAudit(unittest.TestCase):
             self.git(repo, 'init', '-q', '-b', 'main')
             for link in links:
                 head = self.git(link, 'rev-parse', 'HEAD').decode().strip()
-                self.git(repo, 'update-index', '--add', '--cacheinfo', f'160000,{head},{os.path.relpath(self.root / link, self.root / repo)}')
+                self.git(repo, 'update-index', '--add', '--cacheinfo', f'160000,{head},{Path(os.path.relpath(self.root / link, self.root / repo)).as_posix()}')
             self.git(repo, 'add', '.')
             self.git(repo, 'commit', '-qm', 'x')
 
@@ -529,6 +529,13 @@ class WholeAudit(unittest.TestCase):
         self.assertEqual(sorted(report['sourceFiles']), sorted(('.', *audit.MODULES, audit.OSMOSIS)))
         self.assertEqual((len(report['rust']['crates']), report['uncommitted']), (102, []))
         self.assertGreater(report['branchFiles'], 0)
+
+    def test_windows_line_endings(self):
+        """Git for Windows, GitHub's included, checks text files out with CRLF."""
+        for name in (*audit.LOCKS, audit.VAULT + '/zcash-cli/Cargo.lock', 'scripts/npm-reviewed.txt', 'scripts/npm-malware-indicators.txt'):
+            file = self.root / name
+            file.write_bytes(b'\r\n'.join(file.read_bytes().splitlines() + [b'']))
+        self.expect('[]', code=0)
 
     def test_malware_databases_and_archives(self):
         for key, advisory in ('lib5@1.0.0', 'MAL-1'), ('lib5@1.0.0', 'GHSA-steals'), ('crate7@1.0.0', 'MAL-1'):
@@ -673,7 +680,7 @@ class ReleaseIntegration(unittest.TestCase):
         self.assertNotRegex(files[0].read_text(encoding='utf-8'), r'(?m)^export .*APPLEID')
 
     def test_windows_and_native_signing_order(self):
-        windows = (audit.ROOT / 'scripts/build-windows-production.ps1').read_text()
+        windows = (audit.ROOT / 'scripts/build-windows-production.ps1').read_text(encoding='utf-8')
         self.assertLess(windows.index('--archives --branches --report release'), windows.index('hutch run install'))
         self.assertLess(windows.index('--installed --report installed'), windows.index('    bun run build'))
         self.assertLess(windows.index('--staged --bundle $AppNodeModulesDir'), windows.index('foreach ($file in $filesToSign)'))
@@ -683,7 +690,7 @@ class ReleaseIntegration(unittest.TestCase):
             command = commands['build:' + channel]
             self.assertLess(command.index('--installed'), command.index('bundle-backend.ts'))
             self.assertLess(command.index('collect-externals.ts --release'), command.index('build-signed.ts'))
-        collection = (project / 'scripts/collect-externals.ts').read_text()
+        collection = (project / 'scripts/collect-externals.ts').read_text(encoding='utf-8')
         self.assertLess(collection.index("'--staged'"), collection.index("'codesign'"))
 
 
