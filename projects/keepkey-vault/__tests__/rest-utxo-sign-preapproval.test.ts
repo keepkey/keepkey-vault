@@ -98,6 +98,9 @@ describe('POST /utxo/sign-transaction before the approval card', () => {
     ['an amount that would lose precision on the wire', { inputs: [input()], outputs: [{ ...output, amount: '9007199254740993' }] }],
     ['no outputs', { coin: 'Bitcoin', inputs: [input()], outputs: [] }],
     ['inputs that are not a list', { coin: 'Bitcoin', inputs: 'all of them', outputs: [output] }],
+    ['a memo beside the outputs of more than 80 bytes', { inputs: [input()], outputs: [output], opReturnData: 'é'.repeat(41) }],
+    ['two different memos', { inputs: [input()], outputs: [output, { amount: '0', opReturnData: btoa('one') }], opReturnData: 'two' }],
+    ['a memo beside the outputs that is not text', { inputs: [input()], outputs: [output], opReturnData: { type: 'Buffer', data: [61] } }],
   ]
 
   for (const [name, body, withMultisig] of invalid) {
@@ -177,6 +180,33 @@ describe('POST /utxo/sign-transaction before the approval card', () => {
       expect(r.card?.change).toEqual([`0.00001800 ${ticker}`])
     })
   }
+
+  // SwapKit, the released ShapeShift adapter and the Pioneer SDK put a swap memo beside the outputs, as plain text.
+  // Desktop dropped it without a word, and the deposit was signed with no instructions.
+  test('a memo beside the outputs is on the card and in the transaction, once', async () => {
+    const memo = '=:ETH.ETH:0x73d0385F4d8E00C5e6504C6030F47BF6212736A8:12050496:keep:30'
+    const asked: any[] = []
+    const send = (outputs: unknown[], opReturnData?: unknown) => post({ coin: 'Bitcoin', inputs: [input()], outputs, opReturnData },
+      { sign: async tx => { asked.push(tx); return { serializedTx: '00', signatures: [] } } })
+    const memos = () => asked.at(-1).outputs.filter((o: any) => o.opReturnData).map((o: any) => atob(o.opReturnData))
+    expect((await send([output], memo)).card?.memo).toBe(memo)
+    expect(memos()).toEqual([memo])
+    expect(asked.at(-1).outputs[0].address).toBe(output.address)
+    expect(asked.at(-1).opReturnData).toBeUndefined()
+    await send([output, { amount: '0', opReturnData: btoa(memo) }], memo)
+    expect(memos()).toEqual([memo])
+    for (const none of [undefined, null, '']) {
+      await send([output], none)
+      expect(asked.at(-1).outputs).toHaveLength(1)
+    }
+  })
+
+  test('an input amount sent as a number reaches the signer as text, as it compares it with the previous transaction', async () => {
+    const asked: any[] = []
+    await post({ coin: 'Bitcoin', inputs: [input({ amount: 5000 }), input({ vout: 1 })], outputs: [output] },
+      { sign: async tx => { asked.push(tx); return { serializedTx: '00', signatures: [] } } })
+    expect(asked[0].inputs.map((i: any) => i.amount)).toEqual(['5000', '5000'])
+  })
 
   test('multisig on, a valid multisig request still opens the card once', async () => {
     multisigOn()
