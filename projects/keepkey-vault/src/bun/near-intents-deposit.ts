@@ -1,11 +1,10 @@
 import { nearIntentsDepositFindings } from './swap-parsing'
-import { depositVerdict, readNearDeposit, readNearEvmDeposit } from './near-deposit-identity'
-import { signedOneClickDeposit } from './one-click-signature'
+import { readNearDeposit, readNearEvmDeposit } from './near-deposit-identity'
 import { validateAddress } from '../shared/address-validation'
 import { baseUnitsToDecimalString } from '../shared/max-send'
 import { canonicalSwapAmount } from '../shared/swap-amount'
 import { nearSwapAsset } from '../shared/near-swap-order'
-import type { NearDepositIdentity } from '../shared/near-deposit'
+import { oneClickAssetId, type NearDepositIdentity } from '../shared/near-deposit'
 import { ONE_CLICK_TOKENS } from '../shared/near-oneclick'
 
 /** Source-side verification for a NEAR native ETH payment. This does not
@@ -36,22 +35,14 @@ type PlainDeposit = {
   amount: string; expectedOutput: string; minimumOutput?: string
 }
 
-// https://github.com/defuse-protocol/one-click-sdk-typescript/issues/25
-// 1Click can echo the legacy Bitcoin identifier while signing its native ID.
-// Only reconcile an external native BTC payout on this plain UTXO route.
-// Keep the raw provider record, the generic verifier and hardware proofs intact.
-function signedBitcoinPayout(expected: PlainDeposit, reply: any) {
+// A verified Litecoin to Bitcoin order must also match the quoted amounts.
+// Returns the exact signed minimum, or nothing when a term differs.
+function signedBitcoinPayout(expected: PlainDeposit, { quoteRequest: request, quote }: any) {
   const source = nearSwapAsset(expected.fromCaip), target = nearSwapAsset(expected.toCaip)
-  const request = reply?.quoteRequest, quote = reply?.quote
-  if (source?.chain.id !== 'litecoin' || source.chain.caip !== expected.fromCaip ||
-      target?.chain.id !== 'bitcoin' || target.chain.caip !== expected.toCaip ||
-      request?.destinationAsset !== 'nep141:btc.omft.near' || !source.ids.includes(request.originAsset) ||
+  if (source?.chain.id !== 'litecoin' || target?.chain.id !== 'bitcoin' ||
       request.swapType !== 'EXACT_INPUT' || request.depositMode !== 'SIMPLE' ||
       request.recipientType !== 'DESTINATION_CHAIN' || request.refundType !== 'ORIGIN_CHAIN' ||
       !validateAddress(expected.recipient, target.chain).valid) return
-
-  const proof = signedOneClickDeposit({ ...reply, quoteRequest: { ...request, destinationAsset: '1cs_v1:btc:native:coin' } })
-  if (!proof || depositVerdict(proof, expected.depositAddress, expected.fromCaip) !== 'verified') return
 
   // Compare integer amounts against the wallet's quote, including the net
   // amount on MAX. No floating point rounding of either principal.
@@ -126,9 +117,11 @@ export async function assertNearIntentsPlainDeposit(
     if (identity.verdict === 'mismatch') {
       throw new Error('NEAR Intents: signed deposit address or network mismatch. Do not sign.')
     }
-    if (identity.verdict === 'unverified' && !verifyOrder) {
+    const { originAsset, destinationAsset } = status.quoteResponse.quoteRequest
+    if (identity.verdict === 'verified' && !verifyOrder && originAsset === 'nep141:ltc.omft.near' &&
+        oneClickAssetId(destinationAsset) === '1cs_v1:btc:native:coin') {
       const signedMinimumOutput = signedBitcoinPayout(expected, status.quoteResponse)
-      if (signedMinimumOutput) return { ...identity, verdict: 'verified', signedMinimumOutput }
+      return signedMinimumOutput ? { ...identity, signedMinimumOutput } : { ...identity, verdict: 'unverified' }
     }
     verifyOrder?.(status)
     return identity
