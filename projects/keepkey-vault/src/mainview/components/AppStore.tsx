@@ -2,13 +2,20 @@ import { useState } from "react"
 import { Box, Flex, Text, Grid, Image } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import supportIcon from "../assets/apps/support.svg"
+import supportLight from "../assets/apps/support-light.svg"
 import docsIcon from "../assets/apps/docs.svg"
+import docsLight from "../assets/apps/docs-light.svg"
 import academyIcon from "../assets/apps/academy.svg"
+import academyLight from "../assets/apps/academy-light.svg"
 import affiliatesIcon from "../assets/apps/affiliates.svg"
+import affiliatesLight from "../assets/apps/affiliates-light.svg"
 import bexIcon from "../assets/apps/bex.svg"
+import bexLight from "../assets/apps/bex-light.svg"
 import keepkeyIcon from "../assets/apps/keepkey.png"
+import keepkeyLight from "../assets/apps/keepkey-light.svg"
 import shapeshiftIcon from "../assets/apps/shapeshift.png"
 import swapsproIcon from "../assets/apps/swapspro.png"
+import swapsproLight from "../assets/apps/swapspro-light.svg"
 import { rpcRequest } from "../lib/rpc"
 import { DOCS_LINKS } from "../../shared/docs-links"
 
@@ -20,6 +27,8 @@ interface AppDef {
 	name: string
 	description: string
 	icon: string
+	/** The same mark on a white plate, for light mode. Logos we do not own keep their one version. */
+	iconLight?: string
 	url: string
 	enabled: boolean
 	badge?: string
@@ -42,6 +51,7 @@ function useApps(): AppDef[] {
 			name: t("keepkeyName"),
 			description: t("keepkeyDescription"),
 			icon: keepkeyIcon,
+			iconLight: keepkeyLight,
 			url: "https://keepkey.com",
 			enabled: true,
 			accent: "var(--gold)",
@@ -51,6 +61,7 @@ function useApps(): AppDef[] {
 			name: t("bexName"),
 			description: t("bexDescription"),
 			icon: bexIcon,
+			iconLight: bexLight,
 			url: "https://keepkey.com/bex",
 			enabled: true,
 			accent: "var(--gold)",
@@ -79,6 +90,7 @@ function useApps(): AppDef[] {
 			name: t("swapsproName"),
 			description: t("swapsproDescription"),
 			icon: swapsproIcon,
+			iconLight: swapsproLight,
 			url: "https://swaps.pro",
 			enabled: true,
 			accent: "var(--teal)",
@@ -88,6 +100,7 @@ function useApps(): AppDef[] {
 			name: t("supportName"),
 			description: t("supportDescription"),
 			icon: supportIcon,
+			iconLight: supportLight,
 			url: "https://support.keepkey.com",
 			enabled: true,
 			accent: "var(--gold)",
@@ -97,6 +110,7 @@ function useApps(): AppDef[] {
 			name: t("docsName"),
 			description: t("docsDescription"),
 			icon: docsIcon,
+			iconLight: docsLight,
 			url: DOCS_LINKS.docsHome,
 			enabled: true,
 			accent: "var(--gold)",
@@ -107,6 +121,7 @@ function useApps(): AppDef[] {
 			name: t("academyName", { defaultValue: "KeepKey Academy" }),
 			description: t("academyDescription", { defaultValue: "Short videos that walk through KeepKey one step at a time" }),
 			icon: academyIcon,
+			iconLight: academyLight,
 			url: DOCS_LINKS.watchAll,
 			enabled: true,
 			accent: "var(--gold)",
@@ -117,6 +132,7 @@ function useApps(): AppDef[] {
 			name: t("affiliatesName"),
 			description: t("affiliatesDescription"),
 			icon: affiliatesIcon,
+			iconLight: affiliatesLight,
 			url: "https://affiliates.keepkey.com",
 			enabled: true,
 			accent: "var(--gold)",
@@ -156,6 +172,7 @@ function AppIcon({ app }: { app: AppDef }) {
 			flexShrink={0}
 			borderRadius="14px"
 			bg="var(--ink-3)"
+			css={{ "[data-mode=light] &": { background: "#fff", borderColor: "var(--line)" }, "& .kk-app-light": { display: "none" }, "[data-mode=light] & .kk-app-light": { display: "block" }, "[data-mode=light] & .kk-app-dark": { display: "none" } }}
 			border="1px solid var(--line-2)"
 			display="grid"
 			placeItems="center"
@@ -167,8 +184,10 @@ function AppIcon({ app }: { app: AppDef }) {
 				<Text as="span" aria-hidden="true" fontSize="24px" fontWeight="600" lineHeight="1" color={app.accent ?? "var(--text-1)"}>
 					{app.name.trim().charAt(0).toUpperCase()}
 				</Text>
-			) : (
+			) : <>
+				{app.iconLight && <Image className="kk-app-light" src={app.iconLight} alt="" w="100%" h="100%" draggable={false} />}
 				<Image
+					className={app.iconLight && "kk-app-dark"}
 					src={app.icon}
 					alt=""
 					w="100%"
@@ -178,7 +197,7 @@ function AppIcon({ app }: { app: AppDef }) {
 					draggable={false}
 					onError={() => setFailedSrc(app.icon)}
 				/>
-			)}
+			</>}
 		</Box>
 	)
 }
