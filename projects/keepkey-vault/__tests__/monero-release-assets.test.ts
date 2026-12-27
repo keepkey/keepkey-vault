@@ -3,13 +3,16 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { moneroReleaseAssetProblems } from '../scripts/monero-release-assets'
 import { checkRawMoneroCoreVerifier } from '../src/bun/monero-core-verifier-artifact'
 import { verifiedHostAdapterIn } from '../monero-cli/src/host-adapter'
 import { ARCHIVE_HASHES } from '../monero-cli/src/tools'
+import windowsTools from '../monero-cli/windows-tools.json'
 
-const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex')
-const adapterBytes = Buffer.from('PUBLIC SYNTHETIC MONERO DECODER'), verifierBytes = Buffer.from('PUBLIC SYNTHETIC CORE VERIFIER')
+const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
+const adapterBytes = 'PUBLIC SYNTHETIC MONERO DECODER', verifierBytes = 'PUBLIC SYNTHETIC CORE VERIFIER'
+const write = (path: string, bytes: string) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, bytes, { mode: 0o755 }) }
 const adapterManifest = { protocol: 'keepkey-monero-wallet-export-v1', moneroVersion: '0.18.5.4', files: {
   'darwin-arm64': { filename: 'monero-host-adapter', sha256: sha(adapterBytes), size: adapterBytes.length },
   'win32-x64': { filename: 'monero-host-adapter.exe', sha256: sha(adapterBytes), size: adapterBytes.length },
@@ -26,13 +29,16 @@ beforeAll(async () => {
   writeFileSync(entry, `export * from ${JSON.stringify(resolve(import.meta.dir, '../scripts/monero-release-assets.ts'))}`)
   const built = await Bun.build({ entrypoints: [entry], target: 'bun', outdir: moduleRoot, naming: 'fixture.mjs', plugins: [{
     name: 'public-native-review-pins', setup(build) {
+      build.onLoad({ filter: /windows-tools\.json$/ }, () => ({ loader: 'json', contents: JSON.stringify({
+        ...windowsTools, walletRpcSha256: sha('PUBLIC SYNTHETIC RPC'), daemonSha256: sha('PUBLIC SYNTHETIC NODE'),
+      }) }))
       build.onLoad({ filter: /host-adapter-manifest\.json$/ }, () => ({ loader: 'json', contents: JSON.stringify(adapterManifest) }))
       build.onLoad({ filter: /core-verifier-manifest\.json$/ }, () => ({ loader: 'json', contents: JSON.stringify(verifierManifest) }))
     },
   }] })
   if (!built.success) throw new Error(built.logs.join('\n'))
   const modulePath = built.outputs[0].path
-  check = (await import('file://' + modulePath)).moneroReleaseAssetProblems
+  check = (await import(pathToFileURL(modulePath).href)).moneroReleaseAssetProblems
 })
 afterEach(() => { for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true }) })
 afterAll(() => rmSync(moduleRoot, { recursive: true, force: true }))
@@ -40,7 +46,6 @@ afterAll(() => rmSync(moduleRoot, { recursive: true, force: true }))
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'monero-release-bundle-'))); directories.push(root)
   const app = join(root, 'KeepKey.app/Contents/Resources/app'), tools = join(app, 'monero-tools'), native = join(app, 'monero-device')
-  const write = (path: string, bytes: string | Buffer) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, bytes, { mode: 0o755 }) }
   const bun = join(app, '../../MacOS/bun'), adapter = join(tools, 'monero-host-adapter'), verifier = join(native, 'libmonero_core_verify.dylib')
   write(bun, 'PUBLIC SYNTHETIC PACKAGED BUN'); write(join(app, 'monero-cli'), 'PUBLIC SYNTHETIC WORKER')
   write(join(tools, 'monero-wallet-rpc'), 'PUBLIC SYNTHETIC RPC'); write(join(tools, 'monerod'), 'PUBLIC SYNTHETIC NODE')
@@ -60,7 +65,6 @@ const ready = () => ({ code: 0, output: '{"moneroCorePlanSize":7544}' })
 function windowsFixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'monero-release-win-'))); directories.push(root)
   const app = join(root, 'keepkey-vault/Resources/app'), tools = join(app, 'monero-tools'), native = join(app, 'monero-device')
-  const write = (path: string, bytes: string | Buffer) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, bytes, { mode: 0o755 }) }
   const bun = join(root, 'keepkey-vault/bin/bun.exe'), adapter = join(tools, 'monero-host-adapter.exe'), verifier = join(native, 'monero_core_verify.dll')
   write(bun, 'PUBLIC SYNTHETIC PACKAGED BUN'); write(join(app, 'monero-cli.exe'), 'PUBLIC SYNTHETIC WORKER')
   write(join(tools, 'monero-wallet-rpc.exe'), 'PUBLIC SYNTHETIC RPC'); write(join(tools, 'monerod.exe'), 'PUBLIC SYNTHETIC NODE')
@@ -71,6 +75,42 @@ function windowsFixture() {
     hostAdapterSha256: sha(adapterBytes), hostAdapterRawSha256: sha(adapterBytes) }))
   return { app, tools, bun, adapter, verifier, write }
 }
+
+test.each(['monero-wallet-rpc.exe', 'monerod.exe'])('Windows rejects %s even when neighboring metadata was changed with it', name => {
+  const f = windowsFixture(), metadata = join(f.tools, 'monero-tools.json')
+  const info = JSON.parse(readFileSync(metadata, 'utf8'))
+  f.write(join(f.tools, name), 'DIFFERENT')
+  info[name === 'monerod.exe' ? 'daemonSha256' : 'walletRpcSha256'] = sha('DIFFERENT')
+  f.write(metadata, JSON.stringify(info))
+  let probes = 0
+  expect(check(f.app, 'win32-x64', false, () => { probes++; return ready() }).join()).toContain('does not authenticate')
+  expect(probes).toBe(0)
+})
+
+test('the compact Windows gate requires the exact module, a backend pin, and no second worker', () => {
+  const f = windowsFixture(), script = join(f.app, 'monero-cli.js'), backend = join(f.app, 'bun/index.js')
+  const code = 'PUBLIC SYNTHETIC JS WORKER', hash = sha(code)
+  f.write(script, code)
+  f.write(backend, hash)
+  let probes = 0
+  const probe = () => { probes++; return ready() }
+  const compact = () => check(f.app, 'win32-x64', false, probe, hash)
+  expect(check(f.app, 'win32-x64', false, probe).join()).toContain('unexpected compact')
+  expect(compact().join()).toContain('mixed')
+  rmSync(join(f.app, 'monero-cli.exe'))
+  f.write(backend, 'unbound')
+  expect(compact().join()).toContain('binding')
+  f.write(backend, hash)
+  f.write(script, 'changed')
+  expect(compact().join()).toContain('altered')
+  expect(probes).toBe(0)
+  f.write(script, code)
+  expect(compact()).toEqual([])
+  expect(probes).toBe(1)
+  rmSync(join(f.tools, 'monero-wallet-rpc.exe'))
+  expect(compact().join()).toContain('monero-wallet-rpc.exe')
+  expect(probes).toBe(1)
+})
 
 test('a Windows bundle uses .exe/.dll names and probes bin/bun.exe', () => {
   const f = windowsFixture(), calls: string[][] = []
@@ -85,7 +125,7 @@ test('a Windows bundle missing its .exe tools or carrying a signed helper fails 
   expect(check(f.app, 'win32-x64', false, probe).join()).toContain('monerod.exe')
   f.write(join(f.tools, 'monerod.exe'), 'PUBLIC SYNTHETIC NODE')
   // Signing a raw-pinned helper changes its bytes; Windows has no app seal to vouch for them.
-  f.write(f.verifier, Buffer.concat([verifierBytes, Buffer.from(' AUTHENTICODE')]))
+  f.write(f.verifier, verifierBytes + ' AUTHENTICODE')
   expect(check(f.app, 'win32-x64', false, probe).join()).toContain('Core verifier')
   expect(probes).toBe(0)
 })
@@ -109,7 +149,7 @@ test('missing or tampered tools are rejected before any native probe', () => {
 })
 
 test('both signed artifact receipts require the verified outer app seal and retain raw provenance', () => {
-  const f = fixture(), signedAdapter = Buffer.concat([adapterBytes, Buffer.from(' PUBLIC MOCK SIGNATURE')]), signedVerifier = Buffer.concat([verifierBytes, Buffer.from(' PUBLIC MOCK SIGNATURE')])
+  const f = fixture(), signedAdapter = adapterBytes + ' PUBLIC MOCK SIGNATURE', signedVerifier = verifierBytes + ' PUBLIC MOCK SIGNATURE'
   f.write(f.adapter, signedAdapter); f.metadata.hostAdapterSha256 = sha(signedAdapter); f.updateMetadata()
   f.write(f.verifier, signedVerifier)
   const receipt = { schemaVersion: 1, platform: 'darwin-arm64', filename: 'libmonero_core_verify.dylib', sourceSha256: sha(verifierBytes), signedSha256: sha(signedVerifier) }

@@ -1,0 +1,7 @@
+{
+  "version": "0.18.5.4",
+  "platform": "win32-x64",
+  "archiveSha256": "1ccac3b476ba75bf6dfdfa848f6520a79b64cdf3457a160eaa0dad82d5a2a042",
+  "walletRpcSha256": "11112433f043b0cad8093d2e2abbd15bbe1914b40929f41d1f90798e7d436239",
+  "daemonSha256": "08a63d368e6443ac4359434d3d816f2b9663fa457c7e2bc158684e4d34e8f2a5"
+}

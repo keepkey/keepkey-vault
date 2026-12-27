@@ -30,7 +30,11 @@ DefaultDirName={localappdata}\Programs\{#MyAppDirName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir={#MyOutputDir}
+#ifdef Compact
+OutputBaseFilename=KeepKey-Vault-{#MyAppVersion}-win-x64-compact-setup
+#else
 OutputBaseFilename=KeepKey-Vault-{#MyAppVersion}-win-x64-setup
+#endif
 SetupIconFile={#MySourceDir}\Resources\app-real.ico
 Compression=lzma2
 SolidCompression=yes
@@ -64,14 +68,25 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
+; Upgrades between the two profiles share the same app ID. Retire only the
+; previous worker, never any wallet, chain or user-provided data.
+[InstallDelete]
+#ifdef Compact
+Type: files; Name: "{app}\Resources\app\monero-cli.exe"
+#else
+Type: files; Name: "{app}\Resources\app\monero-cli.js"
+#endif
+
 [Files]
 Source: "{#MySourceDir}\KeepKeyVault.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MySourceDir}\KeepKeyVault.exe.manifest"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MySourceDir}\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#MySourceDir}\Resources\*"; DestDir: "{app}\Resources"; Flags: ignoreversion recursesubdirs createallsubdirs
+#ifndef Compact
 ; Full offline WebView2 runtime installer. The old Evergreen bootstrapper could
 ; silently fail behind proxies or Edge Update policy, leaving a splash-only app.
 Source: "{#MySourceDir}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; DestDir: "{tmp}"; Flags: ignoreversion deleteafterinstall
+#endif
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\Resources\app-real.ico"
@@ -93,6 +108,33 @@ begin
   Result := ((Pf <> '') and (Pos(Pf, L) = 1)) or ((Pf32 <> '') and (Pos(Pf32, L) = 1));
 end;
 
+#ifdef Compact
+{ EdgeUpdate uses the 32-bit registry view for the per-machine client on x64.
+  A stale registration or an orphaned file alone must not qualify. }
+function HasEvergreen(RootKey: HKEY; Root: String): Boolean;
+var
+  VersionText: String;
+  Version: Int64;
+begin
+  Result := RegQueryStringValue(RootKey,
+    'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+    'pv', VersionText) and StrToVersion(VersionText, Version) and (Version > 0) and
+    FileExists(AddBackslash(Root) + 'Microsoft\EdgeWebView\Application\' +
+      VersionToStr(Version) + '\msedgewebview2.exe');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not (HasEvergreen(HKLM32, ExpandConstant('{commonpf32}')) or
+          HasEvergreen(HKCU, ExpandConstant('{localappdata}'))) then
+  begin
+    Result := 'Compact setup requires Microsoft Edge WebView2 Runtime. ' +
+      'Use the full KeepKey Vault installer or install WebView2 from Microsoft and retry.';
+    Log(Result);
+  end;
+end;
+#else
 function WebView2InstalledIn(Root: String): Boolean;
 var
   FindRec: TFindRec;
@@ -140,6 +182,8 @@ begin
     RaiseException('Microsoft WebView2 Runtime could not be installed (exit code ' +
       IntToStr(ResultCode) + '). KeepKey Vault was not launched because WebView2 is required.');
 end;
+
+#endif
 
 function InitializeSetup(): Boolean;
 var

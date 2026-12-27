@@ -7,6 +7,9 @@ export const MONERO_SIDECAR_UNAVAILABLE = 'Monero is not available in this build
  *  The cause stays in the log. */
 export const MONERO_SIDECAR_START_FAILED = 'Monero sidecar could not start.'
 
+/** Fixed worker startup reply. Do not forward native errors or speculate about the cause. */
+export const MONERO_TOOLS_UNAVAILABLE = 'Verified Monero host tools are unavailable'
+
 /** Failures after the sidecar was spawned (KEEPKEY-256). The bun side keeps these English texts for the logs and for
  *  requests made while it runs; the switch and the Monero settings only meet them while starting it, so they show
  *  MONERO_SIDECAR_START_FAILED translated there. */

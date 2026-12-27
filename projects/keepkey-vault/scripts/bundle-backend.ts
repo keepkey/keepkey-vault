@@ -14,6 +14,7 @@
  */
 import { readFileSync, existsSync, mkdirSync } from 'fs'
 import { resolve, join } from 'path'
+import { buildCompactWorker } from './compact-monero-worker'
 
 const projectRoot = join(import.meta.dir, '..')
 const outDir = join(projectRoot, '_build', '_bundled_backend')
@@ -77,10 +78,15 @@ for (const [name, pkgDir] of aliases) {
 
 mkdirSync(outDir, { recursive: true })
 
+const compact = process.platform === 'win32' && process.env.KEEPKEY_WINDOWS_COMPACT === '1'
+const worker = compact ? buildCompactWorker() : undefined
+if (worker) await Bun.write(join(outDir, 'monero-cli.js'), worker.bytes)
+
 const result = await Bun.build({
   entrypoints: [join(projectRoot, 'src/bun/index.ts')],
   outdir: outDir,
   target: 'bun',
+  define: { __KEEPKEY_COMPACT_WORKER_SHA256__: worker ? JSON.stringify(worker.sha256) : 'undefined' },
   external: [...FORCE_EXTERNAL],
   plugins: [{
     name: 'file-link-resolver',

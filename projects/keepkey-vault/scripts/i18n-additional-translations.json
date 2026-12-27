@@ -289,6 +289,23 @@
       "Monero düğümü güncellenemedi",
       "Không thể cập nhật nút Monero"
     ],
+    "Vault could not verify or start the Monero wallet tools. Leave any quarantined files in place and contact support.": [
+      "Vault could not verify or start the Monero wallet tools. Leave any quarantined files in place and contact support.",
+      "Vault no pudo verificar o iniciar las herramientas de la cartera Monero. Deja en cuarentena cualquier archivo aislado y contacta con soporte.",
+      "Vault n’a pas pu vérifier ou démarrer les outils du portefeuille Monero. Laissez les fichiers en quarantaine et contactez l’assistance.",
+      "Vault konnte die Monero-Wallet-Tools nicht überprüfen oder starten. Belassen Sie die Dateien in Quarantäne und wenden Sie sich an den Support.",
+      "Vault は Monero ウォレットのツールを検証または起動できませんでした。隔離されたファイルはそのままにして、サポートにご連絡ください。",
+      "Vault 无法验证或启动 Monero 钱包工具。请勿恢复已隔离的文件，并联系支持团队。",
+      "Vault에서 Monero 지갑 도구를 확인하거나 시작할 수 없습니다. 격리된 파일은 그대로 두고 고객 지원팀에 문의하세요.",
+      "O Vault não conseguiu verificar ou iniciar as ferramentas da carteira Monero. Mantenha em quarentena os arquivos isolados e entre em contato com o suporte.",
+      "Не удалось проверить или запустить инструменты кошелька Monero в Vault. Оставьте файлы в карантине и обратитесь в службу поддержки.",
+      "Vault non ha potuto verificare o avviare gli strumenti del portafoglio Monero. Lascia i file in quarantena e contatta l’assistenza.",
+      "Vault nie mógł zweryfikować lub uruchomić narzędzi portfela Monero. Pozostaw pliki w kwarantannie i skontaktuj się z pomocą techniczną.",
+      "Vault kon de hulpmiddelen voor de Monero-wallet niet verifiëren of starten. Laat de bestanden in quarantaine staan en neem contact op met de ondersteuning.",
+      "Vault ไม่สามารถตรวจสอบหรือเริ่มเครื่องมือกระเป๋าเงิน Monero ได้ โปรดปล่อยไฟล์ที่ถูกกักกันไว้และติดต่อฝ่ายสนับสนุน",
+      "Vault, Monero cüzdan araçlarını doğrulayamadı veya başlatamadı. Karantinaya alınmış dosyaları olduğu gibi bırakın ve destek ekibiyle iletişime geçin.",
+      "Vault không thể xác minh hoặc khởi động các công cụ ví Monero. Hãy giữ nguyên các tệp đã bị cách ly và liên hệ với bộ phận hỗ trợ."
+    ],
     "Monero sidecar could not start.": [
       "Monero sidecar could not start.",
       "No se pudo iniciar Monero.",

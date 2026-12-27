@@ -2467,6 +2467,7 @@
   "m76fc465e": "Ocorreu um erro",
   "m6d4670f7": "O Monero não está disponível nesta versão: falta o monero-cli.",
   "m999b9b69": "Não foi possível alterar a configuração do Monero",
+  "m2d8844ce": "O Vault não conseguiu verificar ou iniciar as ferramentas da carteira Monero. Mantenha em quarentena os arquivos isolados e entre em contato com o suporte.",
   "m5ba0a66": "Não foi possível iniciar o Monero.",
   "m5e32b104": "Desative o modo offline antes de ativar o Monero",
   "m1ab0b8c5": "O Monero exige um valor de ativação válido",

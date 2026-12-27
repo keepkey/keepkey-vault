@@ -35,12 +35,14 @@ const emulatorCopy = emulatorSource && existsSync(emulatorSource)
 	: {};
 
 const moneroPlatform = `${process.platform}-${process.arch}`;
-const moneroSidecar = isWindows ? "monero-cli.exe" : "monero-cli";
+const compact = isWindows && process.env.KEEPKEY_WINDOWS_COMPACT === '1';
+const moneroSidecar = compact ? 'monero-cli.js' : isWindows ? "monero-cli.exe" : "monero-cli";
 const moneroRpc = isWindows ? "monero-wallet-rpc.exe" : "monero-wallet-rpc";
 const moneroVendor = `monero-cli/vendor/${moneroPlatform}`;
 const zcashSidecar = isWindows ? 'zcash-cli.exe' : 'zcash-cli';
 const zcashCliSource = toolSource(process.env.KEEPKEY_ZCASH_CLI_SOURCE || `zcash-cli/target/release/${zcashSidecar}`);
-const moneroCliSource = toolSource(process.env.KEEPKEY_MONERO_CLI_SOURCE || `monero-cli/dist/${moneroSidecar}`);
+const moneroCliSource = compact ? '_build/_bundled_backend/monero-cli.js'
+    : toolSource(process.env.KEEPKEY_MONERO_CLI_SOURCE || `monero-cli/dist/${moneroSidecar}`);
 const moneroRpcSource = toolSource(process.env.KEEPKEY_MONERO_RPC_SOURCE || `${moneroVendor}/${moneroRpc}`);
 const moneroMetadataSource = toolSource(process.env.KEEPKEY_MONERO_METADATA_SOURCE || `${moneroVendor}/monero-tools.json`);
 // File names come from the reviewed manifests (monero-host-adapter.exe and monero_core_verify.dll on

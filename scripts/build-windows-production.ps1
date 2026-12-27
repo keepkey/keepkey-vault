@@ -13,6 +13,10 @@
 .PARAMETER SkipSign
     Skip code signing (for testing build process)
 
+.PARAMETER Compact
+    Local spike. Reuse packaged Bun and require WebView2 on the target.
+    Uses a separate staging/output directory and requires a fresh app build.
+
 .PARAMETER KeepStage
     Leave the finished app in C:\tmp\kk. GitHub's unsigned build uploads it for the signing PC.
 
@@ -38,6 +42,7 @@ param(
     [switch]$SkipSign = $false,
     [switch]$KeepStage = $false,
     [switch]$FromStage = $false,
+    [switch]$Compact = $false,
     # Cert thumbprint: CLI arg > $env:KK_SIGN_THUMBPRINT > hardcoded KEY HODLERS LLC EV cert.
     # The env var lets CI / a new signer override without editing the script.
     [string]$Thumbprint = $(if ($env:KK_SIGN_THUMBPRINT) { $env:KK_SIGN_THUMBPRINT } else { "986AEBA61CF6616393E74D8CBD3A09E836213BAA" }),
@@ -60,6 +65,7 @@ $ErrorActionPreference = 'Stop'
 # Drawing the progress bar makes downloads many times slower in PowerShell 5.1.
 $ProgressPreference = 'SilentlyContinue'
 if ($FromStage) { $SkipBuild = $true }
+if ($Compact -and $SkipBuild) { throw "Compact requires a fresh build, not -SkipBuild or -FromStage" }
 
 # ============================================================================
 # Configuration
@@ -105,13 +111,14 @@ if ($PSCommandPath) {
 $RepoRoot = Split-Path -Path $ScriptDir -Parent
 $ProjectDir = Join-Path $RepoRoot "projects\keepkey-vault"
 # Inno Setup packs from this short path. A longer one would push deep node_modules files past 260 characters.
-$ShortStage = "C:\tmp\kk"
+$ShortStage = if ($Compact) { "C:\tmp\kkc" } else { "C:\tmp\kk" }
 $BuildDir = if ($FromStage) { $ShortStage } else { Join-Path $ProjectDir "_build\dev-win-x64\keepkey-vault-dev" }
 $ExtModulesDir = Join-Path $ProjectDir "_build\_ext_modules"
 $AppNodeModulesDir = Join-Path $BuildDir "Resources\app\node_modules"
 $EmulatorDllSource = Join-Path $ProjectDir "emulator-bundle\libkkemu.dll"
 $BundledEmulatorDll = Join-Path $BuildDir "Resources\app\emulator\libkkemu.dll"
 $ArtifactsDir = Join-Path $RepoRoot $OutputDir
+if ($Compact) { $ArtifactsDir = "${ArtifactsDir}-compact" }
 
 # Read version from package.json
 $PackageJson = Get-Content (Join-Path $ProjectDir "package.json") | ConvertFrom-Json
@@ -582,9 +589,15 @@ if (-not $SkipBuild) {
 
     Write-Step "Building Electrobun Windows app"
     Push-Location $ProjectDir
-    bun run build
-    if ($LASTEXITCODE -ne 0) { throw "bun run build failed for keepkey-vault (exit $LASTEXITCODE)" }
-    Pop-Location
+    $previousProfile = $env:KEEPKEY_WINDOWS_COMPACT
+    try {
+        $env:KEEPKEY_WINDOWS_COMPACT = if ($Compact) { "1" } else { "0" }
+        bun run build
+        if ($LASTEXITCODE -ne 0) { throw "bun run build failed for keepkey-vault (exit $LASTEXITCODE)" }
+    } finally {
+        $env:KEEPKEY_WINDOWS_COMPACT = $previousProfile
+        Pop-Location
+    }
 
     # Electrobun's Windows copy step can silently leave very deep nested
     # node_modules packages incomplete. collect-externals.ts stages the verified
@@ -793,16 +806,25 @@ if ($failedCount -gt 0 -and -not $AllowSignFailures -and -not $SkipSign) {
 # KEEPKEY_REQUIRE_MONERO_SIDECAR=1 also fails a build that has no Monero files at all.
 Write-Step "Checking Monero signing files"
 $MoneroAppDir = Join-Path $BuildDir "Resources\app"
-$requireMonero = $env:KEEPKEY_REQUIRE_MONERO_SIDECAR -eq "1"
-$moneroWorker = Join-Path $MoneroAppDir "monero-cli.exe"
+$requireMonero = $Compact -or $env:KEEPKEY_REQUIRE_MONERO_SIDECAR -eq "1"
+$moneroWorkerName = if ($Compact) { "monero-cli.js" } else { "monero-cli.exe" }
+$moneroWorker = Join-Path $MoneroAppDir $moneroWorkerName
+if (-not $Compact -and (Test-Path (Join-Path $MoneroAppDir "monero-cli.js"))) {
+    throw "Unexpected compact worker in a standard app. Use a clean build."
+}
 if ($requireMonero -and -not (Test-Path $moneroWorker)) {
-    throw "Release gate failed: KEEPKEY_REQUIRE_MONERO_SIDECAR=1 but $moneroWorker is missing. Run python monero-cli/prepare.py, stage the reviewed helpers and bun run monero:build first."
+    throw "Release gate failed: missing $moneroWorker. Prepare the official tools, stage the reviewed helpers and rebuild the selected worker."
 }
 if (Test-Path $moneroWorker) {
     $moneroArgs = @((Join-Path $ProjectDir "scripts\check-monero-bundle.ts"), $MoneroAppDir)
     if ($requireMonero) { $moneroArgs += "--require" }
+    if ($Compact) { $moneroArgs += "--compact" }
     bun @moneroArgs
     if ($LASTEXITCODE -ne 0) { throw "Release gate failed: Monero signing files are missing, altered or do not load" }
+    if ($Compact) {
+        bun (Join-Path $ProjectDir "monero-cli\package-smoke.ts") "--app-dir=$MoneroAppDir" --compact
+        if ($LASTEXITCODE -ne 0) { throw "Compact worker failed to start with packaged Bun and verified tools" }
+    }
 } else {
     Write-Host "    [SKIP] No Monero sidecar in this build; Desktop shows Monero as unavailable" -ForegroundColor Yellow
 }
@@ -1029,42 +1051,46 @@ New-Item -ItemType Directory -Path $ArtifactsDir | Out-Null
 # Build Installer EXE with Inno Setup
 # ============================================================================
 
-Write-Step "Downloading offline WebView2 runtime installer"
-
-# Do not rely on the 1.8 MB Evergreen bootstrapper here. It can fail behind a
-# corporate proxy or when Edge Update is disabled, while returning control to
-# Inno Setup and leaving users with a successful-looking install that can only
-# display the splash screen. The x64 standalone installer is self-contained.
-$WebView2Installer = Join-Path $BuildDir "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
-if (-not (Test-Path $WebView2Installer)) {
-    $webview2Url = "https://go.microsoft.com/fwlink/?linkid=2124701"
-    Write-Host "    Downloading the Microsoft x64 standalone installer..." -ForegroundColor Gray
-    try {
-        Invoke-WebRequest -Uri $webview2Url -OutFile $WebView2Installer -UseBasicParsing
-    } catch {
-        $errMsg = $_.Exception.Message
-        Remove-Item -LiteralPath $WebView2Installer -Force -ErrorAction SilentlyContinue
-        throw "Failed to download the required offline WebView2 runtime installer: $errMsg"
-    }
+if ($Compact) {
+    Write-Step "Compact setup will check for an existing WebView2 runtime before installation"
 } else {
-    Write-Success "Offline WebView2 runtime installer already exists"
+    Write-Step "Downloading offline WebView2 runtime installer"
+
+    # Do not rely on the 1.8 MB Evergreen bootstrapper here. It can fail behind a
+    # corporate proxy or when Edge Update is disabled, while returning control to
+    # Inno Setup and leaving users with a successful-looking install that can only
+    # display the splash screen. The x64 standalone installer is self-contained.
+    $WebView2Installer = Join-Path $BuildDir "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+    if (-not (Test-Path $WebView2Installer)) {
+        $webview2Url = "https://go.microsoft.com/fwlink/?linkid=2124701"
+        Write-Host "    Downloading the Microsoft x64 standalone installer..." -ForegroundColor Gray
+        try {
+            Invoke-WebRequest -Uri $webview2Url -OutFile $WebView2Installer -UseBasicParsing
+        } catch {
+            $errMsg = $_.Exception.Message
+            Remove-Item -LiteralPath $WebView2Installer -Force -ErrorAction SilentlyContinue
+            throw "Failed to download the required offline WebView2 runtime installer: $errMsg"
+        }
+    } else {
+        Write-Success "Offline WebView2 runtime installer already exists"
+    }
+    $webviewInfo = Get-Item $WebView2Installer
+    if ($webviewInfo.Length -lt 50MB) {
+        throw "WebView2 offline installer is unexpectedly small ($($webviewInfo.Length) bytes): $WebView2Installer"
+    }
+    $webviewStream = [System.IO.File]::OpenRead($WebView2Installer)
+    try {
+        $first = $webviewStream.ReadByte()
+        $second = $webviewStream.ReadByte()
+    } finally {
+        $webviewStream.Dispose()
+    }
+    if ($first -ne 0x4D -or $second -ne 0x5A) {
+        throw "WebView2 offline installer is not a Windows executable: $WebView2Installer"
+    }
+    $sizeMB = [math]::Round($webviewInfo.Length / 1MB, 1)
+    Write-Success "Verified offline WebView2 runtime installer: ${sizeMB} MB"
 }
-$webviewInfo = Get-Item $WebView2Installer
-if ($webviewInfo.Length -lt 50MB) {
-    throw "WebView2 offline installer is unexpectedly small ($($webviewInfo.Length) bytes): $WebView2Installer"
-}
-$webviewStream = [System.IO.File]::OpenRead($WebView2Installer)
-try {
-    $first = $webviewStream.ReadByte()
-    $second = $webviewStream.ReadByte()
-} finally {
-    $webviewStream.Dispose()
-}
-if ($first -ne 0x4D -or $second -ne 0x5A) {
-    throw "WebView2 offline installer is not a Windows executable: $WebView2Installer"
-}
-$sizeMB = [math]::Round($webviewInfo.Length / 1MB, 1)
-Write-Success "Verified offline WebView2 runtime installer: ${sizeMB} MB"
 
 # ============================================================================
 # Build Installer EXE with Inno Setup
@@ -1134,6 +1160,14 @@ $isccArgs = @(
     $IssFile
 )
 
+$installerBase = "KeepKey-Vault-$Version-win-x64-setup"
+if ($Compact) {
+    bun (Join-Path $ProjectDir "scripts\check-compact-codec.ts") (Join-Path $ShortStage "Resources\app")
+    if ($LASTEXITCODE -ne 0) { throw "Compact short-stage transaction codec check failed" }
+    $installerBase = "KeepKey-Vault-$Version-win-x64-compact-setup"
+    $isccArgs = @("/DCompact=1") + $isccArgs
+}
+
 if (-not $SkipSign) {
     $InnoSignScript = Join-Path $ScriptDir "sign-inno-file.ps1"
     if (-not (Test-Path $InnoSignScript)) {
@@ -1158,7 +1192,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup compilation failed with exit code $LASTEXITCODE"
 }
 
-$InstallerExe = Join-Path $ArtifactsDir "KeepKey-Vault-$Version-win-x64-setup.exe"
+$InstallerExe = Join-Path $ArtifactsDir "$installerBase.exe"
 Write-Success "Created installer: $(Split-Path $InstallerExe -Leaf)"
 
 # Sign the installer EXE itself
@@ -1184,7 +1218,7 @@ if (-not $SkipSign -and -not $AllowSignFailures) {
 
 # A production build must be a single EXE. External .bin output would recreate
 # the ZIP UX failure and is therefore a hard release error.
-$installerBins = @(Get-ChildItem -Path $ArtifactsDir -Filter "KeepKey-Vault-$Version-win-x64-setup-*.bin" -File)
+$installerBins = @(Get-ChildItem -Path $ArtifactsDir -Filter "$installerBase-*.bin" -File)
 if ($installerBins.Count -ne 0) {
     throw "Installer is not single-file: ISCC emitted $($installerBins.Count) external .bin file(s)."
 }

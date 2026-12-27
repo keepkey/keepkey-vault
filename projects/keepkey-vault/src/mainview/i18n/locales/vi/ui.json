@@ -424,6 +424,7 @@
   "m76fc465e": "Đã xảy ra lỗi",
   "m6d4670f7": "Monero không khả dụng trong bản dựng này: thiếu monero-cli.",
   "m999b9b69": "Không thể thay đổi cài đặt Monero",
+  "m2d8844ce": "Vault không thể xác minh hoặc khởi động các công cụ ví Monero. Hãy giữ nguyên các tệp đã bị cách ly và liên hệ với bộ phận hỗ trợ.",
   "m5ba0a66": "Không thể khởi động Monero.",
   "m5e32b104": "Hãy tắt chế độ ngoại tuyến trước khi bật Monero",
   "m1ab0b8c5": "Monero cần giá trị bật/tắt hợp lệ",

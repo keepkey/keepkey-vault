@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createMoneroSidecarManager } from './monero-sidecar'
-import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from '../shared/monero-sidecar-error'
+import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE, MONERO_TOOLS_UNAVAILABLE } from '../shared/monero-sidecar-error'
 import { MAX_IPC_LINE, MONERO_VERSION, SIDECAR_VERSION, atomic, parseExactJson, validateConfiguration, validateWalletStatus } from '../../monero-cli/src/protocol'
 import { DigestWalletRpc, parseDigest } from '../../monero-cli/src/digest'
 
@@ -43,6 +43,18 @@ function manager(worker: ReturnType<typeof fakeWorker>, overrides = {}) {
 }
 
 describe('managed Monero sidecar boundary', () => {
+  test('only the fixed tools error survives a negative handshake, before any key is requested', async () => {
+    for (const error of [MONERO_TOOLS_UNAVAILABLE, 'private diagnostic']) {
+      const worker = fakeWorker({ ready: false }), sidecar = manager(worker)
+      const start = sidecar.start()
+      worker.send({ ok: false, ready: false, error })
+      const expected = error === MONERO_TOOLS_UNAVAILABLE ? error : MONERO_SIDECAR_RUNTIME_ERRORS.invalidData
+      await expect(start).rejects.toThrow(expected)
+      expect(sidecar.status().error).toBe(expected)
+      expect(worker.requests.every(request => request.cmd === 'quit')).toBe(true)
+    }
+  })
+
   test('startup is deduplicated and ready does not require watch credentials', async () => {
     const worker = fakeWorker(); let spawns = 0
     const sidecar = manager(worker, { spawn: () => { spawns++; return worker.proc } })

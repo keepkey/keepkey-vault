@@ -4,6 +4,7 @@ import { MAX_IPC_LINE, MONERO_VERSION, PublicError, SIDECAR_VERSION } from './pr
 import { verifiedHostAdapter, verifiedWalletRpc, stopToolVersionProbe } from './tools'
 import { MoneroWatchService } from './wallet'
 import { createMoneroRequestQueue } from './request-queue'
+import { MONERO_TOOLS_UNAVAILABLE } from '../../src/shared/monero-sidecar-error'
 
 if (process.argv.includes('--version')) {
   process.stdout.write(JSON.stringify({ name: 'keepkey-monero-cli', version: SIDECAR_VERSION, moneroVersion: MONERO_VERSION }) + '\n')
@@ -29,7 +30,7 @@ try {
   service = new MoneroWatchService(binary, await verifiedHostAdapter(binary))
   write({ ok: true, ready: true, version: SIDECAR_VERSION, binaryVersion: MONERO_VERSION, configured: false, sendReady: service.sendReady })
 } catch {
-  write({ ok: false, ready: false, error: 'Verified Monero host tools are unavailable' })
+  write({ ok: false, ready: false, error: MONERO_TOOLS_UNAVAILABLE })
   process.exit(1)
 }
 

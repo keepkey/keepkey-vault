@@ -480,7 +480,10 @@ const STRIP_DIRS = [
   '@keepkey/hdwallet-keepkey-nodehid/src',
   '@keepkey/hdwallet-keepkey-nodewebusb/src',
   '@keepkey/proto-tx-builder/src',
-  // keep osmosis-frontend — dist/proto/index.js requires ../../osmosis-frontend/src/proto/generated/codecimpl
+  // Keep src/proto/generated/codecimpl, which dist/proto/index.js requires.
+  // The website's public images are unrelated to the transaction codec.
+  ...(process.platform === 'win32' && process.env.KEEPKEY_WINDOWS_COMPACT === '1'
+    ? ['@keepkey/proto-tx-builder/osmosis-frontend/public'] : []),
 
   // --- protobufjs: CLI tooling + dist bundles (keep src/ — minimal.js requires ./src/index-minimal) ---
   'protobufjs/cli',

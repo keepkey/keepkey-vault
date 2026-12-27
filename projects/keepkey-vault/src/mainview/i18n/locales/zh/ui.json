@@ -424,6 +424,7 @@
   "m76fc465e": "出现错误",
   "m6d4670f7": "此版本无法使用 Monero：缺少 monero-cli。",
   "m999b9b69": "无法更改 Monero 设置",
+  "m2d8844ce": "Vault 无法验证或启动 Monero 钱包工具。请勿恢复已隔离的文件，并联系支持团队。",
   "m5ba0a66": "无法启动 Monero。",
   "m5e32b104": "启用 Monero 前请先关闭离线模式",
   "m1ab0b8c5": "Monero 需要有效的开关值",

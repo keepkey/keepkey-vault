@@ -1,4 +1,4 @@
-import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from "../../shared/monero-sidecar-error"
+import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE, MONERO_TOOLS_UNAVAILABLE } from "../../shared/monero-sidecar-error"
 import { MONERO_ERRORS, MONERO_NODE_HTTP_PATTERN, OFFLINE_ERROR_PREFIX } from "../../shared/monero-errors"
 
 type Translate = (text: string, values?: Record<string, string | number>) => string
@@ -9,6 +9,7 @@ function knownMoneroError(message: string, uiText: Translate): string | null {
 	switch (message) {
 		case MONERO_SIDECAR_UNAVAILABLE: return uiText("Monero is not available in this build: monero-cli is missing.")
 		case MONERO_SIDECAR_START_FAILED: return uiText("Monero sidecar could not start.")
+		case MONERO_TOOLS_UNAVAILABLE: return uiText("Vault could not verify or start the Monero wallet tools. Leave any quarantined files in place and contact support.")
 		case MONERO_ERRORS.offlineEnable: return uiText("Turn off offline mode before enabling Monero")
 		case MONERO_ERRORS.signing: return uiText("Monero signing requires the monero-signing capability on KeepKey.")
 		case MONERO_ERRORS.enabledBoolean: return uiText("Monero requires an enabled boolean")

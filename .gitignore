@@ -52,6 +52,7 @@ projects/keepkey-vault/emulator-bundle/*.dll
 
 # Release artifacts (belong in GitHub Releases, not the repo)
 release-windows/
+release-windows-compact/
 
 # Developer-local files
 .claude/

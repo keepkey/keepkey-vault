@@ -1,8 +1,9 @@
 /** Managed, watch-only Monero CLI worker. Private IPC payloads are never logged. */
-import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from '../shared/monero-sidecar-error'
+import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE, MONERO_TOOLS_UNAVAILABLE } from '../shared/monero-sidecar-error'
 import { lstatSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { verifiedHostAdapterIn } from '../../monero-cli/src/host-adapter'
+import { compactWorkerLaunch, compactWorkerSha } from './monero-compact'
 import { MAX_IPC_LINE, MONERO_VERSION, PUBLIC_ERRORS, SIDECAR_VERSION, validateConfiguration, validateKeyImageImport, validateKeyImageResult,
   validateOutputs, validateRelayRequest, validateTransferDraft, validateTransferRequest, validateTxLookup, validateTxLookupRequest, validateWalletStatus,
   type MoneroOutputRecord, type MoneroTxLookup, type MoneroSidecarStatus, type MoneroTransferDraft, type MoneroWalletStatus, type MoneroWatchConfiguration } from '../../monero-cli/src/protocol'
@@ -32,7 +33,16 @@ interface Runtime {
   receivedReady: boolean
 }
 
+function workerLaunch(): { cmd: string[]; env?: Record<string, string>; cwd?: string } {
+  if (compactWorkerSha !== undefined) return compactWorkerLaunch(resolve(import.meta.dir, '..'), process.execPath, compactWorkerSha)
+  return { cmd: standaloneWorkerCommand() }
+}
+
 export function workerCommand(): string[] {
+  return workerLaunch().cmd
+}
+
+function standaloneWorkerCommand(): string[] {
   const safe = (path: string) => {
     try {
       const info = lstatSync(path)
@@ -65,6 +75,7 @@ export function isMoneroSidecarAvailable(): boolean {
  * The worker independently verifies wallet RPC and its version before any device key export. */
 export function hasMoneroSigningTools(): boolean {
   if (!isMoneroSidecarAvailable()) return false
+  if (compactWorkerSha !== undefined) return !!verifiedHostAdapterIn(resolve(import.meta.dir, '../monero-tools'))
   const platform = `${process.platform}-${process.arch}`
   const roots = process.env.MONERO_TOOLS_DIR ? [resolve(process.env.MONERO_TOOLS_DIR)] : [
     resolve(import.meta.dir, '../monero-tools'), join(dirname(process.execPath), 'monero-tools'),
@@ -116,6 +127,11 @@ export function createMoneroSidecarManager(options: {
           if (Buffer.byteLength(line) > MAX_IPC_LINE) throw new Error('bound')
           if (!line.trim()) continue
           const response = JSON.parse(line)
+          if (!current.receivedReady && response?.ready === false && response.ok === false &&
+              response._req_id === undefined && response.error === MONERO_TOOLS_UNAVAILABLE) {
+            fail(current, MONERO_TOOLS_UNAVAILABLE)
+            return
+          }
           if (response?.ready === true && response._req_id === undefined && response.ok === true) {
             if (current.receivedReady || response.version !== SIDECAR_VERSION || response.binaryVersion !== MONERO_VERSION || runtime !== current || current.stopped) throw new Error('version')
             current.receivedReady = true
@@ -144,7 +160,7 @@ export function createMoneroSidecarManager(options: {
       status = { ...status, state: 'starting', configured: false, error: undefined }
       let proc: WorkerProcess
       try {
-        proc = options.spawn ? options.spawn() : Bun.spawn(workerCommand(), { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' }) as unknown as WorkerProcess
+        proc = options.spawn ? options.spawn() : Bun.spawn({ ...workerLaunch(), stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' }) as unknown as WorkerProcess
       } catch (error) {
         // The cause stays in the log. Only "not found" says monero-cli is missing; a binary that exists but could not
         // start (unsafe MONERO_CLI_BIN, spawn error) gets the generic message. The settings drawer translates both.

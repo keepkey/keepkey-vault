@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { lstatSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkHostAdapterFile, hostAdapterArtifact, verifiedHostAdapterFile } from '../monero-cli/src/host-adapter'
-import { ARCHIVE_HASHES } from '../monero-cli/src/tools'
+import { acceptsToolDigest, ARCHIVE_HASHES } from '../monero-cli/src/tools'
 import { MONERO_VERSION } from '../monero-cli/src/protocol'
 import { checkMoneroCoreVerifierDirectory, moneroCoreVerifierArtifact } from '../src/bun/monero-core-verifier-artifact'
 
@@ -24,7 +24,7 @@ export function moneroBundleLayout(appDirectory: string, platform: string) {
     bun: platform.startsWith('darwin-') ? join(appDirectory, '..', '..', 'MacOS', 'bun') : join(appDirectory, '..', '..', 'bin', `bun${exe}`),
   }
 }
-const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
+const sha = (path: string) => createHash('sha256').update(new Uint8Array(readFileSync(path))).digest('hex')
 
 /** Load only the reviewed verifier with the Bun actually packed into this app.
  * No backend entry point, daemon, wallet or device operation is executed. */
@@ -46,12 +46,21 @@ finally { library.close(); }`
 
 /** Signed-byte receipts are accepted only after the caller verifies the outer
  * app seal. Platforms without qualified native pins do not advertise Monero. */
-export function moneroReleaseAssetProblems(appDirectory: string, platform: string, outerSealVerified = false, probe: Probe = probeVerifier): string[] {
+export function moneroReleaseAssetProblems(appDirectory: string, platform: string, outerSealVerified = false,
+  probe: Probe = probeVerifier, compactWorkerSha?: string): string[] {
   const adapterArtifact = hostAdapterArtifact(platform), verifierArtifact = moneroCoreVerifierArtifact(platform)
   if (!adapterArtifact && !verifierArtifact) return []
   if (!adapterArtifact || !verifierArtifact) return ['Monero has an incomplete reviewed native artifact set for this platform']
   const problems: string[] = [], tools = join(appDirectory, 'monero-tools'), layout = moneroBundleLayout(appDirectory, platform)
-  for (const path of [layout.worker, join(tools, layout.walletRpc), join(tools, layout.daemon),
+  const module = join(appDirectory, 'monero-cli.js')
+  if (compactWorkerSha !== undefined) {
+    const backend = join(appDirectory, 'bun/index.js')
+    if (platform !== 'win32-x64' || existsSync(layout.worker) || !regular(module, 512 * 1024) ||
+        sha(module) !== compactWorkerSha || !regular(backend) || !readFileSync(backend).includes(compactWorkerSha)) {
+      problems.push('compact Monero worker or its backend binding is missing, mixed or altered')
+    }
+  } else if (existsSync(module)) problems.push('unexpected compact Monero worker in a standalone bundle')
+  for (const path of [compactWorkerSha === undefined ? layout.worker : module, join(tools, layout.walletRpc), join(tools, layout.daemon),
     join(tools, 'HOST-ADAPTER-LICENSES.txt'), join(appDirectory, 'monero-device', 'LICENSES.txt')]) {
     if (!regular(path)) problems.push(`required Monero bundle input is missing or unsafe: ${path}`)
   }
@@ -61,7 +70,7 @@ export function moneroReleaseAssetProblems(appDirectory: string, platform: strin
     const value = JSON.parse(readFileSync(metadata, 'utf8'))
     if (value.version !== MONERO_VERSION || value.platform !== platform || value.archiveSha256 !== ARCHIVE_HASHES[platform] ||
       value.signerFingerprint !== '81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92' ||
-      !['walletRpc', 'daemon'].every(field => /^[a-f0-9]{64}$/.test(value[`${field}Sha256`]) &&
+      !(['walletRpc', 'daemon'] as const).every(field => acceptsToolDigest(platform, `${field}Sha256`, value[`${field}Sha256`]) &&
         regular(join(tools, field === 'walletRpc' ? layout.walletRpc : layout.daemon)) &&
         sha(join(tools, field === 'walletRpc' ? layout.walletRpc : layout.daemon)) === value[`${field}Sha256`])) throw new Error()
   } catch { problems.push('Monero wallet RPC/node metadata does not authenticate the packaged tools') }

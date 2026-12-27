@@ -415,6 +415,7 @@
   "m76fc465e": "Une erreur s’est produite",
   "m6d4670f7": "Monero n’est pas disponible dans cette version : monero-cli est absent.",
   "m999b9b69": "Impossible de modifier le réglage Monero",
+  "m2d8844ce": "Vault n’a pas pu vérifier ou démarrer les outils du portefeuille Monero. Laissez les fichiers en quarantaine et contactez l’assistance.",
   "m5ba0a66": "Impossible de démarrer Monero.",
   "m5e32b104": "Désactivez le mode hors ligne avant d’activer Monero",
   "m1ab0b8c5": "Monero nécessite une valeur d’activation valide",

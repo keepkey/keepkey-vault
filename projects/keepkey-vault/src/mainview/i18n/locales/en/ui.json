@@ -2529,6 +2529,7 @@
   "m76fc465e": "Something went wrong",
   "m6d4670f7": "Monero is not available in this build: monero-cli is missing.",
   "m999b9b69": "Unable to change Monero setting",
+  "m2d8844ce": "Vault could not verify or start the Monero wallet tools. Leave any quarantined files in place and contact support.",
   "m5ba0a66": "Monero sidecar could not start.",
   "m5e32b104": "Turn off offline mode before enabling Monero",
   "m1ab0b8c5": "Monero requires an enabled boolean",

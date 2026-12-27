@@ -1,7 +1,7 @@
 // KEEPKEY-245 / KEEPKEY-256: the Monero switch stays available on every build (feature flag + firmware only); every
 // error it or the node settings can get from the bun side is shown translated, never as the raw English text.
 import { beforeAll, afterAll, describe, expect, test } from "bun:test"
-import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE } from "../../shared/monero-sidecar-error"
+import { MONERO_SIDECAR_RUNTIME_ERRORS, MONERO_SIDECAR_START_FAILED, MONERO_SIDECAR_UNAVAILABLE, MONERO_TOOLS_UNAVAILABLE } from "../../shared/monero-sidecar-error"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { MONERO_ERRORS, OFFLINE_ERROR_PREFIX, moneroNodeHttpError } from "../../shared/monero-errors"
@@ -20,7 +20,7 @@ beforeAll(async () => {
 afterAll(async () => { await i18n.changeLanguage("en") })
 
 const OFFLINE = `${OFFLINE_OPERATION_ERROR} (connecting to a Monero node)` // what assertOnline throws for setMoneroNode
-const every = [MONERO_SIDECAR_UNAVAILABLE, MONERO_SIDECAR_START_FAILED, ...Object.values(MONERO_SIDECAR_RUNTIME_ERRORS),
+const every = [MONERO_SIDECAR_UNAVAILABLE, MONERO_SIDECAR_START_FAILED, MONERO_TOOLS_UNAVAILABLE, ...Object.values(MONERO_SIDECAR_RUNTIME_ERRORS),
 	...Object.values(MONERO_ERRORS).filter(message => message !== MONERO_ERRORS.enabledBoolean), moneroNodeHttpError(503), OFFLINE]
 
 test("the offline prefix the UI matches is the one the bun side throws", () => {
@@ -41,6 +41,7 @@ describe.each([["switch", moneroToggleError], ["node settings", moneroNodeError]
 })
 
 test("the texts read as expected in Portuguese", () => {
+	expect(moneroToggleError(new Error(MONERO_TOOLS_UNAVAILABLE), uiText)).toContain("quarentena")
 	expect(moneroToggleError(new Error(MONERO_SIDECAR_UNAVAILABLE), uiText)).toBe("O Monero não está disponível nesta versão: falta o monero-cli.")
 	expect(moneroToggleError(new Error(MONERO_SIDECAR_START_FAILED), uiText)).toBe("Não foi possível iniciar o Monero.")
 	expect(moneroToggleError(new Error(MONERO_ERRORS.offlineEnable), uiText)).toBe("Desative o modo offline antes de ativar o Monero")

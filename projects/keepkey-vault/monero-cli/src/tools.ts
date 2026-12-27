@@ -3,6 +3,7 @@ import { readFile, lstat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { MONERO_VERSION, parseExactJson, PublicError } from './protocol'
 import { verifiedHostAdapterIn } from './host-adapter'
+import windowsTools from '../windows-tools.json'
 
 let versionProbe: ReturnType<typeof Bun.spawn> | null = null
 export function stopToolVersionProbe(): void {
@@ -15,7 +16,16 @@ export const ARCHIVE_HASHES: Record<string, string> = {
   'darwin-x64': '9fefa7f5f7ae60fbd8d0ad18842b76c56ed161eca4ffb4f8b5f4800e5033b146',
   'linux-arm64': 'd20d71e6522b41eb8e549c3425f7f4622c9c9a448fc7147525393fd0a6b59703',
   'linux-x64': 'ba2928962c101b609434bf8c1b43ad59ebe96c5525977284ca599d8bf0f02d10',
-  'win32-x64': '1ccac3b476ba75bf6dfdfa848f6520a79b64cdf3457a160eaa0dad82d5a2a042',
+  'win32-x64': windowsTools.archiveSha256,
+}
+
+/** On Windows the two upstream binaries are deliberately byte-identical to
+ * the signed archive's contents. Bind the extracted bytes independently of
+ * the metadata beside them. macOS signing can legitimately change hashes. */
+export function acceptsToolDigest(platform: string, field: 'walletRpcSha256' | 'daemonSha256', digest: unknown): boolean {
+  if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest)) return false
+  return !platform.startsWith('win32-') ||
+    (platform === windowsTools.platform && windowsTools.version === MONERO_VERSION && digest === windowsTools[field])
 }
 
 /** Runtime verifies the binary extracted by the signed-release preparation step. */
@@ -32,7 +42,7 @@ export async function verifiedWalletRpc(): Promise<string> {
       const info = JSON.parse(await readFile(join(directory, 'monero-tools.json'), 'utf8'))
       if (info.version !== MONERO_VERSION || info.platform !== platform || info.archiveSha256 !== archiveHash ||
           info.signerFingerprint !== '81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92' ||
-          !/^[0-9a-f]{64}$/.test(info.walletRpcSha256)) continue
+          !acceptsToolDigest(platform, 'walletRpcSha256', info.walletRpcSha256)) continue
       const binary = join(directory, name), file = await lstat(binary)
       if (!file.isFile() || file.isSymbolicLink() || file.size > 256 * 1024 * 1024 ||
           (process.platform !== 'win32' && (file.mode & 0o022))) continue

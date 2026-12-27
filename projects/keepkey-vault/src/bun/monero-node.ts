@@ -8,7 +8,7 @@ import { promisify } from 'node:util'
 import { dirname, isAbsolute, join, parse, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { createServer } from 'node:net'
-import { ARCHIVE_HASHES } from '../../monero-cli/src/tools'
+import { acceptsToolDigest, ARCHIVE_HASHES } from '../../monero-cli/src/tools'
 import { MONERO_VERSION } from '../../monero-cli/src/protocol'
 import { MONERO_NODE_ESTIMATE_BYTES, MONERO_NODE_RESERVE_BYTES, moneroNodeProgress, type MoneroNodeStatus } from '../shared/monero-node'
 
@@ -28,7 +28,7 @@ export async function verifiedMonerod(): Promise<string> {
       const binary = join(directory, name), file = await asyncFs.lstat(binary)
       if (meta.version !== MONERO_VERSION || meta.platform !== platform || meta.archiveSha256 !== ARCHIVE_HASHES[platform]
           || meta.signerFingerprint !== '81AC591FE9C4B65C5806AFC3F0AF4D462A0BDF92'
-          || !/^[a-f0-9]{64}$/.test(meta.daemonSha256 ?? '') || !file.isFile() || file.isSymbolicLink()
+          || !acceptsToolDigest(platform, 'daemonSha256', meta.daemonSha256) || !file.isFile() || file.isSymbolicLink()
           || file.size > 256 * 1024 ** 2 || (process.platform !== 'win32' && (file.mode & 0o022))) continue
       if (createHash('sha256').update(new Uint8Array(await asyncFs.readFile(binary))).digest('hex') === meta.daemonSha256) return binary
     } catch { /* Only signed-release preparation outputs are accepted. */ }
