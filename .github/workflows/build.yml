@@ -1392,18 +1392,20 @@ jobs:
         shell: bash
         run: python -I -S scripts/test_sign_windows_release.py
 
-      # powershell is 5.1, which the signing PC has.
-      - name: Sign with a throwaway certificate
+      - name: Create a throwaway certificate
         shell: powershell
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Rehearsal only" -CertStoreLocation Cert:\CurrentUser\My
           Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\rehearsal.cer" | Out-Null
           Import-Certificate -FilePath "$env:RUNNER_TEMP\rehearsal.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
-          $env:KK_SIGN_THUMBPRINT = $cert.Thumbprint
-          python -I scripts\sign_windows_release.py --rehearse $env:GITHUB_RUN_ID
-          exit $LASTEXITCODE
+          "KK_SIGN_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      # From PowerShell 7, as the signing PC's agent does. The script itself then starts 5.1.
+      - name: Sign with the throwaway certificate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -I scripts\sign_windows_release.py --rehearse $env:GITHUB_RUN_ID
 
       - name: Save the rehearsal's log
         if: always()

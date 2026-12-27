@@ -398,10 +398,10 @@ if (-not $SkipBuild) {
 
 # Check certificate (if signing)
 if (-not $SkipSign) {
-    $cert = Get-ChildItem -Path "Cert:\CurrentUser\My" -ErrorAction SilentlyContinue |
+    $cert = Get-ChildItem -Path "Cert:\CurrentUser\My" |
             Where-Object { $_.Thumbprint -eq $Thumbprint }
     if (-not $cert) {
-        $cert = Get-ChildItem -Path "Cert:\LocalMachine\My" -ErrorAction SilentlyContinue |
+        $cert = Get-ChildItem -Path "Cert:\LocalMachine\My" |
                 Where-Object { $_.Thumbprint -eq $Thumbprint }
     }
 
