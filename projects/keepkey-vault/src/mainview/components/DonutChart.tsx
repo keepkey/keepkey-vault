@@ -1,4 +1,6 @@
 import { getNumberLocale } from "../lib/number-locale"
+import { useRef } from "react"
+import { useBackgroundFocus } from "../lib/background-focus"
 import { useUiTranslation } from "../i18n/ui"
 import { Box, Flex, Text } from "@chakra-ui/react"
 import { AnimatedUsd } from "./AnimatedUsd"
@@ -20,6 +22,8 @@ interface DonutChartProps {
 
 export function DonutChart({ data, size = 210, activeIndex, onHoverSlice, onClickSlice }: DonutChartProps) {
   const uiText = useUiTranslation()
+	const ringRef = useRef<HTMLDivElement>(null)
+	useBackgroundFocus(ringRef)
 
 	const total = data.reduce((sum, d) => sum + d.value, 0)
 	const cx = size / 2
@@ -31,7 +35,7 @@ export function DonutChart({ data, size = 210, activeIndex, onHoverSlice, onClic
 		const ringR = (outerR + innerR) / 2
 		const ringW = outerR - innerR
 		return (
-			<Box position="relative" w={`${size}px`} h={`${size}px`}>
+			<Box ref={ringRef} position="relative" w={`${size}px`} h={`${size}px`}>
 				<svg viewBox={`0 0 ${size} ${size}`} width={size} height={size}>
 					<circle cx={cx} cy={cy} r={ringR} fill="none" stroke="rgba(var(--tint),0.07)" strokeWidth={ringW} />
 				</svg>
@@ -76,7 +80,7 @@ export function DonutChart({ data, size = 210, activeIndex, onHoverSlice, onClic
 	}
 
 	return (
-		<Box position="relative" w={`${size}px`} h={`${size}px`}>
+		<Box ref={ringRef} position="relative" w={`${size}px`} h={`${size}px`}>
 			<svg viewBox={`0 0 ${size} ${size}`} width={size} height={size}>
 				{arcs.map(({ item, index, startAngle: sa, endAngle: ea }) => {
 					const isActive = activeIndex === index

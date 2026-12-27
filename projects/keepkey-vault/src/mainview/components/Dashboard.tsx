@@ -1,3 +1,4 @@
+import { useBackgroundFocus } from "../lib/background-focus"
 import { readableTint } from "../lib/appearance"
 import type { TFunction } from 'i18next'
 import { BalanceSyncProgress } from './BalanceSyncProgress'
@@ -225,6 +226,7 @@ function OrbitalView({
 	const [hover, setHover] = useState<string | null>(null)
 	const [size, setSize] = useState(540)
 	const boxRef = useRef<HTMLDivElement>(null)
+	useBackgroundFocus(boxRef)
 
 	// Size from the hero slot this renders in, not the window: the sidebar is
 	// 260/320px and banners/status bars move the slot, so window maths clipped
@@ -720,6 +722,8 @@ function ChainDetailOrbital({
 	const [hover, setHover] = useState<string | null>(null)
 	const [avail, setAvail] = useState(380)
 	const rootRef = useRef<HTMLDivElement>(null)
+	const coinRef = useRef<HTMLDivElement>(null)
+	useBackgroundFocus(coinRef)
 
 	useEffect(() => {
 		const el = rootRef.current
@@ -782,6 +786,7 @@ function ChainDetailOrbital({
 
 				<Box
 					as="button"
+					ref={coinRef}
 					onClick={onSelectChain}
 					position="absolute"
 					left={`${g.cx - g.core / 2}px`}

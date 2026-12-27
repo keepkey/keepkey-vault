@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react'
 
 export const MODES = ['dark', 'light', 'system'] as const
 export const STYLES = ['graphite', 'midnight', 'forest', 'plum', 'contrast'] as const
-export const BACKGROUNDS = ['mesh', 'engraving', 'contours', 'orbits', 'aurora', 'none'] as const
+export const BACKGROUNDS = ['mesh', 'engraving', 'contours', 'orbits', 'silk', 'ferrofluid', 'aurora', 'chrome', 'iridescence', 'none'] as const
 export const FONTS = ['geist-mono', 'jetbrains-mono', 'geist', 'atkinson', 'system'] as const
 
 export interface Appearance {

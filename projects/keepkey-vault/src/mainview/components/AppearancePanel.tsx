@@ -2,6 +2,7 @@ import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useUiTranslation } from '../i18n/ui'
 import { BACKGROUNDS, FONTS, MODES, STYLES, setAppearance, useAppearance, type Appearance } from '../lib/appearance'
 import { useSigningReviewPreferences } from '../lib/signing-review-preferences'
+import { isMoving } from '../lib/background-shaders'
 import { BackgroundArt } from './AppBackground'
 import './AppearancePanel.css'
 
@@ -64,9 +65,10 @@ export function AppearancePanel({ part }: { part: 'mode' | 'style' | 'background
       options={STYLES.map(id => ({ id, name: names[id], preview: <StylePreview style={id} /> }))} />
   }
   if (part === 'background') {
-    const names = { mesh: uiText('Mesh'), engraving: uiText('Engraving'), contours: uiText('Contours'), orbits: uiText('Orbits'), aurora: uiText('Aurora'), none: uiText('No background') }
-    return <Choices label={uiText('Background')} value={look.background} onChange={background => setAppearance({ background })}
-      options={BACKGROUNDS.map(id => ({ id, name: names[id], preview: <span className="kk-look-art kk-look-bg" aria-hidden="true"><BackgroundArt kind={id} preview /></span> }))} />
+    const names = { mesh: uiText('Mesh'), engraving: uiText('Engraving'), contours: uiText('Contours'), orbits: uiText('Orbits'), silk: uiText('Silk'), ferrofluid: uiText('Ferrofluid'), aurora: uiText('Aurora'), chrome: uiText('Liquid chrome'), iridescence: uiText('Mother of pearl'), none: uiText('No background') }
+    return <><Choices label={uiText('Background')} value={look.background} onChange={background => setAppearance({ background })}
+      options={BACKGROUNDS.map(id => ({ id, name: names[id], hint: isMoving(id) ? uiText('Animated') : undefined, preview: <span className="kk-look-art kk-look-bg" aria-hidden="true"><BackgroundArt kind={id} preview /></span> }))} />
+      <p className="kk-look-note">{uiText('Animated backgrounds pause while you sign and while you use another app.')}</p></>
   }
   const fonts: Record<Appearance['font'], { name: string; hint: string }> = {
     'geist-mono': { name: 'Geist Mono', hint: uiText('The KeepKey Desktop default') },
