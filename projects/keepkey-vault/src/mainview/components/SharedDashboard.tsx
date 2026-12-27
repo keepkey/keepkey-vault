@@ -8,14 +8,17 @@ import i18n from "../i18n"
 import { useFiat } from "../lib/fiat-context"
 import { getDateLocale } from "../lib/date-locale"
 import { relativeTime } from "../lib/relative-time"
+import { formatCompactBalance } from "../lib/formatting"
+import { DUST_USD } from "../lib/token-dust"
 import { caipToNetworkId, findChainByNetwork } from "../../shared/chains"
 import type { DashboardEntry, DashboardGroup } from "../../bun/dashboard-snapshot"
-import { MAX_SIZE, safeUrl, type DashboardTile, type TileKind, type TileLink } from "../../shared/dashboard-tiles"
+import { ALL_EVM, KEEPKEY_COLORS, MAX_SIZE, safeUrl, type AddressPortfolio, type DashboardTile, type TileKind, type TileLink } from "../../shared/dashboard-tiles"
 import { AddTileDialog } from "./AddTileDialog"
+import { AddressIdenticon } from "./AddressIdenticon"
 import { AssetIcon } from "./AssetIcon"
 import { ChainContextMenu, isContextMenuKey, type ChainMenuItem } from "./ChainContextMenu"
 import { Shield } from "./SafeMultisigView"
-import { DeviceModel } from "./v3/DeviceModel"
+import { DeviceModel, KEEPKEY_COLOR_HEX } from "./v3/DeviceModel"
 import { LogoTile } from "./v3/LogoTile"
 import { Icon } from "./v3/Icon"
 import kkIcon from "../assets/icon.png"
@@ -43,6 +46,12 @@ const tokenAddress = (caip: string) => { const asset = caip.split("/")[1] || "",
 const iconCaip = (caip?: string) => caip && /^[\x21-\x7e]+$/.test(caip) ? caip : undefined
 const vaultChain = (id: string) => findChainByNetwork(id.split(":").slice(0, 2).join(":"), undefined)
 const vaultAddress = (id: string) => id.startsWith("eip155:") ? id.split(":").slice(2).join(":") : ""
+/** Tiles that watch an address: its own, or a Safe's. */
+const watched = (c: DashboardTile["config"]) => c.kind === "address" ? { networkId: c.networkId, address: c.address }
+	: c.kind === "vault" && vaultAddress(c.vaultId) ? { networkId: c.vaultId.split(":").slice(0, 2).join(":"), address: vaultAddress(c.vaultId) } : null
+const shortAddress = (a: string) => a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a
+/** undefined: still reading. null: could not be read. */
+type Watch = AddressPortfolio | null | undefined
 const hostOf = (url: string) => { try { return new URL(url).hostname } catch { return url } }
 
 export function SharedDashboard() {
@@ -98,6 +107,25 @@ export function SharedDashboard() {
 		}).catch(() => {})
 		return () => { live = false }
 	}, [tokenCaips])
+
+	// What the addresses on this board hold. The backend keeps each one five minutes, so opening the board again is free.
+	const [watch, setWatch] = useState<Record<string, AddressPortfolio | null>>({})
+	const readWatch = useCallback((t: DashboardEntry, force = false) => {
+		const params = watched(t.config)
+		if (!params) return
+		if (force) setWatch(w => { const next = { ...w }; delete next[t.id]; return next })
+		rpcRequest<AddressPortfolio>("getAddressPortfolio", { ...params, force }, 60000)
+			.then(p => setWatch(w => ({ ...w, [t.id]: p }))).catch(() => setWatch(w => ({ ...w, [t.id]: w[t.id] ?? null })))
+	}, [])
+	const watchKey = tiles.flatMap(t => { const w = watched(t.config); return w ? [`${t.id}:${w.networkId}`] : [] }).sort().join()
+	const tilesRef = useRef(tiles); tilesRef.current = tiles
+	useEffect(() => {
+		if (!watchKey) return
+		const read = () => { for (const t of tilesRef.current) readWatch(t) }
+		read()
+		const timer = setInterval(read, 5 * 60_000)
+		return () => clearInterval(timer)
+	}, [watchKey, readWatch])
 
 	const save = async (tile: DashboardTile) => { try { await rpcRequest("saveDashboardTile", tile, 8000); await load() } catch (e: any) { fail(e, uiText("Could not save the tile")) } }
 	const remove = async (id: string) => { try { await rpcRequest("deleteDashboardTile", { id }, 8000); await load() } catch (e: any) { fail(e, uiText("Could not remove the tile")) } }
@@ -240,7 +268,10 @@ export function SharedDashboard() {
 		const sizes: Array<[string, number, number]> = [[uiText("Small"), 1, 1], [uiText("Wide"), 2, 1], [uiText("Tall"), 1, 2], [uiText("Large"), 2, 2]]
 		return [
 			{ key: "edit", label: uiText("Edit"), onSelect: () => setEditing(t.id) },
+			...(c.kind === "keepkey" ? [{ key: "color", label: uiText("Change color"), onSelect: () => setEditing(t.id) }] : []),
 			...(address ? [{ key: "address", label: uiText("Copy address"), onSelect: () => void navigator.clipboard.writeText(address).then(() => { setCopied(t.id); setTimeout(() => setCopied(""), 1800) }).catch(() => {}) }] : []),
+			...(c.kind === "address" && c.networkId.startsWith("eip155:") && c.networkId !== ALL_EVM ? [{ key: "all-evm", label: uiText("Show all EVM networks"), onSelect: () => void save({ ...plain(t), config: { ...c, networkId: ALL_EVM } }) }] : []),
+			...(watched(c) ? [{ key: "refresh", label: uiText("Refresh balance"), onSelect: () => readWatch(t, true) }] : []),
 			{ key: "share", label: uiText("Copy this tile to share"), onSelect: () => void copyTile(t.id) },
 			...sizes.map(([label, w, h], i) => ({ key: `${w}x${h}`, label, checked: t.w === w && t.h === h, divider: i === 0, onSelect: () => setSize(t, w, h) })),
 			...(at > 0 ? [{ key: "earlier", label: uiText("Move earlier"), divider: true, onSelect: () => move(at, -1) }] : []),
@@ -316,11 +347,10 @@ export function SharedDashboard() {
 								containerType: "inline-size",
 								cursor: drag ? "grabbing" : customizing ? "grab" : undefined,
 								background: bare ? "transparent" : "var(--ink-1)",
-								border: bare && !selected ? `1px ${customizing ? "dashed var(--line-2)" : "solid transparent"}` : `1px solid color-mix(in srgb, ${accent} ${selected ? 70 : 22}%, var(--line))`,
-								boxShadow: bare ? "none" : `inset 3px 0 0 ${accent}`,
+								border: bare && !selected ? `1px ${customizing ? "dashed var(--line-2)" : "solid transparent"}` : selected ? `1px solid color-mix(in srgb, ${accent} 70%, var(--line))` : "1px solid var(--line)",
 								transition: "border-color .15s",
 								"& .tile-more, & .tile-resize": { opacity: customizing || (menu && typeof menu.for === "object" && menu.for.tile === t.id) ? 1 : 0, transition: "opacity .15s" },
-								"&:hover, &:focus-within": { borderColor: `color-mix(in srgb, ${accent} ${selected ? 70 : 55}%, var(--line))` },
+								"&:hover, &:focus-within": { borderColor: `color-mix(in srgb, ${accent} ${selected ? 70 : 40}%, var(--line))` },
 								"&:hover .tile-more, & .tile-more:focus-visible": { opacity: 1 },
 								// The drop spot: where the dragged tile will land, dashed in its colour.
 								...(placeholder ? { background: `color-mix(in srgb, ${accent} 8%, transparent)`, border: `2px dashed color-mix(in srgb, ${accent} 70%, transparent)`, boxShadow: "none", "& > *": { visibility: "hidden" } } : {}),
@@ -331,7 +361,7 @@ export function SharedDashboard() {
 							}}
 							style={{ gridColumn: `span ${Math.min(live.w, columns)}`, gridRow: `span ${live.h}` }}>
 							<Button {...tool} className="tile-more" ref={(el: HTMLButtonElement | null) => { if (el) penEls.current.set(t.id, el); else penEls.current.delete(t.id) }} onClick={() => openTileMenu(t.id)} position="absolute" top="8px" right="8px" zIndex={2} bg="var(--ink-2)" border="1px solid var(--line-2)" title={uiText("Tile actions")} aria-label={`${uiText("Tile actions")}: ${nameOf(t)}`} aria-haspopup="menu"><MoreIcon /></Button>
-							<TileFace tile={live} price={t.config.kind === "token" ? prices[t.config.caip] : undefined} onOpen={open} />
+							<TileFace tile={live} columns={columns} watch={watch[t.id]} price={t.config.kind === "token" ? prices[t.config.caip] : undefined} onOpen={open} />
 							{live !== t && <Box aria-hidden="true" position="absolute" right="34px" bottom="9px" zIndex={2} px="8px" py="2px" borderRadius="999px" bg="var(--ink-2)" border={`1px solid ${accent}`} fontFamily={MONO} fontSize="11px" color="var(--text-0)">{Math.min(live.w, columns)} × {live.h}</Box>}
 							{customizing && <Box as="button" className="tile-resize" title={uiText("Resize: drag the corner, or use the arrow keys")} aria-label={uiText("Resize: drag the corner, or use the arrow keys")}
 								onPointerDown={e => startResize(e, t)} onPointerMove={moveResize} onPointerUp={() => endResize(t, true)} onPointerCancel={() => endResize(t, false)} onLostPointerCapture={() => endResize(t, true)} onKeyDown={e => keyResize(e, t)}
@@ -357,11 +387,11 @@ export function SharedDashboard() {
 					<Box aria-hidden="true" position="fixed" left="0" top="0" zIndex={Z.dialog} pointerEvents="none" p={dragged.config.kind === "keepkey" ? "0" : "16px"} borderRadius="14px" overflow={dragged.config.kind === "keepkey" ? "visible" : "hidden"} display="flex" flexDirection="column" gap="8px"
 						css={{
 							containerType: "inline-size",
-							...(dragged.config.kind === "keepkey" ? {} : { background: "var(--ink-1)", border: `1px solid ${ACCENT[dragged.config.kind]}`, boxShadow: `inset 3px 0 0 ${ACCENT[dragged.config.kind]}, 0 18px 40px rgba(0,0,0,calc(.55 * var(--shade)))` }), transform: "rotate(-1deg)",
+							...(dragged.config.kind === "keepkey" ? {} : { background: "var(--ink-1)", border: `1px solid ${ACCENT[dragged.config.kind]}`, boxShadow: `0 18px 40px rgba(0,0,0,calc(.55 * var(--shade)))` }), transform: "rotate(-1deg)",
 							"@media (prefers-reduced-motion: reduce)": { transform: "none" },
 						}}
 						style={{ width: drag.w, height: drag.h, translate: `${drag.x - drag.ox}px ${drag.y - drag.oy}px` }}>
-						<TileFace tile={dragged} price={dragged.config.kind === "token" ? prices[dragged.config.caip] : undefined} onOpen={() => {}} />
+						<TileFace tile={dragged} columns={columns} watch={watch[dragged.id]} price={dragged.config.kind === "token" ? prices[dragged.config.caip] : undefined} onOpen={() => {}} />
 					</Box>
 				</Portal>
 			)}
@@ -490,7 +520,7 @@ function KeepKeyFace({ tile, onOpen }: { tile: DashboardEntry; onOpen: (url: str
 		<>
 			<Box flex="1" minH="0" display="flex" alignItems="center" justifyContent="center" css={{ containerType: "size" }}>
 				<Box w="min(100cqw, 185cqh)">
-					<DeviceModel>
+					<DeviceModel color={tile.config.kind === "keepkey" ? tile.config.color : undefined}>
 						<span style={{ ...line, fontFamily: SANS, fontSize: "max(11px, 5.4cqw)", fontWeight: 600, lineHeight: 1.25 }}>{title}{own && <span style={{ fontWeight: 400, opacity: 0.65 }}> · {own}</span>}</span>
 						{v.state === "cached"
 							? <>
@@ -507,14 +537,82 @@ function KeepKeyFace({ tile, onOpen }: { tile: DashboardEntry; onOpen: (url: str
 	)
 }
 
-function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: number; onOpen: (url: string) => void }) {
+/** The largest holdings, as many whole rows as the tile has room for. */
+function Holdings({ portfolio, rows, wide }: { portfolio: AddressPortfolio; rows: number; wide: boolean }) {
+	const uiText = useUiTranslation(), { privateModeEnabled, fmtCompact } = useFiat()
+	const room = rows * (wide ? 2 : 1), list = portfolio.holdings.slice(0, portfolio.count > room ? Math.max(1, room - 1) : room), rest = portfolio.count - list.length
+	return (
+		<Box position="relative" flex="1" minH="0" display="grid" alignContent="start" columnGap="28px" css={{ gridTemplateColumns: `repeat(${wide ? 2 : 1}, minmax(0, 1fr))`, gridAutoRows: "40px" }}>
+			{list.map((h, i) => {
+				const chain = findChainByNetwork(h.networkId, undefined), amount = h.amount ? `${formatCompactBalance(h.amount)} ${h.symbol}` : ""
+				const value = h.usd >= DUST_USD ? fmtCompact(h.usd) : ""
+				return (
+					<Flex key={i} align="center" gap="10px" minW="0" borderTop="1px solid var(--line)" fontFamily={SANS}>
+						<AssetIcon caip={iconCaip(h.caip)} iconUrl={h.icon} chainCaip={chain?.caip} size={24} alt={h.symbol} />
+						<Text flex="1" minW="0" fontSize="13px" color="var(--text-0)" truncate title={h.name}>{h.symbol}<Box as="span" color="var(--text-2)" fontSize="12px" ml="6px">{chain?.coin !== h.symbol ? chain?.coin : ""}</Box></Text>
+						<Text flexShrink={0} fontFamily={MONO} fontSize="12px" color="var(--text-1)" css={{ fontVariantNumeric: "tabular-nums" }} title={amount || undefined}>{privateModeEnabled ? "••••" : value || amount}</Text>
+					</Flex>
+				)
+			})}
+			{rest > 0 && room > 1 && <Flex align="center" borderTop="1px solid var(--line)" fontFamily={SANS} fontSize="13px" color="var(--text-2)">{uiText("+{{count}} more", { count: rest })}</Flex>}
+		</Box>
+	)
+}
+
+/** An address or a Safe: what it holds first, the address itself in the footer. */
+function WatchFace({ tile, object, title, subline, address, networkId, watch, columns, onOpen }: { tile: DashboardEntry; object: ReactNode; title: string; subline?: string; address: string; networkId: string; watch: Watch; columns: number; onOpen: (url: string) => void }) {
+	const uiText = useUiTranslation(), accent = ACCENT[tile.config.kind]
+	const w = Math.min(tile.w, columns), tall = tile.h >= 2, explorer = findChainByNetwork(networkId === ALL_EVM ? "eip155:1" : networkId, undefined)?.explorerAddressUrl
+	// Header, total, footer and padding take 154px; notes take one line more, or three once the tile has room.
+	const noteLines = tile.h > 2 ? 3 : 1
+	const rows = Math.floor((tile.h * ROW_PX + (tile.h - 1) * GAP_PX - 154 - (tile.notes ? 8 + noteLines * 20 : 0)) / 40)
+	const quiet = (text: string) => <Text fontFamily={SANS} fontSize="13px" lineHeight="30px" color="var(--text-2)">{text}</Text>
+	return (
+		<>
+			<Box aria-hidden="true" position="absolute" inset="0" pointerEvents="none" css={{ background: `radial-gradient(140px circle at 34px 34px, color-mix(in srgb, ${accent} 12%, transparent), transparent)` }} />
+			<Flex position="relative" align="center" gap="12px" minW="0" pr="24px">
+				{object}
+				<Box minW="0">
+					<Text fontFamily={SANS} fontSize={w >= 2 ? "18px" : "15px"} fontWeight="600" letterSpacing="-0.01em" lineHeight="1.25" color="var(--text-0)" truncate>{title}</Text>
+					{subline && <Text fontFamily={SANS} fontSize="12px" lineHeight="1.4" color="var(--text-2)" truncate>{subline}</Text>}
+				</Box>
+			</Flex>
+			<Flex position="relative" align="center" justify="space-between" gap="12px" minH="30px" data-watch-total>
+				{watch === undefined ? quiet(uiText("Reading balance…")) : watch === null ? quiet(uiText("Could not read the balance"))
+					: !watch.count ? quiet(watch.incomplete ? uiText("Some networks did not answer") : uiText("Nothing here yet"))
+					: <Text fontFamily={MONO} fontWeight="500" fontSize={w >= 2 ? "30px" : "clamp(24px, 10cqi, 30px)"} letterSpacing="-0.04em" lineHeight="1" color="var(--text-0)" whiteSpace="nowrap" css={{ fontVariantNumeric: "tabular-nums" }}><Money usd={watch.usd} /></Text>}
+				{watch && watch.count > 0 && !tall && w >= 2 && (
+					<Flex align="center" minW="0">
+						{watch.holdings.slice(0, 5).map((h, i) => <Box key={i} ml={i ? "-6px" : "0"} title={h.symbol}><AssetIcon caip={iconCaip(h.caip)} iconUrl={h.icon} size={24} alt={h.symbol} ring="var(--ink-1)" /></Box>)}
+						{watch.count > 5 && <Text ml="6px" fontFamily={SANS} fontSize="12px" color="var(--text-2)">+{watch.count - 5}</Text>}
+					</Flex>
+				)}
+			</Flex>
+			{watch && watch.count > 0 && tall && rows > 0 && <Holdings portfolio={watch} rows={rows} wide={w >= 2} />}
+			{tile.notes && tall && <Text position="relative" fontFamily={SANS} fontSize="13px" lineHeight="1.5" color="var(--text-1)" whiteSpace="pre-wrap" css={{ display: "-webkit-box", WebkitLineClamp: noteLines, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{tile.notes}</Text>}
+			<Flex position="relative" mt="auto" gap="2px" align="center" minW="0" h="26px">
+				<Text data-no-drag="" fontFamily={MONO} fontSize="12px" color="var(--text-2)" title={address} truncate>{w >= 2 && !tile.links.length && address.length <= 44 ? address : shortAddress(address)}</Text>
+				<CopyButton value={address} label={uiText("Copy address")} />
+				{explorer && <Button {...tool} flexShrink={0} onClick={() => onOpen(explorer.replace("{{address}}", address))} title={uiText("View address on explorer")} aria-label={uiText("View address on explorer")}><Icon name="external" size={14} aria-hidden="true" /></Button>}
+				<Flex ml="auto" gap="6px" align="center" minW="0" overflow="hidden">
+					{watch && watch.count > 0 && watch.incomplete && <Text fontFamily={SANS} fontSize="12px" color="var(--gold)" truncate title={uiText("Some networks did not answer")}>{uiText("Partial")}</Text>}
+					<TileLinks tile={tile} onOpen={onOpen} />
+				</Flex>
+			</Flex>
+		</>
+	)
+}
+
+function TileFace({ tile, price, watch, columns, onOpen }: { tile: DashboardEntry; price?: number; watch?: Watch; columns: number; onOpen: (url: string) => void }) {
 	const uiText = useUiTranslation()
+	const { privateModeEnabled, fmtCompact } = useFiat()
 	const c = tile.config, accent = ACCENT[c.kind], tall = tile.h >= 2
 	// Same mark size across a row: 36 like a 1-row coin, 44 once the tile is wider or taller.
 	const markSize = tall || tile.w >= 2 ? 44 : 36
 	const big = (child: ReactNode, cls?: string) => <Text className={cls} fontFamily={MONO} fontWeight="500" fontSize="clamp(24px, 10cqi, 36px)" letterSpacing="-0.04em" lineHeight="1" color="var(--text-0)" whiteSpace="nowrap" overflow="hidden" textOverflow="ellipsis" css={{ fontVariantNumeric: "tabular-nums" }}>{child}</Text>
 	const quiet = (text: string) => <Text fontFamily={SANS} fontSize="13px" color="var(--text-2)">{text}</Text>
 	if (c.kind === "keepkey") return <KeepKeyFace tile={tile} onOpen={onOpen} />
+	const target = watched(c)
 	let face: Face
 
 	if (c.kind === "token") {
@@ -529,6 +627,7 @@ function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: numbe
 		}
 	} else if (c.kind === "vault") {
 		const chain = vaultChain(c.vaultId), address = vaultAddress(c.vaultId)
+		if (target) return <WatchFace tile={tile} watch={watch} columns={columns} onOpen={onOpen} {...target} object={<VaultMark chainCaip={chain?.caip} chainName={chain?.coin} size={36} />} title={tile.label || tile.name || uiText("Vault")} subline={chain ? uiText("Safe on {{chain}}", { chain: chain.coin }) : uiText("Shared vault")} />
 		face = {
 			object: <VaultMark chainCaip={chain?.caip} chainName={chain?.coin} size={markSize} />,
 			title: tile.label || tile.name || uiText("Vault"),
@@ -539,18 +638,12 @@ function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: numbe
 		}
 	} else {
 		const chain = findChainByNetwork(c.networkId, undefined)
-		const where = chain ? uiText("Address on {{chain}}", { chain: chain.coin }) : uiText("Address")
-		face = {
-			object: <AssetIcon caip={iconCaip(chain?.caip || c.networkId)} alt={chain?.coin || "?"} size={36} ring={`color-mix(in srgb, ${accent} 45%, transparent)`} />,
-			title: tile.label || where,
-			subline: tile.label ? where : undefined,
-			sublineTitle: c.networkId,
-			address: { value: c.address, label: uiText("Copy address"), onFace: true },
-			pool: "34px 34px",
-		}
+		const where = c.networkId === ALL_EVM ? uiText("All EVM networks") : chain ? uiText("Address on {{chain}}", { chain: chain.coin }) : uiText("Address")
+		return <WatchFace tile={tile} watch={watch} columns={columns} onOpen={onOpen} networkId={c.networkId} address={c.address} object={c.networkId === ALL_EVM ? <AddressIdenticon seed={c.address} size={36} /> : <AssetIcon caip={iconCaip(chain?.caip || c.networkId)} alt={chain?.coin || "?"} size={36} bare />} title={tile.label || where} subline={tile.label ? where : undefined} />
 	}
 
 	const footerCopy = face.address && !face.address.onFace
+	const h = tile.held, held = h ? uiText("You hold {{amount}}", { amount: privateModeEnabled ? "••••" : `${formatCompactBalance(String(h.amount))} ${h.symbol}${h.usd >= DUST_USD ? ` · ${fmtCompact(h.usd)}` : ""}` }) : ""
 	return (
 		<>
 			{face.pool && <Box aria-hidden="true" position="absolute" inset="0" pointerEvents="none" css={{ background: `radial-gradient(140px circle at ${face.pool}, color-mix(in srgb, ${accent} 16%, transparent), transparent)` }} />}
@@ -572,8 +665,9 @@ function TileFace({ tile, price, onOpen }: { tile: DashboardEntry; price?: numbe
 				<Text position="relative" flex="1" minH="0" overflow="hidden" fontFamily={SANS} fontSize="13px" lineHeight="1.5" color="var(--text-1)" maxW="64ch" whiteSpace="pre-wrap"
 					css={{ maskImage: "linear-gradient(to bottom, #000 calc(100% - 18px), transparent)" }}>{tile.notes}</Text>
 			)}
-			{(tile.links.length > 0 || footerCopy) && (
+			{(tile.links.length > 0 || footerCopy || held) && (
 				<Flex position="relative" mt="auto" pt="8px" gap="6px" align="center" wrap="wrap">
+					{held && <Text fontFamily={SANS} fontSize="12px" color="var(--text-2)" truncate>{held}</Text>}
 					<TileLinks tile={tile} onOpen={onOpen} />
 					{footerCopy && <Box ml="auto"><CopyButton value={face.address!.value} label={face.address!.label} /></Box>}
 				</Flex>
@@ -587,11 +681,14 @@ function RenameBox({ initial, onDone }: { initial: string; onDone: (name: string
 	return <Input {...field} autoFocus w="170px" maxLength={40} value={v} onChange={e => setV(e.target.value)} onBlur={() => onDone(v.trim())} onKeyDown={e => { if (e.key === "Enter") onDone(v.trim()); if (e.key === "Escape") onDone(initial) }} />
 }
 
+const colorName = (k: typeof KEEPKEY_COLORS[number] | undefined, uiText: UiText) => k === "gold" ? uiText("Gold") : k === "orange" ? uiText("Orange") : k === "red" ? uiText("Red") : k === "pink" ? uiText("Pink") : k === "purple" ? uiText("Purple") : k === "blue" ? uiText("Blue") : k === "green" ? uiText("Green") : uiText("Classic black")
+
 /** The tile editor opens over the board, where the pen was pressed; Escape or Cancel closes it and focus goes back to the pen. */
 function EditTile({ tile, name, returnFocus, onSave, onCancel }: { tile: DashboardTile; name: string; returnFocus: () => HTMLElement | null; onSave: (t: DashboardTile) => Promise<void>; onCancel: () => void }) {
 	const uiText = useUiTranslation()
 	const [label, setLabel] = useState(tile.label), [notes, setNotes] = useState(tile.notes)
 	const [links, setLinks] = useState<TileLink[]>(tile.links)
+	const [config, setConfig] = useState(tile.config)
 	const bad = links.some(l => !safeUrl(l.url))
 	const set = (i: number, patch: Partial<TileLink>) => setLinks(links.map((x, k) => k === i ? { ...x, ...patch } : x))
 	return (
@@ -599,13 +696,26 @@ function EditTile({ tile, name, returnFocus, onSave, onCancel }: { tile: Dashboa
 			<Portal>
 				<Dialog.Backdrop bg="blackAlpha.700" zIndex={Z.dialog} />
 				<Dialog.Positioner zIndex={Z.dialog + 1} p="4">
-					<Dialog.Content w="560px" maxW="100%" maxH="85dvh" borderRadius="14px" color="var(--text-0)" css={{ background: "var(--ink-1)", border: `1px solid color-mix(in srgb, ${ACCENT[tile.config.kind]} 45%, var(--line))`, boxShadow: `inset 3px 0 0 ${ACCENT[tile.config.kind]}, 0 24px 60px rgba(0,0,0,calc(.6 * var(--shade)))` }}>
+					<Dialog.Content w="560px" maxW="100%" maxH="85dvh" borderRadius="14px" color="var(--text-0)" css={{ background: "var(--ink-1)", border: `1px solid color-mix(in srgb, ${ACCENT[tile.config.kind]} 45%, var(--line))`, boxShadow: `0 24px 60px rgba(0,0,0,calc(.6 * var(--shade)))` }}>
 						<Dialog.Header pb="2" flexDirection="column" alignItems="flex-start" gap="2px">
 							<Dialog.Title fontFamily={SANS} fontSize="15px" fontWeight="600">{uiText("Edit tile")}</Dialog.Title>
 							<Dialog.Description fontFamily={SANS} fontSize="12px" color="var(--text-2)">{name}</Dialog.Description>
 						</Dialog.Header>
 						<Dialog.Body display="flex" flexDirection="column" gap="8px">
 							<Input {...field} placeholder={uiText("Label (shown on the tile header)")} aria-label={uiText("Label (shown on the tile header)")} maxLength={60} value={label} onChange={e => setLabel(e.target.value)} />
+							{config.kind === "keepkey" && (
+								<Box role="radiogroup" aria-label={uiText("KeepKey color")} py="4px">
+									<Box w="220px" mx="auto" mb="12px" aria-hidden="true"><DeviceModel color={config.color}><span style={{ fontFamily: SANS, fontSize: "7cqw", fontWeight: 600 }}>{label || name}</span></DeviceModel></Box>
+									<Flex justify="center" gap="10px" wrap="wrap">
+										{([undefined, ...KEEPKEY_COLORS] as const).map(k => {
+											const text = colorName(k, uiText), on = config.color === k
+											return <Box key={text} as="button" role="radio" aria-checked={on} aria-label={text} title={text} onClick={() => setConfig({ kind: "keepkey", deviceId: config.deviceId, ...(k ? { color: k } : {}) })}
+												w="30px" h="30px" borderRadius="full" cursor="pointer" border="0" p="0"
+												css={{ background: k ? KEEPKEY_COLOR_HEX[k] : "linear-gradient(135deg, #c9ccd1 0 34%, #0b0c0f 34%)", boxShadow: on ? "0 0 0 2px var(--ink-1), 0 0 0 4px var(--text-0)" : "inset 0 0 0 1px rgba(var(--tint),.2)", "&:focus-visible": { outline: "2px solid var(--gold)", outlineOffset: "5px" } }} />
+										})}
+									</Flex>
+								</Box>
+							)}
 							<textarea placeholder={uiText("Notes")} aria-label={uiText("Notes")} maxLength={2000} value={notes} onChange={e => setNotes(e.target.value)} rows={4} style={{ ...select, padding: 8, border: "1px solid var(--line)", resize: "vertical" }} />
 							{links.map((l, i) => (
 								<Flex key={i} gap="6px">
@@ -621,7 +731,7 @@ function EditTile({ tile, name, returnFocus, onSave, onCancel }: { tile: Dashboa
 							<Button size="xs" variant="outline" disabled={links.length >= 20} onClick={() => setLinks([...links, { title: "", url: "", kind: "link" }])}>{uiText("+ Link")}</Button>
 							<Box flex="1" />
 							<Button size="sm" variant="ghost" onClick={onCancel}>{uiText("Cancel")}</Button>
-							<Button size="sm" disabled={bad} onClick={() => onSave({ ...tile, label, notes, links })}>{uiText("Save")}</Button>
+							<Button size="sm" disabled={bad} onClick={() => onSave({ ...tile, label, notes, links, config })}>{uiText("Save")}</Button>
 						</Dialog.Footer>
 					</Dialog.Content>
 				</Dialog.Positioner>

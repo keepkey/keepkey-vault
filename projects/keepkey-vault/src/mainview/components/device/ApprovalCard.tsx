@@ -91,9 +91,13 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 				{calls && <ol className="kk-ac-calls" data-approval-calls>
 					{calls.map((call, i) => <li key={i} data-unread={call.unread ? '' : undefined}>
 						<span aria-hidden="true">{i + 1}</span>
-						<div><b>{line(call.text)}</b>{call.name && <div className="kk-ac-label">{call.name}</div>}<FullAddress value={call.address} /></div>
+						<div><b>{line(call.text)}</b>{(call.label || call.name) && <div className="kk-ac-label">{[call.label && line(call.label), call.name].filter(Boolean).join(' · ')}</div>}
+							{calls.findIndex((c) => c.address === call.address) < i
+								? <div className="kk-ac-label">{uiText('Same address as call {{n}}', { n: calls.findIndex((c) => c.address === call.address) + 1 })}</div>
+								: <FullAddress value={call.address} />}</div>
 					</li>)}
 				</ol>}
+				{summary.callTokens && fact('tokens', uiText('Names these tokens give themselves'), summary.callTokens.map((token) => <div key={token.address} className="kk-ac-token"><span>{token.symbol}</span><FullAddress value={token.address} /></div>))}
 				{summary.facts ? summary.facts.map(orderFact) : <>
 				<div data-approval-row="stake">
 					{/* The amount is in the title; assistive text and tests still find it in its row. */}
@@ -112,7 +116,7 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 							<FullAddress value={address} />
 						</>))
 						: (who.lines.length > 0 || who.addresses.length > 0) && fact('who', party, <>
-							{who.lines.map((l, i) => <div key={i} className="kk-ac-name">{line(l)}</div>)}
+							{!(calls && textOf(who.lines[0]) === 'Not identified') && who.lines.map((l, i) => <div key={i} className="kk-ac-name">{line(l)}</div>)}
 							{who.addresses.map((address, i) => <FullAddress key={i} value={address} />)}
 						</>)}
 				</div>

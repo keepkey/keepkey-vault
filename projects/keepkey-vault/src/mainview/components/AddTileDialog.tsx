@@ -12,7 +12,7 @@ import { addressBookLabel } from "../lib/addressbook-label"
 import { matchesAll, networksForAddress, searchTokens } from "../lib/tile-search"
 import { useDeviceState } from "../hooks/useDeviceState"
 import { findChainByNetwork } from "../../shared/chains"
-import type { TileConfig, TileKind, DashboardTile } from "../../shared/dashboard-tiles"
+import { ALL_EVM, type TileConfig, type TileKind, type DashboardTile } from "../../shared/dashboard-tiles"
 import { isSymbolSquatter } from "../../shared/symbolSquatter"
 import { assessWithFirmware, buildAssetEntries, compareForPicker, networkDisplayName, type AssetEntry } from "../../shared/swap-discovery"
 import type { AddressBookEntry, ChainBalance, CustomToken, SwapAsset } from "../../shared/types"
@@ -117,9 +117,9 @@ export function AddTileDialog({ kind: first, board, tiles, sources, mark, onAdd,
 	} else if (kind === "address") {
 		const item = (e: AddressBookEntry): Item => {
 			const label = addressBookLabel(e, t) || e.ensName || ""
-			const chain = networkDisplayName(e.networkId)
+			const evm = e.networkId.startsWith("eip155:"), chain = evm ? uiText("All EVM networks") : networkDisplayName(e.networkId)
 			return {
-				config: { kind: "address", networkId: e.networkId, address: e.address }, name: label || chain, title: label || chain,
+				config: { kind: "address", networkId: evm ? ALL_EVM : e.networkId, address: e.address }, name: label || chain, title: label || chain,
 				sub: undefined, tags: <span style={{ fontSize: 12, color: "var(--text-2)", marginLeft: 8 }}>{[label && chain, e.kind === "own" && e.deviceLabel].filter(Boolean).join(" · ")}</span>,
 				icon: <AddressIdenticon seed={e.kind === "own" ? e.deviceId || e.address : e.address} size={32} />, tooltip: e.address,
 			}
@@ -127,15 +127,17 @@ export function AddTileDialog({ kind: first, board, tiles, sources, mark, onAdd,
 		// An extended public key is an account, not an address.
 		const rows = (book ?? []).filter(e => !e.vault && !/^[a-z]pub/i.test(e.address)
 			&& matchesAll(query, addressBookLabel(e, t), e.ensName, e.address, networkDisplayName(e.networkId), e.deviceLabel))
-		const typed = networksForAddress(query)
-		const saved = rows.filter(e => e.kind !== "own"), own = rows.filter(e => e.kind === "own")
+		// The book has an EVM address once per network; here it is one address on all of them.
+		const seen = new Set<string>(), once = rows.filter(e => { if (!e.networkId.startsWith("eip155:")) return true; const key = e.address.toLowerCase(); return !seen.has(key) && !!seen.add(key) })
+		const typed = networksForAddress(query), typedEvm = typed.chains.some(c => c.chainFamily === "evm")
+		const saved = once.filter(e => e.kind !== "own"), own = once.filter(e => e.kind === "own")
 		loading = !book
 		groups = [
 			{ title: uiText("Saved addresses"), items: saved.map(item) },
 			{ title: uiText("Your addresses"), items: own.slice(0, limit).map(item), total: own.length },
-			{ title: uiText("Add this address on"), items: typed.chains.map(chain => ({
+			{ title: uiText("Add this address on"), items: [...(typedEvm ? [{ config: { kind: "address", networkId: ALL_EVM, address: query }, name: "", title: uiText("All EVM networks"), icon: <AddressIdenticon seed={query} size={32} />, tooltip: query } satisfies Item] : []), ...typed.chains.map(chain => ({
 				config: { kind: "address", networkId: chain.networkId, address: query }, name: "", title: chain.coin, icon: <AssetIcon caip={chain.caip} size={32} alt={chain.coin} bare />, tooltip: query,
-			} satisfies Item)) },
+			} satisfies Item))] },
 		]
 		if (typed.mistyped) empty = uiText("This address has a typo. Copy it again from where you got it.")
 		else hint = uiText("Paste a full address to add one that isn’t saved.")

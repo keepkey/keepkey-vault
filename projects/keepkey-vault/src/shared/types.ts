@@ -1489,6 +1489,9 @@ export interface SigningRequestInfo {
   /** Approval card only: decimals() as each unreviewed token on the card
    *  reports it, by lowercase address. The exact signed number stays shown. */
   tokenDecimals?: Record<string, number>
+  /** Approval card only: symbol() as each unreviewed token in a Safe batch
+   *  reports it, by lowercase address. Never trust. */
+  tokenSymbols?: Record<string, string>
   /** Approval card only: a THORChain/Maya router deposit's vault, checked on
    *  this computer against the network's active vaults (bun/thor-vaults.ts).
    *  The device can only label the vault UNVERIFIED. */

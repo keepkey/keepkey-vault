@@ -27,7 +27,27 @@ export async function addTokenDecimals(info: SigningRequestInfo, read = getErc20
         if (Number.isInteger(decimals) && decimals >= 0 && decimals <= 36) found[token] = decimals
       } catch { /* no answer: say nothing */ } finally { clearTimeout(timer) }
     }))
-    if (Object.keys(found).length) info.tokenDecimals = found
+    if (Object.keys(found).length) info.tokenDecimals = { ...info.tokenDecimals, ...found }
+  } catch { /* the card stands without it */ }
+}
+
+/** The same for the unreviewed tokens a Safe batch names, with the symbol each gives itself. */
+export async function addCallTokens(info: SigningRequestInfo, read = getTokenMetadata): Promise<void> {
+  try {
+    const chainId = Number(info.chainId)
+    const tokens = [...new Set(approvalSummary(info)?.calls?.flatMap((c) => c.tokens ?? []))].slice(0, 6)
+    if (!tokens.length || !Number.isSafeInteger(chainId) || chainId <= 0) return
+    await Promise.all(tokens.map(async (token) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        const meta = await Promise.race([read(getEvmSimulationEndpoint(chainId), token),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 3000) })])
+        const symbol = plain(meta.symbol)
+        if (!symbol || !Number.isInteger(meta.decimals) || meta.decimals < 0 || meta.decimals > 36) return
+        info.tokenDecimals = { ...info.tokenDecimals, [token]: meta.decimals }
+        info.tokenSymbols = { ...info.tokenSymbols, [token]: symbol }
+      } catch { /* no answer: the call stays unread */ } finally { clearTimeout(timer) }
+    }))
   } catch { /* the card stands without it */ }
 }
 
@@ -39,7 +59,7 @@ export async function addTokenDecimals(info: SigningRequestInfo, read = getErc20
  *  balance cache. */
 export async function addContractFacts(info: SigningRequestInfo, deviceId: string | undefined, account: string | undefined): Promise<void> {
   // A THORChain/Maya deposit the device shows still pays a vault it cannot check.
-  await Promise.all([addThorDepositFacts(info, deviceId), addTokenDecimals(info)])
+  await Promise.all([addThorDepositFacts(info, deviceId), addTokenDecimals(info), addCallTokens(info)])
   const chainId = Number(info.chainId)
   const to = String(info.to || '').toLowerCase()
   if (info.method !== '/eth/sign-transaction' || !info.needsBlindSigning || !Number.isSafeInteger(chainId) || chainId <= 0 || !/^0x[0-9a-f]{40}$/.test(to)) return

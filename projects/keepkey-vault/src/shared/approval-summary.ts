@@ -12,6 +12,7 @@ import { evmMaxFee, evmNativeValue } from './evmFeePreview'
 import { evmSignedChainId } from './certified-evm-envelope'
 import { decodeMultiSend, safeContract } from './safe-tx'
 import { signingReviewGuide, signingNetworkName } from './signing-review-guide'
+import { NATIVE_IDENTITIES } from './symbolSquatter'
 import { typedDataSpendAmounts } from './typedDataRows'
 import { utxoPreview, UNREADABLE_MEMO, type UiMessage, type UtxoPreview } from './utxoPreview'
 import type { SigningRequestInfo } from './types'
@@ -34,8 +35,16 @@ export interface ApprovalCall {
   text: UiMessage
   address: string
   name?: string
+  /** What `address` is to this call, when the text does not say. */
+  label?: UiMessage
   /** This computer cannot say what this call does. */
   unread?: true
+  /** Named by its function only: the contract is not identified. */
+  guess?: true
+  /** Runs other code as the Safe. */
+  delegate?: true
+  /** Tokens outside the reviewed list that this call names. */
+  tokens?: string[]
 }
 /** One labelled line of a request that has its own reading (a swap order).
  *  These replace the stake and who rows on the card. */
@@ -60,6 +69,8 @@ export interface ApprovalSummary {
   facts?: ApprovalFact[]
   /** The calls of a Safe transaction, when they parse. */
   calls?: ApprovalCall[]
+  /** Unreviewed tokens the calls name, once each, with the symbol the token gives itself. */
+  callTokens?: { symbol: string; address: string }[]
   /** Keep output order, including repeated addresses. A memo is separate from verified output facts. */
   destinations?: ApprovalDestination[]
   memo?: string
@@ -157,23 +168,69 @@ function routerGuess(data: string, chainId: number | undefined): Partial3 | unde
     atStake: { lines: [...lines, STAKE_UNKNOWN], unknown: true }, who: { lines: [NOT_IDENTIFIED], unknown: true, addresses: who } } : undefined
 }
 
-/** One call a Safe makes, only from what its bytes say about contracts on our
- *  own token list. Anything else is unread: the caller must not call it calm. */
+/** Aerodrome's own Router and pool factory on Base (aerodrome.finance, contracts repository). */
+const AERODROME = '0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43'
+const AERODROME_FACTORY = '420dd381b31aef6683db6b902084cb0ffece40da'
+
+/** swapExactTokensForTokens(amountIn, amountOutMin, routes[], to, deadline) at that Router, through that factory only,
+ *  each hop starting where the last one ended. Anything else, trailing bytes included, is not read. */
+function aerodromeSwap(chainId: number, to: string, data: string) {
+  if (chainId !== 8453 || to !== AERODROME || !data.startsWith('0xcac88ea9')) return undefined
+  const w = data.slice(10).match(/.{64}/g) ?? [], hops = w.length > 5 ? Number(BigInt(`0x${w[5]}`)) : 0
+  if (hops < 1 || hops > 5 || data.length !== 10 + 64 * (6 + 4 * hops) || BigInt(`0x${w[2]}`) !== 160n) return undefined
+  const address = (word: string) => (/^0{24}/.test(word) ? `0x${word.slice(24)}` : undefined)
+  const recipient = address(w[3]!), from = address(w[6]!)
+  let at = from
+  for (let i = 0; i < hops; i++) {
+    const [a, b, stable, factory] = w.slice(6 + 4 * i, 10 + 4 * i)
+    if (!at || address(a!) !== at || !/^0{63}[01]$/.test(stable!) || factory !== AERODROME_FACTORY.padStart(64, '0')) return undefined
+    at = address(b!)
+  }
+  return recipient && from && at ? { amount: BigInt(`0x${w[0]}`), least: BigInt(`0x${w[1]}`), recipient, from, into: at } : undefined
+}
+
+/** A reviewed token, or what an unreviewed one says of itself. One wearing the name of a coin we know is not named. */
+function callToken(req: SigningRequestInfo, chainId: number, address: string): { symbol: string; decimals: number } | undefined {
+  const known = EVM_TOKENS[`${chainId}:${address}`]
+  if (known) return known
+  const symbol = req.tokenSymbols?.[address], decimals = req.tokenDecimals?.[address]
+  if (!symbol || decimals === undefined) return undefined
+  const taken = symbol.toUpperCase()
+  return NATIVE_IDENTITIES.has(taken) || Object.values(EVM_TOKENS).some((t) => t.symbol.toUpperCase() === taken) ? undefined : { symbol, decimals }
+}
+
+/** One call a Safe makes, only from what its bytes say about contracts we
+ *  know. Anything else is unread: the caller must not call it calm. */
 function safeCallLine(req: SigningRequestInfo, chainId: number, call: { operation: number; to: string; value: bigint; data: string }): ApprovalCall {
   const unread: ApprovalCall = { text: msg('A call we cannot read'), address: call.to, unread: true }
   const named = (address: string) => { const name = nameOf(req, address); return name ? { name } : {} }
-  if (call.operation !== 0) return unread
+  if (call.operation !== 0) return { ...unread, delegate: true }
   if (call.data === '0x') {
     const amount = evmNativeValue(call.value.toString(), chainId)
     return amount && call.value > 0n ? { text: msg('Send {{amount}}', { amount }), address: call.to, ...named(call.to) } : unread
   }
-  const token = EVM_TOKENS[`${chainId}:${call.to}`]
+  if (call.value !== 0n) return unread
+  const swap = aerodromeSwap(chainId, call.to, call.data)
+  if (swap) {
+    const from = callToken(req, chainId, swap.from), into = callToken(req, chainId, swap.into)
+    const tokens = [swap.from, swap.into].filter((t) => !EVM_TOKENS[`${chainId}:${t}`])
+    if (!from || !into) return { ...unread, tokens }
+    const values = { from: `${units(swap.amount.toString(), from.decimals)} ${from.symbol}`, to: `${units(swap.least.toString(), into.decimals)} ${into.symbol}` }
+    const own = swap.recipient === req.to?.toLowerCase()
+    return { text: swap.least > 0n ? msg('Swap {{from}} for at least {{to}}', values) : msg('Swap {{from}} for {{to}}, with no minimum', { ...values, to: into.symbol }),
+      label: msg(own ? 'On Aerodrome, paid to your Safe' : 'On Aerodrome, paid to'), address: swap.recipient, ...named(swap.recipient), ...(tokens.length ? { tokens } : {}) }
+  }
+  // Only the function's name is known (claimCapitalRewards(address)), not whose contract it is.
+  if (/^0x51f657640{24}[0-9a-f]{40}$/.test(call.data)) return { text: msg('Looks like a rewards claim'), label: msg('From a contract we do not know'), address: call.to, ...named(call.to), guess: true }
   const args = /^0x(a9059cbb|095ea7b3)0{24}([0-9a-f]{40})([0-9a-f]{64})$/.exec(call.data)
-  if (!token || !args || call.value !== 0n) return unread
+  if (!args) return unread
+  const reviewed = !!EVM_TOKENS[`${chainId}:${call.to}`], token = callToken(req, chainId, call.to)
+  if (!token) return { ...unread, tokens: [call.to] }
   const raw = BigInt(`0x${args[3]}`), address = `0x${args[2]}`
   const amount = `${units(raw.toString(), token.decimals)} ${token.symbol}`
-  if (args[1] === 'a9059cbb') return { text: msg('Send {{amount}}', { amount }), address, ...named(address) }
-  return { address, ...named(address), text: raw === 0n ? msg('No longer allowed to spend {{token}}', { token: token.symbol })
+  const own = reviewed ? {} : { tokens: [call.to] }
+  if (args[1] === 'a9059cbb') return { text: msg('Send {{amount}}', { amount }), address, ...named(address), ...own }
+  return { address, ...(chainId === 8453 && address === AERODROME ? { name: 'Aerodrome Router' } : named(address)), ...own, text: raw === 0n ? msg('No longer allowed to spend {{token}}', { token: token.symbol })
     : raw >= BOUND_LIMIT ? msg('Allow spending all your {{token}}, now and later', { token: token.symbol })
       : msg('Allow spending up to {{amount}}, now and later', { amount }) }
 }
@@ -260,7 +317,7 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
     const calls = to && chainId !== undefined ? safeExecCalls(req, chainId, data) : undefined
     const ownCode = delegatecall && chainId !== undefined && addr(0) ? safeContract(chainId, addr(0)!) : undefined
     // ETH this account sends along is not one of the Safe's calls.
-    if (calls && !sends && calls.every((c) => !c.unread)) {
+    if (calls && !sends && calls.every((c) => !c.unread && !c.guess)) {
       const payments = calls.every((c) => c.text.text === 'Send {{amount}}')
       return {
         calls,
@@ -272,9 +329,10 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
     }
     return {
       ...(calls ? { calls } : {}),
-      what: { lines: [msg('Run a Safe transaction')] },
-      atStake: { lines: [delegatecall ? msg('Everything your Safe holds') : msg('Unknown. It could move anything your Safe holds.'), ...fee], unknown: true },
-      who: { ...party(to, to ? nameOf(req, to) : undefined), addresses: [to!, ...(addr(0) ? [addr(0)!] : [])],
+      what: { lines: [calls && calls.length > 1 ? msg('Your Safe makes {{n}} calls', { n: calls.length }) : msg('Run a Safe transaction')] },
+      // The list and the line above it already say it.
+      atStake: { lines: calls && !sends ? fee : [delegatecall ? msg('Everything your Safe holds') : msg('Unknown. It could move anything your Safe holds.'), ...fee], unknown: true },
+      who: calls && !sends ? party(to, nameOf(req, to!)) : { ...party(to, to ? nameOf(req, to) : undefined), addresses: [to!, ...(addr(0) ? [addr(0)!] : [])],
         labels: [msg('Your Safe'), ownCode ? msg('Runs Safe’s own {{name}}', { name: `${ownCode.name} ${ownCode.version}` })
           : msg(delegatecall ? 'Code it runs' : 'Contract it calls')] },
     }
@@ -617,8 +675,12 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   // Safe's own batch contract with every call read: the list says it all. A
   // delegatecall inside the batch is never read, so it keeps its warning.
   const safeCallsRead = !!rows.calls && !rows.atStake.unknown && rows.calls.every((c) => !c.unread)
-  if (safeCallsRead) dangers.delete('delegatecall')
-  const danger = DANGER.find(([kind]) => dangers.has(kind))
+  const unreadCalls = rows.calls?.filter((c) => c.unread).length ?? 0
+  // Safe's own batch code is not the danger; a call in it that nobody can read is.
+  const batched = dangers.has('delegatecall') && !!rows.calls && !rows.calls.some((c) => c.delegate) && rows.calls.some((c) => c.unread || c.guess)
+  if (safeCallsRead || batched) dangers.delete('delegatecall')
+  const kind = DANGER.find(([k]) => dangers.has(k))
+  const danger = kind ? msg(kind[1]) : batched && unreadCalls ? msg('{{n}} of {{total}} calls cannot be read. That could move anything your Safe holds.', { n: unreadCalls, total: rows.calls!.length }) : null
   const alarms = (risk?.reasons ?? []).filter((r) => !r.danger && (r.level === 'high' || r.level === 'critical') && !SAID_BY_ROWS.test(r.text))
   const serious = alarms.find((r) => !rows.said?.risk.test(r.text))
   const expired = !!risk?.reasons.some((r) => /\bEXPIRED\b/.test(r.text))
@@ -631,15 +693,17 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
       : expired ? msg('This quote has expired.')
       : signingReviewGuide(req).warnings.some((w) => w.text.includes('hidden or direction-changing')) ? msg('Hidden characters change how this message reads.')
         : utxoNotice ? utxoNotice
+          : rows.calls?.some((c) => c.guess) ? msg('One contract here is not identified. Check that you expect this claim.')
           : req.unverifiedOnDevice ? msg('Not verified: check every screen on your KeepKey.')
             : req.requiresAdvancedMode || req.needsBlindSigning || req.requiresBlindSigningConsent
               ? msg(DEVICE_CANNOT_SHOW) : null
+  const callTokens = [...new Set(rows.calls?.flatMap((c) => (c.unread ? [] : c.tokens ?? [])))].map((address) => ({ address, symbol: req.tokenSymbols?.[address] ?? '' }))
   const enterBlocked = !!rows.calls || !!utxo?.memos.some(m => !m.text) || !!req.solanaDecoded?.jupiterZ || !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
     || Object.values(result).slice(0, 2).some((r) => r.unknown)
   const caution = !!notice && !(typeof notice !== 'string' && notice.text === DEVICE_CANNOT_SHOW)
   const tone: ApprovalTone = danger ? 'danger' : caution || result.what.unknown || result.atStake.unknown ? 'caution' : 'calm'
   return {
-    ...result, tone, ...(rows.calls ? { calls: rows.calls } : {}), ...(rows.facts ? { facts: rows.facts } : {}), danger: danger ? msg(danger[1]) : null, notice, enterBlocked,
+    ...result, tone, ...(rows.calls ? { calls: rows.calls } : {}), ...(callTokens.length ? { callTokens } : {}), ...(rows.facts ? { facts: rows.facts } : {}), danger, notice, enterBlocked,
     ...(destinations ? { destinations } : {}),
     ...(utxo?.memos.length ? { memos: utxo.memos, memo: utxo.memo } : {}),
   }

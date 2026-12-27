@@ -1,5 +1,8 @@
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react"
+import type { KeepKeyColor } from "../../../shared/dashboard-tiles"
 import "./DeviceModel.css"
+
+export const KEEPKEY_COLOR_HEX: Record<KeepKeyColor, string> = { gold: "#d9a531", orange: "#e8702a", red: "#d3373f", pink: "#e0609b", purple: "#7f56d9", blue: "#2f6fe4", green: "#1f9d6b" }
 
 /** Turns with the pointer, as in the extension, but less: this glass carries a balance to read. */
 function followPointer(stage: HTMLElement) {
@@ -25,11 +28,11 @@ function followPointer(stage: HTMLElement) {
 
 /** The KeepKey itself, with `children` on its screen. It fills the width it is given, about 54% as tall.
  *  Text inside is sized in cqw (1% of that width) so it scales with the device. */
-export function DeviceModel({ children }: { children: ReactNode }) {
+export function DeviceModel({ children, color }: { children: ReactNode; color?: KeepKeyColor }) {
 	const stage = useRef<HTMLSpanElement>(null)
 	useEffect(() => stage.current ? followPointer(stage.current) : undefined, [])
 	return (
-		<span className="kk-model">
+		<span className="kk-model" data-color={color} style={color ? { "--kk-color": KEEPKEY_COLOR_HEX[color] } as CSSProperties : undefined}>
 			<span className="kk-model-scene" ref={stage}>
 				<span className="kk-model-body">
 					<span className="kk-model-end kk-model-left" />
