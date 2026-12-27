@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useUiTranslation } from '../i18n/ui'
 import { BACKGROUNDS, FONTS, MODES, STYLES, setAppearance, useAppearance, type Appearance } from '../lib/appearance'
+import { useSigningReviewPreferences } from '../lib/signing-review-preferences'
 import { BackgroundArt } from './AppBackground'
 import './AppearancePanel.css'
 
@@ -28,6 +29,9 @@ function Choices<T extends string>({ label, options, value, onChange, wide }: {
   </div>
 }
 
+/** Shown in each font; the same in every language. */
+const SAMPLE = ['Aa', '0.107621 ETH']
+
 /** A tiny wallet in the style itself: data-style re-declares the tokens for this subtree only. */
 function StylePreview({ style }: { style: Appearance['style'] }) {
   return <span className="kk-look-art kk-look-style" data-style={style} aria-hidden="true">
@@ -48,6 +52,7 @@ function ModePreview({ mode }: { mode: Appearance['mode'] }) {
 export function AppearancePanel({ part }: { part: 'mode' | 'style' | 'background' | 'font' }) {
   const uiText = useUiTranslation()
   const look = useAppearance()
+  const [signing, setSigning] = useSigningReviewPreferences()
   if (part === 'mode') {
     const names = { dark: uiText('Dark'), light: uiText('Light'), system: uiText('Same as computer') }
     return <Choices label={uiText('Light or dark')} value={look.mode} onChange={mode => setAppearance({ mode })}
@@ -72,7 +77,8 @@ export function AppearancePanel({ part }: { part: 'mode' | 'style' | 'background
   }
   return <>
     <Choices wide label={uiText('Font')} value={look.font} onChange={font => setAppearance({ font })}
-      options={FONTS.map(id => ({ id, ...fonts[id], preview: <span className="kk-look-font" data-font={id} aria-hidden="true">Aa <small>0.107621 ETH</small></span> }))} />
+      options={FONTS.map(id => ({ id, ...fonts[id], preview: <span className="kk-look-font" data-font={id} aria-hidden="true">{SAMPLE[0]} <small>{SAMPLE[1]}</small></span> }))} />
     <p className="kk-look-note">{uiText('Amounts and addresses keep a fixed-width font, so every character stays easy to compare.')}</p>
+    <label className="kk-look-check"><input type="checkbox" checked={signing.largeText} onChange={event => setSigning({ largeText: event.target.checked })} />{uiText('Larger text on signing screens')}</label>
   </>
 }

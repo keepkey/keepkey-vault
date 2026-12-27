@@ -24,7 +24,7 @@ import { ClearSignReportCard } from "../ClearSignReportCard"
 import { KeepKeyUILogo } from "../logo/keepkey-ui"
 import { DocsLink } from "../DocsLink"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
-import { SigningDevicePanel, SigningReviewCompanion, SigningReviewModes } from "./SigningReviewCompanion"
+import { DeviceMirrorPanel, PairedEmulatorDisplay, SigningDevicePanel, SigningReviewCompanion, useDeviceMirror } from "./SigningReviewCompanion"
 import { Beam, ChainNode, PreflightList, PreflightStyles, usePreflightScroll, usePreflightShort, type PreflightRow } from "../preflight/PreflightConsole"
 import { signingReviewGuide } from "../../../shared/signing-review-guide"
 import { useSigningReviewPreferences } from "../../lib/signing-review-preferences"
@@ -1038,6 +1038,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
   // request: its firmware-exact screens when Desktop can compute them (Hive
   // today), a sketch otherwise. The emulator keeps its live capture instead.
   const deviceOnLeft = !request.deviceReview?.emulator
+  const deviceMirror = useDeviceMirror(request)
   // The console fits the window: each column scrolls, the decision row stays put.
   const short = usePreflightShort()
   const mirrorScale = short ? 0.8 : 1
@@ -1237,6 +1238,9 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		: evmChainName ? uiText("{{chain}} Sign Transaction", { chain: evmChainName })
 		: labelKey ? t(labelKey) : cosmosTx?.title ?? request.method
 	const remaining = Math.max(0, orderDeadline ? Math.ceil((orderDeadline - Date.now()) / 1000) : 120 - elapsed)
+	// A countdown is pressure, so it only appears when it matters. An order's own
+	// deadline is part of the deal and always shows.
+	const showTime = !!orderDeadline || remaining <= 30
 	const timeStr = `${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, "0")}`
 
 	const guide = signingReviewGuide(request)
@@ -1281,11 +1285,53 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		<RawPayload data={request.rawRequestBody} label={uiText("Full Request Payload")} />
 	</>
 
+	const oneColumn = { ...consoleBox, width: 'min(620px, 95vw)', gridTemplateColumns: 'minmax(0, 1fr)' }
+	const detailsButton = <button type="button" className="kk-pf-link" data-approval-expand onClick={() => setExpandedRequestId(request.id)}>{uiText("All details")}</button>
+
 	// ── Sending-payload / device-confirm phases ────────────────────────
 	if (phase === 'sending-payload' || phase === 'device-confirm') {
 		// The device's first ButtonRequest means it is already showing screens,
 		// even while the payload animation's minimum time is still running.
 		const sending = phase === 'sending-payload' && devicePrompts === 0
+		if (summary && !expanded) return (
+			<Box
+				data-signing-overlay position="fixed" inset="0" zIndex={Z.overlay + 1}
+				bg="rgba(0,0,0,calc(0.85 * var(--veil)))" backdropFilter="blur(8px)"
+				display="flex" alignItems="center" justifyContent="center"
+			>
+				<style>{SIGNING_ANIMATIONS}</style>
+				<PreflightStyles />
+				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={String(methodLabel)} style={oneColumn}>
+					<div className="kk-pf-left kk-pf-split">
+						<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
+							<Box>
+								<Text as="h2" fontSize="26px" lineHeight="1.22" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)">
+									{sending ? t("signing.sendingPayload", "Sending payload to device") : uiText("Check your KeepKey")}
+								</Text>
+								<Text mt="2" fontSize="15px" lineHeight="1.5" color="var(--text-1)">
+									{sending
+										? t("signing.sendingPayloadDescription", "Keep your KeepKey connected. The confirmation prompt will appear when the device is ready.")
+										: order
+											? uiText("Compare the swap with your quote. Decline a blind or hash-only prompt.")
+											: uiText("Hold its button only if its screen matches this request.")}
+								</Text>
+							</Box>
+							{/* Only screens Desktop knows exactly. A sketch would compete with the real one; it is in All details. */}
+							{request.deviceReview?.emulator
+								? <PairedEmulatorDisplay key={`${request.id}:${request.deviceReview.deviceId}`} request={request} />
+								: deviceMirror ? <DeviceMirrorPanel key={request.id} request={request} mirror={deviceMirror} devicePrompts={devicePrompts} following={!sending} scale={mirrorScale} />
+									: !sending && devicePrompts > 0 && <Text fontSize="13px" color="var(--text-2)" role="status">{uiText("Confirmation {{n}} on your KeepKey.", { n: devicePrompts })}</Text>}
+							{solanaReviewNote}
+							<div className={reviewPreferences.largeText ? 'kk-ac-large' : undefined}><ApprovalCard summary={summary} compact /></div>
+							{detailsButton}
+						</div>
+						<div className="kk-pf-foot"><div className="kk-pf-actions" style={{ gridTemplateColumns: 'auto 1fr' }}>
+							<button type="button" className="kk-pf-reject" onClick={onCancel}>{t("signing.cancel", "Cancel")}</button>
+						</div></div>
+					</div>
+				</div>
+			</Box>
+		)
 		return (
 			<Box
 				data-signing-overlay position="fixed" inset="0" zIndex={Z.overlay + 1}
@@ -1297,7 +1343,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={String(methodLabel)} style={consoleBox}>
 					<div className="kk-pf-left kk-pf-split">
 						<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
-						<div className="kk-pf-kicker">{methodLabel}</div>
+						<div className="kk-pf-top">
+							<div className="kk-pf-kicker">{methodLabel}</div>
+							{summary && <Button size="xs" variant="ghost" color="kk.gold" onClick={() => setExpandedRequestId(null)}>{uiText("Back")}</Button>}
+						</div>
 						{whoLine}
 						<Box>
 							<Text fontSize="20px" fontWeight="600" color="var(--text-0)">
@@ -1324,7 +1373,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 						</div>
 						<div className="kk-pf-foot">
 						<div className="kk-pf-actions" style={{ gridTemplateColumns: '1fr' }}>
-							<button type="button" className="kk-pf-go kk-pf-go-danger" onClick={onCancel}>{t("signing.cancel", "Cancel")}</button>
+							<button type="button" className="kk-pf-reject" onClick={onCancel}>{t("signing.cancel", "Cancel")}</button>
 						</div>
 						</div>
 					</div>
@@ -1356,13 +1405,16 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 
 	// On the short card, one-time consent is the main button itself.
 	const allowOnce = !expanded && blindSigningConsentBlocked && !firmwareCannotSign && !advancedModeBlocked
+	// When something is wrong or unknown, Reject is the main button.
+	const rejectFirst = !!summary && summary.tone !== 'calm'
 	const decision = (
 					<div className="kk-pf-foot">
-					<div className="kk-pf-actions">
-						<button type="button" className="kk-pf-cancel" onClick={onReject}>{t("signing.reject")}</button>
+					{advancedModeBlocked && <p className="kk-pf-why">{uiText("Your KeepKey can’t show all of this, so signing needs Advanced Mode. It stays on for every app until your KeepKey locks or is unplugged.")}</p>}
+					<div className="kk-pf-actions" data-reject-first={rejectFirst ? '' : undefined}>
+						<button type="button" className={rejectFirst ? 'kk-pf-reject' : 'kk-pf-cancel'} onClick={onReject}>{t("signing.reject")}</button>
 						<button
 							type="button"
-							className="kk-pf-go"
+							className={rejectFirst ? 'kk-pf-anyway' : 'kk-pf-go'}
 							onClick={() => {
 								if (orderDeadline !== undefined && Date.now() >= orderDeadline) return
 								if (advancedModeBlocked) return handleEnableAdvancedMode()
@@ -1381,11 +1433,11 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 									? uiText("Allow once and continue")
 								: blindSigningConsentBlocked
 									? t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve")
-									: uiText("Continue on KeepKey")}
+									: rejectFirst ? uiText("Continue anyway") : uiText("Continue on KeepKey")}
 						</button>
 					</div>
 					<div className="kk-pf-hint">
-						{advancedModeBlocked ? t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") : enterApproves ? t("signing.keyboardHint") : uiText("Esc to reject")}
+						{enterApproves && !approveDisabled ? t("signing.keyboardHint") : uiText("Esc to reject")}
 					</div>
 					</div>
 	)
@@ -1401,20 +1453,19 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 			>
 				<style>{SIGNING_ANIMATIONS}</style>
 				<PreflightStyles />
-				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={uiText("Signature request")} style={{ ...consoleBox, width: 'min(620px, 95vw)', gridTemplateColumns: 'minmax(0, 1fr)' }}>
+				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={uiText("Signature request")} data-tone={summary.tone} style={oneColumn}>
 					<div className="kk-pf-left kk-pf-split">
 						<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
-							<Flex align="center" gap="2" flexWrap="wrap" fontSize="12px" color="var(--text-2)">
-								<Text as="span" fontWeight="600" color="var(--text-0)">{safeAppName}</Text>
-								<Text as="span">{methodLabel}</Text>
-								{networkName && <Text as="span">{networkName}</Text>}
-								<Text as="span" ml="auto" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"}>{timeStr}</Text>
+							<Flex align="baseline" gap="1.5" flexWrap="wrap" fontSize="14px" color="var(--text-2)" title={String(methodLabel)}>
+								<Text as="span" color="var(--text-1)">{safeAppName}</Text>
+								{networkName && <Text as="span">· {networkName}</Text>}
+								{request.hivePostingReview && <Text as="span">· {methodLabel}</Text>}
+								{showTime && <Text as="span" ml="auto" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"}>{timeStr}</Text>}
 							</Flex>
-							{account && <Text fontSize="11px" fontFamily="var(--font-mono)" color="var(--text-2)" wordBreak="break-all">{account}</Text>}
-							<ApprovalCard summary={summary} />
+							<div className={reviewPreferences.largeText ? 'kk-ac-large' : undefined}><ApprovalCard summary={summary} deviceNoteElsewhere={advancedModeBlocked} /></div>
 							{solanaReviewNote}
-							{advancedModeError && <Text fontSize="12px" color="var(--rose)">{advancedModeError}</Text>}
-							<Button size="xs" variant="ghost" alignSelf="flex-start" color="kk.gold" data-approval-expand onClick={() => setExpandedRequestId(request.id)}>{uiText("Expand")}</Button>
+							{advancedModeError && <Text fontSize="13px" color="var(--rose)" role="alert">{advancedModeError}</Text>}
+							{detailsButton}
 						</div>
 						{decision}
 					</div>
@@ -1439,8 +1490,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 					<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
 					<div className="kk-pf-top">
 						<div className="kk-pf-kicker">{uiText("Signature request")}</div>
-						{summary && <Button size="xs" variant="ghost" color="kk.gold" data-approval-collapse onClick={() => setExpandedRequestId(null)}>{uiText("Collapse")}</Button>}
-						<SigningReviewModes />
+						{summary && <Button size="xs" variant="ghost" color="kk.gold" data-approval-collapse onClick={() => setExpandedRequestId(null)}>{uiText("Back")}</Button>}
 					</div>
 					<Flex align="center" gap="2" flexWrap="wrap" fontSize="11px" color="var(--text-2)" mt="-2">
 						<Text as="span" fontFamily="var(--font-mono)" color="var(--text-1)">{methodLabel}</Text>
@@ -1459,7 +1509,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 							<TrustBadge level={trustLevel} hasSigned={hasSignedBlob} schemaOnly={relayBridgeDeposit}
 								label={acrossDeposit ? t("signing.acrossKnownContract", "Across SpokePool · known contract") : undefined} t={t} />
 						)}
-						<Text as="span" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"} fontWeight={remaining <= 30 ? "600" : "400"}>{timeStr}</Text>
+						{showTime && <Text as="span" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"} fontWeight={remaining <= 30 ? "600" : "400"}>{timeStr}</Text>}
 						<DocsLink href={DOCS_LINKS.verifyOnDevice} />
 						<DocsLink href={watch('course-06-verify')} label={uiText("Watch video")} />
 					</Flex>
@@ -1547,7 +1597,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 				<Box ref={rightScroll} className="kk-pf-right kk-pf-scroll" css={readableDetails}>
 					{/* What the call does, as the KeepKey will show it. */}
 					{request.erc7730 && request.erc7730Description && <Erc7730Section d={request.erc7730Description} />}
-					<SigningReviewCompanion request={request} phase="approve" showModes={false} showWarnings={false} showDevice={!deviceOnLeft} technical={technical} />
+					<SigningReviewCompanion request={request} phase="approve" showWarnings={false} showDevice={!deviceOnLeft} technical={technical} />
 					<VStack align="stretch" gap="4">
 					{request.typedDataDecoded && <Row label={uiText("Account")} value={request.from} />}
 					{swapDecision && decoded && <SwapDecisionCard decoded={decoded} />}

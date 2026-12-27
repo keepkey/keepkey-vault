@@ -10,6 +10,7 @@ import { cosmosDepositPreview } from './cosmosDepositPreview'
 import { cosmosTxPreview } from './cosmosTxPreview'
 import { evmMaxFee, evmNativeValue } from './evmFeePreview'
 import { evmSignedChainId } from './certified-evm-envelope'
+import { decodeMultiSend, safeContract } from './safe-tx'
 import { signingReviewGuide, signingNetworkName } from './signing-review-guide'
 import { typedDataSpendAmounts } from './typedDataRows'
 import { utxoPreview, UNREADABLE_MEMO, type UiMessage, type UtxoPreview } from './utxoPreview'
@@ -19,14 +20,32 @@ export type ApprovalBadge = 'device' | 'desktop' | 'none'
 /** A string is request data or an English risk sentence, shown as is; a
  *  UiMessage is translated. */
 export type ApprovalLine = string | UiMessage
-export interface ApprovalRow { lines: ApprovalLine[]; badge: ApprovalBadge; unknown?: boolean; addresses: string[] }
+export interface ApprovalRow { lines: ApprovalLine[]; badge: ApprovalBadge; unknown?: boolean; addresses: string[]
+  /** What each address is, when they are different things. */
+  labels?: UiMessage[] }
 export interface ApprovalDestination {
   address: string
   label: 'Recipient' | 'Router'
   amount?: string
   unverified?: boolean
 }
+/** One call inside a Safe transaction, in the order it runs. */
+export interface ApprovalCall {
+  text: UiMessage
+  address: string
+  name?: string
+  /** This computer cannot say what this call does. */
+  unread?: true
+}
+/** calm: nothing stands out. caution: something is unknown or needs a second
+ *  look. danger: it can lose what the account or Safe holds. */
+export type ApprovalTone = 'calm' | 'caution' | 'danger'
+/** The notice for a request the device blind-signs. The Advanced Mode button says the same, so the card can drop it there. */
+export const DEVICE_CANNOT_SHOW = 'Your KeepKey cannot show everything in this request.'
 export interface ApprovalSummary {
+  tone: ApprovalTone
+  /** The calls of a Safe transaction, when they parse. */
+  calls?: ApprovalCall[]
   /** Keep output order, including repeated addresses. A memo is separate from verified output facts. */
   destinations?: ApprovalDestination[]
   memo?: string
@@ -61,7 +80,8 @@ const ABOUT_SCREENS = /^(Your KeepKey|This computer decodes|This computer does n
 /** Said by the rows themselves ("Unknown ..."), so never the amber line. */
 const SAID_BY_ROWS = /cannot show what this call|cannot read|Nobody can check|cannot confirm what your KeepKey/
 
-type Partial3 = Record<'what' | 'atStake' | 'who', { lines: ApprovalLine[]; unknown?: boolean; addresses?: string[]; badge?: ApprovalBadge }>
+type Partial3 = Record<'what' | 'atStake' | 'who', { lines: ApprovalLine[]; unknown?: boolean; addresses?: string[]; labels?: UiMessage[]; badge?: ApprovalBadge }>
+  & { calls?: ApprovalCall[] }
 
 const unknownAction = (to?: string, value?: string): Partial3 => ({
   what: { lines: [WHAT_UNKNOWN], unknown: true },
@@ -121,6 +141,47 @@ function routerGuess(data: string, chainId: number | undefined): Partial3 | unde
     atStake: { lines: [...lines, STAKE_UNKNOWN], unknown: true }, who: { lines: [NOT_IDENTIFIED], unknown: true, addresses: who } } : undefined
 }
 
+/** One call a Safe makes, only from what its bytes say about contracts on our
+ *  own token list. Anything else is unread: the caller must not call it calm. */
+function safeCallLine(req: SigningRequestInfo, chainId: number, call: { operation: number; to: string; value: bigint; data: string }): ApprovalCall {
+  const unread: ApprovalCall = { text: msg('A call we cannot read'), address: call.to, unread: true }
+  const named = (address: string) => { const name = nameOf(req, address); return name ? { name } : {} }
+  if (call.operation !== 0) return unread
+  if (call.data === '0x') {
+    const amount = evmNativeValue(call.value.toString(), chainId)
+    return amount && call.value > 0n ? { text: msg('Send {{amount}}', { amount }), address: call.to, ...named(call.to) } : unread
+  }
+  const token = EVM_TOKENS[`${chainId}:${call.to}`]
+  const args = /^0x(a9059cbb|095ea7b3)0{24}([0-9a-f]{40})([0-9a-f]{64})$/.exec(call.data)
+  if (!token || !args || call.value !== 0n) return unread
+  const raw = BigInt(`0x${args[3]}`), address = `0x${args[2]}`
+  const amount = `${units(raw.toString(), token.decimals)} ${token.symbol}`
+  if (args[1] === 'a9059cbb') return { text: msg('Send {{amount}}', { amount }), address, ...named(address) }
+  return { address, ...named(address), text: raw === 0n ? msg('No longer allowed to spend {{token}}', { token: token.symbol })
+    : raw >= BOUND_LIMIT ? msg('Allow spending all your {{token}}, now and later', { token: token.symbol })
+      : msg('Allow spending up to {{amount}}, now and later', { amount }) }
+}
+
+/** The calls of execTransaction(to, value, data, operation, safeTxGas, baseGas,
+ *  gasPrice, gasToken, refundReceiver, signatures). Undefined when they do not
+ *  parse, when a delegatecall is not to Safe's own batch contract, or when the
+ *  Safe would also pay a gas refund: that payment is not in the list. */
+function safeExecCalls(req: SigningRequestInfo, chainId: number, data: string): ApprovalCall[] | undefined {
+  const word = (i: number) => data.slice(10 + 64 * i, 74 + 64 * i)
+  if (!/^0x[0-9a-f]+$/.test(data) || !/^0{24}/.test(word(0)) || !/^0{63}[01]$/.test(word(3)) || !/^0{64}$/.test(word(6))) return undefined
+  const offset = BigInt(`0x${word(2)}`)
+  if (offset > BigInt(data.length)) return undefined
+  const at = 10 + Number(offset) * 2, lengthWord = data.slice(at, at + 64)
+  if (lengthWord.length !== 64 || BigInt(`0x${lengthWord}`) > BigInt(data.length)) return undefined
+  const size = Number(BigInt(`0x${lengthWord}`)) * 2, inner = data.slice(at + 64, at + 64 + size)
+  if (inner.length !== size) return undefined
+  const to = `0x${word(0).slice(24)}`, value = BigInt(`0x${word(1)}`)
+  if (word(3).endsWith('0')) return [safeCallLine(req, chainId, { operation: 0, to, value, data: `0x${inner}` })]
+  const kind = safeContract(chainId, to)?.kind
+  const calls = kind === 'multisend' || kind === 'multisend-call-only' ? decodeMultiSend(`0x${inner}`) : null
+  return calls?.map((call) => safeCallLine(req, chainId, call))
+}
+
 function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3 {
   const chainId = evmSignedChainId(req.chainId)
   const to = req.to
@@ -173,10 +234,26 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
   }
   if (sel === '0x6a761202' && data.length >= 10 + 64 * 11) {
     const delegatecall = word(3).endsWith('1')
+    const calls = to && chainId !== undefined ? safeExecCalls(req, chainId, data) : undefined
+    const ownCode = delegatecall && chainId !== undefined && addr(0) ? safeContract(chainId, addr(0)!) : undefined
+    // ETH this account sends along is not one of the Safe's calls.
+    if (calls && !sends && calls.every((c) => !c.unread)) {
+      const payments = calls.every((c) => c.text.text === 'Send {{amount}}')
+      return {
+        calls,
+        what: { lines: [calls.length === 1 ? msg(payments ? 'Your Safe makes a payment' : 'Your Safe makes a call')
+          : msg(payments ? 'Your Safe makes {{n}} payments' : 'Your Safe makes {{n}} calls', { n: calls.length })] },
+        atStake: { lines: fee },
+        who: party(to, nameOf(req, to!)),
+      }
+    }
     return {
+      ...(calls ? { calls } : {}),
       what: { lines: [msg('Run a Safe transaction')] },
       atStake: { lines: [delegatecall ? msg('Everything your Safe holds') : msg('Unknown. It could move anything your Safe holds.'), ...fee], unknown: true },
-      who: { ...party(to), addresses: [to!, ...(addr(0) ? [addr(0)!] : [])] },
+      who: { ...party(to, to ? nameOf(req, to) : undefined), addresses: [to!, ...(addr(0) ? [addr(0)!] : [])],
+        labels: [msg('Your Safe'), ownCode ? msg('Runs Safe’s own {{name}}', { name: `${ownCode.name} ${ownCode.version}` })
+          : msg(delegatecall ? 'Code it runs' : 'Contract it calls')] },
     }
   }
   if (sel === '0x23b872dd' && data.length === 202 && addr(0) && addr(1) && num(2) !== undefined) {
@@ -376,6 +453,7 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   if (req.method === '/hive/posting-authority' && req.hivePostingReview) {
     const { account, droppedApps, droppedKeys, postingKey, previousThreshold } = req.hivePostingReview
     return {
+      tone: 'danger',
       what: { badge: 'desktop', lines: [msg('Return Hive posting access to KeepKey'), '@' + account], addresses: [] },
       atStake: {
         badge: 'desktop',
@@ -433,6 +511,7 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   const shown = !req.solanaDecoded?.jupiterZ && !gated && !req.safeProxyWarnings?.length && !!req.firmwareVersion && (utxoShown || !!risk?.shownOnDevice)
   const row = (r: Partial3['what'], isWho = false): ApprovalRow => ({
     lines: r.lines, addresses: r.addresses ?? [], ...(r.unknown ? { unknown: true } : {}),
+    ...(r.labels ? { labels: r.labels } : {}),
     badge: r.unknown ? 'none' : isWho ? r.badge ?? 'none' : shown ? 'device' : 'desktop',
   })
   const result = { what: row(rows.what), atStake: row(rows.atStake), who: row(rows.who, true) }
@@ -442,6 +521,10 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   if (rows.atStake.lines.some((l) => typeof l !== 'string' && l.text === 'Everything your Safe holds')) result.atStake.badge = 'desktop'
 
   const dangers = new Set(risk?.reasons.map((r) => r.danger))
+  // Safe's own batch contract with every call read: the list says it all. A
+  // delegatecall inside the batch is never read, so it keeps its warning.
+  const safeCallsRead = !!rows.calls && !rows.atStake.unknown && rows.calls.every((c) => !c.unread)
+  if (safeCallsRead) dangers.delete('delegatecall')
   const danger = DANGER.find(([kind]) => dangers.has(kind))
   const serious = risk?.reasons.find((r) => !r.danger && (r.level === 'high' || r.level === 'critical') && !SAID_BY_ROWS.test(r.text))
   const expired = !!risk?.reasons.some((r) => /\bEXPIRED\b/.test(r.text))
@@ -455,11 +538,13 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
         : utxoNotice ? utxoNotice
           : req.unverifiedOnDevice ? msg('Not verified: check every screen on your KeepKey.')
             : req.requiresAdvancedMode || req.needsBlindSigning || req.requiresBlindSigningConsent
-              ? msg('Your KeepKey cannot show everything in this request.') : null
-  const enterBlocked = !!utxo?.memos.some(m => !m.text) || !!req.solanaDecoded?.jupiterZ || !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
+              ? msg(DEVICE_CANNOT_SHOW) : null
+  const enterBlocked = !!rows.calls || !!utxo?.memos.some(m => !m.text) || !!req.solanaDecoded?.jupiterZ || !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
     || Object.values(result).slice(0, 2).some((r) => r.unknown)
+  const caution = !!notice && !(typeof notice !== 'string' && notice.text === DEVICE_CANNOT_SHOW)
+  const tone: ApprovalTone = danger ? 'danger' : caution || result.what.unknown || result.atStake.unknown ? 'caution' : 'calm'
   return {
-    ...result, danger: danger ? msg(danger[1]) : null, notice, enterBlocked,
+    ...result, tone, ...(rows.calls ? { calls: rows.calls } : {}), danger: danger ? msg(danger[1]) : null, notice, enterBlocked,
     ...(destinations ? { destinations } : {}),
     ...(utxo?.memos.length ? { memos: utxo.memos, memo: utxo.memo } : {}),
   }

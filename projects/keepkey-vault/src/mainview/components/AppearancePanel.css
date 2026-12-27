@@ -24,3 +24,5 @@
 .kk-look-font { padding: 10px 8px 4px; font-family: var(--font-app); font-size: 26px; line-height: 1; color: var(--text-0); white-space: nowrap; }
 .kk-look-font small { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
 .kk-look-half { flex: 1; min-width: 0; display: flex; }
+.kk-look-check { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--text-0); cursor: pointer; }
+.kk-look-check input { width: 16px; height: 16px; accent-color: var(--gold); }

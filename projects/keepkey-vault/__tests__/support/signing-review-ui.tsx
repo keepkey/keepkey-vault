@@ -45,24 +45,19 @@ const pinned = (label: string) => {
 }
 let approved = 0, rejected = 0, cancelled = 0
 const callbacks = { onApprove: () => { approved++ }, onReject: () => { rejected++ }, onCancel: () => { cancelled++ } }
-// Simplifying explanations cannot grant consent or dismiss a device warning.
+// Reading a request cannot grant consent or dismiss a device warning.
 await render(<SigningApproval startExpanded key="consent" request={{ ...base, requiresBlindSigningConsent: true }} phase="approve" {...callbacks} />)
-await click('Simple'); await click('Larger text')
 const row = container.querySelector('.kk-pf-actions')!
 for (const node of row.querySelectorAll('button')) pinned(node.textContent!)
 expect(row.querySelectorAll('button')).toHaveLength(2)
 // Without a clamped row the columns grow past the dialog and are cut, not scrolled.
 expect([...container.querySelectorAll('style')].map(s => s.textContent).join('\n')).toContain('.kk-pf.kk-pf-fit { grid-template-rows: minmax(0, 1fr); }')
 expect(container.querySelector('[data-review-warning]')).not.toBeNull()
-expect(container.querySelector('[data-screen-guide]')).toBeNull()
 expect(approved).toBe(0)
 const approvalButtons = [...container.querySelectorAll('button')].filter(node => /approve|continue|understand/i.test(node.textContent || ''))
 expect(approvalButtons.some(node => node.disabled)).toBe(true)
-expect(JSON.parse(window.localStorage.getItem('keepkey.signing-review.v1')!)).toEqual({ depth: 'essentials', largeText: true })
-await click('Audit'); expect(approved).toBe(0)
-// A firmware refusal remains a refusal in all display modes.
+// A firmware refusal remains a refusal.
 await render(<SigningApproval startExpanded key="refusal" request={{ ...base, firmwareCannotSign: true }} phase="approve" {...callbacks} />)
-await click('Simple')
 expect(container.textContent).toContain('cannot sign this request')
 expect([...container.querySelectorAll('button')].some(node => /Update firmware|Cannot sign|Firmware update/i.test(node.textContent || '') && node.disabled)).toBe(true)
 expect(approved).toBe(0)
@@ -91,7 +86,7 @@ expect(payout?.textContent).toContain('2.750001 example-asset')
 expect(payout?.textContent).toContain('Example network')
 expect(payout?.textContent).toContain('complete-payout-address')
 expect(approved).toBe(0)
-// The Simple review must show each address and its amount without opening raw details.
+// The short review must show each address and its amount without opening raw details.
 await render(<SigningApproval key="utxo" request={{ id: 'utxo-review', appName: 'Example app',
   method: '/utxo/sign-transaction', firmwareVersion: '7.14.2', rawRequestBody: {
     coin: 'Bitcoin', inputs: [{ amount: '5000' }], outputs: [
@@ -166,18 +161,19 @@ await render(<SigningApproval key="short" request={danger} phase="approve" {...c
 expect(container.querySelectorAll('[data-approval-row]')).toHaveLength(3)
 expect(container.querySelector('[data-approval-danger]')).not.toBeNull()
 expect(container.textContent).toContain('0x' + '22'.repeat(20))
-expect(container.querySelector('[data-signing-review-depth]')).toBeNull()
-pinned('Continue on KeepKey')
+expect(container.querySelector('[data-signing-review]')).toBeNull()
+pinned('Continue anyway')
+expect(container.querySelector('.kk-pf-reject')?.textContent).toBe('signing.reject')
 await enter(); expect(approved).toBe(0)
-await click('Expand'); expect(container.querySelector('[data-signing-review-depth]')).not.toBeNull()
-await click('Collapse'); expect(container.querySelector('[data-signing-review-depth]')).toBeNull()
+await click('All details'); expect(container.querySelector('[data-signing-review]')).not.toBeNull()
+await click('Back'); expect(container.querySelector('[data-signing-review]')).toBeNull()
 await render(<SigningApproval key="plain" request={{ ...danger, to: '0x' + '22'.repeat(20), data: '0x', value: '0x1' }} phase="approve" {...callbacks} />)
 await enter(); expect(approved).toBe(1)
 approved = 0
 // The overview has no signing callback and never requests frames or policy changes.
 calls.length = 0
 await render(<SigningReviewOverview open onClose={() => { rejected++ }} />)
-await click('Token allowances'); await click('Simple')
+await click('Token allowances')
 expect(container.textContent).toContain('unlimited allowance')
 await click('Close'); expect(rejected).toBe(1); expect(approved).toBe(0); expect(calls).toHaveLength(0)
 await React.act(async () => root.unmount())

@@ -1366,7 +1366,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 						<VStack gap="4" align="stretch">
               <Flex align="center" justify="space-between" gap="4" wrap="wrap" py="2">
                 <Box><Text fontSize="md" color="kk.textPrimary" fontWeight="600">{uiText("Signing screen guide")}</Text>
-                  <Text fontSize="sm" color="kk.textSecondary" mt="1">{uiText("Choose your reading detail and preview what to compare on your KeepKey.")}</Text></Box>
+                  <Text fontSize="sm" color="kk.textSecondary" mt="1">{uiText("Preview what to compare on your KeepKey, with sample requests.")}</Text></Box>
                 <Button variant="outline" onClick={() => setSigningReviewOpen(true)}>{uiText("Open screen guide")}</Button>
               </Flex>
 							{/* Advanced Mode (blind signing) */}

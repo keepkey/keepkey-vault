@@ -88,6 +88,14 @@ const CSS = `
 .kk-pf-cancel:hover { color: var(--text-0); }
 .kk-pf-go { background: linear-gradient(180deg, var(--gold-fill-2), var(--gold-fill-3)); color: #17140a; font-weight: 600; letter-spacing: .02em; }
 .kk-pf-go.kk-pf-go-danger { background: linear-gradient(180deg, #ef9f8f, var(--rose-fill)); color: #1d0b07; }
+.kk-pf-reject { background: var(--text-0); color: var(--ink-1); font-weight: 600; }
+.kk-pf-anyway { background: transparent; color: var(--text-0); box-shadow: inset 0 0 0 1px rgba(var(--tint),.24); font-weight: 500; }
+.kk-pf-anyway:disabled { opacity: .5; cursor: not-allowed; }
+.kk-pf-actions[data-reject-first] { grid-template-columns: 1fr auto; }
+.kk-pf-actions[data-reject-first] > button { white-space: normal; }
+.kk-pf-why { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-1); }
+.kk-pf[data-tone="danger"] { border-top: 4px solid var(--rose); }
+.kk-pf[data-tone="caution"] { border-top: 4px solid var(--gold); }
 .kk-pf-go:disabled { background: transparent; color: var(--gold); box-shadow: inset 0 0 0 1px rgba(var(--gold-rgb),.45); cursor: not-allowed; }
 .kk-pf-actions button:focus-visible, .kk-pf-modes button:focus-visible, .kk-pf-tech summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
 .kk-pf-hint { text-align: center; font-family: var(--font-mono); font-size: 10px; color: var(--text-2); }

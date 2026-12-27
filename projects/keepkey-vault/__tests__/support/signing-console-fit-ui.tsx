@@ -78,7 +78,6 @@ const fold = container.querySelector('details[data-guide-fold]') as HTMLDetailsE
 expect(fold).not.toBeNull()
 expect(fold.open).toBe(false)
 expect(fold.querySelector('summary')!.textContent).toContain('On your KeepKey')
-expect(container.querySelector('.kk-pf-note')!.textContent).toContain('These choices change the app')
 result.approveShort = true
 
 // 2. Device confirm, 1280×720: Cancel pinned the same way; the KeepKey follows the device.

@@ -5,12 +5,10 @@ import { evmMaxFee, evmNativeValue } from './evmFeePreview'
 import { CHAINS, evmChainLabel } from './chains'
 import { hiveMessageText } from './hive-device-screens'
 
-export type SigningReviewDepth = 'essentials' | 'guided' | 'audit'
-export interface SigningReviewPreferences { depth: SigningReviewDepth; largeText: boolean }
-export const DEFAULT_SIGNING_REVIEW: SigningReviewPreferences = { depth: 'guided', largeText: false }
+export interface SigningReviewPreferences { largeText: boolean }
+export const DEFAULT_SIGNING_REVIEW: SigningReviewPreferences = { largeText: false }
 export function signingReviewPreferences(value: unknown): SigningReviewPreferences {
-  const v = value as Partial<SigningReviewPreferences> | null
-  return { depth: v && ['essentials', 'guided', 'audit'].includes(v.depth || '') ? v.depth! : 'guided', largeText: v?.largeText === true }
+  return { largeText: (value as Partial<SigningReviewPreferences> | null)?.largeText === true }
 }
 /** `label` is English UI text; `values` fill its {{placeholders}}. */
 export interface SigningReviewField { label: string; value: string; values?: Record<string, string | number> }

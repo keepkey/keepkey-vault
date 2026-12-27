@@ -21,7 +21,7 @@ const device = {
 const render = (view: any, d: Partial<typeof device> | Record<string, unknown> = {}) =>
   renderToStaticMarkup(<BootloaderModeView view={view} device={{ ...device, ...d } as any} onInstall={() => {}} />)
 const text = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ')
-const PRIMARY = 'data-bg="var(--gold)"'
+const PRIMARY = 'data-bg="var(--gold-fill)"'
 const REPLUG = 'Unplug your KeepKey and plug it back in without holding the button.'
 
 describe('official firmware, up to date', () => {

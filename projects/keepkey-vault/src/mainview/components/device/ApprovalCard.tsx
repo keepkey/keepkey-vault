@@ -1,58 +1,100 @@
+import type { ReactNode } from 'react'
 import { useUiTranslation } from '../../i18n/ui'
-import type { ApprovalBadge, ApprovalLine, ApprovalRow, ApprovalSummary } from '../../../shared/approval-summary'
+import { DEVICE_CANNOT_SHOW, type ApprovalLine, type ApprovalSummary } from '../../../shared/approval-summary'
+import './ApprovalCard.css'
 
-const BADGE: Record<ApprovalBadge, { text: string; color: string }> = {
-	device: { text: 'KeepKey verified', color: 'var(--green-4)' },
-	desktop: { text: 'Desktop checked', color: 'var(--gold)' },
-	none: { text: 'Not verified', color: 'var(--text-2)' },
+/** A full address in groups of four, ends heavier: easier to compare with the
+ *  device. The gaps are margins, so a copy holds the plain address. */
+export function FullAddress({ value }: { value: string }) {
+	const groups = /^0x[0-9a-fA-F]{40}$/.test(value) ? [value.slice(0, 6), ...value.slice(6).match(/.{1,4}/g)!] : value.match(/.{1,4}/g) ?? []
+	return <bdi dir="ltr" data-approval-address className="kk-ac-address">{groups.map((group, i) =>
+		<span key={i} data-end={i === 0 || i === groups.length - 1 ? '' : undefined}>{group}</span>)}</bdi>
 }
 
-/** The three rows with the one red strip and the one amber line. */
-export function ApprovalCard({ summary }: { summary: ApprovalSummary }) {
+const textOf = (line: ApprovalLine | undefined) => (typeof line === 'string' ? undefined : line?.text)
+
+/**
+ * What a request does, once: a title that says it, one warning at most, then
+ * the facts. Only exceptions are marked; a normal row carries no badge.
+ */
+export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
+	summary: ApprovalSummary
+	/** Under another title, on the device confirm step. */
+	compact?: boolean
+	/** The caller already says that the KeepKey cannot show this. */
+	deviceNoteElsewhere?: boolean
+}) {
 	const uiText = useUiTranslation()
 	const line = (l: ApprovalLine) => (typeof l === 'string' ? l : uiText(l.text, l.values))
-	const row = (id: string, label: string, r: ApprovalRow) => {
-		const badge = BADGE[r.badge]
-		return (
-			<div data-approval-row={id} style={{ display: 'grid', gridTemplateColumns: '84px minmax(0,1fr)', gap: 10, padding: '10px 0', borderTop: '1px solid rgba(var(--tint),0.08)' }}>
-				<div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-2)', paddingTop: 3 }}>{label}</div>
-				<div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-					<div style={{ float: 'right', marginLeft: 8, fontSize: 11, color: badge.color, border: `1px solid ${badge.color}`, borderRadius: 99, padding: '0 8px' }}>{uiText(badge.text)}</div>
-					{/* A long message scrolls inside its row, so the decision stays on screen. */}
-					<div style={{ maxHeight: 150, overflowY: 'auto', whiteSpace: 'pre-wrap' }}>
-						{r.lines.map((l, i) => <div key={i} style={{ fontSize: i ? 13 : 15, color: i ? 'var(--text-1)' : 'var(--text-0)' }}>{line(l)}</div>)}
-					</div>
-					{id === 'who' && summary.destinations ? summary.destinations.map((dest, index) => (
-						<div key={index} data-approval-destination style={{ marginTop: 8 }}>
-							<div style={{ fontSize: 12, color: 'var(--text-1)' }}>
-								{uiText(dest.label)}{dest.unverified && <span> · {uiText('Not verified')}</span>}
-							</div>
-							<bdi dir="ltr" data-approval-address style={{ display: 'block', fontFamily: 'var(--font-mono)', fontSize: 12, wordBreak: 'break-all' }}>{dest.address}</bdi>
-							{dest.amount && <strong data-approval-amount>{dest.amount}</strong>}
-						</div>
-					)) : r.addresses.map((a, index) => <div key={index} style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-1)', wordBreak: 'break-all' }}>{a}</div>)}
-				</div>
-			</div>
-		)
-	}
-	const box = (color: string, bg: string) => ({ border: `1px solid ${color}`, background: bg, borderRadius: 8, padding: '8px 12px', fontSize: 13, color: 'var(--text-0)', overflowWrap: 'anywhere' as const })
+	const { what, atStake, who, calls } = summary
+	const destinations = summary.destinations
+
+	// "Send" and its amount are one fact, so they are one sentence.
+	const verb = textOf(what.lines[0]), first = atStake.lines[0]
+	const joined = typeof first === 'string' && (destinations?.length ?? 1) <= 2 && !atStake.unknown
+		? verb === 'Send' || verb === 'Send tokens' ? uiText('Send {{amount}}', { amount: first })
+			: verb === 'Swap' ? uiText('Swap {{amount}}', { amount: first }) : undefined : undefined
+	const oneSend = !!joined && verb !== 'Swap' && (destinations?.length ?? 1) <= 1
+	const title = oneSend || verb === 'Swap' ? joined ?? line(what.lines[0] ?? '') : line(what.lines[0] ?? '')
+	const said = title === joined ? 1 : 0
+	const perOutput = new Set((destinations ?? []).map((d) => d.amount))
+	const rest = atStake.lines.slice(said)
+		.filter((l) => !(destinations && destinations.length > 1 && typeof l === 'string' && perOutput.has(l)))
+	const fees = rest.filter((l) => textOf(l) === 'Network fee up to {{fee}}')
+	// The danger line already says it.
+	const stakes = rest.filter((l) => !fees.includes(l) && !(summary.danger && textOf(l) === 'Everything your Safe holds'))
+
+	const notice = summary.notice && !(deviceNoteElsewhere && textOf(summary.notice) === DEVICE_CANNOT_SHOW) ? summary.notice : null
+	const party = verb === 'Send' || verb === 'Send tokens' ? uiText('To') : calls ? uiText('Your Safe') : uiText('Who')
+	const fact = (key: string, label: string, body: ReactNode) => <div key={key} className="kk-ac-fact"><div className="kk-ac-label">{label}</div>{body}</div>
+
 	return (
-		<div data-approval-card style={{ display: 'flex', flexDirection: 'column', gap: 8, textAlign: 'left' }}>
-			{summary.danger && <div role="alert" data-approval-danger style={box('rgb(239,68,68)', 'rgba(239,68,68,0.25)')}>{line(summary.danger)}</div>}
-			<div>
-				{row('what', uiText('What'), summary.what)}
-				{row('stake', uiText('At stake'), summary.atStake)}
-				{row('who', uiText('Who'), summary.who)}
+		<div data-approval-card data-tone={summary.tone} className="kk-ac" data-compact={compact ? '' : undefined}>
+			<div data-approval-row="what">
+				<h2 className="kk-ac-title">{title}</h2>
+				{/* A long message scrolls inside its row, so the decision stays on screen. */}
+				{what.lines.length > 1 && <div className="kk-ac-body">{what.lines.slice(1).map((l, i) => <div key={i}>{line(l)}</div>)}</div>}
+			</div>
+			{summary.danger && <p role="alert" data-approval-danger className="kk-ac-warning" data-level="danger">{line(summary.danger)}</p>}
+			{notice && <p data-approval-notice className="kk-ac-warning">{line(notice)}</p>}
+			<div className="kk-ac-facts">
+				{calls && <ol className="kk-ac-calls" data-approval-calls>
+					{calls.map((call, i) => <li key={i} data-unread={call.unread ? '' : undefined}>
+						<span aria-hidden="true">{i + 1}</span>
+						<div><b>{line(call.text)}</b>{call.name && <div className="kk-ac-label">{call.name}</div>}<FullAddress value={call.address} /></div>
+					</li>)}
+				</ol>}
+				<div data-approval-row="stake">
+					{/* The amount is in the title; assistive text and tests still find it in its row. */}
+					{said > 0 && <span className="kk-ac-sr">{String(first)}</span>}
+					{stakes.length > 0 && <div className="kk-ac-fact kk-ac-body">{stakes.map((l, i) => <div key={i}>{line(l)}</div>)}</div>}
+				</div>
+				<div data-approval-row="who">
+					{destinations
+						? destinations.map((dest, index) => <div key={index} data-approval-destination className="kk-ac-fact">
+							<div className="kk-ac-label">{uiText(dest.label)}{dest.unverified && <> · <em>{uiText('Not verified')}</em></>}</div>
+							{dest.amount && <strong data-approval-amount className={oneSend ? 'kk-ac-sr' : undefined}>{dest.amount}</strong>}
+							<FullAddress value={dest.address} />
+						</div>)
+						: who.labels ? who.addresses.map((address, i) => fact(address + i, who.labels?.[i] ? line(who.labels[i]!) : party, <>
+							{i === 0 && <div className="kk-ac-name">{who.lines.map(line).join(' ')}</div>}
+							<FullAddress value={address} />
+						</>))
+						: (who.lines.length > 0 || who.addresses.length > 0) && fact('who', party, <>
+							{who.lines.map((l, i) => <div key={i} className="kk-ac-name">{line(l)}</div>)}
+							{who.addresses.map((address, i) => <FullAddress key={i} value={address} />)}
+						</>)}
+				</div>
+				{fees.map((l, i) => <div key={i} className="kk-ac-fact kk-ac-quiet"><span className="kk-ac-label">{uiText('Network fee, at most')}</span><span>{typeof l === 'string' ? l : l.values?.fee}</span></div>)}
 			</div>
 			{summary.memos?.map(memo => (
-				<div key={memo.output} data-approval-memo={memo.output} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-					<strong>{uiText('Memo')} · {uiText("Output")} {memo.output}</strong>
+				<div key={memo.output} data-approval-memo={memo.output} className="kk-ac-fact">
+					<div className="kk-ac-label">{uiText('Memo')} · {uiText("Output")} {memo.output}</div>
 					{memo.text
 						? <bdi style={{ display: 'block', whiteSpace: 'pre-wrap' }}>{memo.text}</bdi>
-						: <div role="alert">{uiText("OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.")}</div>}
+						: <div role="alert" className="kk-ac-warning">{uiText("OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.")}</div>}
 				</div>
 			))}
-			{summary.notice && <div data-approval-notice style={box('rgba(var(--gold-rgb),0.7)', 'rgba(var(--gold-rgb),0.12)')}>{line(summary.notice)}</div>}
 		</div>
 	)
 }

@@ -63,8 +63,8 @@ describe('readable signing guide', () => {
   test('blocked and blind requests keep their warnings independent of display preferences', () => {
     const fields = request({ firmwareCannotSign: true, needsBlindSigning: true })
     expect(signingReviewGuide(fields).warnings).toHaveLength(2)
-    for (const depth of ['essentials', 'guided', 'audit'] as const) expect(signingReviewPreferences({ depth }).depth).toBe(depth)
-    expect(signingReviewPreferences({ depth: 'off', largeText: 'yes' })).toEqual({ depth: 'guided', largeText: false })
+    expect(signingReviewPreferences({ depth: 'audit', largeText: 'yes' })).toEqual({ largeText: false })
+    expect(signingReviewPreferences({ largeText: true })).toEqual({ largeText: true })
   })
 })
 
