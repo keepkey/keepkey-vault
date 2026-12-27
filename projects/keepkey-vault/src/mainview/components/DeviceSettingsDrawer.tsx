@@ -10,6 +10,7 @@ import { useFiat } from "../lib/fiat-context"
 import { chakra, Box, Flex, Text, VStack, Button, Input, IconButton, StackSeparator } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { LanguageSelector } from "../i18n/LanguageSelector"
+import { AppearancePanel } from "./AppearancePanel"
 import { CurrencySelector } from "./CurrencySelector"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { IS_MAC, IS_WINDOWS } from "../lib/platform"
@@ -83,6 +84,15 @@ function Section({ title, category, color, docsHref, videoHref, children }: {
     </Flex>
     <Box p="4">{children}</Box>
   </Box>
+}
+
+function AppearanceSections() {
+  const uiText = useUiTranslation()
+  return <>
+    <Section title={uiText('Style')} category="appearance"><AppearancePanel part="style" /></Section>
+    <Section title={uiText('Background')} category="appearance"><AppearancePanel part="background" /></Section>
+    <Section title={uiText('Font')} category="appearance"><AppearancePanel part="font" /></Section>
+  </>
 }
 
 function FeatureIcon({ kind }: { kind: 'firmware' | 'monero' | 'passwords' | 'offline' | 'multisig' | 'emulator' }) {
@@ -827,6 +837,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 					<Section title={t("supportReport.title",{ns:"common",defaultValue:"Get help"})} category="general">
 						<Button size="sm" variant="outline" onClick={openSupportDialog}>{t("supportReport.preview",{ns:"common",defaultValue:"Report preview"})}</Button>
 					</Section>
+					<AppearanceSections />
 					<Section title={t("language")} category="general">
 						<LanguageSelector />
 						<Box mt="2">

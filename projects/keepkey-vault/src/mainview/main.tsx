@@ -4,9 +4,11 @@ import { createRoot } from "react-dom/client"
 import { ChakraProvider } from "@chakra-ui/react"
 import { system } from "./theme"
 import "./index.css"
+import "./styles/fonts.css"
 import "./styles/tokens.css"
-import splashBg from "./assets/splash-bg.png"
 import App from "./App"
+import { AppBackground } from "./components/AppBackground"
+import { applyAppearance } from "./lib/appearance"
 import { FiatProvider } from "./lib/fiat-context"
 import { DashboardViewProvider } from "./lib/dashboardViewContext"
 import i18n from './i18n'
@@ -17,8 +19,8 @@ window.addEventListener('unhandledrejection', (e) => {
 	e.preventDefault()
 })
 
-// Set background on <body> so it's visible behind every overlay and phase
-document.body.style.background = `#000000 url(${splashBg}) center / cover no-repeat fixed`
+// Before the first render, so the saved style never flashes in late.
+applyAppearance()
 
 // Last-resort boundary: without it, any render throw blanks the whole window
 // with only a minified console error to go on.
@@ -51,6 +53,7 @@ createRoot(document.getElementById("root")!).render(
 			<ChakraProvider value={system}>
 				<FiatProvider>
 					<DashboardViewProvider>
+						<AppBackground />
 						<App />
 						<SupportDialogHost />
 					</DashboardViewProvider>

@@ -46,14 +46,57 @@
   --shadow-2:    0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 8px 24px -8px rgba(0, 0, 0, 0.6);
   --shadow-glow: 0 0 0 1px rgba(139, 227, 196, 0.25), 0 0 40px -8px rgba(139, 227, 196, 0.35);
 
-  /* Type stacks — mono is the app-wide default; sans/serif aliases collapse to mono. */
-  --font-mono:  'Geist Mono', ui-monospace, monospace;
-  --font-sans:  var(--font-mono);
-  --font-serif: var(--font-mono);
-  /* Real sans for names/labels where mono hurts reading (chain page). System
-     stack: the app is offline-first, so no web font is fetched. */
+  /* Behind every screen: the page colour and the background art (components/AppBackground). */
+  --page:         #070808;
+  --art-warm:     #d9b45c;
+  --art-cool:     #3f8f63;
+  --art-strength: .8;
+
+  /* Type. --font-app sets the interface and --font-mono sets amounts, addresses and
+     keys, so those keep fixed-width digits whatever the person picks. */
+  --font-mono:  'Geist Mono Variable', ui-monospace, monospace;
+  --font-app:   var(--font-mono);
+  --font-sans:  var(--font-app);
+  --font-serif: var(--font-app);
+  /* Real sans for names/labels where mono hurts reading (chain page). */
   --font-ui-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
 }
+
+/* ── Settings → Appearance (lib/appearance.ts sets these on <html>) ───────────
+   A style changes surfaces and neutrals only. Gold, teal and rose stay: they
+   also mean caution, success and danger on the signing screens. */
+[data-style="graphite"] {
+  --ink-0: #0b0b0e; --ink-1: #101015; --ink-2: #16161d; --ink-3: #1c1c25; --ink-4: #25252f;
+  --text-0: #f5f4ef; --text-1: #c8c7be; --text-2: #8a8a82; --text-3: #56564f;
+  --page: #070808; --art-warm: #d9b45c; --art-cool: #3f8f63; --art-strength: .8;
+}
+[data-style="midnight"] {
+  --ink-0: #0a0e1a; --ink-1: #0f1524; --ink-2: #151d30; --ink-3: #1c263d; --ink-4: #26324d;
+  --text-0: #f1f4fb; --text-1: #c0c8da; --text-2: #8590a8; --text-3: #535e77;
+  --page: #060913; --art-warm: #7f9be8; --art-cool: #4a68c9; --art-strength: .85;
+}
+[data-style="forest"] {
+  --ink-0: #0a100d; --ink-1: #0f1713; --ink-2: #15201a; --ink-3: #1c2a22; --ink-4: #26382e;
+  --text-0: #f1f5ef; --text-1: #c1cbbf; --text-2: #83907f; --text-3: #515e50;
+  --page: #060b08; --art-warm: #c5b25f; --art-cool: #46a273; --art-strength: .85;
+}
+[data-style="plum"] {
+  --ink-0: #110b14; --ink-1: #18101c; --ink-2: #211727; --ink-3: #2b1f33; --ink-4: #392a43;
+  --text-0: #f7f1f7; --text-1: #d0c3d2; --text-2: #97879b; --text-3: #63546a;
+  --page: #0b070e; --art-warm: #cf8fc2; --art-cool: #7d5fc0; --art-strength: .8;
+}
+[data-style="contrast"] {
+  --ink-0: #000000; --ink-1: #0a0a0a; --ink-2: #161616; --ink-3: #2a2a2a; --ink-4: #3c3c3c;
+  --line: rgba(255, 255, 255, 0.20); --line-2: rgba(255, 255, 255, 0.32);
+  --text-0: #ffffff; --text-1: #e6e6e6; --text-2: #bdbdbd; --text-3: #8f8f8f;
+  --page: #000000; --art-warm: #ffd97a; --art-cool: #8a8a8a; --art-strength: .45;
+}
+
+[data-font="geist-mono"], [data-font="jetbrains-mono"], [data-font="geist"], [data-font="atkinson"] { --font-mono: 'Geist Mono Variable', ui-monospace, monospace; --font-app: var(--font-mono); }
+[data-font="jetbrains-mono"] { --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace; }
+[data-font="geist"]    { --font-app: 'Geist Variable', system-ui, sans-serif; --font-ui-sans: var(--font-app); }
+[data-font="atkinson"] { --font-app: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif; --font-ui-sans: var(--font-app); }
+[data-font="system"]   { --font-app: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace; }
 
 /* Class-scoped helpers — do NOT bind to body so existing Chakra screens are
    untouched. v3-rooted subtrees opt in via .v3-root or class utilities. */
