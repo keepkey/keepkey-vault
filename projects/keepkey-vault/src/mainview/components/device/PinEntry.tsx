@@ -118,11 +118,6 @@ function MatrixForm({ type, device, view, error, onSubmit, onCancel, onForgot }:
     </div>
     <form id={formId} ref={form} className="kk-pin-form" data-pin-pad aria-label={t(pinTitles[type])}
       tabIndex={-1} onKeyDown={keyDown} onSubmit={event => { event.preventDefault(); submit() }}>
-      <div className="kk-pin-grid">
-        {positions.map(position => <button type="button" key={position} className="kk-pf-pos kk-pin-key"
-          aria-label={t('pin.position', { position })} disabled={submitted || positionsEntered.length >= 9}
-          onClick={() => enter(position)}><span aria-hidden="true" /></button>)}
-      </div>
       <div className="kk-pin-side">
         <div className="kk-pin-field" data-error={error ? '' : undefined}>
           <span className="kk-pin-count" role="status" aria-atomic="true">
@@ -140,6 +135,11 @@ function MatrixForm({ type, device, view, error, onSubmit, onCancel, onForgot }:
           </button>
         </div>
         {error && <p className="kk-flow-error" role="alert">{error}</p>}
+      </div>
+      <div className="kk-pin-grid">
+        {positions.map(position => <button type="button" key={position} className="kk-pf-pos kk-pin-key"
+          aria-label={t('pin.position', { position })} disabled={submitted || positionsEntered.length >= 9}
+          onClick={() => enter(position)}><span aria-hidden="true" /></button>)}
       </div>
     </form>
   </>} />
