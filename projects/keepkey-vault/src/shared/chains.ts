@@ -310,8 +310,8 @@ const CONFIGS: ChainConfig[] = [
     chainFamily: 'utxo', color: '#ECB244',
     rpcMethod: 'btcGetAddress', signMethod: 'btcSignTx',
     defaultPath: [0x8000002C, 0x80000085, 0x80000000, 0, 0], scriptType: 'p2pkh',
-    explorerTxUrl: 'https://blockchair.com/zcash/transaction/{{txid}}',
-    explorerAddressUrl: 'https://blockchair.com/zcash/address/{{address}}',
+    explorerTxUrl: 'https://zecblock.com/tx/{{txid}}',
+    explorerAddressUrl: 'https://zecblock.com/address/{{address}}',
     // No minFirmware: the transparent balance shows on any firmware; sending is
     // gated separately (zcash-nu7: firmware >= 7.17.0).
   },
