@@ -3138,6 +3138,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       <PreflightStyles />
       <Box position="absolute" inset="0" bg="color-mix(in srgb, var(--ink-0) 72%, transparent)" backdropFilter="blur(20px) saturate(140%)" onClick={busy || phase === 'submitted' ? undefined : handleClose} data-testid="swap-backdrop" />
       <Box ref={dialogPanel} role="dialog" aria-modal="true" aria-label={t('title')} tabIndex={-1} data-swap-panel
+        bg="var(--ink-0)"
         position="relative"
         borderRadius="18px"
         w={consoleView ? "min(980px, 94vw)" : isSwapComplete && phase === 'submitted' ? "1040px" : "760px"}
@@ -3155,7 +3156,6 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         style={{
           animation: 'kkSwapFadeIn 0.2s ease-out',
           // The preflight console's own surface (one surface, no nested cards).
-          backgroundColor: "var(--ink-0)",
           backgroundImage: "radial-gradient(120% 80% at 0% 0%, rgba(var(--gold-rgb),.10), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.07), transparent 60%)",
           boxShadow: "inset 0 0 0 1px rgba(var(--tint),.06), 0 30px 80px -30px rgba(0,0,0,calc(.8 * var(--shade)))",
         }}

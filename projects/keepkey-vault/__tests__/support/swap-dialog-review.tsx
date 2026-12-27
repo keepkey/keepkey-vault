@@ -201,6 +201,14 @@ try {
   // V15: the dialog hides the page under it (no reliance on backdrop-filter).
   const alpha = (el: Element | null) => {
     const m = /rgba?\(([^)]+)\)/.exec(el ? getComputedStyle(el).backgroundColor : '')
+    // jsdom cannot compute color-mix(theme colour N%, transparent), so read the element's own rule.
+    // A plain --ink colour is opaque: every theme defines them as hex (styles/tokens.css).
+    if (!m && el) {
+      const rules = Array.from(el.ownerDocument.styleSheets).flatMap(sheet => Array.from(sheet.cssRules)).map(rule => rule.cssText)
+      const own = rules.filter(rule => Array.from(el.classList).some(name => rule.startsWith(`.${name} {`))).join('')
+      const mix = /background(?:-color)?: color-mix\(in srgb, var\(--ink-\d\) (\d+)%, transparent\)/.exec(own)
+      return mix ? Number(mix[1]) / 100 : /background(?:-color)?: var\(--ink-\d\)/.test(own) ? 1 : 0
+    }
     const parts = m ? m[1].split(',').map(Number) : []
     return parts.length === 4 ? parts[3] : parts.length === 3 ? 1 : 0
   }
