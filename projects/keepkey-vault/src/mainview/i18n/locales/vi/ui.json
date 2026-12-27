@@ -1160,5 +1160,7 @@
   "m6550a661": "Tên các token này tự đặt",
   "mdb5dc8c1": "Một hợp đồng chúng tôi không biết",
   "mb2327048": "Có vẻ là gửi {{amount}}",
-  "mde5847b5": "Có vẻ là stake {{amount}}"
+  "mde5847b5": "Có vẻ là stake {{amount}}",
+  "md72af8a6": "Cũng cho phép chi tiêu số đó, bây giờ và sau này",
+  "md1ff1910": "Thiết bị không thể hiển thị hết. Chỉ giữ nút nếu bạn mong đợi mọi thứ bên dưới."
 }

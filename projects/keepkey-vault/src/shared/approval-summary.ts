@@ -42,6 +42,8 @@ export interface ApprovalCall {
   unread?: true
   /** Named by its function only: the contract is not identified. */
   guess?: true
+  /** An allowance the next call to the same contract uses in full: that call's row says both. */
+  folded?: true
   /** Runs other code as the Safe. */
   delegate?: true
   /** Tokens outside the reviewed list that this call names. */
@@ -277,7 +279,12 @@ function safeExecCalls(req: SigningRequestInfo, chainId: number, data: string): 
   if (word(3).endsWith('0')) return [safeCallLine(req, chainId, { operation: 0, to, value, data: `0x${inner}` })]
   const kind = safeContract(chainId, to)?.kind
   const calls = kind === 'multisend' || kind === 'multisend-call-only' ? decodeMultiSend(`0x${inner}`) : null
-  return calls?.map((call, i) => safeCallLine(req, chainId, call, calls.slice(0, i)))
+  const read = calls?.map((call, i) => safeCallLine(req, chainId, call, calls.slice(0, i)))
+  return read?.map((call, i) => {
+    const next = read[i + 1]
+    return call.text.text === 'Allow spending up to {{amount}}, now and later' && next?.guess && next.address === call.address
+      && next.text.values?.amount === call.text.values?.amount ? { ...call, folded: true as const } : call
+  })
 }
 
 function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3 {

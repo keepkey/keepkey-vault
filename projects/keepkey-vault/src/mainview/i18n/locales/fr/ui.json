@@ -1151,5 +1151,7 @@
   "m6550a661": "Noms que ces jetons se donnent",
   "mdb5dc8c1": "Un contrat que nous ne connaissons pas",
   "mb2327048": "Ressemble à un dépôt de {{amount}}",
-  "mde5847b5": "Ressemble au staking de {{amount}}"
+  "mde5847b5": "Ressemble au staking de {{amount}}",
+  "md72af8a6": "Lui permet aussi de dépenser ce montant, maintenant et plus tard",
+  "md1ff1910": "Il ne peut pas tout afficher. Maintenez son bouton seulement si vous attendez tout ce qui suit."
 }

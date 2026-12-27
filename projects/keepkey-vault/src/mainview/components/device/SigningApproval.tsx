@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import { useUiTranslation } from "../../i18n/ui"
 import { ApprovalCard } from './ApprovalCard'
-import { approvalSummary } from '../../../shared/approval-summary'
+import { approvalSummary, DEVICE_CANNOT_SHOW } from '../../../shared/approval-summary'
 import { useEffect, useRef, useState, useCallback } from "react"
 import { Box, Text, VStack, Flex, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
@@ -1290,6 +1290,8 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 
 	// ── Sending-payload / device-confirm phases ────────────────────────
 	if (phase === 'sending-payload' || phase === 'device-confirm') {
+		// Said once, where the instruction is.
+		const unseen = !!summary?.notice && typeof summary.notice !== 'string' && summary.notice.text === DEVICE_CANNOT_SHOW
 		// The device's first ButtonRequest means it is already showing screens,
 		// even while the payload animation's minimum time is still running.
 		const sending = phase === 'sending-payload' && devicePrompts === 0
@@ -1313,7 +1315,8 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 										? t("signing.sendingPayloadDescription", "Keep your KeepKey connected. The confirmation prompt will appear when the device is ready.")
 										: order
 											? uiText("Compare the swap with your quote. Decline a blind or hash-only prompt.")
-											: uiText("Hold its button only if its screen matches this request.")}
+											: unseen ? uiText("It cannot show all of this. Hold its button only if you expect everything below.")
+												: uiText("Hold its button only if its screen matches this request.")}
 								</Text>
 							</Box>
 							{/* Only screens Desktop knows exactly. A sketch would compete with the real one; it is in All details. */}
@@ -1322,7 +1325,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 								: deviceMirror ? <DeviceMirrorPanel key={request.id} request={request} mirror={deviceMirror} devicePrompts={devicePrompts} following={!sending} scale={mirrorScale} />
 									: !sending && devicePrompts > 0 && <Text fontSize="13px" color="var(--text-2)" role="status">{uiText("Confirmation {{n}} on your KeepKey.", { n: devicePrompts })}</Text>}
 							{solanaReviewNote}
-							<div className={reviewPreferences.largeText ? 'kk-ac-large' : undefined}><ApprovalCard summary={summary} compact /></div>
+							<div className={reviewPreferences.largeText ? 'kk-ac-large' : undefined}><ApprovalCard summary={summary} compact deviceNoteElsewhere={unseen} /></div>
 							{detailsButton}
 						</div>
 						<div className="kk-pf-foot"><div className="kk-pf-actions" style={{ gridTemplateColumns: 'auto 1fr' }}>

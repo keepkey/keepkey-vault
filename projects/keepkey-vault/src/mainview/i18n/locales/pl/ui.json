@@ -1157,5 +1157,7 @@
   "m6550a661": "Nazwy, które te tokeny same sobie nadają",
   "mdb5dc8c1": "Kontrakt, którego nie znamy",
   "mb2327048": "Wygląda na wpłatę {{amount}}",
-  "mde5847b5": "Wygląda na staking {{amount}}"
+  "mde5847b5": "Wygląda na staking {{amount}}",
+  "md72af8a6": "Pozwala też wydać tyle samo, teraz i później",
+  "md1ff1910": "Nie może pokazać wszystkiego. Przytrzymaj przycisk tylko, jeśli spodziewasz się wszystkiego poniżej."
 }

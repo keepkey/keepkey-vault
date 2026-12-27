@@ -3454,5 +3454,7 @@
   "m6550a661": "Names these tokens give themselves",
   "mdb5dc8c1": "A contract we do not know",
   "mb2327048": "Looks like a deposit of {{amount}}",
-  "mde5847b5": "Looks like staking {{amount}}"
+  "mde5847b5": "Looks like staking {{amount}}",
+  "md72af8a6": "Also lets it spend that much, now and later",
+  "md1ff1910": "It cannot show all of this. Hold its button only if you expect everything below."
 }

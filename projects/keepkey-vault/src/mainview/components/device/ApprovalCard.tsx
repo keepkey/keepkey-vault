@@ -57,8 +57,9 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 	const [, redraw] = useReducer((n: number) => n + 1, 0)
 	useEffect(() => { let on = true; void assetDataReady().then(() => { if (on) redraw() }); return () => { on = false } }, [])
 	const line = (l: ApprovalLine) => (typeof l === 'string' ? l : uiText(l.text, l.values))
-	// On the KeepKey step every digit is there to compare with the device.
-	const amounts = (text: string): ReactNode => <Amounts text={text} coins={summary.coins} whole={compact} />
+	// On the KeepKey step every digit is there to compare with the device, unless the device shows none of it.
+	const unseen = textOf(summary.notice ?? undefined) === DEVICE_CANNOT_SHOW
+	const amounts = (text: string): ReactNode => <Amounts text={text} coins={summary.coins} whole={compact && !unseen} />
 	const { what, atStake, who, calls } = summary
 	const destinations = summary.destinations
 
@@ -116,10 +117,11 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 				{calls && <ol className="kk-ac-calls" data-approval-calls>
 					{groupCalls(calls).map(({ from, items }) => {
 						const { address, name } = items[0]!, label = items.find((c) => c.label)?.label, seen = calls.findIndex((c) => c.address === address)
-						const lines = items.map((c) => ({ text: line(c.text), unread: c.unread })), once = lines.filter((l, i) => lines.findIndex((o) => o.text === l.text) === i)
+						const lines = items.filter((c) => !c.folded).map((c) => ({ text: line(c.text), unread: c.unread })), once = lines.filter((l, i) => lines.findIndex((o) => o.text === l.text) === i)
 						return <li key={from}>
 							<span>{items.length > 1 ? `${from + 1}–${from + items.length}` : from + 1}</span>
 							<div>{once.map((l) => { const n = lines.filter((o) => o.text === l.text).length; return <b key={l.text} data-unread={l.unread ? '' : undefined}>{amounts(l.text)}{n > 1 && ` × ${n}`}</b> })}
+								{items.some((c) => c.folded) && <div>{uiText('Also lets it spend that much, now and later')}</div>}
 								{(label || name) && <div className="kk-ac-label">{label && (items.some((c) => c.guess) ? <em>{line(label)}</em> : line(label))}{label && name && ' · '}{name}</div>}
 								{seen < from ? <div className="kk-ac-label">{uiText('Same address as call {{n}}', { n: seen + 1 })}</div> : <FullAddress value={address} />}</div>
 						</li>

@@ -1156,5 +1156,7 @@
   "m6550a661": "Nombres que estos tokens se dan a sí mismos",
   "mdb5dc8c1": "Un contrato que no conocemos",
   "mb2327048": "Parece un depósito de {{amount}}",
-  "mde5847b5": "Parece un staking de {{amount}}"
+  "mde5847b5": "Parece un staking de {{amount}}",
+  "md72af8a6": "También le permite gastar esa cantidad, ahora y después",
+  "md1ff1910": "No puede mostrar todo esto. Mantén pulsado su botón solo si esperas todo lo de abajo."
 }

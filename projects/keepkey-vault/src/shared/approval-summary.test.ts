@@ -260,6 +260,8 @@ describe('Safe batches: calm only when all of it is read', () => {
       expect([s.calls?.[1]?.text, s.calls?.[3]?.text]).toEqual([{ text: 'Looks like staking {{amount}}', values: { amount: '1 MDM' } }, { text: 'Looks like a deposit of {{amount}}', values: { amount: '0.25 USDC' } }])
       expect([s.tone, s.danger, s.notice === null || typeof s.notice === 'object']).toEqual(['caution', null, true])
       expect(s.coins).toEqual([{ symbol: 'ETH', caip: 'eip155:8453/slip44:60' }, { symbol: 'USDC', caip: `eip155:8453/erc20:${BASE_USDC}` }, { symbol: 'MDM', caip: `eip155:8453/erc20:${MDM}` }])
+      expect(s.calls?.map((c) => !!c.folded)).toEqual([true, false, true, false])
+      expect(run([allow(BASE_USDC, 250_001n), deposit], known).calls?.[0]?.folded).toBeUndefined()
       // Nothing says what is staked, or the call goes to the Safe itself.
       expect(run([stake], known).calls?.[0]?.unread).toBe(true)
       expect(run([{ ...deposit, to: SAFE }], known).calls?.[0]?.unread).toBe(true)
