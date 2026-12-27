@@ -172,6 +172,13 @@ class Sign(unittest.TestCase):
 
 
 class Tools(unittest.TestCase):
+    def test_hides_the_module_paths_of_powershell_7(self):
+        # 1.7.10: with them, Windows PowerShell could not open the certificate store and asked for the token.
+        with patch.dict('os.environ', {'PSModulePath': 'PowerShell 7'}), patch.object(signer, 'LOG', io.StringIO()), \
+                contextlib.redirect_stdout(io.StringIO()) as shown:
+            signer.run(sys.executable, '-c', 'import os; print([k for k in os.environ if k.upper() == "PSMODULEPATH"])')
+        self.assertIn(' []', shown.getvalue())
+
     def test_shows_and_logs_what_a_program_prints(self):
         shown = io.StringIO()
         with patch.object(signer, 'LOG', io.StringIO()) as log, contextlib.redirect_stdout(shown):
