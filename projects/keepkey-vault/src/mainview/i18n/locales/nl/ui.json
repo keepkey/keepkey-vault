@@ -1145,9 +1145,10 @@
   "m8f0983d1": "Op Aerodrome, betaald aan je Safe",
   "m20cd5fa5": "Op Aerodrome, betaald aan",
   "md8b39d71": "Lijkt op het ophalen van beloningen",
-  "mf2009333": "Van een contract dat we niet kennen",
   "m46bb6a50": "{{n}} van {{total}} aanroepen zijn niet leesbaar. Dat kan alles in je Safe verplaatsen.",
-  "me0b7d324": "Eén contract is niet geïdentificeerd. Controleer of je dit verwacht.",
   "m69a63811": "Zelfde adres als aanroep {{n}}",
-  "m6550a661": "Namen die deze tokens zichzelf geven"
+  "m6550a661": "Namen die deze tokens zichzelf geven",
+  "mdb5dc8c1": "Een contract dat we niet kennen",
+  "mb2327048": "Lijkt op een storting van {{amount}}",
+  "mde5847b5": "Lijkt op het staken van {{amount}}"
 }

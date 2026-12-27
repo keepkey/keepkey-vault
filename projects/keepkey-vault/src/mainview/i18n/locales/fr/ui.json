@@ -1146,9 +1146,10 @@
   "m8f0983d1": "Sur Aerodrome, versé à votre Safe",
   "m20cd5fa5": "Sur Aerodrome, versé à",
   "md8b39d71": "Ressemble à un retrait de récompenses",
-  "mf2009333": "Depuis un contrat que nous ne connaissons pas",
   "m46bb6a50": "{{n}} appels sur {{total}} sont illisibles. Cela pourrait déplacer tout ce que contient votre Safe.",
-  "me0b7d324": "Un contrat n’est pas identifié. Vérifiez que vous attendez ce retrait.",
   "m69a63811": "Même adresse que l’appel {{n}}",
-  "m6550a661": "Noms que ces jetons se donnent"
+  "m6550a661": "Noms que ces jetons se donnent",
+  "mdb5dc8c1": "Un contrat que nous ne connaissons pas",
+  "mb2327048": "Ressemble à un dépôt de {{amount}}",
+  "mde5847b5": "Ressemble au staking de {{amount}}"
 }

@@ -3449,9 +3449,10 @@
   "m8f0983d1": "On Aerodrome, paid to your Safe",
   "m20cd5fa5": "On Aerodrome, paid to",
   "md8b39d71": "Looks like a rewards claim",
-  "mf2009333": "From a contract we do not know",
   "m46bb6a50": "{{n}} of {{total}} calls cannot be read. That could move anything your Safe holds.",
-  "me0b7d324": "One contract here is not identified. Check that you expect this claim.",
   "m69a63811": "Same address as call {{n}}",
-  "m6550a661": "Names these tokens give themselves"
+  "m6550a661": "Names these tokens give themselves",
+  "mdb5dc8c1": "A contract we do not know",
+  "mb2327048": "Looks like a deposit of {{amount}}",
+  "mde5847b5": "Looks like staking {{amount}}"
 }

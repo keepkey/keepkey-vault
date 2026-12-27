@@ -1152,9 +1152,10 @@
   "m8f0983d1": "Na Aerodrome, wypłata do Twojego Safe",
   "m20cd5fa5": "Na Aerodrome, wypłata do",
   "md8b39d71": "Wygląda na odbiór nagród",
-  "mf2009333": "Z kontraktu, którego nie znamy",
   "m46bb6a50": "Nie można odczytać {{n}} z {{total}} wywołań. Mogą przenieść wszystko z Twojego Safe.",
-  "me0b7d324": "Jeden kontrakt nie jest rozpoznany. Sprawdź, czy spodziewasz się tego odbioru.",
   "m69a63811": "Ten sam adres co w wywołaniu {{n}}",
-  "m6550a661": "Nazwy, które te tokeny same sobie nadają"
+  "m6550a661": "Nazwy, które te tokeny same sobie nadają",
+  "mdb5dc8c1": "Kontrakt, którego nie znamy",
+  "mb2327048": "Wygląda na wpłatę {{amount}}",
+  "mde5847b5": "Wygląda na staking {{amount}}"
 }

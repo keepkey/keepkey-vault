@@ -6,6 +6,7 @@
  */
 import { orderSetup } from './solana-jupiterz'
 import { assessSigningRisk, BOUND_LIMIT, EVM_TOKENS, units, type DangerKind, type RiskAssessment } from './clearsign-risk'
+import { CHAINS } from './chains'
 import { cosmosDepositPreview } from './cosmosDepositPreview'
 import { cosmosTxPreview } from './cosmosTxPreview'
 import { evmMaxFee, evmNativeValue } from './evmFeePreview'
@@ -71,6 +72,8 @@ export interface ApprovalSummary {
   calls?: ApprovalCall[]
   /** Unreviewed tokens the calls name, once each, with the symbol the token gives itself. */
   callTokens?: { symbol: string; address: string }[]
+  /** The coins this request names, for their logos. Found by address, never by symbol. */
+  coins?: { symbol: string; caip: string }[]
   /** Keep output order, including repeated addresses. A memo is separate from verified output facts. */
   destinations?: ApprovalDestination[]
   memo?: string
@@ -199,9 +202,22 @@ function callToken(req: SigningRequestInfo, chainId: number, address: string): {
   return NATIVE_IDENTITIES.has(taken) || Object.values(EVM_TOKENS).some((t) => t.symbol.toUpperCase() === taken) ? undefined : { symbol, decimals }
 }
 
+/** The network's own coin, and each token whose address is in the signed data. A symbol two of them share gets no logo. */
+function requestCoins(req: SigningRequestInfo): { symbol: string; caip: string }[] {
+  const chainId = Number(req.typedDataDecoded?.domain?.chainId ?? req.chainId)
+  const native = CHAINS.find((c) => c.chainFamily === 'evm' && Number(c.chainId) === chainId)
+  if (!native || !/^\/eth\//.test(req.method)) return []
+  const signed = `${req.to ?? ''} ${typeof req.data === 'string' ? req.data : ''} ${req.typedDataDecoded ? JSON.stringify(req.typedDataDecoded, (_k, v) => (typeof v === 'bigint' ? String(v) : v)) : ''}`.toLowerCase()
+  const tokens = [...Object.entries(EVM_TOKENS).flatMap(([key, t]) => (key.startsWith(`${chainId}:`) ? [[key.split(':')[1]!, t.symbol] as const] : [])), ...Object.entries(req.tokenSymbols ?? {})]
+    .filter(([address]) => signed.includes(address.slice(2).toLowerCase()))
+  const all = [{ symbol: native.symbol, caip: native.caip }, ...tokens.map(([address, symbol]) => ({ symbol, caip: `eip155:${chainId}/erc20:${address.toLowerCase()}` }))]
+  return all.filter((c) => all.every((o) => o.caip === c.caip || o.symbol !== c.symbol))
+}
+
+type InnerCall = { operation: number; to: string; value: bigint; data: string }
 /** One call a Safe makes, only from what its bytes say about contracts we
  *  know. Anything else is unread: the caller must not call it calm. */
-function safeCallLine(req: SigningRequestInfo, chainId: number, call: { operation: number; to: string; value: bigint; data: string }): ApprovalCall {
+function safeCallLine(req: SigningRequestInfo, chainId: number, call: InnerCall, before: InnerCall[] = []): ApprovalCall {
   const unread: ApprovalCall = { text: msg('A call we cannot read'), address: call.to, unread: true }
   const named = (address: string) => { const name = nameOf(req, address); return name ? { name } : {} }
   if (call.operation !== 0) return { ...unread, delegate: true }
@@ -220,8 +236,17 @@ function safeCallLine(req: SigningRequestInfo, chainId: number, call: { operatio
     return { text: swap.least > 0n ? msg('Swap {{from}} for at least {{to}}', values) : msg('Swap {{from}} for {{to}}, with no minimum', { ...values, to: into.symbol }),
       label: msg(own ? 'On Aerodrome, paid to your Safe' : 'On Aerodrome, paid to'), address: swap.recipient, ...named(swap.recipient), ...(tokens.length ? { tokens } : {}) }
   }
-  // Only the function's name is known (claimCapitalRewards(address)), not whose contract it is.
-  if (/^0x51f657640{24}[0-9a-f]{40}$/.test(call.data)) return { text: msg('Looks like a rewards claim'), label: msg('From a contract we do not know'), address: call.to, ...named(call.to), guess: true }
+  // Only the function's name is known, not whose contract it is: claimCapitalRewards(address), deposit(token, amount), stake(amount).
+  const guess = (text: UiMessage, tokens?: string[]): ApprovalCall => ({ text, label: msg('A contract we do not know'), address: call.to, ...named(call.to), guess: true, ...(tokens ? { tokens } : {}) })
+  const [, claim, put, putAmount, stake] = /^0x(?:(51f65764)0{24}[0-9a-f]{40}|47e7ef240{24}([0-9a-f]{40})([0-9a-f]{64})|a694fc3a([0-9a-f]{64}))$/.exec(call.data) ?? []
+  if ((claim || put || stake) && call.to !== req.to?.toLowerCase() && !EVM_TOKENS[`${chainId}:${call.to}`]) {
+    if (claim) return guess(msg('Looks like a rewards claim'))
+    // stake() names no token; the allowance given to the same contract for the same amount does.
+    const into = put ? `0x${put}` : before.find((c) => c.data === `0x095ea7b3${call.to.slice(2).padStart(64, '0')}${stake}`)?.to
+    const token = into && callToken(req, chainId, into), tokens = into && !EVM_TOKENS[`${chainId}:${into}`] ? [into] : undefined
+    if (!token) return { ...unread, ...(tokens ? { tokens } : {}) }
+    return guess(msg(put ? 'Looks like a deposit of {{amount}}' : 'Looks like staking {{amount}}', { amount: `${units(BigInt(`0x${putAmount ?? stake}`).toString(), token.decimals)} ${token.symbol}` }), tokens)
+  }
   const args = /^0x(a9059cbb|095ea7b3)0{24}([0-9a-f]{40})([0-9a-f]{64})$/.exec(call.data)
   if (!args) return unread
   const reviewed = !!EVM_TOKENS[`${chainId}:${call.to}`], token = callToken(req, chainId, call.to)
@@ -252,7 +277,7 @@ function safeExecCalls(req: SigningRequestInfo, chainId: number, data: string): 
   if (word(3).endsWith('0')) return [safeCallLine(req, chainId, { operation: 0, to, value, data: `0x${inner}` })]
   const kind = safeContract(chainId, to)?.kind
   const calls = kind === 'multisend' || kind === 'multisend-call-only' ? decodeMultiSend(`0x${inner}`) : null
-  return calls?.map((call) => safeCallLine(req, chainId, call))
+  return calls?.map((call, i) => safeCallLine(req, chainId, call, calls.slice(0, i)))
 }
 
 function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3 {
@@ -693,17 +718,17 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
       : expired ? msg('This quote has expired.')
       : signingReviewGuide(req).warnings.some((w) => w.text.includes('hidden or direction-changing')) ? msg('Hidden characters change how this message reads.')
         : utxoNotice ? utxoNotice
-          : rows.calls?.some((c) => c.guess) ? msg('One contract here is not identified. Check that you expect this claim.')
           : req.unverifiedOnDevice ? msg('Not verified: check every screen on your KeepKey.')
             : req.requiresAdvancedMode || req.needsBlindSigning || req.requiresBlindSigningConsent
               ? msg(DEVICE_CANNOT_SHOW) : null
   const callTokens = [...new Set(rows.calls?.flatMap((c) => (c.unread ? [] : c.tokens ?? [])))].map((address) => ({ address, symbol: req.tokenSymbols?.[address] ?? '' }))
+  const coins = requestCoins(req)
   const enterBlocked = !!rows.calls || !!utxo?.memos.some(m => !m.text) || !!req.solanaDecoded?.jupiterZ || !!danger || !!gated || expired || risk?.level === 'high' || risk?.level === 'critical'
     || Object.values(result).slice(0, 2).some((r) => r.unknown)
   const caution = !!notice && !(typeof notice !== 'string' && notice.text === DEVICE_CANNOT_SHOW)
-  const tone: ApprovalTone = danger ? 'danger' : caution || result.what.unknown || result.atStake.unknown ? 'caution' : 'calm'
+  const tone: ApprovalTone = danger ? 'danger' : caution || rows.calls?.some((c) => c.guess) || result.what.unknown || result.atStake.unknown ? 'caution' : 'calm'
   return {
-    ...result, tone, ...(rows.calls ? { calls: rows.calls } : {}), ...(callTokens.length ? { callTokens } : {}), ...(rows.facts ? { facts: rows.facts } : {}), danger, notice, enterBlocked,
+    ...result, tone, ...(rows.calls ? { calls: rows.calls } : {}), ...(callTokens.length ? { callTokens } : {}), ...(coins.length ? { coins } : {}), ...(rows.facts ? { facts: rows.facts } : {}), danger, notice, enterBlocked,
     ...(destinations ? { destinations } : {}),
     ...(utxo?.memos.length ? { memos: utxo.memos, memo: utxo.memo } : {}),
   }

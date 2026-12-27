@@ -1151,9 +1151,10 @@
   "m8f0983d1": "En Aerodrome, pagado a tu Safe",
   "m20cd5fa5": "En Aerodrome, pagado a",
   "md8b39d71": "Parece un cobro de recompensas",
-  "mf2009333": "De un contrato que no conocemos",
   "m46bb6a50": "No se pueden leer {{n}} de {{total}} llamadas. Eso podría mover todo lo que tiene tu Safe.",
-  "me0b7d324": "Un contrato no está identificado. Comprueba que esperas este cobro.",
   "m69a63811": "La misma dirección que la llamada {{n}}",
-  "m6550a661": "Nombres que estos tokens se dan a sí mismos"
+  "m6550a661": "Nombres que estos tokens se dan a sí mismos",
+  "mdb5dc8c1": "Un contrato que no conocemos",
+  "mb2327048": "Parece un depósito de {{amount}}",
+  "mde5847b5": "Parece un staking de {{amount}}"
 }

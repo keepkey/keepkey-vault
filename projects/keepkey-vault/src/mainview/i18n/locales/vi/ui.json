@@ -1155,9 +1155,10 @@
   "m8f0983d1": "Trên Aerodrome, trả vào Safe của bạn",
   "m20cd5fa5": "Trên Aerodrome, trả cho",
   "md8b39d71": "Có vẻ là nhận phần thưởng",
-  "mf2009333": "Từ một hợp đồng chúng tôi không biết",
   "m46bb6a50": "Không đọc được {{n}} trong {{total}} lệnh gọi. Điều đó có thể chuyển mọi thứ trong Safe của bạn.",
-  "me0b7d324": "Có một hợp đồng chưa xác định. Hãy kiểm tra xem bạn có mong đợi lần nhận này.",
   "m69a63811": "Cùng địa chỉ với lệnh gọi {{n}}",
-  "m6550a661": "Tên các token này tự đặt"
+  "m6550a661": "Tên các token này tự đặt",
+  "mdb5dc8c1": "Một hợp đồng chúng tôi không biết",
+  "mb2327048": "Có vẻ là gửi {{amount}}",
+  "mde5847b5": "Có vẻ là stake {{amount}}"
 }

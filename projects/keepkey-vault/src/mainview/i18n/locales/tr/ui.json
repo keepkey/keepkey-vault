@@ -1155,9 +1155,10 @@
   "m8f0983d1": "Aerodrome'da, Safe'inize ödenir",
   "m20cd5fa5": "Aerodrome'da, ödenen adres",
   "md8b39d71": "Ödül alma işlemine benziyor",
-  "mf2009333": "Tanımadığımız bir sözleşmeden",
   "m46bb6a50": "{{total}} çağrının {{n}} tanesi okunamıyor. Bu, Safe'inizdeki her şeyi taşıyabilir.",
-  "me0b7d324": "Bir sözleşme tanımlanamadı. Bu alma işlemini beklediğinizden emin olun.",
   "m69a63811": "{{n}}. çağrıyla aynı adres",
-  "m6550a661": "Bu token'ların kendilerine verdiği adlar"
+  "m6550a661": "Bu token'ların kendilerine verdiği adlar",
+  "mdb5dc8c1": "Tanımadığımız bir sözleşme",
+  "mb2327048": "{{amount}} yatırma işlemine benziyor",
+  "mde5847b5": "{{amount}} stake işlemine benziyor"
 }

@@ -1144,9 +1144,10 @@
   "m8f0983d1": "Auf Aerodrome, ausgezahlt an deinen Safe",
   "m20cd5fa5": "Auf Aerodrome, ausgezahlt an",
   "md8b39d71": "Sieht nach dem Einlösen von Belohnungen aus",
-  "mf2009333": "Von einem Vertrag, den wir nicht kennen",
   "m46bb6a50": "{{n}} von {{total}} Aufrufen sind nicht lesbar. Das könnte alles in deinem Safe bewegen.",
-  "me0b7d324": "Ein Vertrag hier ist nicht identifiziert. Prüfe, ob du dieses Einlösen erwartest.",
   "m69a63811": "Gleiche Adresse wie Aufruf {{n}}",
-  "m6550a661": "Namen, die sich diese Token selbst geben"
+  "m6550a661": "Namen, die sich diese Token selbst geben",
+  "mdb5dc8c1": "Ein Vertrag, den wir nicht kennen",
+  "mb2327048": "Sieht nach einer Einzahlung von {{amount}} aus",
+  "mde5847b5": "Sieht nach dem Staken von {{amount}} aus"
 }

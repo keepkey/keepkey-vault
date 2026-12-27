@@ -1150,9 +1150,10 @@
   "m8f0983d1": "Su Aerodrome, pagato al tuo Safe",
   "m20cd5fa5": "Su Aerodrome, pagato a",
   "md8b39d71": "Sembra una riscossione di ricompense",
-  "mf2009333": "Da un contratto che non conosciamo",
   "m46bb6a50": "{{n}} chiamate su {{total}} non sono leggibili. Potrebbero spostare tutto ciò che è nel tuo Safe.",
-  "me0b7d324": "Un contratto non è identificato. Controlla di aspettarti questa riscossione.",
   "m69a63811": "Stesso indirizzo della chiamata {{n}}",
-  "m6550a661": "Nomi che questi token si danno"
+  "m6550a661": "Nomi che questi token si danno",
+  "mdb5dc8c1": "Un contratto che non conosciamo",
+  "mb2327048": "Sembra un deposito di {{amount}}",
+  "mde5847b5": "Sembra uno staking di {{amount}}"
 }

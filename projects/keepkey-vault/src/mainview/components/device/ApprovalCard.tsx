@@ -1,10 +1,12 @@
-import { useEffect, useReducer, type ReactNode } from 'react'
+import { Fragment, useEffect, useReducer, type ReactNode } from 'react'
 import { useUiTranslation } from '../../i18n/ui'
 import { assetDataReady, getAsset } from '../../../shared/assetLookup'
 import { units as formatUnits } from '../../../shared/clearsign-risk'
 import { CHAINS } from '../../../shared/chains'
 import { getDateLocale } from '../../lib/date-locale'
-import { DEVICE_CANNOT_SHOW, type ApprovalFact, type ApprovalLine, type ApprovalSummary } from '../../../shared/approval-summary'
+import { DEVICE_CANNOT_SHOW, type ApprovalCall, type ApprovalFact, type ApprovalLine, type ApprovalSummary } from '../../../shared/approval-summary'
+import { splitAmounts } from '../../../shared/short-amount'
+import { AssetIcon } from '../AssetIcon'
 import './ApprovalCard.css'
 
 /** A full address in groups of four, ends heavier: easier to compare with the
@@ -13,6 +15,28 @@ export function FullAddress({ value }: { value: string }) {
 	const groups = /^0x[0-9a-fA-F]{40}$/.test(value) ? [value.slice(0, 6), ...value.slice(6).match(/.{1,4}/g)!] : value.match(/.{1,4}/g) ?? []
 	return <bdi dir="ltr" data-approval-address className="kk-ac-address">{groups.map((group, i) =>
 		<span key={i} data-end={i === 0 || i === groups.length - 1 ? '' : undefined}>{group}</span>)}</bdi>
+}
+
+/** Each coin's logo before its ticker, and long decimals cut with the exact number on hover (`whole` keeps every digit). */
+function Amounts({ text, coins = [], whole }: { text: string; coins?: ApprovalSummary['coins']; whole?: boolean }) {
+	const names = coins.map((c) => c.symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length)
+	const ticker = names.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${names.join('|')})(?![\\p{L}\\p{N}])`, 'u') : undefined
+	const withLogos = (part: string) => (ticker ? part.split(ticker) : [part]).map((s, i) => (i % 2 ? <span key={i} className="kk-ac-coin">
+		<span aria-hidden="true"><AssetIcon caip={coins.find((c) => c.symbol === s)?.caip} alt={s} size={18} bare /></span>{s}</span> : s))
+	return <>{(whole ? [text] : splitAmounts(text)).map((part, i) => typeof part === 'string' ? <Fragment key={i}>{withLogos(part)}</Fragment>
+		: <span key={i} className="kk-ac-num" title={part.exact}>{part.short}…</span>)}</>
+}
+
+/** Calls in a row to one address are one row; a call nobody can read stays on its own. */
+function groupCalls(calls: ApprovalCall[]): { from: number; items: ApprovalCall[] }[] {
+	const groups: { from: number; items: ApprovalCall[] }[] = []
+	calls.forEach((call, i) => {
+		const last = groups.at(-1), label = last?.items.find((c) => c.label)?.label
+		if (last && !call.unread && !last.items[0]!.unread && last.items[0]!.address === call.address && last.items[0]!.name === call.name
+			&& (!label || !call.label || label.text === call.label.text)) last.items.push(call)
+		else groups.push({ from: i, items: [call] })
+	})
+	return groups
 }
 
 const textOf = (line: ApprovalLine | undefined) => (typeof line === 'string' ? undefined : line?.text)
@@ -33,6 +57,8 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 	const [, redraw] = useReducer((n: number) => n + 1, 0)
 	useEffect(() => { let on = true; void assetDataReady().then(() => { if (on) redraw() }); return () => { on = false } }, [])
 	const line = (l: ApprovalLine) => (typeof l === 'string' ? l : uiText(l.text, l.values))
+	// On the KeepKey step every digit is there to compare with the device.
+	const amounts = (text: string): ReactNode => <Amounts text={text} coins={summary.coins} whole={compact} />
 	const { what, atStake, who, calls } = summary
 	const destinations = summary.destinations
 
@@ -60,18 +86,17 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 		// The name comes from the app's own list; without reviewed decimals the amount stays exactly as signed.
 		const listed = (chainId: number | string) => units && (getAsset(`eip155:${chainId}/erc20:${units.token.toLowerCase()}`) ?? getAsset(`eip155:${chainId}/bep20:${units.token.toLowerCase()}`))?.symbol
 		const symbol = units && listed(units.chainId)
+		const exact = units?.amount && units.decimals !== undefined ? uiText('Exact number signed: {{amount}}. The token reports {{decimals}} decimals.', { amount: units.amount, decimals: units.decimals }) : undefined
 		// A token address from another network: the usual sign of a request sent to the wrong one.
 		const elsewhere = units && !symbol ? CHAINS.find((c) => c.chainFamily === 'evm' && listed(c.chainId!)) : undefined
 		return <div key={i} className="kk-ac-fact" data-approval-fact>
 			<div className="kk-ac-label">{line(label)}{flag && <> · <em>{line(flag)}</em></>}</div>
-			{text !== undefined && <div className="kk-ac-value">{line(text)}</div>}
+			{text !== undefined && <div className="kk-ac-value">{amounts(line(text))}</div>}
 			{time !== undefined && <div className="kk-ac-value">{Number.isFinite(time) ? new Date(time * 1000).toLocaleString(getDateLocale(), { dateStyle: 'medium', timeStyle: 'short' }) : '—'}</div>}
 			{units && <>
-				<div className="kk-ac-value">{units.amount && units.decimals !== undefined ? `${formatUnits(units.amount, units.decimals)} ` : ''}{symbol ?? uiText('Unknown token')}</div>
+				<div className="kk-ac-value" title={exact}>{units.amount && units.decimals !== undefined ? <>{amounts(formatUnits(units.amount, units.decimals))} </> : ''}{symbol ? <Amounts text={symbol} coins={[{ symbol, caip: `eip155:${units.chainId}/erc20:${units.token.toLowerCase()}` }]} /> : uiText('Unknown token')}</div>
 				{elsewhere && <div className="kk-ac-label"><em>{uiText('This address is {{token}} on {{network}}. Check that the network is right.', { token: listed(elsewhere.chainId!)!, network: elsewhere.coin })}</em></div>}
-				{units.amount && <div className="kk-ac-label">{units.decimals !== undefined
-					? uiText('Exact number signed: {{amount}}. The token reports {{decimals}} decimals.', { amount: units.amount, decimals: units.decimals })
-					: uiText('{{amount}} of its smallest units. Its decimals are not known here.', { amount: units.amount })}</div>}
+				{units.amount && (compact || !exact) && <div className="kk-ac-label">{exact ?? uiText('{{amount}} of its smallest units. Its decimals are not known here.', { amount: units.amount })}</div>}
 				<FullAddress value={units.token} />
 			</>}
 			{address && <FullAddress value={address} />}
@@ -81,7 +106,7 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 	return (
 		<div data-approval-card data-tone={summary.tone} className="kk-ac" data-compact={compact ? '' : undefined}>
 			<div data-approval-row="what">
-				<h2 className="kk-ac-title">{title}</h2>
+				<h2 className="kk-ac-title">{amounts(title)}</h2>
 				{/* A long message scrolls inside its row, so the decision stays on screen. */}
 				{what.lines.length > 1 && <div className="kk-ac-body">{what.lines.slice(1).map((l, i) => <div key={i}>{line(l)}</div>)}</div>}
 			</div>
@@ -89,26 +114,29 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 			{notice && <p data-approval-notice className="kk-ac-warning">{line(notice)}</p>}
 			<div className="kk-ac-facts">
 				{calls && <ol className="kk-ac-calls" data-approval-calls>
-					{calls.map((call, i) => <li key={i} data-unread={call.unread ? '' : undefined}>
-						<span aria-hidden="true">{i + 1}</span>
-						<div><b>{line(call.text)}</b>{(call.label || call.name) && <div className="kk-ac-label">{[call.label && line(call.label), call.name].filter(Boolean).join(' · ')}</div>}
-							{calls.findIndex((c) => c.address === call.address) < i
-								? <div className="kk-ac-label">{uiText('Same address as call {{n}}', { n: calls.findIndex((c) => c.address === call.address) + 1 })}</div>
-								: <FullAddress value={call.address} />}</div>
-					</li>)}
+					{groupCalls(calls).map(({ from, items }) => {
+						const { address, name } = items[0]!, label = items.find((c) => c.label)?.label, seen = calls.findIndex((c) => c.address === address)
+						const lines = items.map((c) => ({ text: line(c.text), unread: c.unread })), once = lines.filter((l, i) => lines.findIndex((o) => o.text === l.text) === i)
+						return <li key={from}>
+							<span>{items.length > 1 ? `${from + 1}–${from + items.length}` : from + 1}</span>
+							<div>{once.map((l) => { const n = lines.filter((o) => o.text === l.text).length; return <b key={l.text} data-unread={l.unread ? '' : undefined}>{amounts(l.text)}{n > 1 && ` × ${n}`}</b> })}
+								{(label || name) && <div className="kk-ac-label">{label && (items.some((c) => c.guess) ? <em>{line(label)}</em> : line(label))}{label && name && ' · '}{name}</div>}
+								{seen < from ? <div className="kk-ac-label">{uiText('Same address as call {{n}}', { n: seen + 1 })}</div> : <FullAddress value={address} />}</div>
+						</li>
+					})}
 				</ol>}
-				{summary.callTokens && fact('tokens', uiText('Names these tokens give themselves'), summary.callTokens.map((token) => <div key={token.address} className="kk-ac-token"><span>{token.symbol}</span><FullAddress value={token.address} /></div>))}
+				{summary.callTokens && fact('tokens', uiText('Names these tokens give themselves'), summary.callTokens.map((token) => <div key={token.address} className="kk-ac-token"><span>{amounts(token.symbol)}</span><FullAddress value={token.address} /></div>))}
 				{summary.facts ? summary.facts.map(orderFact) : <>
 				<div data-approval-row="stake">
 					{/* The amount is in the title; assistive text and tests still find it in its row. */}
 					{said > 0 && <span className="kk-ac-sr">{String(first)}</span>}
-					{stakes.length > 0 && <div className="kk-ac-fact kk-ac-body">{stakes.map((l, i) => <div key={i}>{line(l)}</div>)}</div>}
+					{stakes.length > 0 && <div className="kk-ac-fact kk-ac-body">{stakes.map((l, i) => <div key={i}>{amounts(line(l))}</div>)}</div>}
 				</div>
 				<div data-approval-row="who">
 					{destinations
 						? destinations.map((dest, index) => <div key={index} data-approval-destination className="kk-ac-fact">
 							<div className="kk-ac-label">{uiText(dest.label)}{dest.unverified && <> · <em>{uiText('Not verified')}</em></>}</div>
-							{dest.amount && <strong data-approval-amount className={oneSend ? 'kk-ac-sr' : undefined}>{dest.amount}</strong>}
+							{dest.amount && <strong data-approval-amount className={oneSend ? 'kk-ac-sr' : undefined}>{amounts(dest.amount)}</strong>}
 							<FullAddress value={dest.address} />
 						</div>)
 						: who.labels ? who.addresses.map((address, i) => fact(address + i, who.labels?.[i] ? line(who.labels[i]!) : party, <>
@@ -121,7 +149,7 @@ export function ApprovalCard({ summary, compact, deviceNoteElsewhere }: {
 						</>)}
 				</div>
 				</>}
-				{!summary.facts && fees.map((l, i) => <div key={i} className="kk-ac-fact kk-ac-quiet"><span className="kk-ac-label">{uiText('Network fee, at most')}</span><span>{typeof l === 'string' ? l : l.values?.fee}</span></div>)}
+				{!summary.facts && fees.map((l, i) => <div key={i} className="kk-ac-fact kk-ac-quiet"><span className="kk-ac-label">{uiText('Network fee, at most')}</span><span>{amounts(typeof l === 'string' ? l : String(l.values?.fee ?? ''))}</span></div>)}
 			</div>
 			{summary.memos?.map(memo => (
 				<div key={memo.output} data-approval-memo={memo.output} className="kk-ac-fact">

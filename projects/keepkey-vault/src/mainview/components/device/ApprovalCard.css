@@ -17,11 +17,14 @@
 .kk-ac-address { display: flex; flex-wrap: wrap; column-gap: 5px; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.55; color: var(--text-1); }
 .kk-ac-address [data-end] { color: var(--text-0); font-weight: 600; }
 .kk-ac-calls { list-style: none; margin: 0; padding: 0; }
-.kk-ac-calls li { display: grid; grid-template-columns: 20px minmax(0, 1fr); padding: 12px 0; border-top: 1px solid var(--line-2); }
+.kk-ac-calls li { display: grid; grid-template-columns: 52px minmax(0, 1fr); padding: 12px 0; border-top: 1px solid var(--line-2); }
 .kk-ac-calls li > span { color: var(--text-2); }
-.kk-ac-calls b { font-size: 16px; font-weight: 500; color: var(--text-0); overflow-wrap: anywhere; }
-.kk-ac-calls li[data-unread] b { color: var(--rose); }
-.kk-ac-token { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: baseline; }
+.kk-ac-calls b { display: block; font-size: 16px; font-weight: 500; color: var(--text-0); overflow-wrap: anywhere; }
+.kk-ac-calls b[data-unread] { color: var(--rose); }
+.kk-ac-coin { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; vertical-align: bottom; }
+.kk-ac-coin > span { display: inline-flex; }
+.kk-ac-num { text-decoration: underline dotted 1px; text-underline-offset: 4px; text-decoration-color: var(--text-3); cursor: help; }
+.kk-ac-token { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; }
 .kk-ac-token > span { color: var(--text-0); overflow-wrap: anywhere; }
 .kk-ac-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .kk-ac-large { font-size: 17px; }
