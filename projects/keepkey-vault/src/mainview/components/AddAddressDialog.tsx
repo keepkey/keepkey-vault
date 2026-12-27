@@ -132,7 +132,7 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
                      size="xs" mb="1" bg="var(--ink-1)" border="1px solid var(--line)" color="var(--text-0)" />
               {filteredNetworks.map(c => (
                 <Flex key={c.id} as="button" w="full" align="center" gap="2" px="2" py="1.5" borderRadius="8px"
-                      textAlign="left" _hover={{ bg: "rgba(233,196,106,0.06)" }}
+                      textAlign="left" _hover={{ bg: "rgba(var(--gold-rgb),0.06)" }}
                       onClick={() => { setChainId(c.id); setDropdownOpen(false); setChainSearch("") }}>
                   <AssetIcon caip={c.caip} size={18} alt={c.symbol} />
                   <Text fontSize="13px" color="var(--text-0)" flex="1" truncate>{c.coin}</Text>
@@ -184,8 +184,8 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
                   _hover={{ color: "var(--text-0)", bg: "var(--ink-2)" }} onClick={onClose}>
             {t("cancel", { ns: "common", defaultValue: "Cancel" })}
           </Button>
-          <Button size="sm" bg="var(--gold)" color="var(--ink-0)" fontWeight="600"
-                  _hover={{ bg: "var(--gold-2)" }} onClick={handleAdd} disabled={!canSave}>
+          <Button size="sm" bg="var(--gold-fill)" color="var(--on-gold)" fontWeight="600"
+                  _hover={{ bg: "var(--gold-fill-2)" }} onClick={handleAdd} disabled={!canSave}>
             {saving ? t("adding", { defaultValue: "Adding…" }) : t("addAddress", { defaultValue: "Add address" })}
           </Button>
         </Flex>

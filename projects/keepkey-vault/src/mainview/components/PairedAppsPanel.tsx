@@ -21,7 +21,7 @@ function AppInitial({ name }: { name: string }) {
 			w="32px"
 			h="32px"
 			borderRadius="8px"
-			bg="rgba(233,196,106,0.15)"
+			bg="rgba(var(--gold-rgb),0.15)"
 			align="center"
 			justify="center"
 			flexShrink={0}
@@ -182,8 +182,8 @@ export function PairedAppsPanel({ open, onClose }: PairedAppsPanelProps) {
 							px="4"
 							py="3"
 							borderBottom="1px solid"
-							borderColor="rgba(255,255,255,0.04)"
-							_hover={{ bg: "rgba(255,255,255,0.02)" }}
+							borderColor="rgba(var(--tint),0.04)"
+							_hover={{ bg: "rgba(var(--tint),0.02)" }}
 						>
 							<AppLogo name={app.name} imageUrl={app.imageUrl} />
 							<Box flex="1" minW="0">

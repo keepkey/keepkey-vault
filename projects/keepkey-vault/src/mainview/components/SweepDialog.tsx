@@ -187,7 +187,7 @@ export function SweepDialog({ onClose, currentMaxAccountHint, refreshAccounts }:
       <Box
         position="relative" w="440px" maxW="calc(100vw - 32px)" maxH="80vh" overflow="auto"
         bg="kk.cardBg" border="1px solid" borderColor="kk.border"
-        borderRadius="2xl" p="6" boxShadow="0 8px 40px rgba(0,0,0,0.5)"
+        borderRadius="2xl" p="6" boxShadow="0 8px 40px rgba(0,0,0,calc(0.5 * var(--shade)))"
       >
         {/* Header */}
         <Flex align="center" justify="space-between" mb="4">
@@ -200,7 +200,7 @@ export function SweepDialog({ onClose, currentMaxAccountHint, refreshAccounts }:
             </svg>
             <Text fontSize="lg" fontWeight="600" color="var(--teal)">{uiText("BTC Sweep Scanner")}</Text>
           </Flex>
-          <Box as="button" onClick={handleClose} color="kk.textMuted" _hover={{ color: "white" }} p="1" opacity={busy ? 0.3 : 1} cursor={busy ? "not-allowed" : "pointer"}>
+          <Box as="button" onClick={handleClose} color="kk.textMuted" _hover={{ color: "var(--text-0)" }} p="1" opacity={busy ? 0.3 : 1} cursor={busy ? "not-allowed" : "pointer"}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M18 6L6 18M6 6l12 12" />
             </svg>
@@ -215,8 +215,8 @@ export function SweepDialog({ onClose, currentMaxAccountHint, refreshAccounts }:
             <Text fontSize="xs" color="kk.textMuted">{uiText("Currently tracking accounts 0")}{currentMaxAccountHint > 0 ? `–${currentMaxAccountHint}` : ''}.
             </Text>
             <Button
-              size="md" bg="var(--teal)" color="black" fontWeight="600"
-              _hover={{ bg: "#22c55e" }}
+              size="md" bg="var(--teal-fill)" color="black" fontWeight="600"
+              _hover={{ bg: "var(--green-3)" }}
               onClick={startScan}
             >{uiText("Start Scan")}</Button>
           </VStack>
@@ -233,7 +233,7 @@ export function SweepDialog({ onClose, currentMaxAccountHint, refreshAccounts }:
             </Flex>
             <Box bg="whiteAlpha.100" borderRadius="full" h="6px" overflow="hidden">
               <Box
-                bg="var(--teal)" h="100%" borderRadius="full"
+                bg="var(--teal-fill)" h="100%" borderRadius="full"
                 w={`${Math.round((scanStatus.progress.current / Math.max(scanStatus.progress.total, 1)) * 100)}%`}
                 transition="width 0.3s"
               />
@@ -292,8 +292,8 @@ export function SweepDialog({ onClose, currentMaxAccountHint, refreshAccounts }:
                 </VStack>
 
                 <Button
-                  size="sm" w="100%" bg="var(--teal)" color="black" fontWeight="600"
-                  _hover={{ bg: "#22c55e" }}
+                  size="sm" w="100%" bg="var(--teal-fill)" color="black" fontWeight="600"
+                  _hover={{ bg: "var(--green-3)" }}
                   onClick={handleAddAccounts}
                 >{uiText("Add Account")}{discoveredAccountIndices.length > 1 ? 's' : ''} ({discoveredAccountIndices.map(i => `#${i}`).join(', ')})
                 </Button>
@@ -308,7 +308,7 @@ export function SweepDialog({ onClose, currentMaxAccountHint, refreshAccounts }:
             {/* Non-standard section */}
             {nonStandard.length > 0 && (
               <Box>
-                <Box bg="rgba(233,196,106,0.08)" border="1px solid" borderColor="rgba(233,196,106,0.2)" borderRadius="lg" p="3" mb="2">
+                <Box bg="rgba(var(--gold-rgb),0.08)" border="1px solid" borderColor="rgba(var(--gold-rgb),0.2)" borderRadius="lg" p="3" mb="2">
                   <Text fontSize="sm" fontWeight="600" color="kk.gold">
                     {formatSats(nonStandardSats)}{" "}{uiText("on")}{" "}{nonStandard.length}{" "}{uiText("non-standard path")}{nonStandard.length > 1 ? 's' : ''}
                   </Text>

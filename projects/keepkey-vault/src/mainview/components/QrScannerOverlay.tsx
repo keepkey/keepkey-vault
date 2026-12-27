@@ -141,18 +141,18 @@ export function QrScannerOverlay({ onScan, onClose, onFrame, onReset, status, ti
         {mode === "starting" && <Text p="5" color="gray.400">{uiText("Starting camera…")}</Text>}
         <video ref={video} playsInline muted style={{ width: "100%", display: mode === "streaming" ? "block" : "none" }} />
       </Box>}
-      <Text color="gray.300" fontSize="sm" textAlign="center" maxW="90%" role="status">{loading ? uiText("Reading QR images…") : status || uiText("Point the camera at a QR code. Keep animated codes playing until all frames arrive.")}</Text>
+      <Text color="#d4d4d8" fontSize="sm" textAlign="center" maxW="90%" role="status">{loading ? uiText("Reading QR images…") : status || uiText("Point the camera at a QR code. Keep animated codes playing until all frames arrive.")}</Text>
       {error && <Text color="red.300" fontSize="sm" maxW="90%" textAlign="center" role="alert">{error}</Text>}
-      <Box border="1px dashed" borderColor="gray.500" p="4" borderRadius="lg" color="gray.300" cursor="pointer" maxW="90%"
+      <Box border="1px dashed" borderColor="#71717a" p="4" borderRadius="lg" color="#d4d4d8" cursor="pointer" maxW="90%"
         onClick={() => input.current?.click()}
         onDragOver={e => { e.preventDefault(); e.stopPropagation() }}
         onDrop={e => { e.preventDefault(); e.stopPropagation(); void processImages(Array.from(e.dataTransfer.files)) }}>{uiText("Choose or drop QR images (select all frames for animated codes)")}</Box>
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/bmp" multiple style={{ display: "none" }} onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ""; void processImages(files) }} />
       <Flex gap="2" wrap="wrap" justify="center">
-        {mode === "images" ? <Button size="sm" bg="gray.800" color="gray.200" onClick={() => { setError(null); setMode("starting"); setCameraAttempt(n => n + 1) }}>{uiText("Retry camera")}</Button>
-          : <Button size="sm" bg="gray.800" color="gray.200" onClick={() => { stop(); setMode("images") }}>{uiText("Stop camera")}</Button>}
-        {onReset && <Button size="sm" bg="gray.800" color="gray.200" disabled={loading} onClick={() => { done.current = false; onReset(); setError(null) }}>{uiText("Reset scan")}</Button>}
-        <Button size="sm" bg="gray.800" color="gray.200" onClick={close}>{uiText("Cancel")}</Button>
+        {mode === "images" ? <Button size="sm" bg="#27272a" color="#e4e4e7" onClick={() => { setError(null); setMode("starting"); setCameraAttempt(n => n + 1) }}>{uiText("Retry camera")}</Button>
+          : <Button size="sm" bg="#27272a" color="#e4e4e7" onClick={() => { stop(); setMode("images") }}>{uiText("Stop camera")}</Button>}
+        {onReset && <Button size="sm" bg="#27272a" color="#e4e4e7" disabled={loading} onClick={() => { done.current = false; onReset(); setError(null) }}>{uiText("Reset scan")}</Button>}
+        <Button size="sm" bg="#27272a" color="#e4e4e7" onClick={close}>{uiText("Cancel")}</Button>
       </Flex>
     </Flex>, document.body)
 }

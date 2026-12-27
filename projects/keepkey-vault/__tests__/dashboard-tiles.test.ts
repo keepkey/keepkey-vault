@@ -59,3 +59,10 @@ describe('sharing a dashboard', () => {
     for (const bad of ['', 'nope', '{"format":"other","version":1,"tiles":[]}', '{"format":"keepkey-dashboard","version":2,"tiles":[]}']) expect(parseDashboardImport(bad, () => 'x').tiles).toEqual([])
   })
 })
+
+test('a KeepKey tile keeps a known colour and drops anything else', () => {
+  const tile = (color?: unknown) => { const r = parseDashboardTile({ id: 'k', position: 0, w: 1, h: 1, config: { kind: 'keepkey', deviceId: 'd', color } }); return r.ok ? r.tile.config : r.error }
+  expect(tile('blue')).toEqual({ kind: 'keepkey', deviceId: 'd', color: 'blue' })
+  expect(tile('url(javascript:1)')).toEqual({ kind: 'keepkey', deviceId: 'd' })
+  expect(tile()).toEqual({ kind: 'keepkey', deviceId: 'd' })
+})

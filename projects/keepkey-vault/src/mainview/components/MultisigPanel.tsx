@@ -33,7 +33,7 @@ function describe(tx: PendingSafeTx, info: SafeInfo): string {
 }
 
 function Badge({ tone, children }: { tone: "ok" | "warn" | "bad" | "muted"; children: ReactNode }) {
-	const c = { ok: "#48BB78", warn: "#f5c542", bad: "#F56565", muted: "var(--text-2)" }[tone]
+	const c = { ok: "var(--green-5)", warn: "var(--yellow)", bad: "var(--red)", muted: "var(--text-2)" }[tone]
 	return (
 		<Text as="span" fontSize="11px" fontWeight="600" color={c} px="2" py="0.5" borderRadius="999px"
 			border="1px solid" borderColor={c} opacity={0.9} whiteSpace="nowrap">{children}</Text>
@@ -67,7 +67,7 @@ function SignOnDevice() {
 	return createPortal(
 		<Flex position="fixed" inset={0} bg="blackAlpha.800" zIndex={Z.dialog} align="center" justify="center" p="4"
 			role="dialog" aria-modal="true" aria-label={uiText("Signing on KeepKey")}>
-			<VStack bg="var(--bg-1, #111)" border="1px solid" borderColor="var(--line)" borderRadius="xl" p="6" maxW="420px" gap="3">
+			<VStack bg="var(--ink-1)" border="1px solid" borderColor="var(--line)" borderRadius="xl" p="6" maxW="420px" gap="3">
 				<Spinner color="kk.gold" />
 				<Text fontSize="15px" fontWeight="600" color="var(--text-0)">{uiText("Confirm on your KeepKey")}</Text>
 				<Text fontSize="13px" color="var(--text-2)" textAlign="center">{uiText("Your KeepKey shows each field of this Safe transaction. Check every screen against the review in Desktop, and reject on the device if anything differs.")}</Text>
@@ -104,7 +104,7 @@ function PendingRow({ tx, info, me, symbol, onSigned }: { tx: PendingSafeTx; inf
 		}
 	}
 	return (
-		<Box p="3" borderRadius="lg" bg="rgba(255,255,255,0.03)" border="1px solid" borderColor={tx.hashMatches ? "var(--line)" : "#F56565"}>
+		<Box p="3" borderRadius="lg" bg="rgba(var(--tint),0.03)" border="1px solid" borderColor={tx.hashMatches ? "var(--line)" : "var(--red)"}>
 			<Flex justify="space-between" align="center" gap="2" wrap="wrap">
 				<Text fontSize="13px" fontWeight="600" color="var(--text-0)">#{tx.nonce} · {describe(tx, info)}</Text>
 				<Flex gap="1.5" wrap="wrap">
@@ -118,14 +118,14 @@ function PendingRow({ tx, info, me, symbol, onSigned }: { tx: PendingSafeTx; inf
 			<Text fontSize="12px" color="var(--text-2)" mt="1.5">{uiText("To")}{" "}<Text as="span" fontFamily="mono" wordBreak="break-all">{tx.to}</Text>{nativeAmount(tx.value, symbol) && <> · {nativeAmount(tx.value, symbol)}</>}
 			</Text>
 			{tx.delegateCall && (
-				<Text fontSize="12px" color="#f5c542" mt="1">{uiText("A delegate call runs other code with this Safe's full authority. Only approve it if you know exactly what it does.")}</Text>
+				<Text fontSize="12px" color="var(--yellow)" mt="1">{uiText("A delegate call runs other code with this Safe's full authority. Only approve it if you know exactly what it does.")}</Text>
 			)}
 			<Text fontSize="11px" color="var(--text-2)" fontFamily="mono" mt="1.5" wordBreak="break-all">{uiText("Safe tx hash")}{" "}{tx.safeTxHash}</Text>
 			{canSign && !reviewing && (
 				<Text as="button" fontSize="12px" fontWeight="600" color="var(--gold)" mt="2" onClick={() => setReviewing(true)}>{uiText("Review and sign")}</Text>
 			)}
 			{reviewing && (
-				<Box mt="2" p="3" borderRadius="md" bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="var(--line)">
+				<Box mt="2" p="3" borderRadius="md" bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="var(--line)">
 					<Text fontSize="12px" color="var(--text-1)" mb="2">{uiText("Your KeepKey will show these fields. Each one must match.")}</Text>
 					{reviewRows(tx, info, symbol).map(([k, v]) => (
 						<Flex key={k} gap="3" fontSize="12px" py="0.5">
@@ -133,7 +133,7 @@ function PendingRow({ tx, info, me, symbol, onSigned }: { tx: PendingSafeTx; inf
 							<Text color="var(--text-0)" fontFamily="mono" wordBreak="break-all">{v}</Text>
 						</Flex>
 					))}
-					{signError && <Text fontSize="12px" color="#F56565" mt="2">{signError}</Text>}
+					{signError && <Text fontSize="12px" color="var(--red)" mt="2">{signError}</Text>}
 					<Flex gap="4" mt="3">
 						<Text as="button" fontSize="13px" fontWeight="600" color="var(--gold)" onClick={sign}>{uiText("Sign on KeepKey")}</Text>
 						<Text as="button" fontSize="13px" color="var(--text-2)" onClick={() => { setReviewing(false); setSignError(null) }}>{uiText("Cancel")}</Text>
@@ -160,7 +160,7 @@ function SafeCard({ info, me, symbol }: { info: SafeInfo; me: string; symbol: st
 	}, [open, pending, info.chainId, info.address])
 
 	return (
-		<Box p="4" borderRadius="xl" bg="rgba(255,255,255,0.02)" border="1px solid" borderColor="var(--line)">
+		<Box p="4" borderRadius="xl" bg="rgba(var(--tint),0.02)" border="1px solid" borderColor="var(--line)">
 			<Flex as="button" w="100%" justify="space-between" align="center" onClick={() => setOpen(o => !o)} textAlign="left">
 				<Box>
 					<Text fontSize="14px" fontWeight="600" color="var(--text-0)" fontFamily="mono" wordBreak="break-all">{info.address}</Text>
@@ -175,7 +175,7 @@ function SafeCard({ info, me, symbol }: { info: SafeInfo; me: string; symbol: st
 			{open && (
 				<VStack align="stretch" gap="3" mt="3">
 					{info.vetting.codeProblem && (
-						<Text fontSize="12px" color="#f5c542">{info.vetting.codeProblem}{uiText(", so its owners and threshold shown here cannot be confirmed.")}</Text>
+						<Text fontSize="12px" color="var(--yellow)">{info.vetting.codeProblem}{uiText(", so its owners and threshold shown here cannot be confirmed.")}</Text>
 					)}
 					{info.vetting.extensions.length > 0 && (
 						<Box>
@@ -193,7 +193,7 @@ function SafeCard({ info, me, symbol }: { info: SafeInfo; me: string; symbol: st
 					</Box>
 					<Box>
 						<Text fontSize="12px" fontWeight="600" color="var(--text-1)" mb="1">{uiText("Waiting for signatures")}</Text>
-						{error ? <Text fontSize="12px" color="#F56565">{error}</Text>
+						{error ? <Text fontSize="12px" color="var(--red)">{error}</Text>
 							: !pending ? <Spinner size="sm" color="kk.gold" />
 							: pending.length === 0 ? <Text fontSize="12px" color="var(--text-2)">{uiText("Nothing pending.")}</Text>
 							: <VStack align="stretch" gap="2">{pending.map(tx => <PendingRow key={tx.safeTxHash} tx={tx} info={info} me={me} symbol={symbol} onSigned={() => setPending(null)} />)}</VStack>}
@@ -226,14 +226,14 @@ export function MultisigPanel({ chainId, chainName, symbol }: { chainId: number;
 				<Text fontSize="12px" color="var(--text-2)">{uiText("Safes on")}{" "}{chainName}{" "}{uiText("whose contract lists this KeepKey as an owner. Owners and threshold are read from the blockchain, and each pending transaction's hash and signatures are checked on this computer. Anyone can create a Safe that lists your address, so only use Safes you recognize.")}</Text>
 			</Box>
 			{error ? (
-				<Flex align="center" gap="2"><Text fontSize="13px" color="#F56565">{error}</Text><Text as="button" fontSize="12px" color="var(--gold)" onClick={load}>{uiText("Retry")}</Text></Flex>
+				<Flex align="center" gap="2"><Text fontSize="13px" color="var(--red)">{error}</Text><Text as="button" fontSize="12px" color="var(--gold)" onClick={load}>{uiText("Retry")}</Text></Flex>
 			) : !state ? (
 				<Flex align="center" gap="2"><Spinner size="sm" color="kk.gold" /><Text fontSize="13px" color="var(--text-2)">{uiText("Looking for your Safes…")}</Text></Flex>
 			) : (
 				<>
 					{state.errors.length > 0 && (
 						<Flex align="center" gap="2" wrap="wrap">
-							<Text fontSize="13px" color="#F56565">{uiText("Could not read")}{" "}{state.errors.length}{" "}{uiText("Safe")}{state.errors.length > 1 ? "s" : ""}{" "}{uiText("from the blockchain:")}{" "}{state.errors[0].error}
+							<Text fontSize="13px" color="var(--red)">{uiText("Could not read")}{" "}{state.errors.length}{" "}{uiText("Safe")}{state.errors.length > 1 ? "s" : ""}{" "}{uiText("from the blockchain:")}{" "}{state.errors[0].error}
 							</Text>
 							<Text as="button" fontSize="12px" color="var(--gold)" onClick={load}>{uiText("Retry")}</Text>
 						</Flex>

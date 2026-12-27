@@ -269,7 +269,7 @@ export function MagiSwapDialog({ open, onClose, initialFrom = "HIVE", onSendBtc 
 	)
 
 	return (
-		<Box data-magi-swap position="fixed" inset="0" zIndex={Z.overlay + 1} bg="rgba(0,0,0,0.85)" backdropFilter="blur(8px)"
+		<Box data-magi-swap position="fixed" inset="0" zIndex={Z.overlay + 1} bg="rgba(0,0,0,calc(0.85 * var(--veil)))" backdropFilter="blur(8px)"
 			display="flex" alignItems="center" justifyContent="center"
 			onClick={e => { if (e.target === e.currentTarget && !running) onClose() }}>
 			<PreflightStyles />

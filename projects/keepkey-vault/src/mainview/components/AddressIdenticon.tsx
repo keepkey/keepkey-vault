@@ -1,4 +1,5 @@
 import { Box } from "@chakra-ui/react"
+import { useWalletPicture } from "../lib/wallet-picture"
 
 /** FNV-1a 32-bit — synchronous, zero-dep, deterministic. */
 function fnv1a(str: string): number {
@@ -22,6 +23,8 @@ interface Props {
  *  seed. Pure inline SVG — no library, works for any string (deviceId, 0x addr,
  *  bech32, base58, xpub …) which R3 requires. */
 export function AddressIdenticon({ seed: rawSeed, size = 28 }: Props) {
+  // An own entry is seeded by its deviceId: a wallet with a picture shows that instead.
+  const picture = useWalletPicture(rawSeed)
   const seed = (rawSeed || "?").toLowerCase()
   const hCells = fnv1a(seed)
   const hColor = fnv1a(seed + "#c")
@@ -42,9 +45,11 @@ export function AddressIdenticon({ seed: rawSeed, size = 28 }: Props) {
     }
   }
 
+  if (picture) return <img src={picture} alt="" width={size} height={size} style={{ width: size, height: size, flexShrink: 0, borderRadius: size > 24 ? 9 : 5, objectFit: "cover" }} />
+
   return (
     <Box w={`${size}px`} h={`${size}px`} borderRadius="6px" overflow="hidden" flexShrink={0}
-         bg="rgba(255,255,255,0.05)" border="1px solid rgba(255,255,255,0.08)">
+         bg="rgba(var(--tint),0.05)" border="1px solid rgba(var(--tint),0.08)">
       <svg width={size} height={size} viewBox="0 0 25 25" shapeRendering="crispEdges">
         {rects}
       </svg>

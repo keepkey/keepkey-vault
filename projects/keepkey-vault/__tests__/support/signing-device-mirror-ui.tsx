@@ -17,7 +17,7 @@ const element = (tag: string) => React.forwardRef<any, any>((props, ref) => {
 })
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), VStack: element('div'),
   HStack: element('div'), Button: element('button'), Badge: element('span'), Link: element('a'), Image: element('img') }))
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
+mock.module('react-i18next', () => ({ initReactI18next: { type: '3rdParty', init: () => {} }, useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
 mock.module('../../src/mainview/i18n/ui', () => ({ useUiTranslation: () => translate }))
 mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: string) => { throw new Error(`Unexpected RPC: ${method}`) } }))
 globalThis.fetch = (() => { throw new Error('Network forbidden in signing fixture') }) as typeof fetch
@@ -45,7 +45,7 @@ expect(screen()).toEqual(['Hive Message|Login to peakd.com 1732600000'])
 expect(container.textContent).toContain('Screen 2 of 2, as your KeepKey shows it now.')
 expect(container.textContent).not.toContain('A sketch, not a readback')
 expect(container.textContent).not.toContain('Readable message text is unavailable')
-expect(container.querySelector('[data-signing-review-depth]')!.textContent).toContain('Login to peakd.com 1732600000') // details column keeps the field
+expect(container.querySelector('[data-signing-review]')!.textContent).toContain('Login to peakd.com 1732600000') // details column keeps the field
 expect([...container.querySelectorAll('button')].some(b => b.textContent === 'Cancel')).toBe(true)
 result.message = true
 
@@ -84,7 +84,7 @@ expect(sketchOled.textContent).not.toContain('…')
 expect([...sketch[0]!.querySelectorAll('[role="listitem"]')].map(m => [m.textContent, m.getAttribute('aria-current')])).toEqual([['1', null], ['2', null], ['3', 'step']])
 expect(sketch[0]!.textContent).toContain('Confirmation 3 on your KeepKey.')
 expect(sketch[0]!.textContent).toContain('A sketch, not a readback')
-expect(container.querySelector('[data-signing-review-depth]')!.textContent).not.toContain('A sketch, not a readback')
+expect(container.querySelector('[data-signing-review]')!.textContent).not.toContain('A sketch, not a readback')
 expect(container.textContent).not.toContain('Device confirmation requests')
 // Approve phase: the same device on the left, before any confirmation.
 await React.act(async () => root.render(<SigningApproval startExpanded key="approve-eth" request={contract} phase="approve" onApprove={noop} onReject={noop} onCancel={noop} />)); await settle()

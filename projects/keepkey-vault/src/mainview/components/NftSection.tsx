@@ -89,7 +89,7 @@ export function NftSection({ chain }: { chain: ChainDef }) {
 								onClick={e => e.stopPropagation()} onChange={e => setRenaming({ id: card.id, value: e.target.value })}
 								onKeyDown={e => { if (e.key === 'Enter') saveName(); if (e.key === 'Escape') setRenaming(null) }} onBlur={saveName} />
 						) : (
-							<Text fontSize="sm" fontWeight="600" color="white" truncate={!expanded}>{card.name || card.symbol || t("nftUnnamed")}</Text>
+							<Text fontSize="sm" fontWeight="600" color="var(--text-0)" truncate={!expanded}>{card.name || card.symbol || t("nftUnnamed")}</Text>
 						)}
 						{card.collection && <Text fontSize="10px" color="kk.textMuted" truncate={!expanded}>{card.collection}</Text>}
 						{card.meteora && (

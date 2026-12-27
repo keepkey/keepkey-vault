@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import { useUiTranslation } from "../../i18n/ui"
 import { ApprovalCard } from './ApprovalCard'
-import { approvalSummary } from '../../../shared/approval-summary'
+import { approvalSummary, DEVICE_CANNOT_SHOW } from '../../../shared/approval-summary'
 import { useEffect, useRef, useState, useCallback } from "react"
 import { Box, Text, VStack, Flex, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
@@ -24,7 +24,7 @@ import { ClearSignReportCard } from "../ClearSignReportCard"
 import { KeepKeyUILogo } from "../logo/keepkey-ui"
 import { DocsLink } from "../DocsLink"
 import { DOCS_LINKS, watch } from "../../../shared/docs-links"
-import { SigningDevicePanel, SigningReviewCompanion, SigningReviewModes } from "./SigningReviewCompanion"
+import { DeviceMirrorPanel, PairedEmulatorDisplay, SigningDevicePanel, SigningReviewCompanion, useDeviceMirror } from "./SigningReviewCompanion"
 import { Beam, ChainNode, PreflightList, PreflightStyles, usePreflightScroll, usePreflightShort, type PreflightRow } from "../preflight/PreflightConsole"
 import { signingReviewGuide } from "../../../shared/signing-review-guide"
 import { useSigningReviewPreferences } from "../../lib/signing-review-preferences"
@@ -110,7 +110,7 @@ function TrustBadge({ level, hasSigned, schemaOnly, label, t }: { level: 'verifi
 	const cfg = level === 'verified'
 		? { bg: "rgba(34,197,94,0.12)", border: "rgba(34,197,94,0.3)", color: "var(--teal)", label: schemaOnly ? "Call schema verified" : hasSigned ? t("signing.signedVerified", "Signed & Verified") : t("signing.verified", "Verified Contract") }
 		: level === 'known'
-			? { bg: "rgba(233,196,106,0.12)", border: "rgba(233,196,106,0.3)", color: "var(--gold)", label: t("signing.knownPattern", "Known Pattern") }
+			? { bg: "rgba(var(--gold-rgb),0.12)", border: "rgba(var(--gold-rgb),0.3)", color: "var(--gold)", label: t("signing.knownPattern", "Known Pattern") }
 			: { bg: "rgba(239,68,68,0.12)", border: "rgba(239,68,68,0.3)", color: "var(--rose)", label: t("signing.unverifiedContract", "Unverified Contract") }
 	if (label) cfg.label = label
 
@@ -143,7 +143,7 @@ function BlindSigningBanner({ enabled, confirming, onEnable, onCancel, t, title,
 		>
 			<Flex align="center" gap="2">
 				<Box flex="1">
-					<Text fontSize="2xs" fontWeight="600" color="#F5A33B">
+					<Text fontSize="2xs" fontWeight="600" color="var(--amber)">
 						{title ?? t("signing.blindSigningRequired", "Blind Signing Required")}
 					</Text>
 					<Text fontSize="2xs" color="kk.textSecondary">
@@ -155,7 +155,7 @@ function BlindSigningBanner({ enabled, confirming, onEnable, onCancel, t, title,
 				{!confirming && !explainOnly && (
 					<Box
 						as="button" px="3" py="1" borderRadius="full"
-						bg="rgba(245,163,59,0.2)" color="#F5A33B" fontSize="2xs" fontWeight="600"
+						bg="rgba(245,163,59,0.2)" color="var(--amber)" fontSize="2xs" fontWeight="600"
 						cursor="pointer" _hover={{ bg: "rgba(245,163,59,0.35)" }}
 						flexShrink={0} onClick={onEnable}
 					>
@@ -164,7 +164,7 @@ function BlindSigningBanner({ enabled, confirming, onEnable, onCancel, t, title,
 				)}
 			</Flex>
 			{error && (
-				<Text fontSize="2xs" color="#F56565">
+				<Text fontSize="2xs" color="var(--red)">
 					{error}
 				</Text>
 			)}
@@ -174,14 +174,14 @@ function BlindSigningBanner({ enabled, confirming, onEnable, onCancel, t, title,
 						as="button" px="3" py="1" borderRadius="full"
 						bg="transparent" color="kk.textSecondary" fontSize="2xs" fontWeight="600"
 						cursor="pointer" border="1px solid" borderColor="kk.border"
-						_hover={{ color: "white" }}
+						_hover={{ color: "var(--text-0)" }}
 						onClick={onCancel}
 					>
 						{t("signing.cancel", "Cancel")}
 					</Box>
 					<Box
 						as="button" px="3" py="1" borderRadius="full"
-						bg="rgba(229,62,62,0.3)" color="#F56565" fontSize="2xs" fontWeight="600"
+						bg="rgba(229,62,62,0.3)" color="var(--red)" fontSize="2xs" fontWeight="600"
 						cursor="pointer" _hover={{ bg: "rgba(229,62,62,0.5)" }}
 						onClick={onEnable}
 					>
@@ -289,7 +289,7 @@ function SolanaBlindSigningConsent({
 						py="1"
 						borderRadius="full"
 						bg="rgba(229,62,62,0.3)"
-						color="#F56565"
+						color="var(--red)"
 						fontSize="2xs"
 						fontWeight="700"
 						cursor="pointer"
@@ -327,7 +327,7 @@ function RequestClearSignReview({ request }: { request: SigningRequestInfo }) {
 		}
 	}
 	return (
-		<Flex direction="column" gap="1" w="100%" bg="rgba(0,0,0,0.2)" borderRadius="lg" px="3" py="2" data-clearsign-review-request={state}>
+		<Flex direction="column" gap="1" w="100%" bg="rgba(0,0,0,calc(0.2 * var(--shade)))" borderRadius="lg" px="3" py="2" data-clearsign-review-request={state}>
 			<Text fontSize="2xs" color="kk.textSecondary">
 				{state === "queued"
 					? t("signing.reviewQueued", "Requested. KeepKey reviewers will audit this contract; once published, future signings show a reviewed description and risk rating.")
@@ -338,14 +338,14 @@ function RequestClearSignReview({ request }: { request: SigningRequestInfo }) {
 				// ponytail: CSS hover tip, no tooltip library in the app
 				<Box position="relative" alignSelf="flex-start" css={{ "&:hover > [data-tip], &:focus-within > [data-tip]": { opacity: 1 } }}>
 					<Button size="xs" variant="outline" gap="1.5" onClick={submit} loading={state === "sending"}
-						color="kk.gold" borderColor="rgba(233,196,106,0.45)" _hover={{ bg: "rgba(233,196,106,0.12)" }}
+						color="kk.gold" borderColor="rgba(var(--gold-rgb),0.45)" _hover={{ bg: "rgba(var(--gold-rgb),0.12)" }}
 						aria-describedby="clearsign-review-tip">
-						<Box w="16px" h="16px" borderRadius="3px" overflow="hidden" flexShrink={0} border="1px solid rgba(233,196,106,0.6)"><KeepKeyUILogo /></Box>
+						<Box w="16px" h="16px" borderRadius="3px" overflow="hidden" flexShrink={0} border="1px solid rgba(var(--gold-rgb),0.6)"><KeepKeyUILogo /></Box>
 						{t("signing.requestReview", "Submit to KeepKey for review")}
 					</Button>
 					{!request.unverifiedOnDevice && <Box data-tip id="clearsign-review-tip" role="tooltip" position="absolute" bottom="calc(100% + 6px)" left="0" w="260px"
 						bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="md" px="2.5" py="2"
-						fontSize="2xs" color="kk.textPrimary" lineHeight="1.4" boxShadow="0 4px 16px rgba(0,0,0,0.5)"
+						fontSize="2xs" color="kk.textPrimary" lineHeight="1.4" boxShadow="0 4px 16px rgba(0,0,0,calc(0.5 * var(--shade)))"
 						opacity={0} pointerEvents="none" transition="opacity 0.15s" zIndex={1}>
 						{t("signing.requestReviewTip", "KeepKey reviews ClearSign submissions for third-party contracts. Once a contract is reviewed, your KeepKey shows what each call does instead of signing blind.")}
 					</Box>}
@@ -374,14 +374,14 @@ function RiskBar({ request, t }: { request: SigningRequestInfo; t: TFunction<'de
 	if (!risk) return null
 	const style = TIER_STYLE[risk.tier]
 	return (
-		<Flex direction="column" gap="1.5" w="100%" bg="rgba(0,0,0,0.2)" borderRadius="lg" px="3" py="2" data-risk-level={risk.level} data-risk-tier={risk.tier}>
+		<Flex direction="column" gap="1.5" w="100%" bg="rgba(0,0,0,calc(0.2 * var(--shade)))" borderRadius="lg" px="3" py="2" data-risk-level={risk.level} data-risk-tier={risk.tier}>
 			<Flex align="center" gap="2">
 				<Text fontSize="xs" fontWeight="700" color={style.color}>
 					{t(`signing.tier_${risk.tier}`, risk.headline)}
 				</Text>
 				<Flex gap="1" flex="1" minW="60px">
 					{[1, 2, 3].map((i) => (
-						<Box key={i} flex="1" h="6px" borderRadius="full" bg={i <= style.filled ? style.color : "rgba(255,255,255,0.1)"} />
+						<Box key={i} flex="1" h="6px" borderRadius="full" bg={i <= style.filled ? style.color : "rgba(var(--tint),0.1)"} />
 					))}
 				</Flex>
 			</Flex>
@@ -439,15 +439,15 @@ function RawPayload({ data, label }: { data: unknown; label: string }) {
 		<VStack gap="0" w="100%">
 			<Flex
 				as="button" w="100%" justify="space-between" align="center"
-				px="3" py="1.5" bg="rgba(0,0,0,0.2)" borderRadius={open ? "lg lg 0 0" : "lg"}
-				cursor="pointer" onClick={() => setOpen(!open)} _hover={{ bg: "rgba(0,0,0,0.3)" }}
+				px="3" py="1.5" bg="rgba(0,0,0,calc(0.2 * var(--shade)))" borderRadius={open ? "lg lg 0 0" : "lg"}
+				cursor="pointer" onClick={() => setOpen(!open)} _hover={{ bg: "rgba(0,0,0,calc(0.3 * var(--shade)))" }}
 			>
 				<Text fontSize="2xs" color="kk.textMuted" fontWeight="500">{label}</Text>
 				<Text fontSize="2xs" color="kk.textMuted">{open ? "\u25B2" : "\u25BC"}</Text>
 			</Flex>
 			{open && (
 				<Box
-					w="100%" bg="rgba(0,0,0,0.4)" borderRadius="0 0 lg lg"
+					w="100%" bg="rgba(0,0,0,calc(0.4 * var(--shade)))" borderRadius="0 0 lg lg"
 					px="3" py="2" maxH="200px" overflowY="auto"
 				>
 					<Text fontSize="2xs" fontFamily="mono" color="kk.textSecondary" whiteSpace="pre-wrap" wordBreak="break-all">
@@ -467,8 +467,8 @@ function RawPayload({ data, label }: { data: unknown; label: string }) {
 function Erc7730Section({ d }: { d: Erc7730Description }) {
 	const links = [d.protocol?.url, d.explorerUrl].filter((url): url is string => !!url && url.startsWith("https://"))
 	return (
-		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3" align="stretch" data-erc7730-description>
-			<Text fontSize="sm" fontWeight="800" color="white">{d.protocol ? `${d.protocol.name} · ${d.intent}` : d.intent}</Text>
+		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3" align="stretch" data-erc7730-description>
+			<Text fontSize="sm" fontWeight="800" color="var(--text-0)">{d.protocol ? `${d.protocol.name} · ${d.intent}` : d.intent}</Text>
 			{d.summary && d.summary !== d.intent && <Text fontSize="xs" color="kk.textPrimary" whiteSpace="pre-line">{d.summary}</Text>}
 			{d.protocol?.about && <Text fontSize="xs" color="kk.textSecondary">{d.protocol.about}</Text>}
 			{d.fields.map((f, i) => (
@@ -503,12 +503,12 @@ function CalldataSection({ decoded, request, t }: { decoded: CalldataDecodedInfo
 
 	const erc20 = erc20Preview(request.to, request.chainId, request.data, request.recognizedSpender)
 	return (
-		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
+		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3">
 			<Flex gap="2" align="center" w="100%">
 				<Text fontSize="2xs" fontWeight="700" color="kk.gold">
 					{decoded.dappName}
 				</Text>
-				<Text fontSize="2xs" px="2" py="0.5" borderRadius="full" bg="rgba(233,196,106,0.15)" color="kk.gold" fontWeight="500">
+				<Text fontSize="2xs" px="2" py="0.5" borderRadius="full" bg="rgba(var(--gold-rgb),0.15)" color="kk.gold" fontWeight="500">
 					{decoded.method}
 				</Text>
 			</Flex>
@@ -544,14 +544,14 @@ function SwapDecisionCard({ decoded }: { decoded: CalldataDecodedInfo }) {
 	const warning = fields.get('Token warning') || fields.get('Input token warning')
 	return (
 		<VStack w="100%" align="stretch" gap="3" p="4" borderRadius="xl"
-			bg={noMinimum || warning ? 'rgba(239,68,68,0.09)' : 'rgba(233,196,106,0.08)'}
-			border="1px solid" borderColor={noMinimum || warning ? 'rgba(239,68,68,0.55)' : 'rgba(233,196,106,0.3)'}>
+			bg={noMinimum || warning ? 'rgba(239,68,68,0.09)' : 'rgba(var(--gold-rgb),0.08)'}
+			border="1px solid" borderColor={noMinimum || warning ? 'rgba(239,68,68,0.55)' : 'rgba(var(--gold-rgb),0.3)'}>
 			<Text fontSize="2xs" fontWeight="700" color="kk.textSecondary" textTransform="uppercase" letterSpacing="wide">{uiText("Review this swap")}</Text>
-			<Text fontSize="lg" fontWeight="700" color="white" lineHeight="short" wordBreak="break-word">{uiText("Send")}{" "}{input || uiText("an unknown amount")}
+			<Text fontSize="lg" fontWeight="700" color="var(--text-0)" lineHeight="short" wordBreak="break-word">{uiText("Send")}{" "}{input || uiText("an unknown amount")}
 			</Text>
 			<Text fontSize="sm" color="kk.textPrimary" lineHeight="tall" wordBreak="break-word">{uiText("Receive")}{" "}{noMinimum ? uiText("an unguaranteed amount") : uiText('at least {{minimum}}', { minimum })}{" "}{uiText("on")}{" "}{chain || uiText("an unknown chain")}
 			</Text>
-			{destination && <Text fontSize="xs" color="kk.textSecondary" wordBreak="break-all">{uiText("To")}{" "}<Box as="span" color="white" fontFamily="mono">{destination}</Box></Text>}
+			{destination && <Text fontSize="xs" color="kk.textSecondary" wordBreak="break-all">{uiText("To")}{" "}<Box as="span" color="var(--text-0)" fontFamily="mono">{destination}</Box></Text>}
 			{noMinimum && <Text fontSize="sm" fontWeight="700" color="var(--rose)">{uiText("No minimum output is guaranteed. You could send the input and receive far less than expected.")}</Text>}
 			{warning && <Text fontSize="xs" fontWeight="700" color="var(--rose)">{warning}</Text>}
 			<Text fontSize="2xs" color="kk.textMuted">{uiText("Via")}{" "}{fields.get('Protocol') || decoded.dappName}{output ? ` · ${output}` : ''}{fields.get('Affiliate fee') ? ` · Affiliate fee ${fields.get('Affiliate fee')}` : ''}</Text>
@@ -618,7 +618,7 @@ function CalldataInspector({ data, t }: { data: string; t: TFunction<'device'> }
 							key={mode} size="2xs" h="5" px="2" minW="0" variant="ghost"
 							fontSize="2xs" fontWeight={view === mode ? "600" : "400"}
 							color={view === mode ? "kk.gold" : "kk.textMuted"}
-							bg={view === mode ? "rgba(233,196,106,0.12)" : "transparent"}
+							bg={view === mode ? "rgba(var(--gold-rgb),0.12)" : "transparent"}
 							_hover={{ color: "kk.gold" }}
 							onClick={() => setView(mode)}
 						>
@@ -628,7 +628,7 @@ function CalldataInspector({ data, t }: { data: string; t: TFunction<'device'> }
 				</Flex>
 			</Flex>
 
-			<Box bg="rgba(0,0,0,0.35)" borderRadius="lg" p="2" maxH="220px" overflowY="auto" w="100%">
+			<Box bg="rgba(0,0,0,calc(0.35 * var(--shade)))" borderRadius="lg" p="2" maxH="220px" overflowY="auto" w="100%">
 				{view === "hex" || !parsed ? (
 					<Text fontSize="2xs" fontFamily="mono" color="kk.textPrimary" wordBreak="break-all">
 						{view === "decoded" && !parsed
@@ -644,7 +644,7 @@ function CalldataInspector({ data, t }: { data: string; t: TFunction<'device'> }
 							<Text fontSize="2xs" fontFamily="mono" color="kk.gold" fontWeight="600">{parsed.selector}</Text>
 						</Flex>
 						{parsed.words.map(w => (
-							<Flex key={w.index} gap="2" align="baseline" borderTop="1px solid" borderColor="rgba(255,255,255,0.06)" pt="1">
+							<Flex key={w.index} gap="2" align="baseline" borderTop="1px solid" borderColor="rgba(var(--tint),0.06)" pt="1">
 								<Text fontSize="2xs" color="kk.textMuted" minW="52px" flexShrink={0}>[{w.index}]</Text>
 								<VStack gap="0" align="stretch" flex="1" minW="0">
 									<Text fontSize="2xs" fontFamily="mono" color="kk.textSecondary" wordBreak="break-all">{w.hex}</Text>
@@ -666,7 +666,7 @@ function CalldataInspector({ data, t }: { data: string; t: TFunction<'device'> }
 							</Flex>
 						))}
 						{parsed.trailing && (
-							<Flex gap="2" align="baseline" borderTop="1px solid" borderColor="rgba(255,255,255,0.06)" pt="1">
+							<Flex gap="2" align="baseline" borderTop="1px solid" borderColor="rgba(var(--tint),0.06)" pt="1">
 								<Text fontSize="2xs" color="orange.300" minW="52px" flexShrink={0}>
 									{t("signing.trailing", "extra")}
 								</Text>
@@ -712,7 +712,7 @@ function CertifiedVouch({ certified, appName }: {
 	return (
 		<VStack
 			gap="1.5" w="100%" align="stretch" px="3" py="2" borderRadius="lg"
-			bg="rgba(233,196,106,0.08)" border="1px solid rgba(233,196,106,0.35)"
+			bg="rgba(var(--gold-rgb),0.08)" border="1px solid rgba(var(--gold-rgb),0.35)"
 			data-testid="certified-vouch"
 		>
 			<Flex gap="2" align="center" justify="space-between" flexWrap="wrap">
@@ -720,7 +720,7 @@ function CertifiedVouch({ certified, appName }: {
 				<Text fontSize="2xs" color="kk.textMuted">{uiText("Asked for by")}{" "}{appName}
 				</Text>
 			</Flex>
-			<Text fontSize="xs" fontWeight="600" color="white">
+			<Text fontSize="xs" fontWeight="600" color="var(--text-0)">
 				{certified.programName} — {certified.summary ?? certified.instructionName}
 			</Text>
 			{certified.args.some((a) => a.role) && (
@@ -752,12 +752,12 @@ function SolanaDecodedSection({ decoded, t, certified }: {
   const uiText = useUiTranslation()
 
 	return (
-		<VStack gap="2" w="100%" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3" align="stretch">
+		<VStack gap="2" w="100%" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3" align="stretch">
 			<Flex gap="2" align="center" w="100%">
 				<Text fontSize="2xs" fontWeight="700" color="kk.gold">
 					{t("signing.solanaTx", "Solana Transaction")}
 				</Text>
-				<Text fontSize="2xs" px="2" py="0.5" borderRadius="full" bg="rgba(233,196,106,0.15)" color="kk.gold" fontWeight="500">
+				<Text fontSize="2xs" px="2" py="0.5" borderRadius="full" bg="rgba(var(--gold-rgb),0.15)" color="kk.gold" fontWeight="500">
 					{decoded.version}
 				</Text>
 				<Text fontSize="2xs" color="kk.textMuted">
@@ -781,13 +781,13 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 			)}
 
 			{decoded.instructions.map((ix, i) => (
-				<Box key={i} borderTop="1px solid" borderColor="rgba(255,255,255,0.08)" pt="2" _first={{ borderTop: 'none', pt: 0 }}>
+				<Box key={i} borderTop="1px solid" borderColor="rgba(var(--tint),0.08)" pt="2" _first={{ borderTop: 'none', pt: 0 }}>
 					<Flex gap="2" align="center" w="100%" mb="1">
 						<Text fontSize="2xs" fontWeight="600" color={ix.status === 'known' ? 'kk.gold' : 'kk.textSecondary'}>
 							#{i + 1} {ix.programName}
 						</Text>
 						{ix.instructionName && (
-							<Text fontSize="2xs" px="1.5" py="0.5" borderRadius="full" bg="rgba(255,255,255,0.08)" color="white">
+							<Text fontSize="2xs" px="1.5" py="0.5" borderRadius="full" bg="rgba(var(--tint),0.08)" color="var(--text-0)">
 								{ix.instructionName}
 							</Text>
 						)}
@@ -818,7 +818,7 @@ function SolanaDecodedSection({ decoded, t, certified }: {
 			))}
 
 			{decoded.altPubkeys.length > 0 && (
-				<Box borderTop="1px solid" borderColor="rgba(255,255,255,0.08)" pt="2">
+				<Box borderTop="1px solid" borderColor="rgba(var(--tint),0.08)" pt="2">
 					<Text fontSize="2xs" fontWeight="600" color="kk.textSecondary" mb="1">
 						{t("signing.solanaAlts", "Address Lookup Tables")}
 					</Text>
@@ -847,12 +847,12 @@ function SolanaMessageSection({ decoded, t }: {
 
 	const [showRaw, setShowRaw] = useState(!decoded.messageText)
 	return (
-		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3" align="stretch">
+		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3" align="stretch">
 			<Flex gap="2" align="center">
 				<Text fontSize="2xs" fontWeight="700" color="kk.gold">
 					{t("signing.solanaMessageToSign", "Message to Sign")}
 				</Text>
-				<Text fontSize="2xs" px="2" py="0.5" borderRadius="full" bg="rgba(233,196,106,0.15)" color="kk.gold" fontWeight="500">
+				<Text fontSize="2xs" px="2" py="0.5" borderRadius="full" bg="rgba(var(--gold-rgb),0.15)" color="kk.gold" fontWeight="500">
 					{decoded.encoding.toUpperCase()}
 				</Text>
 			</Flex>
@@ -866,7 +866,7 @@ function SolanaMessageSection({ decoded, t }: {
 			)}
 			{decoded.messageText !== undefined ? (
 				<Box
-					bg="rgba(0,0,0,0.35)" borderRadius="lg"
+					bg="rgba(0,0,0,calc(0.35 * var(--shade)))" borderRadius="lg"
 					p="2" maxH="240px" overflowY="auto"
 				>
 					<Text fontSize="xs" color="kk.textPrimary" whiteSpace="pre-wrap" wordBreak="break-word">
@@ -891,7 +891,7 @@ function SolanaMessageSection({ decoded, t }: {
 				<Text fontSize="2xs">{showRaw ? "▲" : "▼"}</Text>
 			</Flex>
 			{showRaw && (
-				<Box bg="rgba(0,0,0,0.35)" borderRadius="lg" p="2" maxH="200px" overflowY="auto">
+				<Box bg="rgba(0,0,0,calc(0.35 * var(--shade)))" borderRadius="lg" p="2" maxH="200px" overflowY="auto">
 					<Text fontSize="2xs" fontFamily="mono" color="kk.textSecondary" whiteSpace="pre-wrap" wordBreak="break-all">
 						{decoded.messageHex || uiText("(empty)")}
 					</Text>
@@ -915,19 +915,19 @@ function EthMessageSection({ decoded, t }: {
 
 	const [showHex, setShowHex] = useState(!decoded.isUtf8Text)
 	return (
-		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3" align="stretch">
+		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3" align="stretch">
 			<Flex gap="2" align="center">
 				<Text fontSize="2xs" fontWeight="700" color="kk.gold">
 					{t("signing.ethPersonalSign", "Message to Sign")}
 				</Text>
-				<Text fontSize="2xs" px="2" py="0.5" borderRadius="full" bg="rgba(233,196,106,0.15)" color="kk.gold" fontWeight="500">
+				<Text fontSize="2xs" px="2" py="0.5" borderRadius="full" bg="rgba(var(--gold-rgb),0.15)" color="kk.gold" fontWeight="500">
 					{decoded.standard ?? "EIP-191"}
 				</Text>
 			</Flex>
 			<Row label={uiText("Signer")} value={decoded.address} />
 			{decoded.isUtf8Text && decoded.messageText !== undefined ? (
 				<Box
-					bg="rgba(0,0,0,0.35)" borderRadius="lg"
+					bg="rgba(0,0,0,calc(0.35 * var(--shade)))" borderRadius="lg"
 					p="2" maxH="240px" overflowY="auto"
 				>
 					<Text fontSize="xs" color="kk.textPrimary" whiteSpace="pre-wrap" wordBreak="break-word">
@@ -952,7 +952,7 @@ function EthMessageSection({ decoded, t }: {
 				<Text fontSize="2xs">{showHex ? "▲" : "▼"}</Text>
 			</Flex>
 			{showHex && (
-				<Box bg="rgba(0,0,0,0.35)" borderRadius="lg" p="2" maxH="200px" overflowY="auto">
+				<Box bg="rgba(0,0,0,calc(0.35 * var(--shade)))" borderRadius="lg" p="2" maxH="200px" overflowY="auto">
 					<Text fontSize="2xs" fontFamily="mono" color="kk.textSecondary" whiteSpace="pre-wrap" wordBreak="break-all">
 						{decoded.messageRaw || uiText("(empty)")}
 					</Text>
@@ -973,7 +973,7 @@ function TypedDataSection({ decoded, t }: { decoded: EIP712DecodedInfo; t: TFunc
 		return identity ? `${identity} · ${value}` : value
 	}
 	return (
-		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
+		<VStack gap="1.5" w="100%" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3">
 			<Text fontSize="2xs" fontWeight="600" color={decoded.isKnownType ? "kk.gold" : "kk.textSecondary"}>
 				{decoded.operationName}
 			</Text>
@@ -1038,6 +1038,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
   // request: its firmware-exact screens when Desktop can compute them (Hive
   // today), a sketch otherwise. The emulator keeps its live capture instead.
   const deviceOnLeft = !request.deviceReview?.emulator
+  const deviceMirror = useDeviceMirror(request)
   // The console fits the window: each column scrolls, the decision row stays put.
   const short = usePreflightShort()
   const mirrorScale = short ? 0.8 : 1
@@ -1237,6 +1238,9 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		: evmChainName ? uiText("{{chain}} Sign Transaction", { chain: evmChainName })
 		: labelKey ? t(labelKey) : cosmosTx?.title ?? request.method
 	const remaining = Math.max(0, orderDeadline ? Math.ceil((orderDeadline - Date.now()) / 1000) : 120 - elapsed)
+	// A countdown is pressure, so it only appears when it matters. An order's own
+	// deadline is part of the deal and always shows.
+	const showTime = !!orderDeadline || remaining <= 30
 	const timeStr = `${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, "0")}`
 
 	const guide = signingReviewGuide(request)
@@ -1281,15 +1285,60 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		<RawPayload data={request.rawRequestBody} label={uiText("Full Request Payload")} />
 	</>
 
+	const oneColumn = { ...consoleBox, width: 'min(620px, 95vw)', gridTemplateColumns: 'minmax(0, 1fr)' }
+	const detailsButton = <button type="button" className="kk-pf-link" data-approval-expand onClick={() => setExpandedRequestId(request.id)}>{uiText("All details")}</button>
+
 	// ── Sending-payload / device-confirm phases ────────────────────────
 	if (phase === 'sending-payload' || phase === 'device-confirm') {
+		// Said once, where the instruction is.
+		const unseen = !!summary?.notice && typeof summary.notice !== 'string' && summary.notice.text === DEVICE_CANNOT_SHOW
 		// The device's first ButtonRequest means it is already showing screens,
 		// even while the payload animation's minimum time is still running.
 		const sending = phase === 'sending-payload' && devicePrompts === 0
+		if (summary && !expanded) return (
+			<Box
+				data-signing-overlay position="fixed" inset="0" zIndex={Z.overlay + 1}
+				bg="rgba(0,0,0,calc(0.85 * var(--veil)))" backdropFilter="blur(8px)"
+				display="flex" alignItems="center" justifyContent="center"
+			>
+				<style>{SIGNING_ANIMATIONS}</style>
+				<PreflightStyles />
+				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={String(methodLabel)} style={oneColumn}>
+					<div className="kk-pf-left kk-pf-split">
+						<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
+							<Box>
+								<Text as="h2" fontSize="26px" lineHeight="1.22" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)">
+									{sending ? t("signing.sendingPayload", "Sending payload to device") : uiText("Check your KeepKey")}
+								</Text>
+								<Text mt="2" fontSize="15px" lineHeight="1.5" color="var(--text-1)">
+									{sending
+										? t("signing.sendingPayloadDescription", "Keep your KeepKey connected. The confirmation prompt will appear when the device is ready.")
+										: order
+											? uiText("Compare the swap with your quote. Decline a blind or hash-only prompt.")
+											: unseen ? uiText("It cannot show all of this. Hold its button only if you expect everything below.")
+												: uiText("Hold its button only if its screen matches this request.")}
+								</Text>
+							</Box>
+							{/* Only screens Desktop knows exactly. A sketch would compete with the real one; it is in All details. */}
+							{request.deviceReview?.emulator
+								? <PairedEmulatorDisplay key={`${request.id}:${request.deviceReview.deviceId}`} request={request} />
+								: deviceMirror ? <DeviceMirrorPanel key={request.id} request={request} mirror={deviceMirror} devicePrompts={devicePrompts} following={!sending} scale={mirrorScale} />
+									: !sending && devicePrompts > 0 && <Text fontSize="13px" color="var(--text-2)" role="status">{uiText("Confirmation {{n}} on your KeepKey.", { n: devicePrompts })}</Text>}
+							{solanaReviewNote}
+							<div className={reviewPreferences.largeText ? 'kk-ac-large' : undefined}><ApprovalCard summary={summary} compact deviceNoteElsewhere={unseen} /></div>
+							{detailsButton}
+						</div>
+						<div className="kk-pf-foot"><div className="kk-pf-actions" style={{ gridTemplateColumns: 'auto 1fr' }}>
+							<button type="button" className="kk-pf-reject" onClick={onCancel}>{t("signing.cancel", "Cancel")}</button>
+						</div></div>
+					</div>
+				</div>
+			</Box>
+		)
 		return (
 			<Box
 				data-signing-overlay position="fixed" inset="0" zIndex={Z.overlay + 1}
-				bg="rgba(0,0,0,0.85)" backdropFilter="blur(8px)"
+				bg="rgba(0,0,0,calc(0.85 * var(--veil)))" backdropFilter="blur(8px)"
 				display="flex" alignItems="center" justifyContent="center"
 			>
 				<style>{SIGNING_ANIMATIONS}</style>
@@ -1297,7 +1346,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={String(methodLabel)} style={consoleBox}>
 					<div className="kk-pf-left kk-pf-split">
 						<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
-						<div className="kk-pf-kicker">{methodLabel}</div>
+						<div className="kk-pf-top">
+							<div className="kk-pf-kicker">{methodLabel}</div>
+							{summary && <Button size="xs" variant="ghost" color="kk.gold" onClick={() => setExpandedRequestId(null)}>{uiText("Back")}</Button>}
+						</div>
 						{whoLine}
 						<Box>
 							<Text fontSize="20px" fontWeight="600" color="var(--text-0)">
@@ -1319,12 +1371,12 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 						{deviceOnLeft
 							? <SigningDevicePanel request={request} devicePrompts={devicePrompts} following={!sending} scale={mirrorScale} />
 							: <Flex gap="2" align="center" aria-hidden="true">
-								{[0, 1, 2].map((i) => <Box key={i} w="6px" h="6px" borderRadius="full" bg="var(--gold)" opacity={0.4 + i * 0.25} />)}
+								{[0, 1, 2].map((i) => <Box key={i} w="6px" h="6px" borderRadius="full" bg="var(--gold-fill)" opacity={0.4 + i * 0.25} />)}
 							</Flex>}
 						</div>
 						<div className="kk-pf-foot">
 						<div className="kk-pf-actions" style={{ gridTemplateColumns: '1fr' }}>
-							<button type="button" className="kk-pf-go kk-pf-go-danger" onClick={onCancel}>{t("signing.cancel", "Cancel")}</button>
+							<button type="button" className="kk-pf-reject" onClick={onCancel}>{t("signing.cancel", "Cancel")}</button>
 						</div>
 						</div>
 					</div>
@@ -1356,13 +1408,16 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 
 	// On the short card, one-time consent is the main button itself.
 	const allowOnce = !expanded && blindSigningConsentBlocked && !firmwareCannotSign && !advancedModeBlocked
+	// When something is wrong or unknown, Reject is the main button.
+	const rejectFirst = !!summary && summary.tone !== 'calm'
 	const decision = (
 					<div className="kk-pf-foot">
-					<div className="kk-pf-actions">
-						<button type="button" className="kk-pf-cancel" onClick={onReject}>{t("signing.reject")}</button>
+					{advancedModeBlocked && <p className="kk-pf-why" role={enablingPolicy ? 'status' : undefined}>{enablingPolicy ? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN") : uiText("Your KeepKey can’t show all of this, so signing needs Advanced Mode. It stays on for every app until your KeepKey locks or is unplugged.")}</p>}
+					<div className="kk-pf-actions" data-reject-first={rejectFirst ? '' : undefined}>
+						<button type="button" className={rejectFirst ? 'kk-pf-reject' : 'kk-pf-cancel'} onClick={onReject}>{t("signing.reject")}</button>
 						<button
 							type="button"
-							className="kk-pf-go"
+							className={rejectFirst ? 'kk-pf-anyway' : 'kk-pf-go'}
 							onClick={() => {
 								if (orderDeadline !== undefined && Date.now() >= orderDeadline) return
 								if (advancedModeBlocked) return handleEnableAdvancedMode()
@@ -1372,7 +1427,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 							disabled={expired || enablingPolicy || (!advancedModeBlocked && !allowOnce && approveDisabled)}
 						>
 							{expired ? uiText("Order expired") : enablingPolicy
-								? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN")
+								? uiText("Waiting for KeepKey…")
 								: firmwareCannotSign
 								? t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this")
 								: advancedModeBlocked
@@ -1381,11 +1436,11 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 									? uiText("Allow once and continue")
 								: blindSigningConsentBlocked
 									? t("signing.allowBlindSigningOnceFirst", "Choose Allow once to approve")
-									: uiText("Continue on KeepKey")}
+									: rejectFirst ? uiText("Continue anyway") : uiText("Continue on KeepKey")}
 						</button>
 					</div>
 					<div className="kk-pf-hint">
-						{advancedModeBlocked ? t("signing.advancedModeScopeHint", "Advanced Mode stays on until your KeepKey locks or is unplugged, for every app that uses it.") : enterApproves ? t("signing.keyboardHint") : uiText("Esc to reject")}
+						{enterApproves && !approveDisabled ? t("signing.keyboardHint") : uiText("Esc to reject")}
 					</div>
 					</div>
 	)
@@ -1395,26 +1450,25 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 			<Box
 				ref={cardRef}
 				data-signing-overlay position="fixed" inset="0" zIndex={Z.overlay + 1}
-				bg="rgba(0,0,0,0.85)" backdropFilter="blur(8px)"
+				bg="rgba(0,0,0,calc(0.85 * var(--veil)))" backdropFilter="blur(8px)"
 				display="flex" alignItems="center" justifyContent="center"
 				css={{ animation: "signingOverlayIn 0.25s ease-out" }}
 			>
 				<style>{SIGNING_ANIMATIONS}</style>
 				<PreflightStyles />
-				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={uiText("Signature request")} style={{ ...consoleBox, width: 'min(620px, 95vw)', gridTemplateColumns: 'minmax(0, 1fr)' }}>
+				<div className="kk-pf kk-pf-sg kk-pf-fit" role="group" aria-label={uiText("Signature request")} data-tone={summary.tone} style={oneColumn}>
 					<div className="kk-pf-left kk-pf-split">
 						<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
-							<Flex align="center" gap="2" flexWrap="wrap" fontSize="12px" color="var(--text-2)">
-								<Text as="span" fontWeight="600" color="var(--text-0)">{safeAppName}</Text>
-								<Text as="span">{methodLabel}</Text>
-								{networkName && <Text as="span">{networkName}</Text>}
-								<Text as="span" ml="auto" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"}>{timeStr}</Text>
+							<Flex align="baseline" gap="1.5" flexWrap="wrap" fontSize="14px" color="var(--text-2)" title={String(methodLabel)}>
+								<Text as="span" color="var(--text-1)">{safeAppName}</Text>
+								{networkName && <Text as="span">· {networkName}</Text>}
+								{request.hivePostingReview && <Text as="span">· {methodLabel}</Text>}
+								{showTime && <Text as="span" ml="auto" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"}>{timeStr}</Text>}
 							</Flex>
-							{account && <Text fontSize="11px" fontFamily="var(--font-mono)" color="var(--text-2)" wordBreak="break-all">{account}</Text>}
-							<ApprovalCard summary={summary} />
+							<div className={reviewPreferences.largeText ? 'kk-ac-large' : undefined}><ApprovalCard summary={summary} deviceNoteElsewhere={advancedModeBlocked} /></div>
 							{solanaReviewNote}
-							{advancedModeError && <Text fontSize="12px" color="var(--rose)">{advancedModeError}</Text>}
-							<Button size="xs" variant="ghost" alignSelf="flex-start" color="kk.gold" data-approval-expand onClick={() => setExpandedRequestId(request.id)}>{uiText("Expand")}</Button>
+							{advancedModeError && <Text fontSize="13px" color="var(--rose)" role="alert">{advancedModeError}</Text>}
+							{detailsButton}
 						</div>
 						{decision}
 					</div>
@@ -1427,7 +1481,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 		<Box
 			ref={cardRef}
 			data-signing-overlay position="fixed" inset="0" zIndex={Z.overlay + 1}
-			bg="rgba(0,0,0,0.85)" backdropFilter="blur(8px)"
+			bg="rgba(0,0,0,calc(0.85 * var(--veil)))" backdropFilter="blur(8px)"
 			display="flex" alignItems="center" justifyContent="center"
 			css={{ animation: "signingOverlayIn 0.25s ease-out" }}
 		>
@@ -1439,8 +1493,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 					<div className="kk-pf-body kk-pf-scroll" tabIndex={0} ref={leftScroll}>
 					<div className="kk-pf-top">
 						<div className="kk-pf-kicker">{uiText("Signature request")}</div>
-						{summary && <Button size="xs" variant="ghost" color="kk.gold" data-approval-collapse onClick={() => setExpandedRequestId(null)}>{uiText("Collapse")}</Button>}
-						<SigningReviewModes />
+						{summary && <Button size="xs" variant="ghost" color="kk.gold" data-approval-collapse onClick={() => setExpandedRequestId(null)}>{uiText("Back")}</Button>}
 					</div>
 					<Flex align="center" gap="2" flexWrap="wrap" fontSize="11px" color="var(--text-2)" mt="-2">
 						<Text as="span" fontFamily="var(--font-mono)" color="var(--text-1)">{methodLabel}</Text>
@@ -1459,7 +1512,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 							<TrustBadge level={trustLevel} hasSigned={hasSignedBlob} schemaOnly={relayBridgeDeposit}
 								label={acrossDeposit ? t("signing.acrossKnownContract", "Across SpokePool · known contract") : undefined} t={t} />
 						)}
-						<Text as="span" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"} fontWeight={remaining <= 30 ? "600" : "400"}>{timeStr}</Text>
+						{showTime && <Text as="span" fontFamily="var(--font-mono)" color={remaining <= 30 ? "var(--rose)" : "var(--text-2)"} fontWeight={remaining <= 30 ? "600" : "400"}>{timeStr}</Text>}
 						<DocsLink href={DOCS_LINKS.verifyOnDevice} />
 						<DocsLink href={watch('course-06-verify')} label={uiText("Watch video")} />
 					</Flex>
@@ -1547,13 +1600,13 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 				<Box ref={rightScroll} className="kk-pf-right kk-pf-scroll" css={readableDetails}>
 					{/* What the call does, as the KeepKey will show it. */}
 					{request.erc7730 && request.erc7730Description && <Erc7730Section d={request.erc7730Description} />}
-					<SigningReviewCompanion request={request} phase="approve" showModes={false} showWarnings={false} showDevice={!deviceOnLeft} technical={technical} />
+					<SigningReviewCompanion request={request} phase="approve" showWarnings={false} showDevice={!deviceOnLeft} technical={technical} />
 					<VStack align="stretch" gap="4">
 					{request.typedDataDecoded && <Row label={uiText("Account")} value={request.from} />}
 					{swapDecision && decoded && <SwapDecisionCard decoded={decoded} />}
 					{cosmosDeposit && (
-						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
-							<Text fontSize="xs" fontWeight="700" color="white">{cosmosDeposit.chain}{" "}{uiText("deposit")}</Text>
+						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3">
+							<Text fontSize="xs" fontWeight="700" color="var(--text-0)">{cosmosDeposit.chain}{" "}{uiText("deposit")}</Text>
 							<Row label={uiText("Input")} value={`${cosmosDeposit.inputAmount} ${cosmosDeposit.inputAsset}`} />
 							<Row label={uiText("Signer")} value={cosmosDeposit.signer} />
 							<Row label={uiText("Memo output asset")} value={cosmosDeposit.outputAsset} />
@@ -1565,10 +1618,10 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 						</VStack>
 					)}
 					{cosmosTx && (
-						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
+						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3">
 							{cosmosTx.messages.map((message, i) => (
 								<VStack key={i} w="100%" align="stretch" gap="1.5">
-									<Text fontSize="xs" fontWeight="700" color="white">{message.type}</Text>
+									<Text fontSize="xs" fontWeight="700" color="var(--text-0)">{message.type}</Text>
 									{message.rows.map((row, j) => <Row key={j} label={row.label} value={row.value} />)}
 								</VStack>
 							))}
@@ -1577,8 +1630,8 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 						</VStack>
 					)}
 					{request.method === '/tron/sign-transaction' && request.tronDecoded && (
-						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
-							<Text fontSize="xs" fontWeight="700" color="white">{uiText("TRON signed transaction")}</Text>
+						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3">
+							<Text fontSize="xs" fontWeight="700" color="var(--text-0)">{uiText("TRON signed transaction")}</Text>
 							<Row label={uiText("Action")} value={`Send ${request.tronDecoded.amount} to ${request.tronDecoded.to}`} />
 							<Row label={uiText("Owner")} value={request.tronDecoded.owner} />
 							<Row label={uiText("Token contract")} value={request.tronDecoded.tokenContract} />
@@ -1598,8 +1651,8 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 						</Box>
 					)}
 					{utxo && (
-						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
-							<Text fontSize="xs" fontWeight="700" color="white">{utxo.coin}{" "}{uiText("transaction")}</Text>
+						<VStack w="100%" align="stretch" gap="1.5" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3">
+							<Text fontSize="xs" fontWeight="700" color="var(--text-0)">{utxo.coin}{" "}{uiText("transaction")}</Text>
 							{utxo.sends.map((send, index) => <Box key={index}><Row label={send.unverified ? uiText("Send {{n}} (unverified)", { n: index + 1 }) : uiText("Send {{n}}", { n: index + 1 })} value={send.amount} /><Row label={uiText("To")} value={send.address} /></Box>)}
 							{utxo.change.map((amount, index) => <Row key={index} label={uiText("Change {{n}}", { n: index + 1 })} value={amount} />)}
 							<Row label={uiText("Network fee")} value={utxo.fee} />
@@ -1619,7 +1672,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 
 					{/* ── Decoded payload and transaction fields ── */}
 					<Box as={swapDecision ? 'details' : 'div'} w="100%">
-						{swapDecision && <Box as="summary" cursor="pointer" px="3" py="2" mb="2" borderRadius="lg" bg="rgba(0,0,0,0.2)" color="kk.textSecondary" fontSize="xs">{uiText("Verify contract, addresses and exact memo")}</Box>}
+						{swapDecision && <Box as="summary" cursor="pointer" px="3" py="2" mb="2" borderRadius="lg" bg="rgba(0,0,0,calc(0.2 * var(--shade)))" color="kk.textSecondary" fontSize="xs">{uiText("Verify contract, addresses and exact memo")}</Box>}
 					<VStack w="100%" gap="3" align="stretch">
 						{(request.solanaDecoded || request.solanaMessageDecoded || request.typedDataDecoded || request.ethMessageDecoded || (decoded && decoded.source !== 'none')) && (
 							<Box minW="0">
@@ -1638,7 +1691,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 
 						{!request.typedDataDecoded && !request.solanaDecoded && !request.solanaMessageDecoded && !request.ethMessageDecoded && (
 							<Box minW="0">
-								<VStack gap="1.5" w="100%" bg="rgba(0,0,0,0.25)" borderRadius="xl" p="3">
+								<VStack gap="1.5" w="100%" bg="rgba(0,0,0,calc(0.25 * var(--shade)))" borderRadius="xl" p="3">
 									<Text fontSize="2xs" fontWeight="600" color="kk.textSecondary" alignSelf="flex-start">{uiText("Transaction")}</Text>
 									<Row label={uiText("Chain")} value={evmChainName ?? networkName} />
 									<Row label={uiText("From")} value={request.from} />

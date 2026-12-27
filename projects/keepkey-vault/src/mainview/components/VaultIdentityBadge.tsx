@@ -12,7 +12,7 @@ export function VaultIdentityBadge({ vault }: { vault: VaultIdentity }) {
         display: "inline-flex",
         alignItems: "center",
         gap: 6,
-        color: bitcoin ? "#f3a845" : "#8eafff",
+        color: bitcoin ? "var(--bitcoin-2)" : "var(--periwinkle)",
         fontSize: 10,
         whiteSpace: "nowrap",
       }}

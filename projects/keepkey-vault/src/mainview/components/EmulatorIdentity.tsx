@@ -61,8 +61,8 @@ export function EmulatorBadgeView({ wallet, build, onShow, fontFamily }: {
 			title={onShow ? uiText("{{summary}}. Click to show the emulator window.", { summary }) : summary}
 			aria-label={onShow ? uiText("{{summary}}. Show the emulator window", { summary }) : summary}
 			display="flex" alignItems="center" gap="1.5" minW="0" flexShrink={1} maxW="340px"
-			bg="rgba(224,140,123,0.12)" px="1.5" py="0.5" borderRadius="sm" cursor={onShow ? "pointer" : "default"}
-			_hover={onShow ? { bg: "rgba(224,140,123,0.22)" } : undefined}
+			bg="rgba(var(--rose-rgb),0.12)" px="1.5" py="0.5" borderRadius="sm" cursor={onShow ? "pointer" : "default"}
+			_hover={onShow ? { bg: "rgba(var(--rose-rgb),0.22)" } : undefined}
 			className="electrobun-webkit-app-region-no-drag" fontFamily={fontFamily}>
 			<Text as="span" flexShrink={0} fontSize="9px" color="var(--rose)" fontWeight="600" textTransform="uppercase" letterSpacing="0.08em">EMU</Text>
 			{walletText && <Text as="span" fontSize="9.5px" color="var(--text-1)" truncate data-testid="emu-badge-wallet">{walletText}</Text>}

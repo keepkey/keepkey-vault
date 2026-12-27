@@ -43,9 +43,9 @@ export function IncomingTxToast({ tx, onDismiss }: Props) {
     >
       <Flex
         align="center"
-        bg={tx.failed ? "rgba(244,114,138,0.10)" : "rgba(139,227,196,0.10)"}
+        bg={tx.failed ? "rgba(244,114,138,0.10)" : "rgba(var(--teal-rgb),0.10)"}
         border="1px solid"
-        borderColor={tx.failed ? "rgba(244,114,138,0.30)" : "rgba(139,227,196,0.25)"}
+        borderColor={tx.failed ? "rgba(244,114,138,0.30)" : "rgba(var(--teal-rgb),0.25)"}
         borderRadius="999px"
         px="3.5"
         py="2"

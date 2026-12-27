@@ -180,3 +180,111 @@ describe('approval card rows', () => {
     expect(approvalSummary(tx({ method: '/hive/sign-transfer' }))).toBeNull()
   })
 })
+
+describe('Safe batches: calm only when all of it is read', () => {
+  const BATCH = '0x9641d764fc13c8b624c04430c7356c1c7c8102e2' // Safe's MultiSendCallOnly 1.4.1
+  type Call = { op?: number; to: string; value?: bigint; data?: string }
+  const pack = (calls: Call[]) => {
+    const body = calls.map(({ op = 0, to, value = 0n, data = '' }) =>
+      op.toString(16).padStart(2, '0') + to.slice(2) + word(value) + word(BigInt(data.length / 2)) + data).join('')
+    return `8d80ff0a${word(32n)}${word(BigInt(body.length / 2))}${body.padEnd(Math.ceil(body.length / 64) * 64, '0')}`
+  }
+  const run = (calls: Call[], extra: Partial<SigningRequestInfo> = {}, to = BATCH) =>
+    sum(tx({ to: SAFE, data: execTransaction(to, pack(calls), 1n), needsBlindSigning: true, requiresAdvancedMode: true, ...extra }))
+  const usdc = (amount: bigint, to = OTHER) => ({ to: USDC, data: `a9059cbb${word(to)}${word(amount)}` })
+  const coin = { to: OTHER, value: 50_000_000_000_000_000n }
+
+  test('two payments: listed, calm, and Enter still never approves', () => {
+    const s = run([usdc(250_000_000n), coin])
+    expect(s.tone).toBe('calm')
+    expect(s.danger).toBeNull()
+    expect(s.what.lines[0]).toEqual({ text: 'Your Safe makes {{n}} payments', values: { n: 2 } })
+    expect(s.calls?.map(c => [c.text.values?.amount, c.address])).toEqual([['250 USDC', OTHER], ['0.05 ETH', OTHER]])
+    expect(s.who.addresses).toEqual([SAFE])
+    expect(s.enterBlocked).toBe(true)
+  })
+
+  test.each<[string, Call]>([
+    ['an unreadable call', { to: OTHER, data: 'deadbeef' }],
+    ['a token we do not know', { to: OTHER, data: `a9059cbb${word(ME)}${word(1n)}` }],
+    ['a delegatecall inside the batch', { op: 1, to: OTHER, data: 'deadbeef' }],
+    ['an owner change', { to: SAFE, data: `0d582f13${word(OTHER)}${word(2n)}` }],
+    ['a payment with call data', { ...usdc(1n), value: 1n }],
+  ])('%s hidden after a payment is never calm', (_name, bad) => {
+    const s = run([usdc(1_000_000n), bad])
+    expect(s.tone).toBe('danger')
+    expect(s.calls?.map(c => !!c.unread)).toEqual([false, true])
+    expect(s.atStake.unknown).toBe(true)
+  })
+
+  test('an unlimited approval inside the batch keeps its own warning', () => {
+    const s = run([usdc(1n), { to: USDC, data: `095ea7b3${word(OTHER)}${MAX}` }])
+    expect(s.tone).toBe('danger')
+    expect(s.danger?.text).toStartWith('Unlimited approval')
+  })
+
+  test('the same batch through a contract that is not Safe\'s own warns', () => {
+    const s = run([usdc(1n)], {}, OTHER)
+    expect(s.danger?.text).toStartWith('Delegatecall')
+    expect(s.calls).toBeUndefined()
+  })
+
+  test('a gas refund or coins sent along are not in the list, so it is not calm', () => {
+    const data = execTransaction(BATCH, pack([usdc(1n)]), 1n)
+    const refund = data.slice(0, 10 + 64 * 6) + word(5n) + data.slice(10 + 64 * 7)
+    expect(sum(tx({ to: SAFE, data: refund, ...unread })).tone).toBe('danger')
+    expect(run([usdc(1n)], { value: '0x1' }).tone).toBe('danger')
+  })
+
+  describe('a harvest on Base', () => {
+    const MDM = '0xe2ef6ea8cb5ef092f068416ff8f9727eb2586ec9', BASE_USDC = '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', WETH = '0x4200000000000000000000000000000000000006'
+    const ROUTER = '0xcf77a3ba9a5ca399b7c97c74d54e5b1beb874e43', FACTORY = '0x420dd381b31aef6683db6b902084cb0ffece40da'
+    const swap = (path: string[], { factory = FACTORY, least = 326_529n, to = ROUTER, paid = ME, tail = '' } = {}) => ({ to,
+      data: `cac88ea9${word(5n * 10n ** 15n)}${word(least)}${word(160n)}${word(paid)}${word(1n)}${word(BigInt(path.length - 1))}${path.slice(1).map((t, i) => word(path[i]!) + word(t) + word(0n) + word(factory)).join('')}${tail}` })
+    const claim = { to: OTHER, data: `51f65764${word(ME)}` }, approve = { to: MDM, data: `095ea7b3${word(ROUTER)}${word(27n * 10n ** 15n)}` }
+    const known = { chainId: 8453, tokenDecimals: { [MDM]: 18 }, tokenSymbols: { [MDM]: 'MDM' } }
+
+    test('claim, approval and swaps are read; the unidentified claim keeps it from being calm', () => {
+      const s = run([claim, approve, swap([MDM, BASE_USDC]), swap([MDM, WETH, BASE_USDC], { least: 0n, paid: SAFE })], known)
+      expect(s.calls?.map((c) => c.text.text)).toEqual(['Looks like a rewards claim', 'Allow spending up to {{amount}}, now and later', 'Swap {{from}} for at least {{to}}', 'Swap {{from}} for {{to}}, with no minimum'])
+      expect(s.calls?.[2]).toMatchObject({ address: ME, text: { values: { from: '0.005 MDM', to: '0.326529 USDC' } } })
+      expect(s.calls?.[3]?.label?.text).toBe('On Aerodrome, paid to your Safe')
+      expect(s.callTokens).toEqual([{ address: MDM, symbol: 'MDM' }])
+      expect([s.tone, s.danger, s.enterBlocked]).toEqual(['caution', null, true])
+    })
+
+    test('staking and deposits read as such, never as calm; each coin is found by address', () => {
+      const allow = (token: string, amount: bigint) => ({ to: token, data: `095ea7b3${word(OTHER)}${word(amount)}` })
+      const stake = { to: OTHER, data: `a694fc3a${word(10n ** 18n)}` }, deposit = { to: OTHER, data: `47e7ef24${word(BASE_USDC)}${word(250_000n)}` }
+      const s = run([allow(MDM, 10n ** 18n), stake, allow(BASE_USDC, 250_000n), deposit], known)
+      expect([s.calls?.[1]?.text, s.calls?.[3]?.text]).toEqual([{ text: 'Looks like staking {{amount}}', values: { amount: '1 MDM' } }, { text: 'Looks like a deposit of {{amount}}', values: { amount: '0.25 USDC' } }])
+      expect([s.tone, s.danger, s.notice === null || typeof s.notice === 'object']).toEqual(['caution', null, true])
+      expect(s.coins).toEqual([{ symbol: 'ETH', caip: 'eip155:8453/slip44:60' }, { symbol: 'USDC', caip: `eip155:8453/erc20:${BASE_USDC}` }, { symbol: 'MDM', caip: `eip155:8453/erc20:${MDM}` }])
+      expect(s.calls?.map((c) => !!c.folded)).toEqual([true, false, true, false])
+      expect(run([allow(BASE_USDC, 250_001n), deposit], known).calls?.[0]?.folded).toBeUndefined()
+      // Nothing says what is staked, or the call goes to the Safe itself.
+      expect(run([stake], known).calls?.[0]?.unread).toBe(true)
+      expect(run([{ ...deposit, to: SAFE }], known).calls?.[0]?.unread).toBe(true)
+    })
+
+    test.each<[string, Call, Partial<SigningRequestInfo>]>([
+      ['another router', swap([MDM, BASE_USDC], { to: OTHER }), known],
+      ['another pool factory', swap([MDM, BASE_USDC], { factory: OTHER }), known],
+      ['trailing bytes', swap([MDM, BASE_USDC], { tail: word(1n) }), known],
+      ['another network', swap([MDM, BASE_USDC]), { ...known, chainId: 1 }],
+      ['a token that did not answer', swap([MDM, BASE_USDC]), { chainId: 8453 }],
+      ['a token posing as USDC', swap([MDM, BASE_USDC]), { ...known, tokenSymbols: { [MDM]: 'USDC' } }],
+    ])('%s is not read, and says so in red', (_name, bad, extra) => {
+      const s = run([bad], extra)
+      expect(s.calls?.[0]?.unread).toBe(true)
+      expect([s.tone, s.danger?.text]).toEqual(['danger', '{{n}} of {{total}} calls cannot be read. That could move anything your Safe holds.'])
+    })
+  })
+
+  test('truncated or oversized call data never throws', () => {
+    const data = execTransaction(BATCH, pack([usdc(1n), coin]), 1n)
+    for (const bad of [data.slice(0, -200), data.slice(0, 10 + 64 * 11), data.slice(0, 138) + MAX + data.slice(202)]) {
+      expect(sum(tx({ to: SAFE, data: bad, ...unread })).tone).not.toBe('calm')
+    }
+  })
+})

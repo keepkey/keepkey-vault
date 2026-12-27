@@ -45,13 +45,13 @@ function Mono({ children, color = "kk.textPrimary" }: { children: React.ReactNod
 function Badge({ ok, children }: { ok: boolean; children: React.ReactNode }) {
 	return (
 		<Box as="span" px="1.5" py="0.5" borderRadius="sm" fontSize="10px" fontWeight="700" whiteSpace="nowrap"
-			bg={ok ? "rgba(168,239,210,0.12)" : "rgba(233,196,106,0.12)"} color={ok ? "var(--teal-2)" : "var(--gold)"}>
+			bg={ok ? "rgba(var(--teal-rgb-2),0.12)" : "rgba(var(--gold-rgb),0.12)"} color={ok ? "var(--teal-2)" : "var(--gold)"}>
 			{children}
 		</Box>
 	)
 }
 
-const card = { bg: "rgba(255,255,255,0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
+const card = { bg: "rgba(var(--tint),0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
 
 /**
  * PsbtSignDialog — review and sign a Bitcoin PSBT dropped on the window or pasted.
@@ -195,7 +195,7 @@ export function PsbtSignDialog() {
 	return (
 		<>
 			{signed && showQr && <BitcoinQrDialog bytes={showQr === "psbt" ? base64.decode(signed.psbtBase64) : hex.decode(signed.txHex!)} title={showQr === "psbt" ? uiText("Signed PSBT QR") : uiText("Signed transaction QR")} onClose={() => setShowQr(null)} />}
-			<Box position="fixed" inset="0" bg="rgba(0,0,0,0.85)" zIndex={Z.dialog}
+			<Box position="fixed" inset="0" bg="rgba(0,0,0,calc(0.85 * var(--veil)))" zIndex={Z.dialog}
 				onClick={phase === "signing" || phase === "analyzing" ? undefined : handleDismiss} />
 			<Box
 				position="fixed" top="50%" left="50%" transform="translate(-50%, -50%)"
@@ -234,7 +234,7 @@ export function PsbtSignDialog() {
 							<Text fontSize="xs" color="kk.textSecondary">{uiText("KeepKey communicates with this computer over USB. For offline signing, disconnect the computer from the network. Removable media and transaction parsers remain attack surfaces. This review does not establish whether the inputs are still unspent.")}</Text>
 							{review.multisig && <Box {...card}><Text fontSize="sm" fontWeight="600">{review.multisig.threshold}{" "}{uiText("of")}{" "}{review.multisig.cosigners}{" "}{uiText("multisig · KeepKey")}{" "}{review.multisig.fingerprint}</Text><Text fontSize="xs">{uiText("Verified signatures per input:")}{" "}{review.multisig.signedCounts.join(", ")}{uiText(". Desktop adds this KeepKey’s signature; return the PSBT to your coordinator.")}</Text></Box>}
 							{warnings.length > 0 && (
-								<Box {...card} borderColor="rgba(233,196,106,0.4)" bg="rgba(233,196,106,0.06)">
+								<Box {...card} borderColor="rgba(var(--gold-rgb),0.4)" bg="rgba(var(--gold-rgb),0.06)">
 									{warnings.map((w) => <Text key={w} fontSize="xs" color="var(--gold)">{w}</Text>)}
 								</Box>
 							)}

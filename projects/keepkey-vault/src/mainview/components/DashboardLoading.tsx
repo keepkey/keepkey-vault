@@ -47,7 +47,7 @@ function OledSyncScreen() {
 						width: "38%",
 						borderRadius: 3,
 						background:
-							"linear-gradient(90deg, transparent 0%, rgba(233,196,106,0.95) 50%, transparent 100%)",
+							"linear-gradient(90deg, transparent 0%, rgba(var(--gold-rgb),0.95) 50%, transparent 100%)",
 						animation: "kkdlScan 1.5s ease-in-out infinite",
 					}}
 				/>
@@ -91,7 +91,7 @@ export function DashboardLoading() {
 					zIndex={0}
 					style={{
 						background:
-							"radial-gradient(ellipse 60% 52% at 50% 50%, rgba(233,196,106,0.26) 0%, rgba(139,227,196,0.07) 42%, transparent 72%)",
+							"radial-gradient(ellipse 60% 52% at 50% 50%, rgba(var(--gold-rgb),0.26) 0%, rgba(var(--teal-rgb),0.07) 42%, transparent 72%)",
 						animation: "kkdlBreathe 3.6s ease-in-out infinite",
 					}}
 				/>
@@ -115,7 +115,7 @@ export function DashboardLoading() {
 					color="var(--text-0)"
 					textAlign="center"
 					style={{
-						background: "linear-gradient(180deg, #fff 0%, #e9c46a 140%)",
+						background: "linear-gradient(180deg, #fff 0%, var(--gold-fill) 140%)",
 						WebkitBackgroundClip: "text",
 						WebkitTextFillColor: "transparent",
 						backgroundClip: "text",
@@ -146,7 +146,7 @@ export function DashboardLoading() {
 					h="3px"
 					borderRadius="999px"
 					overflow="hidden"
-					bg="rgba(255,255,255,0.07)"
+					bg="rgba(var(--tint),0.07)"
 					mt="1"
 				>
 					<Box
@@ -197,7 +197,7 @@ export function DashboardLoading() {
 				.kkdl-ring {
 					position: absolute;
 					border-radius: 50%;
-					border: 1px solid rgba(233,196,106,0.32);
+					border: 1px solid rgba(var(--gold-rgb),0.32);
 					animation: kkdlRing 2.8s ease-out infinite;
 				}
 				@media (prefers-reduced-motion: reduce) {

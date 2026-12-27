@@ -9,6 +9,7 @@ import { IS_WINDOWS, IS_MAC } from "../lib/platform"
 import { useWindowDrag } from "../hooks/useWindowDrag"
 import { rpcRequest } from "../lib/rpc"
 import kkIcon from "../assets/icon.png"
+import { WalletPicture, WalletPictureHost } from "./WalletPictureDialog"
 import { NAV_HEIGHT } from "../layout"
 import { WalletSelector } from "./WalletSelector"
 import { EmulatorBadge } from "./EmulatorIdentity"
@@ -56,7 +57,7 @@ interface TopNavProps {
 	onUnlock?: () => void
 }
 
-const NAV_BG = "rgba(11,11,14,0.92)"
+const NAV_BG = "color-mix(in srgb, var(--ink-0) 92%, transparent)"
 const FONT_SANS = "var(--font-sans, 'Space Grotesk', system-ui, sans-serif)"
 const FONT_MONO = "var(--font-mono, 'Geist Mono', ui-monospace, monospace)"
 
@@ -87,12 +88,12 @@ const ShieldCheckIcon = ({ color }: { color: string }) => (
 
 /** Logo tile reused by both nav variants. Subtle ambient glow when active
     /signing — gold/teal hint without the alarm-bell red of the old border. */
-const LogoTile = ({ glow, onClick, title }: { glow?: 'idle' | 'connected' | 'signing'; onClick?: () => void; title?: string }) => {
+const LogoTile = ({ glow, onClick, title, deviceId }: { deviceId?: string | null; glow?: 'idle' | 'connected' | 'signing'; onClick?: () => void; title?: string }) => {
   const uiText = useUiTranslation()
 
 	const halo =
-		glow === 'signing'   ? '0 0 14px rgba(233,196,106,0.45)'
-		: glow === 'connected' ? '0 0 12px rgba(139,227,196,0.30)'
+		glow === 'signing'   ? '0 0 14px rgba(var(--gold-rgb),0.45)'
+		: glow === 'connected' ? '0 0 12px rgba(var(--teal-rgb),0.30)'
 		: 'none'
 	return (
 		<Box
@@ -114,7 +115,7 @@ const LogoTile = ({ glow, onClick, title }: { glow?: 'idle' | 'connected' | 'sig
 			display="grid"
 			placeItems="center"
 		>
-			<Image src={kkIcon} alt={uiText("KeepKey")} w="100%" h="100%" objectFit="cover" />
+			<WalletPicture deviceId={deviceId} alt={uiText("KeepKey")} />
 		</Box>
 	)
 }
@@ -273,6 +274,7 @@ export function TopNav({
 				<Box ref={logoTileRef} display="inline-block">
 					<LogoTile
 						glow={logoGlow}
+						deviceId={watchingDeviceId || connectedDeviceId}
 						onClick={walletSelectorEnabled
 							? openWalletMenu
 							: (onExitToDeviceSelect || (() => rpcRequest("openUrl", { url: "https://keepkey.com" }).catch(() => {})))}
@@ -285,7 +287,7 @@ export function TopNav({
 							{label || uiText("KeepKey")}
 						</Text>
 						{watchOnly && (
-							<Text fontSize="9.5px" color="var(--gold)" fontWeight="500" bg="rgba(233,196,106,0.10)" px="1.5" py="0.5" borderRadius="sm" letterSpacing="0.04em" textTransform="uppercase" fontFamily={FONT_MONO}>
+							<Text fontSize="9.5px" color="var(--gold)" fontWeight="500" bg="rgba(var(--gold-rgb),0.10)" px="1.5" py="0.5" borderRadius="sm" letterSpacing="0.04em" textTransform="uppercase" fontFamily={FONT_MONO}>
 								{t("watchOnly")}
 							</Text>
 						)}
@@ -326,10 +328,10 @@ export function TopNav({
 										fontSize="11px"
 										fontWeight="700"
 										color="var(--rose)"
-										bg="rgba(224,140,123,0.10)"
-										border="1px solid rgba(224,140,123,0.3)"
+										bg="rgba(var(--rose-rgb),0.10)"
+										border="1px solid rgba(var(--rose-rgb),0.3)"
 										cursor="pointer"
-										_hover={{ bg: "rgba(224,140,123,0.25)" }}
+										_hover={{ bg: "rgba(var(--rose-rgb),0.25)" }}
 										transition="all 0.15s"
 										onClick={onStopEmulator || onExitToDeviceSelect}
 										className="electrobun-webkit-app-region-no-drag"
@@ -343,7 +345,7 @@ export function TopNav({
 							</>
 						)}
 						{passphraseActive && (
-							<Flex align="center" gap="0.5" bg="rgba(233,196,106,0.10)" px="1.5" py="0.5" borderRadius="sm" color="var(--gold)">
+							<Flex align="center" gap="0.5" bg="rgba(var(--gold-rgb),0.10)" px="1.5" py="0.5" borderRadius="sm" color="var(--gold)">
 								<PassphraseLockIcon />
 								<Text fontSize="9px" fontWeight="500" letterSpacing="0.04em" textTransform="uppercase" fontFamily={FONT_MONO}>
 									{t("passphraseMode")}
@@ -351,7 +353,7 @@ export function TopNav({
 							</Flex>
 						)}
 						{offline && (
-							<Flex align="center" gap="0.5" bg="rgba(224,140,123,0.12)" px="1.5" py="0.5" borderRadius="sm" color="var(--rose)" title={unreachableServer
+							<Flex align="center" gap="0.5" bg="rgba(var(--rose-rgb),0.12)" px="1.5" py="0.5" borderRadius="sm" color="var(--rose)" title={unreachableServer
 								? t("offlineBannerServer", { host: unreachableServer, defaultValue: "{{host}} is not responding — your internet connection works. Device, addresses, receiving & PSBT signing (drop a PSBT here) still work; balances, history & sending are paused." })
 								: t("offlineHint", { defaultValue: "No network — KeepKey Desktop is offline. Device, addresses, and signing still work." })}>
 								<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -506,6 +508,7 @@ export function TopNav({
 				</IconButton>
 			</Flex>
 
+			<WalletPictureHost ownNfts={connected && !watchOnly && !passphraseActive ? connectedDeviceId ?? null : null} />
 			{walletSelectorEnabled && (
 				<WalletSelector
 					open={walletMenuOpen}

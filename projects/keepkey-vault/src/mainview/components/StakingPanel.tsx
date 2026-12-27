@@ -302,7 +302,7 @@ function DelegateDialog(props: DelegateDialogProps) {
 								onChange={(e) => setValidatorAddress(e.target.value)}
 								bg="kk.bg"
 								borderColor={!validatorAddress || isValidValidator ? "kk.border" : "red.500"}
-								color="white"
+								color="var(--text-0)"
 								fontSize="sm"
 								fontFamily="mono"
 							/>
@@ -311,7 +311,7 @@ function DelegateDialog(props: DelegateDialogProps) {
 									{t('validatorMustStartWith', { prefix: expectedPrefix })}
 								</Text>
 							)}
-							<Box mt="2" p="3" bg="rgba(255,255,255,0.04)" border="1px solid" borderColor="kk.border" borderRadius="md">
+							<Box mt="2" p="3" bg="rgba(var(--tint),0.04)" border="1px solid" borderColor="kk.border" borderRadius="md">
 								<Text fontSize="10px" color="kk.textMuted" mb="1">{t('topValidatorExamples')}</Text>
 								{chain.id === "osmosis" && (
 									<VStack align="start" gap="1">
@@ -408,7 +408,7 @@ function DelegateDialog(props: DelegateDialogProps) {
 								onChange={(e) => setMemo(e.target.value)}
 								bg="kk.bg"
 								borderColor="kk.border"
-								color="white"
+								color="var(--text-0)"
 								fontSize="sm"
 							/>
 						</Box>
@@ -428,7 +428,7 @@ function DelegateDialog(props: DelegateDialogProps) {
 				)}
 
 				{phase === "signing" && (
-					<Box p="3" bg="rgba(255,255,255,0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
+					<Box p="3" bg="rgba(var(--tint),0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
 						<Flex align="center" gap="2">
 							<Spinner size="xs" color="kk.gold" />
 							<Text fontSize="xs" color="kk.textPrimary" fontWeight="600">{t('waitingForDevice')}</Text>
@@ -446,14 +446,14 @@ function DelegateDialog(props: DelegateDialogProps) {
 				)}
 
 				{phase === "signed" && (
-					<Box p="3" bg="rgba(255,255,255,0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
+					<Box p="3" bg="rgba(var(--tint),0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
 						<Text fontSize="xs" color="kk.textPrimary" fontWeight="600" mb="1">{t('signedOnDevice')}</Text>
 						<Text fontSize="xs" color="kk.textMuted">{t('reviewAndBroadcast')}</Text>
 					</Box>
 				)}
 
 				{phase === "broadcast" && (
-					<Box p="3" bg="rgba(233,196,106,0.08)" border="1px solid" borderColor="rgba(233,196,106,0.3)" borderRadius="md" mb="3">
+					<Box p="3" bg="rgba(var(--gold-rgb),0.08)" border="1px solid" borderColor="rgba(var(--gold-rgb),0.3)" borderRadius="md" mb="3">
 						<Text fontSize="xs" color="kk.gold" fontWeight="600" mb="1">{t('delegationSubmitted')}</Text>
 						{txid ? (
 							<Flex justify="space-between" align="center">
@@ -574,7 +574,7 @@ function UndelegateDialog(props: UndelegateDialogProps) {
 
 				{phase === "input" && (
 					<VStack align="stretch" gap="3">
-						<Box p="3" bg="rgba(233,196,106,0.08)" border="1px solid" borderColor="rgba(233,196,106,0.2)" borderRadius="md">
+						<Box p="3" bg="rgba(var(--gold-rgb),0.08)" border="1px solid" borderColor="rgba(var(--gold-rgb),0.2)" borderRadius="md">
 							<Text fontSize="xs" color="kk.gold" fontWeight="600">{t('unbondingPeriod', { period: t(unbondingPeriodKey) })}</Text>
 							<Text fontSize="xs" color="kk.textMuted">{t('tokensLockedDuringUnbonding')}</Text>
 						</Box>
@@ -588,7 +588,7 @@ function UndelegateDialog(props: UndelegateDialogProps) {
 								border="1px solid"
 								borderColor="kk.border"
 								borderRadius="md"
-								color="white"
+								color="var(--text-0)"
 								fontSize="sm"
 								value={selected}
 								disabled={loading}
@@ -596,7 +596,7 @@ function UndelegateDialog(props: UndelegateDialogProps) {
 							>
 								<option value="">{t('selectDelegation')}</option>
 								{delegations.map((pos, idx) => (
-									<option key={`${pos.validatorAddress}-${idx}`} value={pos.validatorAddress || ""} style={{ background: '#1a1a2e' }}>
+									<option key={`${pos.validatorAddress}-${idx}`} value={pos.validatorAddress || ""} style={{ background: 'var(--ink-1)', color: 'var(--text-0)' }}>
 										{pos.validator || t('unknownValidator')} — {pos.balance} {pos.ticker || chain.symbol}
 									</option>
 								))}
@@ -623,7 +623,7 @@ function UndelegateDialog(props: UndelegateDialogProps) {
 								onChange={(e) => setMemo(e.target.value)}
 								bg="kk.bg"
 								borderColor="kk.border"
-								color="white"
+								color="var(--text-0)"
 								fontSize="sm"
 							/>
 						</Box>
@@ -643,7 +643,7 @@ function UndelegateDialog(props: UndelegateDialogProps) {
 				)}
 
 				{phase === "signing" && (
-					<Box p="3" bg="rgba(255,255,255,0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
+					<Box p="3" bg="rgba(var(--tint),0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
 						<Flex align="center" gap="2">
 							<Spinner size="xs" color="kk.gold" />
 							<Text fontSize="xs" color="kk.textPrimary" fontWeight="600">{t('waitingForDevice')}</Text>
@@ -661,14 +661,14 @@ function UndelegateDialog(props: UndelegateDialogProps) {
 				)}
 
 				{phase === "signed" && (
-					<Box p="3" bg="rgba(255,255,255,0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
+					<Box p="3" bg="rgba(var(--tint),0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
 						<Text fontSize="xs" color="kk.textPrimary" fontWeight="600" mb="1">{t('signedOnDevice')}</Text>
 						<Text fontSize="xs" color="kk.textMuted">{t('reviewAndBroadcast')}</Text>
 					</Box>
 				)}
 
 				{phase === "broadcast" && (
-					<Box p="3" bg="rgba(233,196,106,0.08)" border="1px solid" borderColor="rgba(233,196,106,0.3)" borderRadius="md" mb="3">
+					<Box p="3" bg="rgba(var(--gold-rgb),0.08)" border="1px solid" borderColor="rgba(var(--gold-rgb),0.3)" borderRadius="md" mb="3">
 						<Text fontSize="xs" color="kk.gold" fontWeight="600" mb="1">{t('undelegationSubmitted')}</Text>
 						{txid ? (
 							<Flex justify="space-between" align="center">

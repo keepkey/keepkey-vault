@@ -285,7 +285,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								as="button"
 								onClick={handleBack}
 								color="kk.textMuted"
-								_hover={{ color: "white" }}
+								_hover={{ color: "var(--text-0)" }}
 								cursor="pointer"
 								mr="1"
 							>
@@ -302,7 +302,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 						as="button"
 						onClick={onClose}
 						color="kk.textMuted"
-						_hover={{ color: "white" }}
+						_hover={{ color: "var(--text-0)" }}
 						cursor="pointer"
 					>
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -322,10 +322,10 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								</Text>
 								<Flex direction="column" gap="1.5">
 									{turnedOff.map(c => (
-										<Flex key={c.id} align="center" gap="2.5" px="3" py="2" borderRadius="lg" bg="black" border="1px solid" borderColor="kk.border">
+										<Flex key={c.id} align="center" gap="2.5" px="3" py="2" borderRadius="lg" bg="var(--ink-0)" border="1px solid" borderColor="kk.border">
 											<Image src={getAssetIcon(c.caip)} alt="" w="20px" h="20px" borderRadius="full" />
 											<Text fontSize="sm" color="kk.textPrimary" flex="1">{c.coin}</Text>
-											<Button size="xs" bg="kk.gold" color="black" fontWeight="700" _hover={{ opacity: 0.9 }}
+											<Button size="xs" bg="kk.goldFill" color="black" fontWeight="700" _hover={{ opacity: 0.9 }}
 												disabled={turningOn !== null}
 												onClick={async () => { setTurningOn(c.id); try { await onTurnOn(c.id) } finally { setTurningOn(null) } }}>
 												{turningOn === c.id ? <Spinner size="xs" /> : t('addChain.turnOn', { defaultValue: 'Turn on' })}
@@ -340,7 +340,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 						)}
 						{/* Search input */}
 						<Box px="5" pt="3" pb="2" flexShrink={0}>
-							<Flex align="center" gap="2" bg="black" border="1px solid" borderColor="kk.border" borderRadius="lg" px="3">
+							<Flex align="center" gap="2" bg="var(--ink-0)" border="1px solid" borderColor="kk.border" borderRadius="lg" px="3">
 								<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#666" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 									<circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />
 								</svg>
@@ -352,7 +352,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 									size="sm"
 									unstyled
 									bg="transparent"
-									color="white"
+									color="var(--text-0)"
 									py="2"
 									_placeholder={{ color: "#666666" }}
 								/>
@@ -427,7 +427,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 											flexShrink={0}
 											fallback={
 												<Flex w="28px" h="28px" borderRadius="full" bg={chain.color || '#627EEA'} align="center" justify="center" flexShrink={0}>
-													<Text fontSize="10px" fontWeight="700" color="white">{chain.symbol?.charAt(0) || '?'}</Text>
+													<Text fontSize="10px" fontWeight="700" color="var(--text-0)">{chain.symbol?.charAt(0) || '?'}</Text>
 												</Flex>
 											}
 										/>
@@ -435,7 +435,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 											{chain.symbol}
 										</Text>
 										<Box flex="1" overflow="hidden">
-											<Text fontSize="sm" fontWeight="500" color={isAdded ? "kk.textMuted" : "white"} lineHeight="1.3" truncate>
+											<Text fontSize="sm" fontWeight="500" color={isAdded ? "kk.textMuted" : "var(--text-0)"} lineHeight="1.3" truncate>
 												{chain.name}
 											</Text>
 										</Box>
@@ -494,7 +494,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								color="kk.gold"
 								cursor="pointer"
 								textDecoration="underline"
-								_hover={{ color: "white" }}
+								_hover={{ color: "var(--text-0)" }}
 								onClick={handleManualMode}
 							>{uiText("Enter manually")}</Box>
 						</Flex>
@@ -516,12 +516,12 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								flexShrink={0}
 								fallback={
 									<Flex w="36px" h="36px" borderRadius="full" bg={selectedChain.color || '#627EEA'} align="center" justify="center" flexShrink={0}>
-										<Text fontSize="sm" fontWeight="700" color="white">{selectedChain.symbol?.charAt(0) || '?'}</Text>
+										<Text fontSize="sm" fontWeight="700" color="var(--text-0)">{selectedChain.symbol?.charAt(0) || '?'}</Text>
 									</Flex>
 								}
 							/>
 							<Box flex="1">
-								<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.3">
+								<Text fontSize="sm" fontWeight="600" color="var(--text-0)" lineHeight="1.3">
 									{selectedChain.name} ({selectedChain.symbol})
 								</Text>
 								<Text fontSize="10px" color="kk.textMuted" fontFamily="mono">{uiText("Chain ID:")}{" "}{selectedChain.chainId}
@@ -559,10 +559,10 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 											px="3"
 											py="1.5"
 											cursor="pointer"
-											bg={url === rpcUrl ? "rgba(233,196,106,0.1)" : "transparent"}
-											_hover={{ bg: url === rpcUrl ? "rgba(233,196,106,0.15)" : "#1A1A1A" }}
+											bg={url === rpcUrl ? "rgba(var(--gold-rgb),0.1)" : "transparent"}
+											_hover={{ bg: url === rpcUrl ? "rgba(var(--gold-rgb),0.15)" : "#1A1A1A" }}
 											borderBottom="1px solid"
-											borderColor="rgba(255,255,255,0.04)"
+											borderColor="rgba(var(--tint),0.04)"
 											onClick={() => {
 												setRpcUrl(url)
 												setTested(status === 'ok')
@@ -571,7 +571,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 										>
 											{/* Status indicator: green=online, red=offline, grey=testing */}
 											<Box w="8px" h="8px" borderRadius="full" flexShrink={0}
-												bg={status === 'ok' ? '#22C55E' : status === 'fail' ? '#EF4444' : '#666'}
+												bg={status === 'ok' ? 'var(--green-3)' : status === 'fail' ? 'var(--red-2)' : '#666'}
 												boxShadow={status === 'ok' ? '0 0 4px rgba(34,197,94,0.5)' : status === 'fail' ? '0 0 4px rgba(239,68,68,0.4)' : 'none'}
 											/>
 											<Text
@@ -600,7 +600,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								<Flex align="center" gap="2" px="3" py="2" bg="rgba(239,68,68,0.08)" border="1px solid" borderColor="rgba(239,68,68,0.2)" borderRadius="lg" mb="2">
 									<Text fontSize="xs" color="red.300">
 										{t('addChain.noWorkingNodes', { defaultValue: 'No working RPC nodes found. Find one at' })}{' '}
-										<chakra.a href="https://chainlist.org" onClick={(e: React.MouseEvent) => { e.preventDefault(); rpcRequest("openUrl", { url: "https://chainlist.org" }).catch(() => {}) }} color="kk.gold" textDecoration="underline" _hover={{ color: "white" }}>{uiText("chainlist.org")}</chakra.a>
+										<chakra.a href="https://chainlist.org" onClick={(e: React.MouseEvent) => { e.preventDefault(); rpcRequest("openUrl", { url: "https://chainlist.org" }).catch(() => {}) }} color="kk.gold" textDecoration="underline" _hover={{ color: "var(--text-0)" }}>{uiText("chainlist.org")}</chakra.a>
 									</Text>
 								</Flex>
 							)}
@@ -615,7 +615,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 									bg="var(--ink-2)"
 									border="1px solid"
 									borderColor="kk.border"
-									color="white"
+									color="var(--text-0)"
 									fontFamily="mono"
 									fontSize="xs"
 									flex="1"
@@ -648,7 +648,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								bg="var(--ink-2)"
 								border="1px solid"
 								borderColor="kk.border"
-								color="white"
+								color="var(--text-0)"
 								fontFamily="mono"
 								fontSize="xs"
 							/>
@@ -664,7 +664,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								bg="var(--ink-2)"
 								border="1px solid"
 								borderColor="kk.border"
-								color="white"
+								color="var(--text-0)"
 								fontFamily="mono"
 								fontSize="xs"
 							/>
@@ -681,10 +681,10 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 							</Button>
 							<Button
 								size="sm"
-								bg="kk.gold"
+								bg="kk.goldFill"
 								color="black"
 								px="4" py="2"
-								_hover={{ bg: "kk.goldHover" }}
+								_hover={{ bg: "kk.goldFillHover" }}
 								onClick={handleAdd}
 								disabled={!isValidConfigure || saving}
 							>
@@ -708,7 +708,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 									bg="var(--ink-2)"
 									border="1px solid"
 									borderColor="kk.border"
-									color="white"
+									color="var(--text-0)"
 									fontFamily="mono"
 									autoFocus
 								/>
@@ -723,7 +723,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 									bg="var(--ink-2)"
 									border="1px solid"
 									borderColor="kk.border"
-									color="white"
+									color="var(--text-0)"
 								/>
 							</Box>
 						</Flex>
@@ -738,7 +738,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								bg="var(--ink-2)"
 								border="1px solid"
 								borderColor="kk.border"
-								color="white"
+								color="var(--text-0)"
 							/>
 						</Box>
 
@@ -753,7 +753,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 									bg="var(--ink-2)"
 									border="1px solid"
 									borderColor="kk.border"
-									color="white"
+									color="var(--text-0)"
 									fontFamily="mono"
 									fontSize="xs"
 									flex="1"
@@ -784,7 +784,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								bg="var(--ink-2)"
 								border="1px solid"
 								borderColor="kk.border"
-								color="white"
+								color="var(--text-0)"
 								fontFamily="mono"
 								fontSize="xs"
 							/>
@@ -800,7 +800,7 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 								bg="var(--ink-2)"
 								border="1px solid"
 								borderColor="kk.border"
-								color="white"
+								color="var(--text-0)"
 								fontFamily="mono"
 								fontSize="xs"
 							/>
@@ -817,10 +817,10 @@ export function AddChainDialog({ onClose, onAdded, existingChainIds = [], turned
 							</Button>
 							<Button
 								size="sm"
-								bg="kk.gold"
+								bg="kk.goldFill"
 								color="black"
 								px="4" py="2"
-								_hover={{ bg: "kk.goldHover" }}
+								_hover={{ bg: "kk.goldFillHover" }}
 								onClick={handleAdd}
 								disabled={!isValidManual || saving}
 							>

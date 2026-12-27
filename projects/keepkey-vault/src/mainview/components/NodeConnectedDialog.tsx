@@ -62,16 +62,16 @@ export function NodeConnectedDialog({ onClose }: { onClose: () => void }) {
       ]
 
   return (
-    <Flex position="fixed" top={0} left={0} w="100vw" h="100vh" bg="rgba(0,0,0,0.5)"
+    <Flex position="fixed" top={0} left={0} w="100vw" h="100vh" bg="rgba(0,0,0,calc(0.5 * var(--veil)))"
           align="center" justify="center" zIndex={Z.dialog} backdropFilter="blur(3px)">
-      <Box bg="kk.cardBg" borderRadius="2xl" border="1px solid" borderColor={`${ACCENT}55`}
+      <Box bg="kk.cardBg" borderRadius="2xl" border="1px solid" borderColor={`color-mix(in srgb, ${ACCENT} 33.3%, transparent)`}
            p="7" maxW="460px" w="92%" maxH="calc(100vh - 32px)" position="relative" overflowX="hidden" overflowY="auto"
-           boxShadow={`0 4px 24px ${ACCENT}33, 0 8px 32px rgba(0,0,0,0.6)`}>
-        <Box position="absolute" top="-50px" right="-50px" w="160px" h="160px" borderRadius="full" bg={`${ACCENT}18`} filter="blur(40px)" pointerEvents="none" />
+           boxShadow={`0 4px 24px color-mix(in srgb, ${ACCENT} 20%, transparent), 0 8px 32px rgba(0,0,0,calc(0.6 * var(--shade)))`}>
+        <Box position="absolute" top="-50px" right="-50px" w="160px" h="160px" borderRadius="full" bg={`color-mix(in srgb, ${ACCENT} 9.4%, transparent)`} filter="blur(40px)" pointerEvents="none" />
 
         <Flex direction="column" gap="4">
           <Flex align="center" gap="3">
-            <Flex align="center" justify="center" w="44px" h="44px" borderRadius="full" bg={`${ACCENT}1A`} flexShrink={0}>
+            <Flex align="center" justify="center" w="44px" h="44px" borderRadius="full" bg={`color-mix(in srgb, ${ACCENT} 10.2%, transparent)`} flexShrink={0}>
               <Text fontSize="24px" fontWeight="800" color={ACCENT} lineHeight="1">₿</Text>
             </Flex>
             <Box>
@@ -81,23 +81,23 @@ export function NodeConnectedDialog({ onClose }: { onClose: () => void }) {
           </Flex>
 
           {failing ? (
-            <Box p="3" borderRadius="10px" bg="rgba(224,140,123,0.10)" border="1px solid rgba(224,140,123,0.30)">
+            <Box p="3" borderRadius="10px" bg="rgba(var(--rose-rgb),0.10)" border="1px solid rgba(var(--rose-rgb),0.30)">
               <Text fontSize="sm" color="var(--rose)" wordBreak="break-word">{uiText("Node unreachable —")}{" "}{status?.error}</Text>
             </Box>
           ) : syncing ? (
-            <Box p="3.5" borderRadius="12px" bg="rgba(233,196,106,0.08)" border="1px solid rgba(233,196,106,0.30)">
+            <Box p="3.5" borderRadius="12px" bg="rgba(var(--gold-rgb),0.08)" border="1px solid rgba(var(--gold-rgb),0.30)">
               <Flex justify="space-between" align="baseline" mb="2">
                 <Text fontSize="sm" fontWeight="700" color="var(--gold)">{uiText("Node is syncing")}{pct !== undefined ? ` · ${pct}%` : ""}</Text>
                 <Text fontSize="11px" color="kk.textSecondary">{eta ? `${eta} left` : uiText("estimating…")}</Text>
               </Flex>
-              <Box h="6px" borderRadius="full" bg="rgba(255,255,255,0.08)" overflow="hidden">
-                <Box h="100%" borderRadius="full" bg="var(--gold)" w={`${pct ?? 0}%`} transition="width 0.6s" />
+              <Box h="6px" borderRadius="full" bg="rgba(var(--tint),0.08)" overflow="hidden">
+                <Box h="100%" borderRadius="full" bg="var(--gold-fill)" w={`${pct ?? 0}%`} transition="width 0.6s" />
               </Box>
               <Text fontSize="11px" color="kk.textSecondary" mt="2">
                 {behind !== undefined ? `${behind.toLocaleString(getNumberLocale())} blocks behind. ` : ""}{uiText("Balances may be incomplete until it catches up — you can keep using KeepKey Desktop; this keeps running in the background.")}</Text>
             </Box>
           ) : (
-            <Box p="3" borderRadius="10px" bg="rgba(139,227,196,0.08)" border="1px solid rgba(139,227,196,0.30)">
+            <Box p="3" borderRadius="10px" bg="rgba(var(--teal-rgb),0.08)" border="1px solid rgba(var(--teal-rgb),0.30)">
               <Text fontSize="sm" color="var(--teal)" fontWeight="600">{uiText("Synced — your Bitcoin balances now come from your own node.")}</Text>
             </Box>
           )}
@@ -114,7 +114,7 @@ export function NodeConnectedDialog({ onClose }: { onClose: () => void }) {
             </Flex>
           </Box>
 
-          <Button size="sm" onClick={onClose} bg={ACCENT} color="kk.bg" _hover={{ opacity: 0.9 }}>{uiText("Done")}</Button>
+          <Button size="sm" onClick={onClose} bg={ACCENT} color="var(--on-gold)" _hover={{ opacity: 0.9 }}>{uiText("Done")}</Button>
         </Flex>
       </Box>
     </Flex>

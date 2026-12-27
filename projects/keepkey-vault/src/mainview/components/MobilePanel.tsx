@@ -94,7 +94,7 @@ export function MobilePanel({ open, onClose, deviceReady, onOpenPairing }: Mobil
 						w="100%"
 						py="2.5"
 						borderRadius="lg"
-						bg={deviceReady ? "kk.gold" : "rgba(233,196,106,0.12)"}
+						bg={deviceReady ? "kk.goldFill" : "rgba(var(--gold-rgb),0.12)"}
 						color={deviceReady ? "black" : "kk.textMuted"}
 						fontSize="sm"
 						fontWeight="600"
@@ -132,13 +132,13 @@ export function MobilePanel({ open, onClose, deviceReady, onOpenPairing }: Mobil
 						w="100%"
 						py="2.5"
 						borderRadius="lg"
-						bg="rgba(233,196,106,0.12)"
+						bg="rgba(var(--gold-rgb),0.12)"
 						color="kk.gold"
 						fontSize="sm"
 						fontWeight="500"
 						cursor="pointer"
 						textAlign="center"
-						_hover={{ bg: "rgba(233,196,106,0.22)" }}
+						_hover={{ bg: "rgba(var(--gold-rgb),0.22)" }}
 						transition="all 0.15s"
 						onClick={() => rpcRequest("openUrl", { url: APP_STORE_URL })}
 					>
@@ -165,7 +165,7 @@ export function MobilePanel({ open, onClose, deviceReady, onOpenPairing }: Mobil
 							<Text>{t("mobile.feature3")}</Text>
 						</Flex>
 					</VStack>
-					<Box mt="3" pt="3" borderTop="1px solid" borderColor="rgba(255,255,255,0.06)">
+					<Box mt="3" pt="3" borderTop="1px solid" borderColor="rgba(var(--tint),0.06)">
 						<Text fontSize="xs" color="kk.textMuted">
 							{t("mobile.watchOnlyNote")}
 						</Text>

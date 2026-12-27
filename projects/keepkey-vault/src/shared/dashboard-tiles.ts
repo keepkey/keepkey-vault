@@ -1,11 +1,16 @@
 /** Dashboard tiles: one grid shared by every wallet. Pure validation, no I/O. */
 
 export type TileKind = 'token' | 'address' | 'keepkey' | 'vault'
+/** The case colour a KeepKey is drawn in. None is the classic black and silver. */
+export const KEEPKEY_COLORS = ['gold', 'orange', 'red', 'pink', 'purple', 'blue', 'green'] as const
+export type KeepKeyColor = typeof KEEPKEY_COLORS[number]
+/** An address tile on every EVM network at once. */
+export const ALL_EVM = 'eip155:*'
 export interface TileLink { title: string; url: string; kind: 'link' | 'trade' }
 export type TileConfig =
   | { kind: 'token'; caip: string }
   | { kind: 'address'; networkId: string; address: string }
-  | { kind: 'keepkey'; deviceId: string }
+  | { kind: 'keepkey'; deviceId: string; color?: KeepKeyColor }
   | { kind: 'vault'; vaultId: string }
 export interface DashboardTile {
   id: string
@@ -22,6 +27,11 @@ export interface DashboardTile {
   links: TileLink[]
   config: TileConfig
 }
+
+/** One thing an address holds. `defi` rows are positions: `symbol` is the position's name and there is no amount. */
+export interface AddressHolding { caip?: string; symbol: string; name: string; networkId: string; amount?: string; usd: number; icon?: string; defi?: boolean }
+/** What a watched address holds. `incomplete`: at least one network did not answer, so the total may be low. */
+export interface AddressPortfolio { usd: number; holdings: AddressHolding[]; count: number; incomplete: boolean; asOf: number }
 
 export const DEFAULT_DASHBOARD = 'main', MAX_DASHBOARDS = 20, MAX_NAME = 40, MAX_TILES = 100, MAX_LINKS = 20, MAX_SIZE = 4, MAX_LABEL = 60, MAX_NOTES = 2000, MAX_REF = 200
 
@@ -67,7 +77,7 @@ export function parseDashboardTile(input: any): { ok: true; tile: DashboardTile 
   let config: TileConfig
   if (c?.kind === 'token' && str(c.caip, MAX_REF)) config = { kind: 'token', caip: c.caip }
   else if (c?.kind === 'address' && str(c.networkId, MAX_REF) && str(c.address, MAX_REF)) config = { kind: 'address', networkId: c.networkId, address: c.address }
-  else if (c?.kind === 'keepkey' && str(c.deviceId, MAX_REF)) config = { kind: 'keepkey', deviceId: c.deviceId }
+  else if (c?.kind === 'keepkey' && str(c.deviceId, MAX_REF)) config = { kind: 'keepkey', deviceId: c.deviceId, ...(KEEPKEY_COLORS.includes(c.color) ? { color: c.color } : {}) }
   else if (c?.kind === 'vault' && str(c.vaultId, MAX_REF)) config = { kind: 'vault', vaultId: c.vaultId }
   else return fail('config must be token (caip), address (networkId, address), keepkey (deviceId) or vault (vaultId)')
   return { ok: true, tile: { id: input.id, dashboardId, position: input.position, w: input.w, h: input.h, label, notes, links, config } }

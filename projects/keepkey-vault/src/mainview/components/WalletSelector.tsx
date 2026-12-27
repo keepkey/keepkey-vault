@@ -2,10 +2,11 @@ import { getNumberLocale } from "../lib/number-locale"
 import { useUiTranslation } from "../i18n/ui"
 import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { chakra, Box, Flex, Text, Image } from "@chakra-ui/react"
+import { chakra, Box, Flex, Text } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { rpcRequest } from "../lib/rpc"
-import kkIcon from "../assets/icon.png"
+import { WalletPicture } from "./WalletPictureDialog"
+import { openWalletPicture } from "../lib/wallet-picture"
 import type { RegisteredDevice } from "../../shared/types"
 import { WATCH_ONLY_IMPORT_EVENT } from "./WatchOnlyImportDialog"
 
@@ -136,11 +137,11 @@ export function WalletSelector({
 			// Solid graphite + strong frosted blur so the sidebar chain list
 			// behind the popover doesn't bleed visually into the wallet rows
 			// (the two layouts look structurally similar and got confused).
-			bg="linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015)), rgba(11,11,14,0.94)"
+			bg="linear-gradient(180deg, rgba(var(--tint),0.04), rgba(var(--tint),0.015)), color-mix(in srgb, var(--ink-0) 94%, transparent)"
 			backdropFilter="blur(28px) saturate(160%)"
-			border="1px solid rgba(255,255,255,0.14)"
+			border="1px solid rgba(var(--tint),0.14)"
 			borderRadius="16px"
-			boxShadow="0 0 0 1px rgba(0,0,0,0.4), 0 24px 64px -12px rgba(0,0,0,0.85), 0 6px 16px -4px rgba(0,0,0,0.55)"
+			boxShadow="0 0 0 1px rgba(0,0,0,calc(0.4 * var(--shade))), 0 24px 64px -12px rgba(0,0,0,calc(0.85 * var(--shade))), 0 6px 16px -4px rgba(0,0,0,calc(0.55 * var(--shade)))"
 			w="320px"
 			maxH="min(70vh, 480px)"
 			overflowY="auto"
@@ -153,7 +154,7 @@ export function WalletSelector({
 				px="3"
 				py="2"
 				mb="1"
-				borderBottom="1px solid rgba(255,255,255,0.07)"
+				borderBottom="1px solid rgba(var(--tint),0.07)"
 			>
 				<Flex align="center" gap="2">
 					<chakra.svg width="11px" height="11px" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" color="var(--gold)">
@@ -206,17 +207,17 @@ export function WalletSelector({
 						w="100%"
 						px="3"
 						py="2"
-						bg={isActive ? "rgba(233,196,106,0.08)" : "transparent"}
+						bg={isActive ? "rgba(var(--gold-rgb),0.08)" : "transparent"}
 						borderLeft="2px solid"
 						borderLeftColor={isActive ? "var(--gold)" : "transparent"}
-						_hover={{ bg: "rgba(255,255,255,0.04)" }}
+						_hover={{ bg: "rgba(var(--tint),0.04)" }}
 						cursor="pointer"
 						textAlign="left"
 						onClick={onClick}
 					>
 						<Flex align="center" gap="2.5">
 							<Box position="relative" w="32px" h="32px" borderRadius="8px" overflow="hidden" bg="#000" border="1px solid var(--line-2)" flexShrink={0}>
-								<Image src={kkIcon} alt="" w="100%" h="100%" objectFit="cover" />
+								<WalletPicture deviceId={d.deviceId} />
 								<Box
 									position="absolute"
 									bottom="-2px"
@@ -224,8 +225,8 @@ export function WalletSelector({
 									w="10px"
 									h="10px"
 									borderRadius="full"
-									bg={isConnected ? "var(--mint, #8be3c4)" : "var(--text-3)"}
-									border="2px solid rgba(11,11,14,1)"
+									bg={isConnected ? "var(--teal)" : "var(--text-3)"}
+									border="2px solid color-mix(in srgb, var(--ink-0) 100%, transparent)"
 									title={isConnected ? "Connected" : "Cached (not connected)"}
 								/>
 							</Box>
@@ -235,7 +236,7 @@ export function WalletSelector({
 										{displayLabel}
 									</Text>
 									{isConnected && (
-										<Text fontSize="9px" color="var(--mint, #8be3c4)" fontWeight="600" letterSpacing="0.06em" textTransform="uppercase">
+										<Text fontSize="9px" color="var(--teal)" fontWeight="600" letterSpacing="0.06em" textTransform="uppercase">
 											{t("connected", { defaultValue: "connected" })}
 										</Text>
 									)}
@@ -269,9 +270,18 @@ export function WalletSelector({
 				)
 			})}
 
+			{activeDeviceId && (
+				<Box
+					as="button" w="100%" px="3" py="2" mt="1" textAlign="left" cursor="pointer"
+					borderTop="1px solid rgba(var(--tint),0.07)" _hover={{ bg: "rgba(var(--tint),0.04)" }}
+					onClick={() => { close(); openWalletPicture(activeDeviceId, (activeDeviceId === connectedDeviceId && connectedLabel) || devices.find(d => d.deviceId === activeDeviceId)?.label || "KeepKey") }}
+				>
+					<Text fontSize="12px" fontWeight="600" color="var(--gold)">{uiText("Change wallet picture")}</Text>
+				</Box>
+			)}
 			<Box
-				as="button" w="100%" px="3" py="2" mt="1" textAlign="left" cursor="pointer"
-				borderTop="1px solid rgba(255,255,255,0.07)" _hover={{ bg: "rgba(255,255,255,0.04)" }}
+				as="button" w="100%" px="3" py="2" mt={activeDeviceId ? undefined : "1"} textAlign="left" cursor="pointer"
+				borderTop={activeDeviceId ? undefined : "1px solid rgba(var(--tint),0.07)"} _hover={{ bg: "rgba(var(--tint),0.04)" }}
 				onClick={() => { close(); window.dispatchEvent(new Event(WATCH_ONLY_IMPORT_EVENT)) }}
 			>
 				<Text fontSize="12px" fontWeight="600" color="var(--gold)">
@@ -283,7 +293,7 @@ export function WalletSelector({
 			</Box>
 			<Box
 				as="button" w="100%" px="3" py="2" textAlign="left" cursor="pointer"
-				_hover={{ bg: "rgba(255,255,255,0.04)" }}
+				_hover={{ bg: "rgba(var(--tint),0.04)" }}
 				onClick={() => { close(); window.dispatchEvent(new Event(BITCOIN_QR_SCAN_EVENT)) }}
 			>
 				<Text fontSize="12px" fontWeight="600" color="var(--gold)">{uiText("Scan Bitcoin QR")}</Text>

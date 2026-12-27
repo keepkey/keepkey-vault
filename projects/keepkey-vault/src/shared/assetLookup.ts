@@ -79,6 +79,9 @@ function getAssetMap(): Record<string, SlimAssetEntry> | null {
 // Start loading immediately (non-blocking)
 getAssetMap()
 
+/** Resolves once names can be looked up, so a view opened earlier can draw again. */
+export async function assetDataReady(): Promise<void> { if (!getAssetMap()) await loadPromise }
+
 /** Bundled (offline-safe) icons for primary assets whose logo must never break —
  *  the remote CDN is unreachable in offline/airplane mode. Inline SVG data URIs
  *  so there's no asset-file/bundler coupling and no network fetch.

@@ -427,7 +427,7 @@ export function FirmwareDropZone() {
 			<Box
 				position="fixed"
 				inset="0"
-				bg="rgba(0,0,0,0.85)"
+				bg="rgba(0,0,0,calc(0.85 * var(--veil)))"
 				zIndex={Z.overlay + 100}
 				display="flex"
 				alignItems="center"
@@ -441,7 +441,7 @@ export function FirmwareDropZone() {
 					borderRadius="2xl"
 					border="3px dashed"
 					borderColor="kk.gold"
-					bg="rgba(233,196,106,0.08)"
+					bg="rgba(var(--gold-rgb),0.08)"
 					maxW="500px"
 				>
 					<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -467,7 +467,7 @@ export function FirmwareDropZone() {
 			<Box
 				position="fixed"
 				inset="0"
-				bg="rgba(0,0,0,0.85)"
+				bg="rgba(0,0,0,calc(0.85 * var(--veil)))"
 				zIndex={Z.overlay + 100}
 				onClick={phase === "flashing" ? undefined : handleDismiss}
 			/>
@@ -523,11 +523,11 @@ export function FirmwareDropZone() {
 						<Text fontSize="sm" color="kk.textSecondary" mb="4">{uiText("New libkkemu installed. Your existing emulator wallets are unchanged — start any of them from the device grid.")}</Text>
 						<Button
 							size="sm"
-							bg="kk.gold"
+							bg="kk.goldFill"
 							color="black"
 							fontWeight="600"
 							px="4" py="2"
-							_hover={{ bg: "kk.goldHover" }}
+							_hover={{ bg: "kk.goldFillHover" }}
 							onClick={handleDismiss}
 						>{uiText("Done")}</Button>
 					</Box>
@@ -575,8 +575,8 @@ export function FirmwareDropZone() {
 							<Text as="span" display="block" mt="1" fontWeight="600" color="var(--gold)">{tSetup("bootloader.reconnectNoButton")}</Text>
 						</> : blUpdate === "running" ? <>
 							<Text as="span" display="block" fontWeight="600" color="var(--text-0)">{tSetup("bootloader.updatingBootloader")}</Text>
-							<Box h="4px" my="2" bg="rgba(255,255,255,0.08)" borderRadius="full" overflow="hidden">
-								<Box h="100%" w={`${blProgress?.percent ?? 0}%`} bg="var(--gold)" transition="width 0.3s" />
+							<Box h="4px" my="2" bg="rgba(var(--tint),0.08)" borderRadius="full" overflow="hidden">
+								<Box h="100%" w={`${blProgress?.percent ?? 0}%`} bg="var(--gold-fill)" transition="width 0.3s" />
 							</Box>
 							<Text as="span" display="block">{firmwareProgressText(blProgress) || uiText("Please wait...")}</Text>
 							{blUpdate === "running" && <Text as="span" display="block" color="var(--rose)" mt="1">{tSetup("bootloader.doNotUnplugBrick")}</Text>}
@@ -803,7 +803,7 @@ export function FirmwareDropZone() {
 						<Box
 							w="100%"
 							h="8px"
-							bg="rgba(255,255,255,0.06)"
+							bg="rgba(var(--tint),0.06)"
 							borderRadius="full"
 							overflow="hidden"
 							mb="3"
@@ -811,7 +811,7 @@ export function FirmwareDropZone() {
 							<Box
 								h="100%"
 								w={`${progress?.percent || 0}%`}
-								bg="kk.gold"
+								bg="kk.goldFill"
 								borderRadius="full"
 								transition="width 0.3s"
 							/>
@@ -835,11 +835,11 @@ export function FirmwareDropZone() {
 						<Text fontSize="sm" color="kk.textSecondary" mb="2">{tSetup('status.replugWhenAsked', { ns: 'nav', defaultValue: 'When prompted, unplug it and plug it back in without holding the button.' })}</Text>
 						<Button
 							size="sm"
-							bg="kk.gold"
+							bg="kk.goldFill"
 							color="black"
 							fontWeight="600"
 							px="4" py="2"
-							_hover={{ bg: "kk.goldHover" }}
+							_hover={{ bg: "kk.goldFillHover" }}
 							onClick={handleDismiss}
 						>{uiText("Done")}</Button>
 					</Box>
@@ -859,11 +859,11 @@ export function FirmwareDropZone() {
 						</Text>
 						<Button
 							size="sm"
-							bg="kk.gold"
+							bg="kk.goldFill"
 							color="black"
 							fontWeight="600"
 							px="4" py="2"
-							_hover={{ bg: "kk.goldHover" }}
+							_hover={{ bg: "kk.goldFillHover" }}
 							onClick={handleDismiss}
 						>{uiText("Dismiss")}</Button>
 					</Box>

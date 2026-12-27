@@ -36,7 +36,7 @@ interface AssetIconProps {
   bare?: boolean
 }
 
-const FALLBACK_BG = "rgba(255,255,255,0.06)"
+const FALLBACK_BG = "rgba(var(--tint),0.06)"
 
 /** Render a clean letter-bubble fallback when the icon image fails to load.
  *  We never use `alt` text as the visible fallback — the browser default for
@@ -72,7 +72,7 @@ export function AssetIcon({ caip, iconUrl, chainCaip, size, alt, ring, bare = fa
         h={`${size}px`}
         borderRadius="full"
         bg={bare && mainSrc ? "transparent" : FALLBACK_BG}
-        border={bare ? "0" : ring ? `2px solid ${ring}` : "2px solid rgba(255,255,255,0.08)"}
+        border={bare ? "0" : ring ? `2px solid ${ring}` : "2px solid rgba(var(--tint),0.08)"}
         overflow="hidden"
         display="flex"
         alignItems="center"

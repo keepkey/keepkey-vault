@@ -91,7 +91,7 @@ export function SplashScreen({ statusText, hintText, detailText, children, varia
               style={{
                 filter: isBitcoinOnly
                   ? 'brightness(1.1) drop-shadow(0 6px 24px rgba(247,147,26,0.35))'
-                  : 'brightness(1.15) drop-shadow(0 6px 24px rgba(233,196,106,0.25))',
+                  : 'brightness(1.15) drop-shadow(0 6px 24px rgba(var(--gold-rgb),0.25))',
                 transition: 'width 0.5s ease, filter 0.5s ease',
               }}
             />
@@ -152,7 +152,7 @@ export function SplashScreen({ statusText, hintText, detailText, children, varia
           px="3.5"
           py="1.5"
           borderRadius="999px"
-          bg="rgba(11,11,14,0.65)"
+          bg="color-mix(in srgb, var(--ink-0) 65%, transparent)"
           backdropFilter="blur(12px)"
           border="1px solid var(--line)"
         >

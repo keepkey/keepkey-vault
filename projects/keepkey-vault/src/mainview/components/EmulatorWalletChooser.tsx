@@ -61,7 +61,7 @@ function NewSeedForm({ existing, onCreate, busy }: { existing: string[]; onCreat
 					flex="1" minW="0" px="2" py="1.5" fontSize="12px" fontFamily="mono" color="var(--text-0)"
 					bg="var(--ink-1)" border="1px solid var(--ink-3)" borderRadius="md" />
 				<chakra.button type="submit" disabled={!!problem || busy} px="3" py="1.5" fontSize="11px" fontWeight="600"
-					color="var(--teal)" border="1px solid rgba(139,227,196,0.35)" borderRadius="md"
+					color="var(--teal)" border="1px solid rgba(var(--teal-rgb),0.35)" borderRadius="md"
 					opacity={problem || busy ? 0.45 : 1} cursor={problem || busy ? "not-allowed" : "pointer"}>{uiText("Create")}</chakra.button>
 			</Flex>
 			<Text mt="1" fontSize="10px" color={name.trim() && problem ? "var(--rose)" : "var(--text-3)"}>
@@ -97,9 +97,9 @@ export function EmulatorWalletChooser({ wallets, firmware, onPick, onDelete, onC
 	const blocked = !!firmware && (chosenBuild ?? null) === firmware.next.id && !!firmware.next.problem
 	const pick = (name: string) => { if (!blocked) onPick(name, chosenBuild) }
 	return (
-		<Box position="fixed" inset="0" zIndex={2000} bg="rgba(0,0,0,0.6)" display="flex" alignItems="center" justifyContent="center" onClick={onClose}>
+		<Box position="fixed" inset="0" zIndex={2000} bg="rgba(0,0,0,calc(0.6 * var(--veil)))" display="flex" alignItems="center" justifyContent="center" onClick={onClose}>
 			<Box role="dialog" aria-label={uiText("Pick the seed to load into the emulator")} w="420px" maxW="92vw" maxH="80vh" overflowY="auto" p="4" textAlign="left"
-				bg="rgba(16,16,21,0.98)" border="1px solid var(--ink-3)" borderRadius="14px" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+				bg="color-mix(in srgb, var(--ink-1) 98%, transparent)" border="1px solid var(--ink-3)" borderRadius="14px" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
 				<Flex justify="space-between" align="center" mb="1">
 					<Text fontSize="14px" fontWeight="600" color="var(--text-0)">{uiText("Choose a wallet")}</Text>
 					<Box as="button" aria-label={uiText("Close")} onClick={onClose} px="1.5" fontSize="16px" color="var(--text-3)" cursor="pointer">{uiText("×")}</Box>
@@ -129,8 +129,8 @@ export function EmulatorWalletChooser({ wallets, firmware, onPick, onDelete, onC
 					<Flex align="stretch" gap="1.5">
 						<chakra.button type="button" disabled={busy || blocked} onClick={() => pick(w.name)} flex="1" minW="0" textAlign="left" px="3" py="2"
 							aria-label={startLabel} title={startLabel}
-							border="1px solid" borderColor={w.isActive ? "rgba(139,227,196,0.45)" : "var(--ink-3)"} borderRadius="md"
-							cursor={busy ? "wait" : blocked ? "not-allowed" : "pointer"} opacity={blocked ? 0.55 : 1} _hover={{ borderColor: "rgba(139,227,196,0.45)" }}>
+							border="1px solid" borderColor={w.isActive ? "rgba(var(--teal-rgb),0.45)" : "var(--ink-3)"} borderRadius="md"
+							cursor={busy ? "wait" : blocked ? "not-allowed" : "pointer"} opacity={blocked ? 0.55 : 1} _hover={{ borderColor: "rgba(var(--teal-rgb),0.45)" }}>
 							<Text fontSize="13px" fontWeight="600" color="var(--text-0)">
 								{title}{w.isActive ? uiText("  (running)") : w.isSelected ? uiText("  (last used)") : ""}
 							</Text>
@@ -147,7 +147,7 @@ export function EmulatorWalletChooser({ wallets, firmware, onPick, onDelete, onC
 						)}
 					</Flex>
 					{managing && onDelete && !w.isActive && deleting === w.name && (
-						<Box role="alertdialog" aria-label={uiText("Delete seed {{wallet}}", { wallet: title })} mt="1" px="3" py="2" borderRadius="md" bg="rgba(224,140,123,0.10)" border="1px solid rgba(224,140,123,0.35)">
+						<Box role="alertdialog" aria-label={uiText("Delete seed {{wallet}}", { wallet: title })} mt="1" px="3" py="2" borderRadius="md" bg="rgba(var(--rose-rgb),0.10)" border="1px solid rgba(var(--rose-rgb),0.35)">
 							<Text fontSize="11px" color="var(--text-0)" data-testid="delete-confirm">
 								{uiText("Delete \"{{wallet}}\" ({{file}})? Its flash and saved seed are erased from this computer. This can't be undone.", { wallet: title, file: w.name })}
 							</Text>

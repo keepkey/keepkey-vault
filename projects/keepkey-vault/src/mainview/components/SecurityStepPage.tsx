@@ -41,7 +41,7 @@ function DiceFaces({ accent }: { accent: string }) {
   // Three pips arranged as a die face — cheaper and crisper than an asset,
   // and it inherits the step accent.
   return (
-    <Flex w="34px" h="34px" borderRadius="8px" border="1px solid" borderColor={`${accent}55`}
+    <Flex w="34px" h="34px" borderRadius="8px" border="1px solid" borderColor={`color-mix(in srgb, ${accent} 33.3%, transparent)`}
       align="center" justify="center" gap="3px" p="1">
       {[0, 1, 2].map((i) => (
         <Box key={i} w="5px" h="5px" borderRadius="full" bg={accent} opacity={0.85 - i * 0.2} />
@@ -76,7 +76,7 @@ export function SecurityStepPage({
 }) {
   const { t } = useTranslation("setup")
 
-  const RANDOMNESS_ACCENT = "#23DCC8"
+  const RANDOMNESS_ACCENT = "var(--cyan)"
   const DICE_ACCENT = "#8B5CF6"
 
   const defs: Record<SecurityStep, StepDef> = {
@@ -84,7 +84,7 @@ export function SecurityStepPage({
       accent: RANDOMNESS_ACCENT,
       icon1: <FaWaveSquare size={28} color={RANDOMNESS_ACCENT} />,
       icon2: <SampleBars accent={RANDOMNESS_ACCENT} />,
-      icon3: <FaFingerprint size={22} color="rgba(35,220,200,0.6)" />,
+      icon3: <FaFingerprint size={22} color="rgba(var(--cyan-rgb),0.6)" />,
       title: t("security.randomness.title", { defaultValue: "Verify device randomness" }),
       lead: t("security.randomness.lead", {
         defaultValue:
@@ -156,9 +156,9 @@ export function SecurityStepPage({
       <style>{CARD_CSS}</style>
       <Box
         w="100%"
-        bg="rgba(255,255,255,0.03)"
+        bg="rgba(var(--tint),0.03)"
         border="1px solid"
-        borderColor={`${d.accent}33`}
+        borderColor={`color-mix(in srgb, ${d.accent} 20%, transparent)`}
         borderRadius="2xl"
         p={6}
         position="relative"
@@ -171,7 +171,7 @@ export function SecurityStepPage({
           w="150px"
           h="150px"
           borderRadius="full"
-          bg={`${d.accent}08`}
+          bg={`color-mix(in srgb, ${d.accent} 3.1%, transparent)`}
           filter="blur(40px)"
         />
 
@@ -182,7 +182,7 @@ export function SecurityStepPage({
             <Box>{d.icon2}</Box>
           </HStack>
 
-          <Text fontSize="xl" fontWeight="800" color="white" textAlign="center" letterSpacing="-0.02em">
+          <Text fontSize="xl" fontWeight="800" color="var(--text-0)" textAlign="center" letterSpacing="-0.02em">
             {d.title}
           </Text>
 
@@ -201,7 +201,7 @@ export function SecurityStepPage({
                   borderRadius="full"
                   bg={b.tone === "can" ? d.accent : "transparent"}
                   border="1px solid"
-                  borderColor={b.tone === "can" ? d.accent : "rgba(255,255,255,0.28)"}
+                  borderColor={b.tone === "can" ? d.accent : "rgba(var(--tint),0.28)"}
                 />
                 <Text fontSize="xs" color="gray.400" lineHeight="1.55">
                   {b.text}
@@ -219,7 +219,7 @@ export function SecurityStepPage({
           bg={d.accent}
           color="black"
           fontWeight="700"
-          _hover={{ opacity: 0.9, transform: "translateY(-1px)", boxShadow: `0 4px 16px ${d.accent}40` }}
+          _hover={{ opacity: 0.9, transform: "translateY(-1px)", boxShadow: `0 4px 16px color-mix(in srgb, ${d.accent} 25.1%, transparent)` }}
           _active={{ transform: "scale(0.98)" }}
           transition="all 0.15s ease"
           onClick={onAccept}

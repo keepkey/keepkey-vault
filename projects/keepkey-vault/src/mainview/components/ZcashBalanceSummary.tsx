@@ -136,7 +136,7 @@ export function ZcashBalanceSummary({ transparent, enabled, supported, watchOnly
     : t('zcashPrivateScanNeeded')
   const hint = hideScanHint && !failed ? '' : fullHint
   // Public = orange (visible on chain), Private = teal (hidden); the selected pool gets a tinted fill.
-  const PUBLIC = '#f0883e', PRIVATE = 'var(--teal)'
+  const PUBLIC = 'var(--public)', PRIVATE = 'var(--teal)'
   const tile = (selected: boolean, disabled: boolean, color: string, tint: string) => ({
     type: 'button' as const, textAlign: 'left' as const, px: '3', py: '2', borderRadius: '12px', minW: '136px', flex: '1 0 auto',
     border: '1px solid', borderColor: selected ? color : 'var(--line)', borderLeftWidth: '3px', borderLeftColor: color,

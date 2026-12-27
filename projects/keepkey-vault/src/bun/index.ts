@@ -1,4 +1,5 @@
-import { dashboardsSnapshot } from './dashboard-snapshot'
+import { dashboardsSnapshot, tokenHeld } from './dashboard-snapshot'
+import { addressChains, buildAddressPortfolio, createAddressPortfolioReader, type AddressSnapshot } from './address-portfolio'
 import { parseDashboardTile, parseDashboardName, parseDashboardImport, exportDashboard } from '../shared/dashboard-tiles'
 import type { SyncProgress } from '../shared/sync-progress'
 import { confirmsUnverifiedTx, markUnverifiedTx } from '../shared/unverified-tx'
@@ -652,6 +653,25 @@ async function auditBalanceForAddress(
     return { native: '0', hasBalance: false, balanceError: true }
   }
 }
+
+/** A watched address on the dashboard: any address, no device. Same request and spam rules as the wallet's own balances. */
+const readAddressPortfolio = createAddressPortfolioReader(async (networkId, address) => {
+	const chains = addressChains(networkId, getAllChains())
+	if (!chains.length) throw new Error('This network is not supported')
+	const pioneer = await getPioneer()
+	const snapshots = await mapWithConcurrency(chunkArray(chains, PIONEER_PORTFOLIO_CHUNK_SIZE), PIONEER_PORTFOLIO_MAX_CONCURRENCY, async (chunk): Promise<AddressSnapshot> => {
+		try {
+			const resp = await withTimeout(pioneer.GetPortfolioBalances({ pubkeys: chunk.map(c => ({ caip: c.caip, pubkey: address })), ...DEFI_REQUEST, ...paidProviderRefreshOptions('manual') }), PIONEER_PORTFOLIO_CHUNK_TIMEOUT_MS, 'address portfolio')
+			const { entries, meta, defiPositions } = unwrapPortfolioResponse(resp)
+			return { entries, defi: defiPositions ?? [], failed: !!(meta?.degraded || meta?.failures?.length) }
+		} catch (err: any) {
+			console.warn('[addressPortfolio] read failed:', err?.message || err)
+			return { entries: [], defi: [], failed: true }
+		}
+	})
+	if (snapshots.every(s => s.failed && !s.entries.length)) throw new Error('Could not read this address')
+	return buildAddressPortfolio(chains, snapshots, parseTokenEntry, isTokenEntry, getAllTokenVisibility(), Date.now())
+})
 
 function mergeMetas(metas: PortfolioMeta[]): PortfolioMeta {
 	return {
@@ -1417,7 +1437,7 @@ let lastReadyFirmwareVariant: string | null = null
  *  chain, so the risk bar can name a recipient or new owner and flag a
  *  look-alike. Read from this computer's address book; never a verification. */
 function attachSafeKnownAddresses(info: SigningRequestInfo): void {
-	if (info.typedDataDecoded?.primaryType !== 'SafeTx' || !info.chainId) return
+	if ((info.typedDataDecoded?.primaryType !== 'SafeTx' && !String(info.data ?? '').toLowerCase().startsWith('0x6a761202')) || !info.chainId) return
 	const networkId = `eip155:${info.chainId}`
 	info.knownAddresses = [
 		...getAddressBookList({ kind: 'own', networkId }).map(e => ({ address: e.address, name: 'your KeepKey account', own: true })),
@@ -9196,7 +9216,19 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				dbRemoveTokenVisibility(caip)
 				try { rpc.send['token-visibility-changed']({ caip, status: null }) } catch { /* webview not ready */ }
 			},
-			getDashboard: async () => dashboardsSnapshot(listDashboards(), listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), dashboardNameOf),
+			getDashboard: async () => {
+				const groups = dashboardsSnapshot(listDashboards(), listDashboardTiles(), deviceId => engine.isPassphraseWallet ? null : getCachedBalances(deviceId), dashboardNameOf)
+				if (engine.isPassphraseWallet || !groups.some(g => g.tiles.some(t => t.config.kind === 'token'))) return groups
+				const wallets = getAllDeviceSnapshots().map(d => getCachedBalances(d.deviceId)?.balances ?? [])
+				const caips = new Map(getAllChains().map(c => [c.id, c.caip]))
+				return groups.map(g => ({ ...g, tiles: g.tiles.map(t => t.config.kind === 'token' ? { ...t, held: tokenHeld(t.config.caip, wallets, id => caips.get(id)) } : t) }))
+			},
+			getAddressPortfolio: async (params) => {
+				const { networkId, address } = params ?? {}
+				if (typeof networkId !== 'string' || typeof address !== 'string' || !address || address.length > 200) throw new Error('networkId and address required')
+				requireOnline('address balance')
+				return readAddressPortfolio(networkId, address, params.force === true)
+			},
 			getDashboardSources: async () => {
 				if (!engine.isPassphraseWallet) syncBitcoinVaultBook()
 				return {

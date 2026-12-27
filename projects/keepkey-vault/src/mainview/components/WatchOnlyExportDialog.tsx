@@ -17,7 +17,7 @@ const SCRIPT_TYPES: Array<{ scriptType: ExportScriptType; label: string }> = [
 	{ scriptType: "p2tr", label: "Taproot (bc1p)" },
 ]
 
-const card = { bg: "rgba(255,255,255,0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
+const card = { bg: "rgba(var(--tint),0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
 
 /**
  * WatchOnlyExportDialog — hand one Bitcoin account to Electrum (or Sparrow) as watch-only.
@@ -78,7 +78,7 @@ export function WatchOnlyExportDialog({ accounts, isHiddenWallet, onClose }: { a
 	return (
 		<>
 			{showQr && data?.publicWallet && <BitcoinQrDialog bytes={new TextEncoder().encode(data.publicWallet)} title={uiText("Desktop public wallet QR")} onClose={() => setShowQr(false)} />}
-			<Box position="fixed" inset="0" bg="rgba(0,0,0,0.85)" zIndex={Z.dialog} onClick={busy ? undefined : onClose} />
+			<Box position="fixed" inset="0" bg="rgba(0,0,0,calc(0.85 * var(--veil)))" zIndex={Z.dialog} onClick={busy ? undefined : onClose} />
 			<Box
 				position="fixed" top="50%" left="50%" transform="translate(-50%, -50%)"
 				w="520px" maxW="92vw" maxH="88vh" overflowY="auto"
@@ -90,7 +90,7 @@ export function WatchOnlyExportDialog({ accounts, isHiddenWallet, onClose }: { a
 					<Text fontSize="xs" color="kk.textSecondary" mb="4">{uiText("For Desktop, Electrum or Sparrow · Bitcoin mainnet")}</Text>
 
 					<Flex direction="column" gap="3">
-						<Box {...card} borderColor="rgba(233,196,106,0.4)" bg="rgba(233,196,106,0.06)">
+						<Box {...card} borderColor="rgba(var(--gold-rgb),0.4)" bg="rgba(var(--gold-rgb),0.06)">
 							<Text fontSize="xs" color="var(--gold)">{uiText("Anyone with this file or key can see every balance and transaction of this account, past and future. They cannot spend.")}</Text>
 							{isHiddenWallet && (
 								<Text fontSize="xs" color="var(--gold)" mt="1">{uiText("This is a passphrase (hidden) wallet: the export reveals it to anyone who opens it. Desktop itself keeps nothing.")}</Text>

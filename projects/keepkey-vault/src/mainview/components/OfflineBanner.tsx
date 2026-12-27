@@ -19,8 +19,8 @@ export function OfflineBanner({ airplane, unreachableServer }: { airplane?: bool
       justify="center"
       gap="2"
       px="4"
-      bg="rgba(224,140,123,0.14)"
-      borderTop="1px solid rgba(224,140,123,0.35)"
+      bg="rgba(var(--rose-rgb),0.14)"
+      borderTop="1px solid rgba(var(--rose-rgb),0.35)"
       backdropFilter="blur(12px)"
       zIndex={Z.nav}
       color="var(--rose)"

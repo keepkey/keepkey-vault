@@ -1,3 +1,4 @@
+import { readableTint } from "../lib/appearance"
 import { useUiTranslation } from "../i18n/ui"
 import { useState, useEffect, useRef } from "react"
 import { Box, Flex, Text, Button, Spinner, IconButton, Input } from "@chakra-ui/react"
@@ -18,7 +19,7 @@ type AccountResp = { noAccount?: boolean; account?: HiveAccount }
 // Lightweight, dependency-free confetti burst.
 function Confetti() {
 	const pieces = Array.from({ length: 80 })
-	const colors = ["#E31337", "#34D399", "#F5A33B", "#60A5FA", "#F472B6", "#FBBF24"]
+	const colors = ["#E31337", "var(--green-2)", "var(--amber)", "var(--blue)", "#F472B6", "#FBBF24"]
 	return (
 		<Box position="absolute" inset="0" overflow="hidden" pointerEvents="none" zIndex={5}>
 			{pieces.map((_, i) => {
@@ -53,7 +54,7 @@ function CopyBtn({ value, label }: { value: string; label: string }) {
 	return (
 		<IconButton aria-label={label} size="xs" variant="ghost" flexShrink="0"
 			onClick={() => { navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1200) }}>
-			<Box as={copied ? FaCheck : FaCopy} fontSize="13px" color={copied ? "#34D399" : "var(--text-3)"} />
+			<Box as={copied ? FaCheck : FaCopy} fontSize="13px" color={copied ? "var(--green-2)" : "var(--text-3)"} />
 		</IconButton>
 	)
 }
@@ -66,7 +67,7 @@ function KeyRow({ label, value }: { label: string; value: string }) {
 			<Text fontSize="11px" fontFamily="mono" color="var(--text-2)" flex="1" mx="2" minW="0" wordBreak="break-all">{value}</Text>
 			<IconButton aria-label={`copy ${label} key`} size="xs" variant="ghost" flexShrink="0"
 				onClick={() => { navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1200) }}>
-				<Box as={copied ? FaCheck : FaCopy} fontSize="11px" color={copied ? "#34D399" : "var(--text-3)"} />
+				<Box as={copied ? FaCheck : FaCopy} fontSize="11px" color={copied ? "var(--green-2)" : "var(--text-3)"} />
 			</IconButton>
 		</Flex>
 	)
@@ -292,7 +293,7 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 			<Text fontSize="15px" fontWeight="700" color="var(--text-0)">{uiText("Fund your ETH address first")}</Text>
 			<Text fontSize="12px" color="var(--text-2)" mt="2" lineHeight="1.55">{uiText("Sponsored Hive accounts are free, but each one needs a funded Ethereum address so the service can't be drained. Send")}{" "}<b>{uiText("any")}</b>{" "}{uiText("amount of mainnet ETH to your KeepKey ETH address below, then retry. One sponsored account per ETH address.")}</Text>
 			{needsFunding ? (
-				<Flex mt="3" p="3" borderRadius="md" bg="var(--surface-1)" align="center" gap="2">
+				<Flex mt="3" p="3" borderRadius="md" bg="var(--ink-2)" align="center" gap="2">
 					<Text fontSize="12px" fontFamily="mono" color="var(--text-1)" flex="1" truncate>{needsFunding}</Text>
 					<IconButton aria-label={uiText("copy ETH address")} size="xs" variant="ghost"
 						onClick={() => navigator.clipboard.writeText(needsFunding)}>
@@ -311,7 +312,7 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 			<Confetti />
 			<Text fontSize="40px" lineHeight="1">🎉</Text>
 			<Text fontSize="18px" fontWeight="700" color="var(--text-0)" mt="2">{uiText("Account created!")}</Text>
-			<Text fontSize="24px" fontWeight="700" color={color} mt="1">@{created.name}</Text>
+			<Text fontSize="24px" fontWeight="700" color={readableTint(color)} mt="1">@{created.name}</Text>
 			<Text fontSize="12px" color="var(--text-2)" mt="2" lineHeight="1.5">{uiText("Secured by KeepKey — sponsored by @keepkey, no fee. Loading your account…")}</Text>
 			{created.txid && (
 				<Text fontSize="10px" fontFamily="mono" color="var(--text-3)" mt="2" truncate cursor="pointer"
@@ -334,25 +335,25 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 			<Box mt="3" position="relative">
 				<Input value={username} onChange={e => setUsername(e.target.value)} placeholder={uiText("username")}
 					autoCapitalize="none" autoCorrect="off" spellCheck={false}
-					bg="var(--surface-1)" border="1px solid" borderColor="var(--border)" fontSize="14px" pr="9" />
+					bg="var(--ink-2)" border="1px solid" borderColor="var(--line-2)" fontSize="14px" pr="9" />
 				<Box position="absolute" right="3" top="50%" transform="translateY(-50%)">
 					{checking ? <Spinner size="xs" color={color} />
-						: avail?.available ? <Box as={FaCheck} color="#34D399" fontSize="13px" />
-						: avail && !avail.available ? <Box as={FaTimes} color="#F87171" fontSize="13px" /> : null}
+						: avail?.available ? <Box as={FaCheck} color="var(--green-2)" fontSize="13px" />
+						: avail && !avail.available ? <Box as={FaTimes} color="var(--red-4)" fontSize="13px" /> : null}
 				</Box>
 			</Box>
 			{avail && !avail.available && avail.reason && (
-				<Text fontSize="11px" color="#F87171" mt="1.5">{avail.reason}</Text>
+				<Text fontSize="11px" color="var(--red-4)" mt="1.5">{avail.reason}</Text>
 			)}
-			{avail?.available && <Text fontSize="11px" color="#34D399" mt="1.5">@{name}{" "}{uiText("is available")}</Text>}
+			{avail?.available && <Text fontSize="11px" color="var(--green-2)" mt="1.5">@{name}{" "}{uiText("is available")}</Text>}
 
 			<Button mt="3" w="100%" bg={color} color="white" _hover={{ filter: "brightness(1.1)" }}
 				disabled={!canCreate} opacity={canCreate ? 1 : 0.5} onClick={create}>
 				{creating ? <><Spinner size="sm" mr="2" />{" "}{uiText("Confirm on your device…")}</> : uiText("Create account")}
 			</Button>
-			{error && <Text fontSize="11px" color="#F87171" mt="2" textAlign="center">{error}</Text>}
+			{error && <Text fontSize="11px" color="var(--red-4)" mt="2" textAlign="center">{error}</Text>}
 			{conflict && (
-				<Box mt="3" p="3" borderRadius="md" bg="var(--surface-1)" data-hive-conflict={conflict}>
+				<Box mt="3" p="3" borderRadius="md" bg="var(--ink-2)" data-hive-conflict={conflict}>
 					<Text fontSize="12px" color="var(--text-1)" lineHeight="1.5">
 						{conflict === "eth-address" ? uiText("This KeepKey's Ethereum address already claimed its free Hive account. KeepKey sponsors one account per ETH address.")
 							: conflict === "client" ? uiText("This copy of KeepKey Desktop already created its free Hive account. KeepKey sponsors one account per installation, even with a different KeepKey.")
@@ -384,7 +385,7 @@ function HiveOnboardWizard({ color, activeKey, onCreated }: { color: string; act
 				<Text fontSize="11px" color="var(--text-3)">{uiText("Device keys for this account")}</Text>
 			</Flex>
 			{showKeys && (
-				<Box mt="2" p="3" borderRadius="md" bg="var(--surface-1)">
+				<Box mt="2" p="3" borderRadius="md" bg="var(--ink-2)">
 					{keys ? (<>
 						<KeyRow label={uiText("owner")} value={keys.owner} />
 						<KeyRow label={uiText("active")} value={keys.active} />

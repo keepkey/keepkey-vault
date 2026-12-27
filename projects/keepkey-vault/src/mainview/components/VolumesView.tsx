@@ -244,7 +244,7 @@ export function VolumesView() {
 
   function createButton(key: string) {
     if (!managementAvailable || creatingAt === key) return null
-    return <Button size="xs" bg="kk.gold" color="kk.bg" _hover={{ bg: 'kk.goldHover' }} disabled={blocked}
+    return <Button size="xs" bg="kk.goldFill" color="var(--on-gold)" _hover={{ bg: 'kk.goldFillHover' }} disabled={blocked}
       onClick={() => { setDeleting(null); setNotice(null); setCreatingAt(key) }}>
       <FaPlus aria-hidden />{uiText('Create volume')}
     </Button>
@@ -321,7 +321,7 @@ export function VolumesView() {
           </Box>
         </Flex>
         {!confirming && <Flex gap="2" wrap="wrap">
-          {unlocked && managementAvailable && <Button size="xs" bg="kk.gold" color="kk.bg" _hover={{ bg: 'kk.goldHover' }} disabled={blocked}
+          {unlocked && managementAvailable && <Button size="xs" bg="kk.goldFill" color="var(--on-gold)" _hover={{ bg: 'kk.goldFillHover' }} disabled={blocked}
             onClick={() => void run(() => rpcRequest('openVolumeImage', params), { scope, phase: 'opening' })}><FaFolderOpen aria-hidden />{uiText('Open protected volume')}</Button>}
           {image.state === 'locked'
             ? <Button size="xs" variant="outline" disabled={blocked || !managementAvailable || (hardware && !device?.available)} onClick={unlock}>{hardware ? uiText('Unlock with KeepKey') : uiText('Unlock')}</Button>
@@ -383,7 +383,7 @@ export function VolumesView() {
         </Flex>
         {local && <Text fontSize="sm" color="kk.textSecondary" mt="1">{local.name} · {uiText('{{free}} of {{total}} available', { free: diskSize(local.availableBytes, locale), total: diskSize(local.totalBytes, locale) })}</Text>}
         {local && local.totalBytes > 0 && <Box h="1" bg="kk.borderAlt" mt="3" borderRadius="full" overflow="hidden" aria-hidden>
-          <Box h="full" bg="kk.gold" opacity={0.7} w={Math.min(100, Math.max(0, (1 - local.availableBytes / local.totalBytes) * 100)) + '%'} />
+          <Box h="full" bg="kk.goldFill" opacity={0.7} w={Math.min(100, Math.max(0, (1 - local.availableBytes / local.totalBytes) * 100)) + '%'} />
         </Box>}
 
         {local && createForm('local', IS_WINDOWS ? '%USERPROFILE%' : '~', local.availableBytes)}

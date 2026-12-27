@@ -65,10 +65,10 @@ export function BtcXpubSelector({ btcAccounts, onSelectXpub, onAddAccount, addin
             key={acct.accountIndex}
             size="xs"
             variant={acct.accountIndex === selAcct ? "solid" : "outline"}
-            bg={acct.accountIndex === selAcct ? "kk.gold" : "transparent"}
+            bg={acct.accountIndex === selAcct ? "kk.goldFill" : "transparent"}
             color={acct.accountIndex === selAcct ? "black" : "kk.textSecondary"}
             borderColor="kk.border"
-            _hover={{ bg: acct.accountIndex === selAcct ? "kk.goldHover" : "rgba(255,255,255,0.06)" }}
+            _hover={{ bg: acct.accountIndex === selAcct ? "kk.goldFillHover" : "rgba(var(--tint),0.06)" }}
             onClick={() => onSelectXpub(acct.accountIndex, selScript)}
             fontSize="11px"
             px="3"
@@ -103,7 +103,7 @@ export function BtcXpubSelector({ btcAccounts, onSelectXpub, onAddAccount, addin
               key={st.scriptType}
               as="button"
               onClick={() => onSelectXpub(activeAccount.accountIndex, st.scriptType)}
-              bg={isSelected ? "rgba(233,196,106,0.12)" : "rgba(255,255,255,0.03)"}
+              bg={isSelected ? "rgba(var(--gold-rgb),0.12)" : "rgba(var(--tint),0.03)"}
               border="1px solid"
               borderColor={isSelected ? "kk.gold" : "kk.border"}
               borderRadius="lg"
@@ -111,7 +111,7 @@ export function BtcXpubSelector({ btcAccounts, onSelectXpub, onAddAccount, addin
               py="1.5"
               cursor="pointer"
               transition="all 0.15s"
-              _hover={{ borderColor: "kk.gold", bg: "rgba(233,196,106,0.06)" }}
+              _hover={{ borderColor: "kk.gold", bg: "rgba(var(--gold-rgb),0.06)" }}
               flex="1"
               minW="0"
             >
@@ -125,7 +125,7 @@ export function BtcXpubSelector({ btcAccounts, onSelectXpub, onAddAccount, addin
                   {middleEllipsis(xpubData.xpub)}
                 </Text>
                 {xpubData && (
-                  <Text fontSize="10px" fontFamily="mono" color={hasBtcBalance ? "white" : "kk.textMuted"} fontWeight="500" lineHeight="1.2">
+                  <Text fontSize="10px" fontFamily="mono" color={hasBtcBalance ? "var(--text-0)" : "kk.textMuted"} fontWeight="500" lineHeight="1.2">
                     {formatBalance(xpubData.balance)} BTC
                   </Text>
                 )}
@@ -219,8 +219,8 @@ function BitcoinScriptTypeDialog({ onClose }: { onClose: () => void }) {
     >
       <Box
         w="100%" maxW="880px" maxH="88vh" overflowY="auto" borderRadius="2xl"
-        bg="rgba(15,17,21,0.98)" border="1px solid rgba(233,196,106,0.28)"
-        boxShadow="0 28px 90px rgba(0,0,0,0.65)" p={{ base: '4', md: '6' }}
+        bg="rgba(15,17,21,0.98)" border="1px solid rgba(var(--gold-rgb),0.28)"
+        boxShadow="0 28px 90px rgba(0,0,0,calc(0.65 * var(--shade)))" p={{ base: '4', md: '6' }}
       >
         <Flex justify="space-between" align="flex-start" gap="4" mb="5">
           <Box>
@@ -231,14 +231,14 @@ function BitcoinScriptTypeDialog({ onClose }: { onClose: () => void }) {
               <DocsLink href={watch('intro-more-address')} label={uiText("Watch video")} />
             </Flex>
           </Box>
-          <Box as="button" aria-label={uiText("Close")} onClick={onClose} color="kk.textMuted" p="2" borderRadius="lg" _hover={{ color: 'white', bg: 'rgba(255,255,255,0.06)' }}>
+          <Box as="button" aria-label={uiText("Close")} onClick={onClose} color="kk.textMuted" p="2" borderRadius="lg" _hover={{ color: 'var(--text-0)', bg: 'rgba(var(--tint),0.06)' }}>
             <Box as={FaTimes} />
           </Box>
         </Flex>
 
         <Box display="grid" gridTemplateColumns={{ base: '1fr', md: 'repeat(2, 1fr)' }} gap="3">
           {SCRIPT_TYPE_GUIDE.map(item => (
-            <Box key={item.standard} position="relative" p="4" borderRadius="xl" bg="rgba(255,255,255,0.025)" border="1px solid" borderColor={item.recommended ? 'rgba(233,196,106,0.55)' : 'kk.border'}>
+            <Box key={item.standard} position="relative" p="4" borderRadius="xl" bg="rgba(var(--tint),0.025)" border="1px solid" borderColor={item.recommended ? 'rgba(var(--gold-rgb),0.55)' : 'kk.border'}>
               {item.recommended && (
                 <Text position="absolute" top="3" right="3" fontSize="9px" fontWeight="700" letterSpacing="0.08em" color="kk.gold" textTransform="uppercase">{uiText("Recommended")}</Text>
               )}
@@ -248,10 +248,10 @@ function BitcoinScriptTypeDialog({ onClose }: { onClose: () => void }) {
               </Flex>
               <Text mt="0.5" fontSize="10px" fontFamily="mono" color="kk.textMuted">{item.standard}{" "}{uiText("· introduced")}{" "}{item.introduced}</Text>
               <Flex mt="3" gap="2" flexWrap="wrap">
-                <Box px="2" py="1" borderRadius="md" bg="rgba(139,227,196,0.08)">
+                <Box px="2" py="1" borderRadius="md" bg="rgba(var(--teal-rgb),0.08)">
                   <Text fontSize="10px" color="var(--teal)">{item.feeLabel} · {item.fee}</Text>
                 </Box>
-                <Box px="2" py="1" borderRadius="md" bg="rgba(255,255,255,0.05)">
+                <Box px="2" py="1" borderRadius="md" bg="rgba(var(--tint),0.05)">
                   <Text fontSize="10px" color="kk.textSecondary">{item.compatibility}</Text>
                 </Box>
               </Flex>
@@ -334,12 +334,12 @@ function CompactBtcSelector({
           minW="150px"
           cursor="pointer"
           transition="all 0.15s"
-          _hover={{ bg: "rgba(255,255,255,0.06)" }}
+          _hover={{ bg: "rgba(var(--tint),0.06)" }}
           aria-haspopup="menu"
           aria-expanded={accountOpen}
         >
           <Box
-            w="22px" h="22px" borderRadius="full" bg="rgba(255,255,255,0.06)"
+            w="22px" h="22px" borderRadius="full" bg="rgba(var(--tint),0.06)"
             display="flex" alignItems="center" justifyContent="center" flexShrink={0}
           >
             <Text fontSize="9px" fontFamily="mono" color="var(--text-2)" fontWeight="600">
@@ -376,7 +376,7 @@ function CompactBtcSelector({
                   as="button"
                   w="100%" px="3" py="2"
                   bg="transparent"
-                  _hover={{ bg: "rgba(255,255,255,0.08)" }}
+                  _hover={{ bg: "rgba(var(--tint),0.08)" }}
                   cursor="pointer"
                   textAlign="left"
                   onClick={() => { onSelectXpub(acct.accountIndex, selScript); setAccountOpen(false) }}
@@ -386,7 +386,7 @@ function CompactBtcSelector({
                   <Flex align="center" gap="2.5">
                     <Box
                       w="22px" h="22px" borderRadius="full"
-                      bg={isSel ? "rgba(139,227,196,0.15)" : "rgba(255,255,255,0.06)"}
+                      bg={isSel ? "rgba(var(--teal-rgb),0.15)" : "rgba(var(--tint),0.06)"}
                       display="flex" alignItems="center" justifyContent="center" flexShrink={0}
                     >
                       <Text fontSize="9px" fontFamily="mono" color={isSel ? "var(--teal)" : "var(--text-2)"} fontWeight="600">
@@ -406,12 +406,12 @@ function CompactBtcSelector({
                 </Box>
               )
             })}
-            <Box borderTop="1px solid rgba(255,255,255,0.06)" mt="1" pt="1">
+            <Box borderTop="1px solid rgba(var(--tint),0.06)" mt="1" pt="1">
               <Box
                 as="button"
                 w="100%" px="3" py="2"
                 bg="transparent"
-                _hover={{ bg: "rgba(255,255,255,0.08)" }}
+                _hover={{ bg: "rgba(var(--tint),0.08)" }}
                 cursor={addingAccount ? "wait" : "pointer"}
                 opacity={addingAccount ? 0.5 : 1}
                 textAlign="left"
@@ -420,7 +420,7 @@ function CompactBtcSelector({
               >
                 <Flex align="center" gap="2.5">
                   <Box
-                    w="22px" h="22px" borderRadius="full" bg="rgba(139,227,196,0.10)"
+                    w="22px" h="22px" borderRadius="full" bg="rgba(var(--teal-rgb),0.10)"
                     display="flex" alignItems="center" justifyContent="center" flexShrink={0}
                   >
                     <Box as={FaPlus} fontSize="9px" color="var(--teal)" />
@@ -447,7 +447,7 @@ function CompactBtcSelector({
           minW="160px"
           cursor="pointer"
           transition="all 0.15s"
-          _hover={{ bg: "rgba(255,255,255,0.06)" }}
+          _hover={{ bg: "rgba(var(--tint),0.06)" }}
           aria-haspopup="menu"
           aria-expanded={scriptOpen}
         >
@@ -483,7 +483,7 @@ function CompactBtcSelector({
                   as="button"
                   w="100%" px="3" py="2"
                   bg="transparent"
-                  _hover={{ bg: "rgba(255,255,255,0.08)" }}
+                  _hover={{ bg: "rgba(var(--tint),0.08)" }}
                   cursor="pointer"
                   textAlign="left"
                   onClick={() => { onSelectXpub(activeAccount.accountIndex, st.scriptType); setScriptOpen(false) }}

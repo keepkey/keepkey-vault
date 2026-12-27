@@ -13,26 +13,26 @@ export function WalletTile({
     <Flex
       direction="column"
       w="220px"
-      bg="rgba(16,16,21,0.85)"
+      bg="color-mix(in srgb, var(--ink-1) 85%, transparent)"
       border="1px solid"
-      borderColor={active ? "rgba(139,227,196,0.45)" : "var(--ink-3)"}
+      borderColor={active ? "rgba(var(--teal-rgb),0.45)" : "var(--ink-3)"}
       borderRadius="card"
       p="4"
       backdropFilter="blur(8px)"
       boxShadow={
         active
-          ? "0 0 0 1px rgba(139,227,196,0.22), 0 8px 24px -8px rgba(139,227,196,0.18)"
-          : "0 1px 0 rgba(255,255,255,0.02)"
+          ? "0 0 0 1px rgba(var(--teal-rgb),0.22), 0 8px 24px -8px rgba(var(--teal-rgb),0.18)"
+          : "0 1px 0 rgba(var(--tint),0.02)"
       }
       transition="all 0.2s"
       _hover={{
         borderColor: active
-          ? "rgba(139,227,196,0.6)"
-          : "rgba(233,196,106,0.45)",
+          ? "rgba(var(--teal-rgb),0.6)"
+          : "rgba(var(--gold-rgb),0.45)",
         transform: "translateY(-1px)",
         boxShadow: active
-          ? "0 0 0 1px rgba(139,227,196,0.32), 0 12px 28px -10px rgba(139,227,196,0.22)"
-          : "0 8px 24px -10px rgba(233,196,106,0.18)",
+          ? "0 0 0 1px rgba(var(--teal-rgb),0.32), 0 12px 28px -10px rgba(var(--teal-rgb),0.22)"
+          : "0 8px 24px -10px rgba(var(--gold-rgb),0.18)",
       }}
     >
       {children}

@@ -20,6 +20,8 @@ type ControlsProps = {
   maxDisabled?: boolean
   maxTitle?: string
   disabled?: boolean
+  /** Only the unit switch, or only 25% / 50% / Max. Both by default. */
+  part?: 'unit' | 'shares'
 }
 
 /** Select after React commits the new value, so typing replaces the whole
@@ -40,17 +42,17 @@ export function usdInputValue(native: string, price: number) {
 }
 
 export function AmountControls({ symbol, decimals, hasPrice, usd, onUnitChange, maxAmount,
-  onFraction, onMax, maxLabel, maxActive, maxDisabled, maxTitle, disabled }: ControlsProps) {
+  onFraction, onMax, maxLabel, maxActive, maxDisabled, maxTitle, disabled, part }: ControlsProps) {
   const uiText = useUiTranslation()
   const canConvert = hasPrice && normalizeDecimals(decimals) !== null
   return (
     <div className="kk-amount-controls electrobun-webkit-app-region-no-drag" role="group" aria-label={uiText('Amount')}>
-      <span>
+      {part !== 'shares' && <span>
         <button type="button" aria-pressed={!usd} disabled={disabled} onClick={() => onUnitChange(false)}>{symbol}</button>
         <button type="button" aria-pressed={usd} disabled={disabled || !canConvert}
           title={canConvert ? undefined : uiText('USD price unavailable')} onClick={() => onUnitChange(true)}>USD</button>
-      </span>
-      <span>
+      </span>}
+      {part !== 'unit' && <span>
         {([25, 50] as const).map(percent => {
           const value = fractionOfMax(maxAmount, decimals, percent)
           return <button key={percent} type="button" disabled={disabled || maxDisabled || !value}
@@ -58,7 +60,7 @@ export function AmountControls({ symbol, decimals, hasPrice, usd, onUnitChange, 
         })}
         <button data-amount-max="" type="button" disabled={disabled || maxDisabled}
           aria-pressed={maxActive} title={maxTitle} onClick={onMax}>{maxLabel}</button>
-      </span>
+      </span>}
     </div>
   )
 }

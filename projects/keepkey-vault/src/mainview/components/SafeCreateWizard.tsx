@@ -39,13 +39,13 @@ function Creating({ unverified }: { unverified?: boolean }) {
 
 	return createPortal(
 		<Flex position="fixed" inset={0} bg="blackAlpha.800" zIndex={Z.dialog} align="center" justify="center" p="4" role="dialog" aria-modal="true" aria-label={uiText("Creating Safe")}>
-			<VStack bg="var(--bg-1, #111)" border="1px solid" borderColor="var(--line)" borderRadius="xl" p="6" maxW="440px" maxH="100%" overflowY="auto" gap="3" align="stretch">
+			<VStack bg="var(--ink-1)" border="1px solid" borderColor="var(--line)" borderRadius="xl" p="6" maxW="440px" maxH="100%" overflowY="auto" gap="3" align="stretch">
 				<Flex justify="center"><Spinner color="kk.gold" /></Flex>
 				<Text fontSize="15px" fontWeight="600" color="var(--text-0)" textAlign="center">{uiText("Creating your Safe")}</Text>
 				<Text fontSize="13px" color="var(--text-2)">{uiText("Your KeepKey will ask you to:")}</Text>
 				{!unverified && <Text fontSize="13px" color="var(--text-1)">{uiText("1. Turn Advanced Mode on, for this one transaction.")}</Text>}
 				{unverified
-					? <Text fontSize="13px" color="#f5c542">{uiText("Not verified: check your KeepKey screen")}</Text>
+					? <Text fontSize="13px" color="var(--yellow)">{uiText("Not verified: check your KeepKey screen")}</Text>
 					: <Text fontSize="13px" color="var(--text-1)">{uiText("2. Sign the transaction to Safe's factory. It shows the factory address and data it cannot read; compare them with the review.")}</Text>}
 				{!unverified && <Text fontSize="13px" color="var(--text-1)">{uiText("3. Turn Advanced Mode off again.")}</Text>}
 				<Text fontSize="12px" color="var(--text-2)">{uiText("Then Desktop waits for the transaction and reads the new Safe back from the chain.")}</Text>
@@ -133,7 +133,7 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 	const twinOf = (o: string) => lookalikeOf(o, known.concat(chosen.map(c => ({ address: c, name: "another owner" }))).filter(k => !same(k.address, o)))
 	const twinWarning = (o: string) => {
 		const twin = twinOf(o)
-		return twin && <Text fontSize="11px" color="#F56565" pl="6">{uiText("Looks like")}{" "}{twin.name} ({twin.address}{uiText(") but is a different address. Check it character by character.")}</Text>
+		return twin && <Text fontSize="11px" color="var(--red)" pl="6">{uiText("Looks like")}{" "}{twin.name} ({twin.address}{uiText(") but is a different address. Check it character by character.")}</Text>
 	}
 
 	const plan = async () => {
@@ -160,7 +160,7 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 	}
 
 	if (done) return (
-		<Box p="4" borderRadius="xl" border="1px solid" borderColor="#48BB78">
+		<Box p="4" borderRadius="xl" border="1px solid" borderColor="var(--green-5)">
 			<Text fontSize="14px" fontWeight="600" color="var(--text-0)">{uiText("Your Safe is ready")}</Text>
 			<Text fontSize="12px" fontFamily="mono" color="var(--text-0)" wordBreak="break-all" mt="1">{done.address}</Text>
 			<Text fontSize="12px" color="var(--text-2)" mt="1">{uiText("Read back from")}{" "}{chainName}{uiText(": it runs Safe's own code with exactly the owners and threshold you chose.")}</Text>
@@ -171,7 +171,7 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 
 	const cannotPay = review && (review.payerOwnsSafe || BigInt(review.balance) < BigInt(review.fee))
 	return (
-		<Box p="4" borderRadius="xl" border="1px solid" borderColor="var(--line)" bg="rgba(255,255,255,0.02)">
+		<Box p="4" borderRadius="xl" border="1px solid" borderColor="var(--line)" bg="rgba(var(--tint),0.02)">
 			<Text fontSize="14px" fontWeight="600" color="var(--text-0)">{uiText("Create a Safe on")}{" "}{chainName}</Text>
 			<Text fontSize="12px" color="var(--text-2)" mt="1">{uiText("A Safe is an account that only moves funds when enough owners sign. Use keys on different devices, so losing or compromising one is not enough to take the funds.")}</Text>
 
@@ -232,10 +232,10 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 						onClick={() => { setThreshold(i + 1); setReview(null) }}>{i + 1}{" "}{uiText("of")}{" "}{chosen.length}</Text>
 				))}
 			</Flex>
-			{chosen.length > 1 && t === 1 && <Text fontSize="11px" color="#f5c542" mt="1">{uiText("With 1 signature, any single owner can move everything.")}</Text>}
+			{chosen.length > 1 && t === 1 && <Text fontSize="11px" color="var(--yellow)" mt="1">{uiText("With 1 signature, any single owner can move everything.")}</Text>}
 			{others.length === chosen.length
-				? <Text fontSize="11px" color="#F56565" mt="1">{uiText("This KeepKey is not an owner of this Safe.")}</Text>
-				: keepkeyOptional && <Text fontSize="11px" color="#F56565" mt="1">{others.length}{" "}{uiText("owner")}{others.length > 1 ? "s" : ""}{" "}{uiText("that")}{" "}{others.length > 1 ? uiText("are") : uiText("is")}{" "}{uiText("not this KeepKey can move funds without it. If they share one computer or service, that one place can empty the Safe.")}</Text>}
+				? <Text fontSize="11px" color="var(--red)" mt="1">{uiText("This KeepKey is not an owner of this Safe.")}</Text>
+				: keepkeyOptional && <Text fontSize="11px" color="var(--red)" mt="1">{others.length}{" "}{uiText("owner")}{others.length > 1 ? "s" : ""}{" "}{uiText("that")}{" "}{others.length > 1 ? uiText("are") : uiText("is")}{" "}{uiText("not this KeepKey can move funds without it. If they share one computer or service, that one place can empty the Safe.")}</Text>}
 
 			{!review && (
 				<Flex gap="4" mt="4" align="center">
@@ -256,9 +256,9 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 					</Box>
 				))}
 				{review.plan.owners.some(o => review.ownerCode[o] === "contract") && (
-					<Text fontSize="11px" color="#f5c542" mt="1">{uiText("A contract owner signs through its own code. Desktop can only co-sign with regular wallet owners today.")}</Text>
+					<Text fontSize="11px" color="var(--yellow)" mt="1">{uiText("A contract owner signs through its own code. Desktop can only co-sign with regular wallet owners today.")}</Text>
 				)}
-				{keepkeyOptional && <Text fontSize="11px" color="#F56565" mt="1">{uiText("Owners other than this KeepKey can reach")}{" "}{review.plan.threshold}{" "}{uiText("of")}{" "}{review.plan.owners.length}{" "}{uiText("without it.")}</Text>}
+				{keepkeyOptional && <Text fontSize="11px" color="var(--red)" mt="1">{uiText("Owners other than this KeepKey can reach")}{" "}{review.plan.threshold}{" "}{uiText("of")}{" "}{review.plan.owners.length}{" "}{uiText("without it.")}</Text>}
 					<Row k="Signatures needed" v={`${review.plan.threshold} of ${review.plan.owners.length}`} />
 					<Row k="Safe version" v="1.4.1 (SafeL2)" />
 					<Row k="Factory (KeepKey shows)" v={review.plan.factory} />
@@ -266,11 +266,11 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 					<Row k="Paid from" v={`${review.payer} (selected account)`} />
 					<Row k="Network fee, at most" v={`${eth(review.fee)} ${symbol}`} />
 					{review.unverifiedConfirm
-						? <Text fontSize="12px" color="#f5c542" mt="2">{uiText("Not verified: check your KeepKey screen")}</Text>
+						? <Text fontSize="12px" color="var(--yellow)" mt="2">{uiText("Not verified: check your KeepKey screen")}</Text>
 						: <Text fontSize="12px" color="var(--text-2)" mt="2">{uiText("Your KeepKey (firmware 7.16) cannot read this transaction, so it never shows the owners or threshold. Desktop turns Advanced Mode on for this one signature and off again right after, and checks the new Safe on")}{" "}{chainName}{" "}{uiText("before showing it as ready.")}</Text>}
-					{review.payerOwnsSafe && <Text fontSize="12px" color="#F56565" mt="2">{uiText("The selected account already owns a Safe on")}{" "}{chainName}{uiText(". Select an account that owns none to pay for this one.")}</Text>}
+					{review.payerOwnsSafe && <Text fontSize="12px" color="var(--red)" mt="2">{uiText("The selected account already owns a Safe on")}{" "}{chainName}{uiText(". Select an account that owns none to pay for this one.")}</Text>}
 					{!review.payerOwnsSafe && BigInt(review.balance) < BigInt(review.fee) && (
-						<Text fontSize="12px" color="#F56565" mt="2">{review.payer}{" "}{uiText("has")}{" "}{eth(review.balance)} {symbol}{uiText("; it needs")}{" "}{eth(review.fee)} {symbol}{" "}{uiText("for the fee.")}</Text>
+						<Text fontSize="12px" color="var(--red)" mt="2">{review.payer}{" "}{uiText("has")}{" "}{eth(review.balance)} {symbol}{uiText("; it needs")}{" "}{eth(review.fee)} {symbol}{" "}{uiText("for the fee.")}</Text>
 					)}
 					<Flex gap="4" mt="3">
 						{!cannotPay && <Text as="button" fontSize="13px" fontWeight="600" color="var(--gold)" onClick={create}>{uiText("Create on KeepKey")}</Text>}
@@ -278,7 +278,7 @@ export function SafeCreateWizard({ chainId, chainName, symbol, onClose, onCreate
 					</Flex>
 				</Box>
 			)}
-			{error && <Text fontSize="12px" color="#F56565" mt="2">{error}</Text>}
+			{error && <Text fontSize="12px" color="var(--red)" mt="2">{error}</Text>}
 			{busy === "creating" && <Creating unverified={review?.unverifiedConfirm} />}
 		</Box>
 	)

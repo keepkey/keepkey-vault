@@ -221,7 +221,7 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 							maxLength={30}
 							bg="kk.bg"
 							borderColor={!name || isValidName ? "kk.border" : "red.500"}
-							color="white"
+							color="var(--text-0)"
 							fontSize="sm"
 							fontFamily="mono"
 						/>
@@ -254,13 +254,13 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 							border="1px solid"
 							borderColor="kk.border"
 							borderRadius="md"
-							color="white"
+							color="var(--text-0)"
 							fontSize="sm"
 							value={years}
 							onChange={(e: any) => setYears(Number(e.target.value))}
 						>
 							{YEAR_OPTIONS.map((y) => (
-								<option key={y} value={y} style={{ background: "#1a1a2e" }}>
+								<option key={y} value={y} style={{ background: 'var(--ink-1)', color: 'var(--text-0)' }}>
 									{y} {t("yearsSuffix")}
 								</option>
 							))}
@@ -322,7 +322,7 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 			)}
 
 			{phase === "signing" && (
-				<Box p="3" bg="rgba(255,255,255,0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
+				<Box p="3" bg="rgba(var(--tint),0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
 					<Flex align="center" gap="2">
 						<Spinner size="xs" color="kk.gold" />
 						<Text fontSize="xs" color="kk.textPrimary" fontWeight="600">{t("waitingForDevice")}</Text>
@@ -337,14 +337,14 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 			)}
 
 			{phase === "signed" && (
-				<Box p="3" bg="rgba(255,255,255,0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
+				<Box p="3" bg="rgba(var(--tint),0.04)" border="1px solid" borderColor="kk.border" borderRadius="md" mb="3">
 					<Text fontSize="xs" color="kk.textPrimary" fontWeight="600" mb="1">{t("signedOnDevice")}</Text>
 					<Text fontSize="xs" color="kk.textMuted">{t("reviewAndBroadcast")}</Text>
 				</Box>
 			)}
 
 			{phase === "broadcast" && (
-				<Box p="3" bg="rgba(233,196,106,0.08)" border="1px solid" borderColor="rgba(233,196,106,0.3)" borderRadius="md" mb="3">
+				<Box p="3" bg="rgba(var(--gold-rgb),0.08)" border="1px solid" borderColor="rgba(var(--gold-rgb),0.3)" borderRadius="md" mb="3">
 					<Text fontSize="xs" color="kk.gold" fontWeight="600" mb="1">{t("submitted")}</Text>
 					{txid ? (
 						<Flex justify="space-between" align="center">

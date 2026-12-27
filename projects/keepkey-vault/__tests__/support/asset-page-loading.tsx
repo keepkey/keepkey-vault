@@ -34,7 +34,7 @@ mock.module('../../src/mainview/hooks/useBtcMultisigEnabled', () => ({ useBtcMul
 mock.module('../../src/mainview/hooks/useRecentActivity', () => ({ useRecentActivity: () => ({ activities: [], loading: false }) }))
 mock.module('../../src/mainview/components/ReceiveView', () => ({ ReceiveView: ({ address, loading }: any) =>
   <div data-receive-address={address || ''} data-receive-loading={String(loading)} /> }))
-mock.module('../../src/mainview/components/SendForm', () => ({ SendForm: () => <div /> }))
+mock.module('../../src/mainview/components/SendForm', () => ({ SendForm: ({ balance, address }: any) => <div data-send-balance={`${address ?? 'none'}:${balance?.balance ?? 'none'}`} /> }))
 mock.module('../../src/mainview/components/AnimatedUsd', () => ({ AnimatedUsd: ({ value }: any) => <span>{value}</span> }))
 const { createRoot } = await import('react-dom/client')
 const { ChakraProvider, defaultSystem } = await import('@chakra-ui/react')
@@ -73,6 +73,23 @@ try {
   await push('wallet-data-purged', {})
   result.purged = { address: receive().getAttribute('data-receive-address'), oldOwnerShown: text().includes(owner), aggregateShown: text().includes('999') }
   await act(async () => root.unmount()); root = createRoot(container)
+  // Reopened: the Dashboard's amounts show at once, the address still waits for the KeepKey.
+  requests.delete('getEvmAddresses')
+  await render(page({ knownEvmAddresses: accountSet('7.25') }))
+  result.reopened = { amountShown: text().includes('7.25'), status: !!container.querySelector('[data-asset-balance-loading]'), address: receive().getAttribute('data-receive-address'), balanceReads: count('getBalance') }
+  await act(async () => root.unmount()); root = createRoot(container)
+  await render(page({ knownEvmAddresses: accountSet('7.25'), initialAction: 'send' }))
+  result.reopenedSend = container.querySelector('[data-send-balance]')?.getAttribute('data-send-balance')
+  await act(async () => root.unmount()); root = createRoot(container)
+  // An old read is refreshed once on opening, not on every opening.
+  for (let i = 0; i < 2; i++) {
+    await render(page({ balance: { ...aggregate, updatedAt: Date.now() - 6 * 60_000 } }))
+    await act(async () => root.unmount()); root = createRoot(container)
+  }
+  await render(page({ balance: { ...aggregate, updatedAt: Date.now() - 60_000 } }))
+  result.oldReads = count('getBalance')
+  await act(async () => root.unmount()); root = createRoot(container)
+  requests.delete('getEvmAddresses')
   const evmReads = count('getEvmAddresses'), btcReads = count('getBtcAccounts')
   await render(page({ watchOnly: true }))
   result.watchOnly = { address: receive().getAttribute('data-receive-address'), additionalEvmReads: count('getEvmAddresses') - evmReads, additionalBtcReads: count('getBtcAccounts') - btcReads }

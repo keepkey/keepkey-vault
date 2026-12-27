@@ -138,8 +138,8 @@
   cursor: pointer;
 }
 .safe-account.active {
-  border-color: rgba(233, 196, 106, 0.25);
-  background: rgba(233, 196, 106, 0.055);
+  border-color: rgba(var(--gold-rgb),0.25);
+  background: rgba(var(--gold-rgb),0.055);
 }
 .safe-account-icon {
   color: var(--gold);
@@ -170,7 +170,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--teal);
+  background: var(--teal-fill);
   margin-right: 6px;
 }
 .safe-sidebar-empty {
@@ -225,10 +225,10 @@
 }
 .safe-button:hover {
   border-color: var(--gold);
-  background: rgba(233, 196, 106, 0.08);
+  background: rgba(var(--gold-rgb),0.08);
 }
 .safe-primary {
-  background: var(--gold);
+  background: var(--gold-fill);
   border-color: var(--gold);
   color: #17140d;
 }
@@ -265,11 +265,11 @@
   color: var(--gold);
   width: 78px;
   height: 78px;
-  border: 1px solid rgba(233, 196, 106, 0.2);
+  border: 1px solid rgba(var(--gold-rgb),0.2);
   border-radius: 22px;
   display: grid;
   place-items: center;
-  background: radial-gradient(circle, rgba(233, 196, 106, 0.1), transparent);
+  background: radial-gradient(circle, rgba(var(--gold-rgb),0.1), transparent);
 }
 .safe-empty h2 {
   font-size: 29px;
@@ -327,7 +327,7 @@
   width: 100%;
   padding: 12px;
   border: 1px solid var(--line-2);
-  background: var(--ink-0, #0b0b0e);
+  background: var(--ink-0, var(--ink-0));
   border-radius: 7px;
   margin-top: 8px;
   color: var(--text-0);
@@ -403,8 +403,8 @@
 }
 .safe-alert {
   padding: 13px 16px;
-  background: rgba(139, 227, 196, 0.055);
-  border: 1px solid rgba(139, 227, 196, 0.2);
+  background: rgba(var(--teal-rgb),0.055);
+  border: 1px solid rgba(var(--teal-rgb),0.2);
   color: var(--teal);
   border-radius: 8px;
   font-size: 11px;
@@ -431,8 +431,8 @@
 }
 .safe-warning {
   color: var(--gold);
-  border-color: rgba(233, 196, 106, 0.2);
-  background: rgba(233, 196, 106, 0.04);
+  border-color: rgba(var(--gold-rgb),0.2);
+  background: rgba(var(--gold-rgb),0.04);
 }
 .safe-busy {
   display: flex;

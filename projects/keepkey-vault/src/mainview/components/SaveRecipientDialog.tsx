@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom"
 import { useState } from "react"
 import { Box, Flex, Text, Input, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
@@ -48,7 +49,8 @@ export function SaveRecipientDialog({ address, networkId, assetCaip, symbol, onC
     }
   }
 
-  return (
+  // A card with backdrop blur traps position:fixed, so this lives outside it.
+  return createPortal(
     <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center"
          onClick={onClose} role="dialog" aria-modal="true">
       <Box position="absolute" inset="0" bg="blackAlpha.700" />
@@ -61,7 +63,7 @@ export function SaveRecipientDialog({ address, networkId, assetCaip, symbol, onC
 
         {/* Funds-leaving warning */}
         <Flex align="center" gap="2" px="3" py="2" borderRadius="10px"
-              bg="rgba(224,140,123,0.10)" border="1px solid rgba(224,140,123,0.30)">
+              bg="rgba(var(--rose-rgb),0.10)" border="1px solid rgba(var(--rose-rgb),0.30)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--rose)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }}>
             <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
           </svg>
@@ -99,12 +101,13 @@ export function SaveRecipientDialog({ address, networkId, assetCaip, symbol, onC
                   _hover={{ color: "var(--text-0)", bg: "var(--ink-2)" }} onClick={onClose} disabled={saving}>
             {t("notNow", { defaultValue: "Not now" })}
           </Button>
-          <Button size="sm" bg="var(--gold)" color="var(--ink-0)" fontWeight="600"
-                  _hover={{ bg: "var(--gold-2)" }} onClick={handleSave} disabled={saving}>
+          <Button size="sm" bg="var(--gold-fill)" color="var(--on-gold)" fontWeight="600"
+                  _hover={{ bg: "var(--gold-fill-2)" }} onClick={handleSave} disabled={saving}>
             {saving ? t("saving", { defaultValue: "Saving…" }) : t("save", { ns: "common", defaultValue: "Save" })}
           </Button>
         </Flex>
       </Box>
-    </Box>
+    </Box>,
+    document.body,
   )
 }

@@ -21,29 +21,32 @@ import { CONNECT_STEPS, stepStates, type ConnectStep } from "../../../shared/con
 
 const CSS = `
 .kk-flow-overlay { position: fixed; left: 0; right: 0; bottom: 0; top: calc(${NAV_HEIGHT} + var(--kk-update-banner-h, 0px)); display: flex; align-items: center; justify-content: center;
-  padding: 12px 16px 16px; background: rgba(0,0,0,.72); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); animation: kk-flow-in .2s ease-out; }
+  padding: 12px 16px 16px; background: rgba(0,0,0,calc(.72 * var(--veil))); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); animation: kk-flow-in .2s ease-out; }
 @keyframes kk-flow-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .kk-flow-overlay { animation: none; } }
 .kk-flow { width: min(940px, 100%); max-height: 100%; }
 .kk-flow-close { position: absolute; top: 10px; right: 10px; z-index: 3; width: 36px; height: 36px; border-radius: 50%; border: 0; cursor: pointer;
   background: transparent; color: var(--text-2); display: grid; place-items: center; }
-.kk-flow-close:hover { color: var(--text-0); background: rgba(255,255,255,.06); }
+.kk-flow-close:hover { color: var(--text-0); background: rgba(var(--tint),.06); }
 .kk-flow-close:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .kk-flow-stage { display: grid; justify-items: center; gap: 12px; }
-.kk-flow-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.04);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); font-size: 12px; color: var(--text-1); }
+.kk-flow-chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 12px; border-radius: 999px; background: rgba(var(--tint),.04);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint),.08); font-size: 12px; color: var(--text-1); }
 .kk-flow-chip i { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--c, var(--text-3)); }
 .kk-flow-chip[data-pulse] i { animation: kk-flow-pulse 1.5s ease-in-out infinite; }
 @keyframes kk-flow-pulse { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .kk-flow-chip[data-pulse] i { animation: none; } }
-.kk-flow-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.kk-flow-steps { list-style: none; width: max-content; max-width: 100%; margin: 4px auto auto; padding: 0; display: grid; gap: 8px; }
+/* The device and the steps share one centre line; the space left over goes above and below them. */
+.kk-flow-stage { margin-top: auto; }
+.kk-flow-stage:last-child { margin-bottom: auto; }
 .kk-flow-steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; align-items: center; font-size: 13px; color: var(--text-2); }
 .kk-flow-steps li > span { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-mono); font-size: 11px;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+  box-shadow: inset 0 0 0 1px rgba(var(--tint),.2); }
 .kk-flow-steps li[data-state="current"] { color: var(--text-0); font-weight: 600; }
-.kk-flow-steps li[data-state="current"] > span { color: #17140a; background: linear-gradient(180deg, var(--gold-2), #c9aa5c); box-shadow: 0 0 18px -4px var(--gold); }
+.kk-flow-steps li[data-state="current"] > span { color: #17140a; background: linear-gradient(180deg, var(--gold-fill-2), var(--gold-fill-3)); box-shadow: 0 0 18px -4px var(--gold); }
 .kk-flow-steps li[data-state="done"] { color: var(--text-1); }
-.kk-flow-steps li[data-state="done"] > span { color: var(--teal); box-shadow: inset 0 0 0 1px rgba(139,227,196,.5); }
+.kk-flow-steps li[data-state="done"] > span { color: var(--teal); box-shadow: inset 0 0 0 1px rgba(var(--teal-rgb),.5); }
 .kk-flow-steps li[data-state="problem"] { color: var(--rose); font-weight: 600; }
 .kk-flow-steps li[data-state="problem"] > span { color: var(--rose); box-shadow: inset 0 0 0 1px var(--rose); }
 .kk-flow-line { display: none; font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; color: var(--text-1); }
@@ -51,7 +54,7 @@ const CSS = `
 .kk-flow-line[data-problem] b { color: var(--rose); }
 .kk-flow-body { display: flex; flex-direction: column; gap: 16px; }
 .kk-flow-error { margin: 0; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: var(--text-0);
-  background: rgba(224,140,123,.08); box-shadow: inset 0 0 0 1px rgba(224,140,123,.35); }
+  background: rgba(var(--rose-rgb),.08); box-shadow: inset 0 0 0 1px rgba(var(--rose-rgb),.35); }
 .kk-flow-error b { display: block; color: var(--rose); font-size: 13px; margin-bottom: 2px; }
 .kk-flow-code { font-family: var(--font-mono); font-size: 11px; color: var(--text-3); overflow-wrap: anywhere; margin: 0; }
 .kk-flow-links { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
@@ -61,7 +64,7 @@ const CSS = `
 @media (max-height: 540px), (max-width: 760px) {
   .kk-flow-steps { display: none; }
   .kk-flow-line { display: block; }
-  .kk-flow-stage { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; }
+  .kk-flow-stage { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; margin-bottom: auto; }
 }
 @media (max-height: 540px) {
   .kk-flow-overlay { padding: 6px 8px 8px; }

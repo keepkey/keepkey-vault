@@ -7,9 +7,10 @@ import { createSystem, defaultConfig, defineConfig, defineRecipe } from "@chakra
    var(--ink-0) etc.) lives in src/mainview/styles/tokens.css; this file is the
    bridge for screens still rendered through Chakra. */
 
-const FONT_MONO  = "'Geist Mono', ui-monospace, monospace"
-const FONT_SANS  = FONT_MONO  // mono is now the app-wide default
-const FONT_SERIF = FONT_MONO  // serif usages collapse to mono too
+// Resolved in styles/tokens.css, where Settings → Appearance changes them.
+const FONT_MONO  = "var(--font-mono)"
+const FONT_SANS  = "var(--font-app)"
+const FONT_SERIF = FONT_SANS
 
 
 /* Button recipe tuned for the dark app shell.
@@ -26,7 +27,7 @@ const FONT_SERIF = FONT_MONO  // serif usages collapse to mono too
    components/ui/ActionButton.tsx. */
 const buttonRecipe = defineRecipe({
 	base: {
-		fontFamily: FONT_MONO,
+		fontFamily: FONT_SANS,
 		fontWeight: "600",
 		letterSpacing: "0.02em",
 		borderRadius: "control",
@@ -52,33 +53,33 @@ const buttonRecipe = defineRecipe({
 				_expanded: { bg: "var(--ink-4)" },
 			},
 			subtle: {
-				bg: "rgba(255,255,255,0.04)",
+				bg: "rgba(var(--tint),0.04)",
 				color: "var(--text-1)",
 				borderColor: "transparent",
-				_hover: { bg: "rgba(255,255,255,0.08)" },
-				_expanded: { bg: "rgba(255,255,255,0.08)" },
+				_hover: { bg: "rgba(var(--tint),0.08)" },
+				_expanded: { bg: "rgba(var(--tint),0.08)" },
 			},
 			surface: {
-				bg: "rgba(255,255,255,0.04)",
+				bg: "rgba(var(--tint),0.04)",
 				color: "var(--text-1)",
 				borderColor: "var(--line)",
 				shadow: "none",
-				_hover: { bg: "rgba(255,255,255,0.08)" },
-				_expanded: { bg: "rgba(255,255,255,0.08)" },
+				_hover: { bg: "rgba(var(--tint),0.08)" },
+				_expanded: { bg: "rgba(var(--tint),0.08)" },
 			},
 			outline: {
 				bg: "transparent",
 				color: "var(--text-1)",
 				borderColor: "var(--line-2)",
-				_hover: { bg: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.18)" },
-				_expanded: { bg: "rgba(255,255,255,0.05)" },
+				_hover: { bg: "rgba(var(--tint),0.05)", borderColor: "rgba(var(--tint),0.18)" },
+				_expanded: { bg: "rgba(var(--tint),0.05)" },
 			},
 			ghost: {
 				bg: "transparent",
 				color: "var(--text-1)",
 				borderColor: "transparent",
-				_hover: { bg: "rgba(255,255,255,0.06)" },
-				_expanded: { bg: "rgba(255,255,255,0.06)" },
+				_hover: { bg: "rgba(var(--tint),0.06)" },
+				_expanded: { bg: "rgba(var(--tint),0.06)" },
 			},
 			plain: {
 				color: "var(--text-1)",
@@ -95,6 +96,8 @@ const config = defineConfig({
 			letterSpacing: "-0.005em",
 			fontFeatureSettings: '"ss01", "cv11"',
 		},
+		/* Chakra's own grey hides dark text in light mode. */
+		"*::selection": { bg: "color-mix(in srgb, var(--gold) 38%, transparent)", color: "var(--text-0)" },
 	},
 	theme: {
 		recipes: {
@@ -130,38 +133,42 @@ const config = defineConfig({
 				},
 				kk: {
 					/* Surfaces */
-					bg:          { value: "#0b0b0e" }, // --ink-0
-					cardBg:      { value: "#101015" }, // --ink-1
-					cardBgHover: { value: "#16161d" }, // --ink-2
-					border:      { value: "#1c1c25" }, // --ink-3 (used as visible line)
-					borderAlt:   { value: "#25252f" }, // --ink-4
+					bg:          { value: "var(--ink-0)" },
+					cardBg:      { value: "var(--ink-1)" },
+					cardBgHover: { value: "var(--ink-2)" },
+					border:      { value: "var(--ink-3)" },
+					borderAlt:   { value: "var(--ink-4)" },
 
 					/* Brand */
-					gold:      { value: "#e9c46a" },   // --gold
-					goldHover: { value: "#f2d27e" },   // --gold-2
+					gold:      { value: "var(--gold)" },
+					goldHover: { value: "var(--gold-2)" },
+					/* Behind dark text (buttons, chosen options): stays bright in light mode. */
+					goldFill:      { value: "var(--gold-fill)" },
+					goldFillHover: { value: "var(--gold-fill-2)" },
+					tealFill:      { value: "var(--teal-fill)" },
 
 					/* Status accents — softened, no alarm-bell red */
-					highlight: { value: "#e08c7b" },   // --rose
-					success:   { value: "#8be3c4" },   // --teal
-					warning:   { value: "#e9c46a" },   // --gold (same as primary, calmer than orange)
-					error:     { value: "#e08c7b" },   // --rose
+					highlight: { value: "var(--rose)" },
+					success:   { value: "var(--teal)" },
+					warning:   { value: "var(--gold)" },
+					error:     { value: "var(--rose)" },
 
 					/* Text */
-					textPrimary:   { value: "#f5f4ef" }, // --text-0
-					textSecondary: { value: "#c8c7be" }, // --text-1
-					textMuted:     { value: "#8a8a82" }, // --text-2
+					textPrimary:   { value: "var(--text-0)" },
+					textSecondary: { value: "var(--text-1)" },
+					textMuted:     { value: "var(--text-2)" },
 				},
 			},
 		},
 		semanticTokens: {
 			colors: {
-				bg:                { value: "#0b0b0e" },
-				"bg.subtle":       { value: "#101015" },
-				"bg.muted":        { value: "#16161d" },
-				fg:                { value: "#f5f4ef" },
-				"fg.muted":        { value: "#c8c7be" },
-				border:            { value: "#1c1c25" },
-				"border.emphasized": { value: "#25252f" },
+				bg:                { value: "var(--ink-0)" },
+				"bg.subtle":       { value: "var(--ink-1)" },
+				"bg.muted":        { value: "var(--ink-2)" },
+				fg:                { value: "var(--text-0)" },
+				"fg.muted":        { value: "var(--text-1)" },
+				border:            { value: "var(--ink-3)" },
+				"border.emphasized": { value: "var(--ink-4)" },
 			},
 		},
 	},

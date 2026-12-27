@@ -158,7 +158,7 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 			position="fixed"
 			inset="0"
 			zIndex={Z.dialog + 5}
-			bg="rgba(0,0,0,0.7)"
+			bg="rgba(0,0,0,calc(0.7 * var(--veil)))"
 			backdropFilter="blur(10px)"
 			display="flex"
 			alignItems="flex-start"
@@ -171,8 +171,8 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 			aria-label={uiText("Command Palette")}
 		>
 			<Box
-				bg="#101015"
-				border="1px solid rgba(255,255,255,0.12)"
+				bg="var(--ink-1)"
+				border="1px solid rgba(var(--tint),0.12)"
 				borderRadius="xl"
 				w="560px"
 				maxW="92vw"
@@ -180,9 +180,9 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 				display="flex"
 				flexDirection="column"
 				overflow="hidden"
-				boxShadow="0 24px 64px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.05) inset"
+				boxShadow="0 24px 64px rgba(0,0,0,calc(0.7 * var(--shade))), 0 1px 0 rgba(var(--tint),0.05) inset"
 				onClick={(e) => e.stopPropagation()}
-				style={{ fontFamily: "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)", color: "#f5f4ef" }}
+				style={{ fontFamily: "var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)", color: "var(--text-0)" }}
 			>
 				{/* Search row */}
 				<Flex
@@ -190,10 +190,10 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 					gap="3"
 					px="4"
 					py="3.5"
-					borderBottom="1px solid rgba(255,255,255,0.08)"
-					bg="rgba(0,0,0,0.4)"
+					borderBottom="1px solid rgba(var(--tint),0.08)"
+					bg="rgba(0,0,0,calc(0.4 * var(--shade)))"
 				>
-					<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#56564f" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+					<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--text-3)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
 						<circle cx="11" cy="11" r="8" />
 						<path d="M21 21l-4.35-4.35" />
 					</svg>
@@ -206,13 +206,13 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 						border="0"
 						outline="none"
 						bg="transparent"
-						color="#f5f4ef"
+						color="var(--text-0)"
 						fontSize="14px"
 						lineHeight="1.4"
 						py="0"
 						minH="0"
 						h="auto"
-						_placeholder={{ color: "#56564f" }}
+						_placeholder={{ color: "var(--text-3)" }}
 						_focus={{ outline: "none", boxShadow: "none", borderColor: "transparent" }}
 						_focusVisible={{ outline: "none", boxShadow: "none", borderColor: "transparent" }}
 						spellCheck={false}
@@ -235,10 +235,10 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 				</Flex>
 
 				{/* Result list */}
-				<Box ref={listRef} overflowY="auto" flex="1" minH="0" py="1" bg="#101015">
+				<Box ref={listRef} overflowY="auto" flex="1" minH="0" py="1" bg="var(--ink-1)">
 					{results.length === 0 ? (
 						<Flex align="center" justify="center" py="10">
-							<Text fontSize="13px" color="#8a8a82">{uiText("No matches")}</Text>
+							<Text fontSize="13px" color="var(--text-2)">{uiText("No matches")}</Text>
 						</Flex>
 					) : (
 						results.map((r, idx) => {
@@ -265,13 +265,13 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 									px="4"
 									py="2.5"
 									cursor="pointer"
-									bg={isActive ? "#16161d" : "transparent"}
+									bg={isActive ? "var(--ink-2)" : "transparent"}
 									borderLeft="2px solid"
-									borderColor={isActive ? "#e9c46a" : "transparent"}
+									borderColor={isActive ? "var(--gold)" : "transparent"}
 									onMouseEnter={() => setActiveIdx(idx)}
 									onClick={() => select(r)}
 								>
-									<Box w="22px" h="22px" flexShrink={0} borderRadius="full" overflow="hidden" bg="rgba(255,255,255,0.06)">
+									<Box w="22px" h="22px" flexShrink={0} borderRadius="full" overflow="hidden" bg="rgba(var(--tint),0.06)">
 										<Image
 											src={icon}
 											alt=""
@@ -282,15 +282,15 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 										/>
 									</Box>
 									<Flex direction="column" flex="1" minW="0" gap="0">
-										<Text fontSize="13px" color="#f5f4ef" lineHeight="1.3" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap" style={{ fontFamily: "inherit" }}>
+										<Text fontSize="13px" color="var(--text-0)" lineHeight="1.3" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap" style={{ fontFamily: "inherit" }}>
 											{primary}
 										</Text>
-										<Text fontSize="11px" color="#8a8a82" lineHeight="1.3" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap" style={{ fontFamily: "inherit" }}>
+										<Text fontSize="11px" color="var(--text-2)" lineHeight="1.3" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap" style={{ fontFamily: "inherit" }}>
 											{secondary}
 										</Text>
 									</Flex>
 									{trailing && (
-										<Text fontSize="11px" color="#c8c7be" flexShrink={0} style={{ fontFamily: "inherit" }}>
+										<Text fontSize="11px" color="var(--text-1)" flexShrink={0} style={{ fontFamily: "inherit" }}>
 											{trailing}
 										</Text>
 									)}
@@ -308,7 +308,7 @@ export function CommandPalette({ open, onClose, onJumpToVault, balances, firmwar
 					py="2"
 					borderTop="1px solid"
 					borderColor="kk.border"
-					bg="rgba(0,0,0,0.25)"
+					bg="rgba(0,0,0,calc(0.25 * var(--shade)))"
 					fontSize="10px"
 					color="kk.textMuted"
 				>

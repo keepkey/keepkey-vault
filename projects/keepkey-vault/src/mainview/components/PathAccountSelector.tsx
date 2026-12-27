@@ -25,7 +25,7 @@ interface PathAccountSelectorProps {
 }
 
 const Badge = ({ children, active }: { children: React.ReactNode; active?: boolean }) => (
-	<Box w="22px" h="22px" borderRadius="full" bg={active ? "rgba(139,227,196,0.15)" : "rgba(255,255,255,0.06)"}
+	<Box w="22px" h="22px" borderRadius="full" bg={active ? "rgba(var(--teal-rgb),0.15)" : "rgba(var(--tint),0.06)"}
 		display="flex" alignItems="center" justifyContent="center" flexShrink={0}
 		fontSize="9px" fontFamily="mono" color={active ? "var(--teal)" : "var(--text-2)"} fontWeight="600">{children}</Box>
 )
@@ -56,11 +56,11 @@ export function PathAccountSelector({ coin, paths, selected, balance, onSelect, 
 		return own === undefined ? "—" : privateModeEnabled ? "••••" : `${formatBalance(own)} ${coin.symbol}`
 	}
 	const action = (label: string, icon: React.ReactNode, run: () => void) => (
-		<Box as="button" w="100%" px="3" py="2" bg="transparent" _hover={{ bg: "rgba(255,255,255,0.08)" }} textAlign="left"
+		<Box as="button" w="100%" px="3" py="2" bg="transparent" _hover={{ bg: "rgba(var(--tint),0.08)" }} textAlign="left"
 			cursor={busy ? "wait" : "pointer"} opacity={busy ? 0.5 : 1} aria-disabled={busy}
 			onClick={() => { if (!busy) { run(); setOpen(false) } }}>
 			<Flex align="center" gap="2.5">
-				<Box w="22px" h="22px" borderRadius="full" bg="rgba(139,227,196,0.10)" color="var(--teal)"
+				<Box w="22px" h="22px" borderRadius="full" bg="rgba(var(--teal-rgb),0.10)" color="var(--teal)"
 					display="flex" alignItems="center" justifyContent="center" flexShrink={0}>{icon}</Box>
 				<Text fontSize="12px" fontWeight="500" color="var(--teal)">{label}</Text>
 			</Flex>
@@ -71,7 +71,7 @@ export function PathAccountSelector({ coin, paths, selected, balance, onSelect, 
 		<Box ref={ref} position="relative" display="inline-block" data-path-accounts="">
 			<Box as="button" onClick={() => setOpen(o => !o)} className="v3-glass-pill electrobun-webkit-app-region-no-drag"
 				display="flex" alignItems="center" gap="2" px="3" py="1.5" minW="180px" cursor="pointer" transition="all 0.15s"
-				_hover={{ bg: "rgba(255,255,255,0.06)" }} aria-haspopup="menu" aria-expanded={open}>
+				_hover={{ bg: "rgba(var(--tint),0.06)" }} aria-haspopup="menu" aria-expanded={open}>
 				<Badge>{badge(selected)}</Badge>
 				<Box flex="1" textAlign="left" minW="0">
 					<Text fontSize="12px" fontWeight="600" color="var(--text-0)" lineHeight="1.1" truncate>{title(selected)}</Text>
@@ -85,7 +85,7 @@ export function PathAccountSelector({ coin, paths, selected, balance, onSelect, 
 				<Box position="absolute" top="calc(100% + 6px)" left="0" minW="300px" maxH="320px" overflowY="auto" zIndex={9999}
 					className="v3-glass-card-overlay electrobun-webkit-app-region-no-drag" py="1.5">
 					{paths.map(path => (
-						<Flex key={path} align="center" _hover={{ bg: "rgba(255,255,255,0.08)" }}>
+						<Flex key={path} align="center" _hover={{ bg: "rgba(var(--tint),0.08)" }}>
 							<Box as="button" flex="1" minW="0" px="3" py="2" bg="transparent" cursor="pointer" textAlign="left"
 								onClick={() => { onSelect(path); setOpen(false) }} role="menuitemradio" aria-checked={path === selected}>
 								<Flex align="center" gap="2.5">
@@ -109,7 +109,7 @@ export function PathAccountSelector({ coin, paths, selected, balance, onSelect, 
 						</Flex>
 					))}
 					{onAdd && (
-						<Box borderTop="1px solid rgba(255,255,255,0.06)" mt="1" pt="1">
+						<Box borderTop="1px solid rgba(var(--tint),0.06)" mt="1" pt="1">
 							{action(uiText("Add account"), <FaPlus size="9px" />, () => onAdd())}
 							{action(uiText("Custom path"), <FaPen size="9px" />, () => setCustom(true))}
 						</Box>

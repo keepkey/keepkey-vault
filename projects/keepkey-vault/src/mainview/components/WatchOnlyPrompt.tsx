@@ -69,10 +69,10 @@ export function WatchOnlyPrompt({ deviceLabel, lastSynced, onViewPortfolio, onCo
         <Button
           flex="1"
           size="sm"
-          bg="kk.gold"
+          bg="kk.goldFill"
           color="black"
           fontWeight="600"
-          _hover={{ bg: "kk.goldHover" }}
+          _hover={{ bg: "kk.goldFillHover" }}
           onClick={onViewPortfolio}
         >
           {t("watchOnly.viewPortfolio")}

@@ -1,7 +1,7 @@
 .vault-add-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.75);
+  background: rgba(0,0,0,calc(0.75 * var(--veil)));
   backdrop-filter: blur(7px);
   display: flex;
   align-items: center;
@@ -24,7 +24,7 @@
   border-radius: 17px;
   padding: 0;
   background: var(--ink-1);
-  box-shadow: 0 24px 100px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 24px 100px rgba(0,0,0,calc(0.6 * var(--shade)));
 }
 .vault-add-dialog header {
   display: flex;
@@ -113,7 +113,7 @@
   color: var(--text-2);
 }
 .vault-add-dialog .vault-add-primary {
-  background: var(--gold);
+  background: var(--gold-fill);
   border-color: var(--gold);
   color: #17140d;
 }
@@ -152,8 +152,8 @@
 .vault-add-error {
   font-size: 11px;
   color: var(--rose);
-  border: 1px solid rgba(224, 140, 123, 0.3);
-  background: rgba(224, 140, 123, 0.06);
+  border: 1px solid rgba(var(--rose-rgb),0.3);
+  background: rgba(var(--rose-rgb),0.06);
   padding: 12px;
   border-radius: 8px;
   line-height: 1.7;

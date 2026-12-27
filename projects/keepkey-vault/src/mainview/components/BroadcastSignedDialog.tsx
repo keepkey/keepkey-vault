@@ -32,7 +32,7 @@ function Mono({ children }: { children: React.ReactNode }) {
 	return <Text fontSize="xs" fontFamily="mono" color="kk.textPrimary" wordBreak="break-all">{children}</Text>
 }
 
-const card = { bg: "rgba(255,255,255,0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
+const card = { bg: "rgba(var(--tint),0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
 
 /**
  * BroadcastSignedDialog — show a signed Bitcoin transaction (PSBT or raw hex) and
@@ -118,7 +118,7 @@ export function BroadcastSignedDialog() {
 	return (
 		<>
 			{showQr && review && <BitcoinQrDialog bytes={hex.decode(review.txHex)} title={uiText("Signed transaction QR")} onClose={() => setShowQr(false)} />}
-			<Box position="fixed" inset="0" bg="rgba(0,0,0,0.85)" zIndex={Z.dialog} onClick={busy ? undefined : handleDismiss} />
+			<Box position="fixed" inset="0" bg="rgba(0,0,0,calc(0.85 * var(--veil)))" zIndex={Z.dialog} onClick={busy ? undefined : handleDismiss} />
 			<Box
 				position="fixed" top="50%" left="50%" transform="translate(-50%, -50%)"
 				w="560px" maxW="92vw" maxH="88vh" overflowY="auto"

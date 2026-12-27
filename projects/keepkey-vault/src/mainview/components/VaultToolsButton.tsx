@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, Flex, Text } from '@chakra-ui/react'
 import { usePasswordManagerEnabled } from '../hooks/usePasswordManagerEnabled'
 import { usePasskeysEnabled } from '../hooks/usePasskeysEnabled'
@@ -13,8 +13,10 @@ import { FileVaultView } from './FileVaultView'
  * another global navigation tab. */
 import { inSupportDialog } from '../lib/support-dialog'
 
-export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvailable = true, passkeysAvailable = false, filesAvailable = false }: {
+export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvailable = true, passkeysAvailable = false, filesAvailable = false, trigger: renderTrigger }: {
   isEmulator?: boolean; seedVaultAvailable: boolean; passwordsAvailable?: boolean; passkeysAvailable?: boolean; filesAvailable?: boolean
+  /** Draw your own way in. Called with null when this device has none of these tools. */
+  trigger?: (tools: { label: string; open: () => void } | null) => ReactNode
 }) {
   const uiText = useUiTranslation()
   const passwordFlag = usePasswordManagerEnabled()
@@ -47,24 +49,27 @@ export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvai
     window.addEventListener('keydown', escape, true)
     return () => window.removeEventListener('keydown', escape, true)
   }, [open])
-  if (!seedVaultAvailable && !passwords && !passkeys && !filesAvailable) return null
+  if (!seedVaultAvailable && !passwords && !passkeys && !filesAvailable) return renderTrigger ? <>{renderTrigger(null)}</> : null
   const label = filesAvailable ? uiText('Vault tools') : passwords || passkeys ? uiText('Passwords and seed vault') : uiText('BIP-85 Seed Vault')
+  const show = () => { setSection(firstSection); setOpen(true) }
   return <>
+    {renderTrigger ? renderTrigger({ label, open: show }) : <>
     {/* Room at the end of the dashboard so its last rows scroll clear of this
         button and the Activity pill under it, which overlap the centred column
         on narrower windows. */}
     <Box aria-hidden="true" flexShrink={0} h="112px" display={{ base: "block", xl: "none" }} />
     <Button ref={trigger} position="fixed" bottom="76px" right="28px" w="52px" h="52px" minW="52px" p="0"
-      borderRadius="full" bg="rgba(233,196,106,0.22)" border="1.5px solid rgba(233,196,106,0.7)"
-      boxShadow="0 0 16px rgba(233,196,106,0.25)" zIndex={10}
-      _hover={{ bg: 'rgba(233,196,106,0.32)', borderColor: 'kk.gold' }}
+      borderRadius="full" bg="rgba(var(--gold-rgb),0.22)" border="1.5px solid rgba(var(--gold-rgb),0.7)"
+      boxShadow="0 0 16px rgba(var(--gold-rgb),0.25)" zIndex={10}
+      _hover={{ bg: 'rgba(var(--gold-rgb),0.32)', borderColor: 'kk.gold' }}
       aria-label={label} title={label}
-      onClick={() => { setSection(firstSection); setOpen(true) }}>
+      onClick={show}>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         {/* Padlock by owner choice (11-14): it reads as "the vault". */}
         <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
       </svg>
     </Button>
+    </>}
     {open && <>
       <Box position="fixed" inset="0" bg="blackAlpha.700" zIndex={Z.dialog} onClick={close} />
       <Box ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={uiText('Vault')}

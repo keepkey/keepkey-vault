@@ -146,7 +146,7 @@ export function MultisigPolicyDialog() {
         <Box
           position="fixed"
           inset="0"
-          bg="rgba(0,0,0,0.85)"
+          bg="rgba(0,0,0,calc(0.85 * var(--veil)))"
           zIndex={Z.dialog + 2}
           onClick={close}
         />
@@ -181,7 +181,7 @@ export function MultisigPolicyDialog() {
       <Box
         position="fixed"
         inset="0"
-        bg="rgba(0,0,0,0.85)"
+        bg="rgba(0,0,0,calc(0.85 * var(--veil)))"
         zIndex={Z.dialog + 2}
         onClick={close}
       />
@@ -216,7 +216,7 @@ export function MultisigPolicyDialog() {
               setScriptType(e.target.value);
               setKey(null);
             }}
-            style={{ background: "#202020", color: "white" }}
+            style={{ background: "var(--ink-3)", color: "var(--text-0)" }}
           >
             <option value="p2wsh">{uiText("Native SegWit (P2WSH)")}</option>
             <option value="p2sh-p2wsh">{uiText("Wrapped SegWit")}</option>
@@ -234,7 +234,7 @@ export function MultisigPolicyDialog() {
                 setAccount(Number(e.target.value));
                 setKey(null);
               }}
-              style={{ width: 65, background: "#202020", color: "white" }}
+              style={{ width: 65, background: "var(--ink-3)", color: "var(--text-0)" }}
             />
           </label>
           <Button
@@ -342,7 +342,7 @@ export function MultisigPolicyDialog() {
                 maxLength={40}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                style={{ background: "#202020", color: "white", marginTop: 8 }}
+                style={{ background: "var(--ink-3)", color: "var(--text-0)", marginTop: 8 }}
               />
             </label>
             <Button

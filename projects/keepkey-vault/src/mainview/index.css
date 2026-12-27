@@ -15,8 +15,8 @@ html, body, #root {
 	height: 100%;
 	width: 100%;
 	background: transparent;
-	color: #ffffff;
-	font-family: 'Geist Mono', ui-monospace, monospace;
+	color: var(--text-0);
+	font-family: var(--font-app);
 }
 
 /* Prevent native window drag from capturing form inputs */
@@ -43,6 +43,6 @@ input, textarea, select, button, [contenteditable], a, [role="button"], [role="t
 .kk-sidebar-scroll:hover::-webkit-scrollbar-track,
 .kk-tokens-scroll:hover::-webkit-scrollbar-track { background: transparent; }
 .kk-sidebar-scroll:hover::-webkit-scrollbar-thumb,
-.kk-tokens-scroll:hover::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
+.kk-tokens-scroll:hover::-webkit-scrollbar-thumb { background: rgba(var(--tint),0.18); border-radius: 3px; }
 .kk-sidebar-scroll:hover::-webkit-scrollbar-thumb:hover,
-.kk-tokens-scroll:hover::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.32); }
+.kk-tokens-scroll:hover::-webkit-scrollbar-thumb:hover { background: rgba(var(--tint),0.32); }

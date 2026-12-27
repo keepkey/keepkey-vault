@@ -35,7 +35,7 @@ export function ChainLogo({ caip, symbol, size = 28, ring, dim, scanning, done }
       </Box>
       {done && (
         <Box position="absolute" bottom="-2px" right="-2px" w={`${Math.round(size * 0.45)}px`} h={`${Math.round(size * 0.45)}px`}
-          borderRadius="full" bg="var(--teal)" display="flex" alignItems="center" justifyContent="center" border="1.5px solid" borderColor="kk.cardBg">
+          borderRadius="full" bg="var(--teal-fill)" display="flex" alignItems="center" justifyContent="center" border="1.5px solid" borderColor="kk.cardBg">
           <svg width="60%" height="60%" viewBox="0 0 24 24" fill="none" stroke="black" strokeWidth="4"><polyline points="20 6 9 17 4 12" /></svg>
         </Box>
       )}

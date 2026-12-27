@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(tmpdir(), 'vault-contract-facts-'))
 mock.module('electrobun/main', () => ({ Utils: { paths: { userData: dir } } }))
 mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('./db')
-const { addContractFacts } = await import('./contract-facts')
+const { addContractFacts, addTokenDecimals, addCallTokens } = await import('./contract-facts')
 
 const FROM = '0x27de622cc44c55b53caF299eCedccdAB29aC98A8'
 const VENICE = '0x321b7ff75154472B18EDb199033fF4D116F340Ff'
@@ -92,5 +92,55 @@ describe('addContractFacts', () => {
     await addContractFacts(info, 'dev', FROM)
     expect(info.priorUse).toBeUndefined()
     expect(info.contractName).toBeUndefined()
+  })
+})
+
+describe('addTokenDecimals', () => {
+  const BSC_USD = '0x55d398326f99059ff775485246999027b3197955'
+  const approve = (to: string) => ({ id: 'a', method: '/eth/sign-transaction', appName: 'x', chainId: 56, from: FROM, to, value: '0x0',
+    data: `0x095ea7b3${'11'.repeat(20).padStart(64, '0')}${(9418102940480723626n).toString(16).padStart(64, '0')}` } as SigningRequestInfo)
+
+  test('reads decimals for the unreviewed token the card shows, and the card uses them', async () => {
+    const asked: string[] = []
+    const info = approve(BSC_USD)
+    await addTokenDecimals(info, async (_rpc, token) => { asked.push(token); return 18 })
+    expect(asked).toEqual([BSC_USD])
+    expect(info.tokenDecimals).toEqual({ [BSC_USD]: 18 })
+    const { approvalSummary } = await import('../shared/approval-summary')
+    expect(approvalSummary(info)!.facts![0].units).toEqual({ amount: '9418102940480723626', chainId: 56, token: BSC_USD, decimals: 18 })
+  })
+
+  test('a failed or absurd answer leaves the raw number', async () => {
+    for (const read of [async () => { throw new Error('down') }, async () => 255, async () => NaN]) {
+      const info = approve(BSC_USD)
+      await addTokenDecimals(info, read)
+      expect(info.tokenDecimals).toBeUndefined()
+    }
+  })
+
+  test('a reviewed token is never asked', async () => {
+    let asked = 0
+    await addTokenDecimals({ ...approve('0xdac17f958d2ee523a2206206994597c13d831ec7'), chainId: 1 }, async () => { asked++; return 0 })
+    expect(asked).toBe(0)
+  })
+})
+
+describe('addCallTokens', () => {
+  const MDM = '0xe2ef6ea8cb5ef092f068416ff8f9727eb2586ec9'
+  const w = (v: string | bigint) => (typeof v === 'bigint' ? v.toString(16) : v.slice(2)).padStart(64, '0')
+  const inner = `095ea7b3${w('0x' + '11'.repeat(20))}${w(5n)}`
+  const info = () => ({ id: 'a', method: '/eth/sign-transaction', appName: 'x', chainId: 8453, from: '0x' + '22'.repeat(20), to: '0x' + '33'.repeat(20), value: '0x0',
+    data: `0x6a761202${w(MDM)}${w(0n)}${w(320n)}${w(0n).repeat(6)}${w(448n)}${w(68n)}${inner.padEnd(192, '0')}${w(0n)}` } as SigningRequestInfo)
+
+  test('names and sizes the unreviewed token a Safe call spends', async () => {
+    const i = info(), asked: string[] = []
+    await addCallTokens(i, async (_rpc, token) => { asked.push(token); return { symbol: 'MDM', name: 'Mordiem', decimals: 18 } })
+    expect(asked).toEqual([MDM])
+    expect([i.tokenSymbols, i.tokenDecimals]).toEqual([{ [MDM]: 'MDM' }, { [MDM]: 18 }])
+  })
+  test('no answer adds nothing', async () => {
+    const i = info()
+    await addCallTokens(i, async () => { throw new Error('down') })
+    expect(i.tokenSymbols).toBeUndefined()
   })
 })

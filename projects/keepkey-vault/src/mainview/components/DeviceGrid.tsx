@@ -14,6 +14,7 @@ import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import { useState, useEffect, useCallback } from "react"
 import { Box, Flex, Text, Image } from "@chakra-ui/react"
 import kkIcon from "../assets/icon.png"
+import { setWalletPicture } from "../lib/wallet-picture"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { retryOnTimeout } from "../lib/retry-on-timeout"
 import type { RegisteredDevice, EmulatorStatus, EmulatorWalletInfo } from "../../shared/types"
@@ -109,6 +110,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 		setLoading(deviceId)
 		try {
 			await rpcRequest("forgetDevice", { deviceId }, 5000)
+			setWalletPicture(deviceId, null)
 			await refresh()
 		} catch (e: any) { setError(e?.message || String(e)) }
 		setLoading(null)
@@ -216,7 +218,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 			)}
 			{/* Error banner */}
 			{(error || vaultError) && (
-				<Flex mb="3" px="3" py="2" gap="3" align="center" bg="rgba(224,140,123,0.12)" border="1px solid" borderColor="rgba(224,140,123,0.32)" borderRadius="lg">
+				<Flex mb="3" px="3" py="2" gap="3" align="center" bg="rgba(var(--rose-rgb),0.12)" border="1px solid" borderColor="rgba(var(--rose-rgb),0.32)" borderRadius="lg">
 					<Text flex="1" fontSize="11px" color="var(--rose)" wordBreak="break-all">{error || vaultError}</Text>
 					{error && <ActionButton tone="rose" size="xs" onClick={() => { void refresh() }}>{uiText("Retry")}</ActionButton>}
 				</Flex>
@@ -230,15 +232,15 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 						maxW="440px"
 						borderRadius="18px"
 						border="1px solid var(--ink-3)"
-						bg="rgba(11,11,14,0.55)"
+						bg="color-mix(in srgb, var(--ink-0) 55%, transparent)"
 						backdropFilter="blur(8px)"
 						p="5"
 					>
 						<Flex align="flex-start" gap="3">
 							<Box
 								w="40px" h="40px" borderRadius="10px" flexShrink={0}
-								bg="rgba(233,196,106,0.10)"
-								border="1px solid rgba(233,196,106,0.25)"
+								bg="rgba(var(--gold-rgb),0.10)"
+								border="1px solid rgba(var(--gold-rgb),0.25)"
 								display="flex" alignItems="center" justifyContent="center"
 							>
 								<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -441,8 +443,8 @@ function WatchOnlyBadge() {
 
 	return (
 		<Flex align="center" gap="1" px="1.5" py="0.5"
-			bg="rgba(139,227,196,0.10)" border="1px solid rgba(139,227,196,0.25)" borderRadius="999px">
-			<Box w="5px" h="5px" borderRadius="full" bg="var(--teal)" />
+			bg="rgba(var(--teal-rgb),0.10)" border="1px solid rgba(var(--teal-rgb),0.25)" borderRadius="999px">
+			<Box w="5px" h="5px" borderRadius="full" bg="var(--teal-fill)" />
 			<Text fontSize="9px" color="var(--teal)" fontWeight="600" letterSpacing="0.06em" textTransform="uppercase" fontFamily="mono">{uiText("view-only")}</Text>
 		</Flex>
 	)
@@ -453,12 +455,12 @@ function EmuBadge({ active }: { active: boolean }) {
 
 	return (
 		<Flex align="center" gap="1" px="1.5" py="0.5"
-			bg={active ? "rgba(139,227,196,0.12)" : "rgba(233,196,106,0.10)"}
+			bg={active ? "rgba(var(--teal-rgb),0.12)" : "rgba(var(--gold-rgb),0.10)"}
 			border="1px solid"
-			borderColor={active ? "rgba(139,227,196,0.30)" : "rgba(233,196,106,0.25)"}
+			borderColor={active ? "rgba(var(--teal-rgb),0.30)" : "rgba(var(--gold-rgb),0.25)"}
 			borderRadius="999px">
 			<Box w="5px" h="5px" borderRadius="full"
-				bg={active ? "var(--teal)" : "var(--gold)"}
+				bg={active ? "var(--teal-fill)" : "var(--gold-fill)"}
 				style={active ? { animation: 'fadeIn 1.5s ease-in-out infinite alternate' } : undefined}
 			/>
 			<Text fontSize="9px" color={active ? "var(--teal)" : "var(--gold)"} fontWeight="600" letterSpacing="0.06em" textTransform="uppercase" fontFamily="mono">
@@ -475,7 +477,7 @@ function SmallCircleBtn({ color, label, onClick, loading }: { color: string; lab
 			fontSize="11px" fontWeight="600" lineHeight="1" color={color}
 			bg="transparent" border="1px solid" borderColor={color}
 			cursor={loading ? "wait" : "pointer"} opacity={loading ? 0.5 : 0.7}
-			_hover={{ opacity: 1, bg: "rgba(255,255,255,0.04)" }} transition="all 0.15s"
+			_hover={{ opacity: 1, bg: "rgba(var(--tint),0.04)" }} transition="all 0.15s"
 			onClick={onClick} dangerouslySetInnerHTML={{ __html: label }}
 		/>
 	)
@@ -486,9 +488,9 @@ function EmulatorIcon({ active }: { active: boolean }) {
 	const c = active ? "var(--teal)" : "var(--gold)"
 	return (
 		<Box w="36px" h="36px" flexShrink={0} display="flex" alignItems="center" justifyContent="center"
-			bg={active ? "rgba(139,227,196,0.10)" : "rgba(233,196,106,0.10)"}
+			bg={active ? "rgba(var(--teal-rgb),0.10)" : "rgba(var(--gold-rgb),0.10)"}
 			border="1px solid"
-			borderColor={active ? "rgba(139,227,196,0.25)" : "rgba(233,196,106,0.25)"}
+			borderColor={active ? "rgba(var(--teal-rgb),0.25)" : "rgba(var(--gold-rgb),0.25)"}
 			borderRadius="10px">
 			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
 				<rect x="4" y="4" width="16" height="16" rx="2" /><rect x="9" y="9" width="6" height="6" />

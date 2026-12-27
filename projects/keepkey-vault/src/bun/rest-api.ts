@@ -32,7 +32,7 @@ import { signTypedDataWithFeatures } from './typed-data-sign'
 import { CHAINS, isChainSupported, hiveRolePath, evmChainLabel } from '../shared/chains'
 import { getEvmSimulationEndpoint } from './evm-simulation-config'
 import { prepareRestEvmTransaction, restEvmHardwareMessage } from './rest-evm-transaction'
-import { addContractFacts } from './contract-facts'
+import { addContractFacts, addTokenDecimals } from './contract-facts'
 import { versionCompare, HIVE_OPERATIONS_MIN_FIRMWARE, firmwareSupportsHiveOperations } from '../shared/firmware-versions'
 import { THORCHAIN_BANK_TOKEN_MIN_FW } from '../shared/swap-support-matrix'
 import { HIVE_POSTING_AUTHORITY, isBitcoinOnlyVariant, DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } from '../shared/flags'
@@ -2325,7 +2325,7 @@ export function startRestApi(engine: EngineController, auth: AuthStore, port = 1
               if (preview.typedData) {
                 signingInfo.typedDataDecoded = decodeEIP712(preview.typedData, preview.address)
                 await addSeaportCreatorFee(signingInfo)
-                await addSeaportItemContracts(signingInfo)
+                await Promise.all([addSeaportItemContracts(signingInfo), addTokenDecimals(signingInfo)])
                 signingInfo.recognizedSpender = recognizedTypedDataSpender(signingInfo.typedDataDecoded, signingInfo.chainId)
                 // Same gate as WalletConnect eth_signTypedData_v4.
                 applyTypedDataSigningGate(signingInfo, preview.typedData, engine.getDeviceState().firmwareVersion)

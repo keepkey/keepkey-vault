@@ -28,7 +28,7 @@ export function TokenLogo({ token, size = 40, ring = false, style, ...rest }: To
 					background: `linear-gradient(180deg, ${token.color}, color-mix(in oklab, ${token.color} 55%, black))`,
 					display: 'grid',
 					placeItems: 'center',
-					color: 'white',
+					color: 'var(--text-0)',
 					fontWeight: 600,
 					fontSize: size * 0.42,
 					flexShrink: 0,

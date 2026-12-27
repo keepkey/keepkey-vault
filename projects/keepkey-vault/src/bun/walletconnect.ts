@@ -19,6 +19,7 @@ import { applyEvmTxPreview, attachErc7730Definition, attachErc7730TypedDefinitio
 import { signWithErc7730Fallback } from './erc7730-resolver'
 import { buildTypedDataReport, evmSigningVerdict, withoutCertifiedDescription, withoutErc7730Description, withoutErc7730TypedDescription } from './evm-presign-report'
 import { addSeaportCreatorFee } from './seaport-creator-fee'
+import { addTokenDecimals } from './contract-facts'
 import { addSeaportItemContracts } from './seaport-item-contracts'
 import { buildSolanaMessageDecodedInfo } from './solana-message-preview'
 import { ethMessagePreview } from './eth-message-preview'
@@ -1128,7 +1129,7 @@ export class WalletConnectManager {
     // What the order's contracts say they are, read before any report is built,
     // with a definition attached or not (same as REST).
     await addSeaportCreatorFee(signingInfo)
-    await addSeaportItemContracts(signingInfo)
+    await Promise.all([addSeaportItemContracts(signingInfo), addTokenDecimals(signingInfo)])
     // 7.17+: the ClearSign service's definition, checked before approval so
     // the card describes it; exactly this one is sent.
     if (await attachErc7730TypedDefinition(signingInfo, typedData, this.callbacks.getFirmwareVersion(),

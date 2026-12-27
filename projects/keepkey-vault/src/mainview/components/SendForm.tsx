@@ -59,7 +59,7 @@ interface SigningContext {
 
 
 // ── Confetti ────────────────────────────────────────────────────────────────
-const CONFETTI_COLORS = ['#8be3c4', '#e9c46a', '#a8efd2', '#9f8ce0', '#e08c7b', '#f2d27e']
+const CONFETTI_COLORS = ['var(--teal)', 'var(--gold)', 'var(--teal-2)', 'var(--violet)', 'var(--rose)', 'var(--gold-2)']
 const confettiPieces = Array.from({ length: 40 }, (_, i) => ({
   id: i,
   color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
@@ -77,16 +77,13 @@ const CONFETTI_CSS = `
 
 // Nudges the swap arrows on hover so the converted-amount pill reads as a
 // tappable unit toggle (USD ⇄ native) rather than static helper text.
-const AMOUNT_FLIP_CSS = `
-  @keyframes kkAmountFlipNudge {
-    0%, 100% { transform: translateY(0) rotate(0deg); }
-    30%      { transform: translateY(-2px) rotate(-10deg); }
-    65%      { transform: translateY(1px) rotate(10deg); }
-  }
-  .kk-amount-flip:hover .kk-amount-flip-icon {
-    animation: kkAmountFlipNudge 0.5s ease-in-out;
-  }
-`
+
+/** A bordered field that lights up when anything typed into it has focus. */
+const FIELD = {
+	border: "1px solid var(--line-2)", borderRadius: "14px", bg: "rgba(var(--tint),0.02)", transition: "border-color .15s",
+	_hover: { borderColor: "rgba(var(--tint),0.2)" }, _focusWithin: { borderColor: "var(--gold)" },
+} as const
+const BARE_INPUT = { bg: "transparent", border: "0", outline: "none", boxShadow: "none", color: "var(--text-0)", _focus: { outline: "none", boxShadow: "none" }, _focusVisible: { outline: "none", boxShadow: "none" } } as const
 
 interface SendFormProps {
 	chain: ChainDef
@@ -95,7 +92,6 @@ interface SendFormProps {
 	/** A balance lookup is pending; retain known amounts while it refreshes. */
 	balanceLoading?: boolean
 	token?: TokenBalance | null
-	onClearToken?: () => void
 	xpubOverride?: string         // BTC multi-account: use this xpub for buildTx
 	scriptTypeOverride?: string   // BTC multi-account: use this scriptType for buildTx
 	evmAddressIndex?: number      // EVM multi-address: derivation index for buildTx
@@ -104,7 +100,7 @@ interface SendFormProps {
 	initialAmount?: string
 }
 
-export function SendForm({ chain, address, balance: balanceProp, balanceLoading = false, token, onClearToken, xpubOverride, scriptTypeOverride, evmAddressIndex, initialRecipient = '', initialAmount = '' }: SendFormProps) {
+export function SendForm({ chain, address, balance: balanceProp, balanceLoading = false, token, xpubOverride, scriptTypeOverride, evmAddressIndex, initialRecipient = '', initialAmount = '' }: SendFormProps) {
   const uiText = useUiTranslation()
 
 	const { t, i18n } = useTranslation("send")
@@ -336,7 +332,6 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		setInputMode(usd ? 'usd' : 'crypto')
 		selectAmountInput(amountInput)
 	}
-	const toggleInputMode = () => selectUnit(inputMode === 'crypto')
 
 	// USD equivalent of current amount for display
 	const amountUsdPreview = useMemo(() => {
@@ -710,64 +705,15 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		? nativeUnitPrice > 0 && (token?.priceUsd ?? 0) > 0 && Number(buildResult.fee) * nativeUnitPrice > Number(reviewAmount) * token!.priceUsd * 0.25
 		: Number(buildResult.fee) > Number(reviewAmount) * 0.25)
 
-	return (
-		<VStack gap="4" align="stretch" py="2" px="2">
-			<Flex justify="flex-end" gap="3">
-				<DocsLink href={DOCS_LINKS.send} />
-				<DocsLink href={watch('course-05-send')} label={uiText("Watch video")} />
-			</Flex>
-			<SecurityTips kind="send" />
-			{/* Token badge — shown when sending a token */}
-			{isTokenSend && (
-				<Flex align="center" justify="space-between" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" px="3" py="2" borderRadius="999px">
-					<Flex align="center" gap="2">
-						<Text fontSize="xs" color="kk.gold" fontWeight="600">{t("sendingToken")}</Text>
-						<Text fontSize="xs" fontWeight="600" color="kk.textPrimary">{token!.symbol}</Text>
-						<Text fontSize="10px" color="kk.textMuted">{token!.name}</Text>
-					</Flex>
-					{onClearToken && (
-						<Button size="xs" variant="ghost" color="kk.textMuted" _hover={{ color: "kk.textPrimary" }} onClick={onClearToken} px="1" minW="auto">{uiText("×")}</Button>
-					)}
-				</Flex>
-			)}
+	const amountControls = {
+		symbol: displaySymbol, decimals: entryDecimals, usd: inputMode === 'usd', hasPrice, onUnitChange: selectUnit,
+		maxAmount: activeAssetUnverified ? null : displayBalance, maxActive: isMax, maxLabel: t('max'), onFraction: handleCryptoChange,
+		maxDisabled: !senderReady || (balanceLoading && activeAssetUnverified),
+		onMax: () => { setInputMode('crypto'); setIsMax(prev => !prev); setAmount(""); setUsdAmount(""); setAmountFromUsd(false) },
+	}
 
-			{/* Available balance — centered, borderless. The label sits as a
-			    small overline above the number so the figure itself reads as the
-			    focal point of the row instead of a labeled card. */}
-			<Flex direction="column" align="center" gap="0.5" py="2">
-				<Text fontSize="9px" color="kk.textMuted" letterSpacing="0.18em" textTransform="uppercase" fontFamily="mono">
-					{t("available")}
-				</Text>
-				<Flex align="baseline" gap="2" css={{ fontVariantNumeric: "tabular-nums" }}>
-					<Text
-						fontSize={{ base: "18px", md: "22px" }}
-						fontFamily="mono"
-						fontWeight="600"
-						color="kk.textPrimary"
-						letterSpacing="-0.01em"
-						title={balanceLoading && activeAssetUnverified ? uiText("Refreshing balance") : activeAssetUnverified
-							? unverifiedTitle
-							: `${displayBalance} ${displaySymbol}`}
-						cursor="help"
-					>
-						{activeAssetUnverified ? "—" : formatBalance(displayBalance)}
-					</Text>
-					<Text fontSize={{ base: "12px", md: "13px" }} fontFamily="mono" color="kk.textMuted" letterSpacing="0.04em">
-						{displaySymbol}
-					</Text>
-					{balanceLoading && <Spinner size="xs" color="kk.textMuted" aria-label={uiText("Refreshing balance")} />}
-					{hasPrice && !activeAssetUnverified && (
-						<Text fontSize="12px" fontFamily="mono" color="kk.textMuted" ml="2">
-							{fmtCompact(parseFloat(displayBalance) * pricePerUnit)}
-						</Text>
-					)}
-				</Flex>
-			</Flex>
-			{!isTokenSend && !activeAssetUnverified && balance?.updatedAt ? (
-				<Text fontSize="9px" fontFamily="mono" color="kk.textMuted" textAlign="center" mt="-1">
-					{uiText("Last updated {{time}}", { time: new Date(balance.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" }) })}
-				</Text>
-			) : null}
+	return (
+		<VStack gap="5" align="stretch" py="2" w="100%" maxW={visiblePhase === 'input' ? undefined : "640px"} mx="auto">
 			{/* Host readiness binds the current signer and Nu7 builder. */}
 			{chain.id === 'zcash' && !zcashSupport.available && (zcashSupport.pending || zcashSupport.reason) && (
 				<Flex role="status" align="center" gap="2" px="3" py="2" borderRadius="10px" bg="var(--ink-2)">
@@ -778,7 +724,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						: uiText("Couldn't check Zcash sending support. Try again.")}</Text>
 				</Flex>
 			)}
-			{/* Gas balance hint for token sends */}
+			{/* No gas for a token send. When there is some, the fee panel shows how much. */}
 			{isTokenSend && balance && (() => {
 				// ponytail: gate on the native balance itself, not on nativeBalanceUsd.
 				// That field is a subtraction (chain total − tokens − defi) and collapses to ~0
@@ -792,7 +738,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 				const isLow = !nativeBalanceUnverified && !(nativeBal > 0)
 				if (isLow) {
 					return (
-						<Box bg="rgba(224,140,123,0.10)" border="1px solid rgba(224,140,123,0.28)" borderRadius="14px" px="3.5" py="3">
+						<Box bg="rgba(var(--rose-rgb),0.10)" border="1px solid rgba(var(--rose-rgb),0.28)" borderRadius="14px" px="3.5" py="3">
 							<Flex align="center" gap="2" mb="1">
 								<svg width="20" height="20" viewBox="0 0 24 24" fill="var(--rose)" xmlns="http://www.w3.org/2000/svg">
 									<path d="M3 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v9h1a3 3 0 0 1 3 3v3a1 1 0 0 0 2 0v-7.5l-2.4-2.4a1 1 0 0 1 1.4-1.4l3.3 3.3c.2.2.3.4.3.7V19a3 3 0 0 1-6 0v-3a1 1 0 0 0-1-1h-1v7H3zM7 6h4v5H7V6z"/>
@@ -807,67 +753,56 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						</Box>
 					)
 				}
-				return (
-					<Flex justify="space-between" align="center" px="3">
-						<Text fontSize="10px" color="kk.textMuted">{t("balance", "Balance")} ({chain.symbol})</Text>
-						<Text
-							fontSize="10px"
-							fontFamily="mono"
-							color="kk.textMuted"
-							title={nativeBalanceUnverified ? unverifiedTitle : undefined}
-						>
-							{nativeBalanceUnverified ? "—" : formatBalance(balance.balance)} {chain.symbol}
-						</Text>
-					</Flex>
-				)
+				return null
 			})()}
 
 			{/* Phase: Input */}
 			{visiblePhase === 'input' && (
 				<>
+				{/* What and to whom on the left; what it costs and the decision on the right. Stacks when narrow. */}
+				<Flex wrap="wrap" align="stretch" gap="5">
+				<VStack flex="3 1 420px" minW="0" gap="5" align="stretch">
 					<Box>
-						<Text fontSize="xs" color="kk.textMuted" mb="1">{t("recipient")}</Text>
-						<Flex gap="2">
+						<Text fontSize="13px" fontWeight="500" color="var(--text-1)" mb="1.5">{t("recipient")}</Text>
+						<Flex align="center" gap="0.5" pr="1.5" {...FIELD}>
 							<Input
 								value={recipient}
 								onChange={(e) => setRecipient(e.target.value)}
 								placeholder={t("addressPlaceholder")}
-								bg="transparent"
-								border="1px solid var(--line-2)"
-								borderRadius="12px"
-								color="var(--text-0)"
-								size="sm"
+								aria-label={t("recipient")}
+								{...BARE_INPUT}
+								h="46px"
+								fontSize="14px"
 								fontFamily="mono"
-								px="3"
+								px="3.5"
 								flex="1"
-								_hover={{ borderColor: "rgba(255,255,255,0.18)" }}
-								_focus={{ borderColor: "var(--gold)", bg: "rgba(255,255,255,0.02)" }}
+								minW="0"
 							/>
 							<Button
 								size="sm"
-								variant="outline"
-								borderColor="kk.border"
-								color="kk.textSecondary"
-								_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(233,196,106,0.06)" }}
+								variant="ghost"
+								color="var(--text-2)"
+								_hover={{ color: "var(--text-0)", bg: "rgba(var(--tint),0.06)" }}
 								onClick={() => setShowAddressBook(true)}
 								px="2"
 								minW="36px"
 								h="32px"
 								title={t("openAddressBook", { ns: "addressbook" })}
+								aria-label={t("openAddressBook", { ns: "addressbook" })}
 							>
 								<BookIcon />
 							</Button>
 							<Button
 								size="sm"
-								variant="outline"
-								borderColor="kk.border"
-								color="kk.textSecondary"
-								_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(233,196,106,0.06)" }}
+								variant="ghost"
+								color="var(--text-2)"
+								_hover={{ color: "var(--text-0)", bg: "rgba(var(--tint),0.06)" }}
 								onClick={() => setShowScanner(true)}
 								px="2"
 								minW="36px"
 								h="32px"
 								title={t("scanQrCode")}
+								aria-label={t("scanQrCode")}
 							>
 								<QrIcon />
 							</Button>
@@ -883,7 +818,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						)}
 						{/* R5: known contact/own wallet — show its identicon + label. */}
 						{matchedContact && (
-							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="999px">
+							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" borderRadius="999px">
 								<AddressIdenticon seed={matchedContact.kind === "own" ? (matchedContact.deviceId || matchedContact.address) : matchedContact.address} size={16} />
 								<Text fontSize="11px" color="kk.gold" fontWeight="600" truncate maxW="220px">
 									{addressBookLabel(matchedContact, t) || (matchedContact.kind === "own" ? (matchedContact.deviceLabel || t("ownWallet", { ns: "addressbook" })) : t("unlabeled", { ns: "addressbook" }))}
@@ -892,7 +827,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							</Flex>
 						)}
 						{isSelfSend && (
-							<Box mt="2" p="3" borderRadius="10px" bg="rgba(233,196,106,0.08)" border="1px solid rgba(233,196,106,0.35)" role="alert">
+							<Box mt="2" p="3" borderRadius="10px" bg="rgba(var(--gold-rgb),0.08)" border="1px solid rgba(var(--gold-rgb),0.35)" role="alert">
 								<Text fontSize="12px" fontWeight="700" color="kk.gold">{t("selfSendTitle", { defaultValue: "This is your own address" })}</Text>
 								<Text fontSize="11px" color="kk.textSecondary" mt="1" lineHeight="1.5">
 									{t("selfSendBody", { symbol: displaySymbol, defaultValue: "This sends {{symbol}} from this account back to the same address. Nothing arrives anywhere new, and you still pay the network fee." })}
@@ -907,7 +842,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							<Text fontSize="11px" color="kk.error" mt="1" role="alert">{t("recipientIsSentToken", { symbol: displaySymbol })}</Text>
 						)}
 						{recipientNeedsAck && (
-							<Box mt="2" p="3" borderRadius="10px" bg="rgba(224,140,123,0.10)" border="1px solid rgba(224,140,123,0.35)" role="alert">
+							<Box mt="2" p="3" borderRadius="10px" bg="rgba(var(--rose-rgb),0.10)" border="1px solid rgba(var(--rose-rgb),0.35)" role="alert">
 								<Text fontSize="12px" fontWeight="700" color="kk.error">
 									{recipientRisk?.kind === 'burn' ? t("recipientBurnTitle") : t("recipientTokenContractTitle", { token: recipientRisk?.kind === 'tokenContract' ? recipientRisk.token : '' })}
 								</Text>
@@ -930,7 +865,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						)}
 						{/* R5: new external address — flag it + offer to save (opens dialog). */}
 						{addressIsNew && !matchedContact && (
-							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(224,140,123,0.08)" border="1px solid rgba(224,140,123,0.28)" borderRadius="999px">
+							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(var(--rose-rgb),0.08)" border="1px solid rgba(var(--rose-rgb),0.28)" borderRadius="999px">
 								<AddressIdenticon seed={recipient.trim()} size={16} />
 								<Text fontSize="11px" color="var(--rose)" fontWeight="600">
 									{t("newAddressBadge", { ns: "addressbook", defaultValue: "New address" })}
@@ -945,71 +880,47 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 
 					{/* Amount input with USD conversion */}
 					<Box>
-						<div className="kk-amount-heading">
-							<span>{t("amount")}</span>
-							<AmountControls symbol={displaySymbol} decimals={entryDecimals}
-								usd={inputMode === 'usd'} hasPrice={hasPrice} onUnitChange={selectUnit}
-								maxAmount={activeAssetUnverified ? null : displayBalance}
-								maxActive={isMax} maxLabel={t('max')} onFraction={handleCryptoChange}
-								maxDisabled={!senderReady || (balanceLoading && activeAssetUnverified)}
-								onMax={() => { setInputMode('crypto'); setIsMax(prev => !prev); setAmount(""); setUsdAmount(""); setAmountFromUsd(false) }} />
-						</div>
-						<Input ref={amountInput} aria-label={t("amount") + " (" + (inputMode === "usd" ? "USD" : displaySymbol) + ")"}
-							inputMode="decimal"
-							aria-invalid={invalidAmountInput || undefined}
-							value={isMax ? 'MAX' : (inputMode === 'crypto' ? amount : usdDisplay)}
-							onChange={(e) => inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleUsdChange(e.target.value)}
-							placeholder={inputMode === 'usd' ? '0.00' : t("amountPlaceholder")}
-							bg="transparent"
-							border="1px solid var(--line-2)"
-							borderRadius="12px"
-							color="var(--text-0)"
-							size="sm"
-							fontFamily="mono"
-							onFocus={e => { if (isMax) e.currentTarget.select() }}
-							px="3"
-							_hover={{ borderColor: "rgba(255,255,255,0.18)" }}
-							_focus={{ borderColor: "var(--gold)", bg: "rgba(255,255,255,0.02)" }}
-						/>
-						{invalidAmountInput && <Text fontSize="xs" color="kk.error" mt="1">{t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</Text>}
-
-						{/* Clickable secondary value — tap to flip input mode (USD ⇄ native) */}
-						{hasPrice && (
-							<Flex mt="1.5" px="1" justify="space-between" align="center" py="0.5">
-								<style>{AMOUNT_FLIP_CSS}</style>
-								{!isMax ? (
-									<Flex
-										as="button"
-										className="kk-amount-flip"
-										align="center"
-										gap="1.5"
-										onClick={toggleInputMode}
-										cursor="pointer"
-										px="2.5"
-										py="1"
-										borderRadius="999px"
-										bg="rgba(233,196,106,0.10)"
-										border="1px solid rgba(233,196,106,0.30)"
-										color="kk.gold"
-										transition="all 0.15s"
-										_hover={{ bg: "rgba(233,196,106,0.18)", borderColor: "rgba(233,196,106,0.55)" }}
-										title={t("switchAmountUnit", { defaultValue: "Tap to switch between USD and native amount" })}
-									>
-										<Text fontSize="12px" fontWeight="600" fontFamily="mono" letterSpacing="0.01em">
-											{inputMode === 'crypto'
-												? (amountUsdPreview !== null ? (fmtCompact(amountUsdPreview) || fmt(0)) : fmt(0))
-												: (amount ? `${formatBalance(amount)} ${displaySymbol}` : `0 ${displaySymbol}`)}
-										</Text>
-										<Box className="kk-amount-flip-icon" display="flex">
-											<SwapIcon />
-										</Box>
-									</Flex>
-								) : <Box />}
-								{pricePerUnit > 0 && (
-									<Text fontSize="10px" color="kk.textMuted">1 {displaySymbol} = {fmtCompact(pricePerUnit)}</Text>
-								)}
+						<Text fontSize="13px" fontWeight="500" color="var(--text-1)" mb="1.5">{t("amount")}</Text>
+						{/* One box: what you type, what it is worth, and what you can spend. */}
+						<Box {...FIELD}>
+							<Flex align="center" pr="2.5">
+								<Input ref={amountInput} aria-label={t("amount") + " (" + (inputMode === "usd" ? "USD" : displaySymbol) + ")"}
+									inputMode="decimal"
+									aria-invalid={invalidAmountInput || undefined}
+									value={isMax ? 'MAX' : (inputMode === 'crypto' ? amount : usdDisplay)}
+									onChange={(e) => inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleUsdChange(e.target.value)}
+									placeholder={inputMode === 'usd' ? '0.00' : t("amountPlaceholder")}
+									onFocus={e => { if (isMax) e.currentTarget.select() }}
+									{...BARE_INPUT}
+									h="56px"
+									fontSize="26px"
+									fontWeight="500"
+									fontFamily="mono"
+									px="3.5"
+									flex="1"
+									minW="0"
+								/>
+								<AmountControls part="unit" {...amountControls} />
 							</Flex>
-						)}
+							{hasPrice && !isMax && (
+								<Text px="3.5" mt="-1" mb="2.5" fontSize="13px" fontFamily="mono" color="var(--text-2)" title={`1 ${displaySymbol} = ${fmtCompact(pricePerUnit)}`}>
+									≈ {inputMode === 'crypto'
+										? (amountUsdPreview !== null ? (fmtCompact(amountUsdPreview) || fmt(0)) : fmt(0))
+										: (amount ? `${formatBalance(amount)} ${displaySymbol}` : `0 ${displaySymbol}`)}
+								</Text>
+							)}
+							<Flex align="center" justify="space-between" gap="2" wrap="wrap" pl="3.5" pr="2.5" py="2" borderTop="1px solid var(--line)">
+								<Flex align="center" gap="1.5" fontSize="12px" color="var(--text-2)" css={{ fontVariantNumeric: "tabular-nums" }}
+									title={balanceLoading && activeAssetUnverified ? uiText("Refreshing balance") : activeAssetUnverified ? unverifiedTitle
+										: `${displayBalance} ${displaySymbol}${!isTokenSend && balance?.updatedAt ? ` · ${uiText("Last updated {{time}}", { time: new Date(balance.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" }) })}` : ''}`}>
+									<Text fontSize="inherit">{t("available")}</Text>
+									<Text fontSize="inherit" fontWeight="600" color="var(--text-0)">{activeAssetUnverified ? "—" : formatBalance(displayBalance)} {displaySymbol}</Text>
+									{balanceLoading && <Spinner size="xs" color="var(--text-2)" aria-label={uiText("Refreshing balance")} />}
+								</Flex>
+								<AmountControls part="shares" {...amountControls} />
+							</Flex>
+						</Box>
+						{invalidAmountInput && <Text fontSize="xs" color="kk.error" mt="1">{t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</Text>}
 					</Box>
 
 					{needsMemo && (
@@ -1021,14 +932,17 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						/>
 					)}
 
+				</VStack>
+				<VStack flex={supportsFeePresets ? "1 1 260px" : "1 1 100%"} minW="0" gap="4" align="stretch"
+					{...(supportsFeePresets ? { p: "4", borderRadius: "16px", bg: "rgba(var(--tint),0.035)" } : {})}>
 					{supportsFeePresets && (
 						<Box>
 							<Flex justify="space-between" align="center" mb="1">
-								<Text fontSize="xs" color="kk.textMuted">{t("feePriority")}</Text>
+								<Text fontSize="13px" fontWeight="500" color="var(--text-1)">{t("feePriority")}</Text>
 								{supportsCustomFee && (
 									<Text
 										as="button"
-										fontSize="10px"
+										fontSize="12px"
 										color={feeMode === 'custom' ? "var(--gold)" : "kk.textMuted"}
 										_hover={{ color: "var(--gold)" }}
 										cursor="pointer"
@@ -1041,22 +955,23 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 
 							{/* Default, low-friction view: just the three presets. */}
 							{feeMode === 'preset' && (
-								<Flex gap="2">
+								<Flex gap="3px" p="3px" borderRadius="12px" bg="rgba(var(--tint),0.05)">
 									{[{ label: t("feeSlow"), val: 1 }, { label: t("feeNormal"), val: 3 }, { label: t("feeFast"), val: 10 }].map((opt) => {
 										const active = feeLevel === opt.val
 										return (
 											<Button
 												key={opt.val}
-												size="xs"
+												size="sm"
+												h="34px"
 												flex="1"
-												variant="outline"
-												bg={active ? "rgba(233,196,106,0.12)" : "transparent"}
-												color={active ? "var(--gold)" : "kk.textMuted"}
-												border="1px solid"
-												borderColor={active ? "rgba(233,196,106,0.45)" : "var(--line)"}
-												borderRadius="10px"
-												fontWeight={active ? "600" : "400"}
-												_hover={{ bg: active ? "rgba(233,196,106,0.18)" : "var(--ink-3)", color: active ? "var(--gold)" : "var(--text-1)" }}
+												variant="ghost"
+												aria-pressed={active}
+												bg={active ? "var(--ink-1)" : "transparent"}
+												color={active ? "var(--text-0)" : "var(--text-2)"}
+												boxShadow={active ? "0 0 0 1px var(--line-2)" : "none"}
+												borderRadius="9px"
+												fontWeight={active ? "600" : "500"}
+												_hover={{ color: "var(--text-0)", bg: active ? "var(--ink-1)" : "rgba(var(--tint),0.04)" }}
 												onClick={() => setFeeLevel(opt.val)}
 											>
 												{opt.label}
@@ -1111,6 +1026,14 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							)}
 						</Box>
 					)}
+					{isTokenSend && balance && (nativeBalanceUnverified || parseFloat(balance.balance || '0') > 0) && (
+						<Flex justify="space-between" align="center" fontSize="12px" data-gas-balance>
+							<Text color="var(--text-2)">{t("balance", "Balance")} ({chain.symbol})</Text>
+							<Text fontFamily="mono" color="var(--text-1)" title={nativeBalanceUnverified ? unverifiedTitle : undefined}>
+								{nativeBalanceUnverified ? "—" : formatBalance(balance.balance)} {chain.symbol}
+							</Text>
+						</Flex>
+					)}
 
 					{exceedsBalance && (
 						<Text fontSize="xs" color="kk.error">{t("exceedsBalance", { balance: formatBalance(displayBalance), symbol: displaySymbol })}</Text>
@@ -1119,22 +1042,20 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						<Text fontSize="xs" color="kk.error">{t("exceedsBalanceWithFee", { fee: formatBalance(cosmosFee!), balance: formatBalance(displayBalance), symbol: displaySymbol })}</Text>
 					)}
 
-					{buildBlocker && (
-						<Text fontSize="xs" color="kk.textMuted" role="status">{buildBlocker}</Text>
-					)}
+					<Box flex="1" display={supportsFeePresets ? "block" : "none"} />
 					{/* Self-send and burn/contract recipients: Build waits for the explicit confirmation above. */}
 					{(isSelfSend && !selfSendConfirmed) || (recipientNeedsAck && !riskConfirmed) ? (
-						<Button w="full" px="4" py="2" borderRadius="12px" bg="var(--gold)" color="var(--ink-0)" fontWeight="600" onClick={handleBuild} disabled>
+						<Button w="full" h="46px" px="4" borderRadius="12px" bg="var(--gold-fill)" color="var(--on-gold)" fontWeight="600" onClick={handleBuild} disabled>
 							{t("buildTransaction")}
 						</Button>
 					) : (
 					<Button
-						size="sm"
-						bg="var(--gold)"
-						color="var(--ink-0)"
+						h="46px"
+						bg="var(--gold-fill)"
+						color="var(--on-gold)"
 						fontWeight="600"
 						borderRadius="12px"
-						_hover={{ bg: "var(--gold-2)" }}
+						_hover={{ bg: "var(--gold-fill-2)" }}
 						onClick={handleBuild}
 						disabled={loading || !senderReady || !zcashSupport.available || (isMax && balanceLoading && activeAssetUnverified) || invalidAmountInput || checkingVaultDestination || !destinationReady || !!vaultDestinationError || !recipient || (!amount && !isMax) || (addressValidation != null && !addressValidation.valid) || recipientRisk?.kind === 'sentToken'}
 						px="4" py="2"
@@ -1143,13 +1064,25 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						{loading ? t("buildingTransaction") : t("buildTransaction")}
 					</Button>
 					)}
+					{buildBlocker && (
+						<Text mt="-1.5" fontSize="13px" color="var(--text-2)" textAlign="center" role="status">{buildBlocker}</Text>
+					)}
+				</VStack>
+				</Flex>
+					<Flex align="flex-start" justify="space-between" gap="4" wrap="wrap" pt="4" borderTop="1px solid var(--line)">
+						<SecurityTips kind="send" bare />
+						<Flex gap="4" flexShrink={0}>
+							<DocsLink href={DOCS_LINKS.send} />
+							<DocsLink href={watch('course-05-send')} label={uiText("Watch video")} />
+						</Flex>
+					</Flex>
 				</>
 			)}
 
 			{/* Phase: Built — show fee, sign button */}
 			{visiblePhase === 'built' && buildResult && currentSigningContext && (
 				<>
-					<Box bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="14px" p="4">
+					<Box bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" borderRadius="14px" p="4">
 						<Text fontSize="xs" color="kk.textMuted" mb="2">{t("transactionReady")}</Text>
 						<Flex justify="space-between" mb="1">
 							<Text fontSize="xs" color="kk.textSecondary">{t("to")}</Text>
@@ -1204,7 +1137,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							{showPayload ? t("hidePayload") : t("showPayload")}
 						</Button>
 						{showPayload && buildResult.unsignedTx && (
-							<Box bg="rgba(0,0,0,0.3)" borderRadius="md" p="2" mt="1" maxH="300px" overflow="auto">
+							<Box bg="rgba(0,0,0,calc(0.3 * var(--shade)))" borderRadius="md" p="2" mt="1" maxH="300px" overflow="auto">
 								<Text fontSize="10px" fontFamily="mono" color="kk.textSecondary" whiteSpace="pre-wrap" wordBreak="break-all">
 									{JSON.stringify(buildResult.unsignedTx, null, 2)}
 								</Text>
@@ -1213,7 +1146,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 					</Box>
 
 					{loading && (
-						<Flex align="center" justify="space-between" gap="3" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="14px" p="3" role="status">
+						<Flex align="center" justify="space-between" gap="3" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" borderRadius="14px" p="3" role="status">
 							<Box>
 								<Text fontSize="xs" color="kk.textPrimary" fontWeight="600">{t("waitingForKeepKey")}</Text>
 								<Text fontSize="xs" color="kk.textMuted">{t("waitingForKeepKeyHint")}</Text>
@@ -1239,9 +1172,9 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						<Button
 							size="sm"
 							flex="2"
-							bg="kk.gold"
+							bg="kk.goldFill"
 							color="black"
-							_hover={{ bg: "kk.goldHover" }}
+							_hover={{ bg: "kk.goldFillHover" }}
 							onClick={handleSign}
 							disabled={loading || !senderReady || !zcashSupport.available}
 							px="4" py="2"
@@ -1255,7 +1188,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 			{/* Phase: Signed — show broadcast button */}
 			{visiblePhase === 'signed' && signedTx && (
 				<>
-					<Box bg="rgba(139,227,196,0.06)" border="1px solid rgba(139,227,196,0.22)" borderRadius="14px" p="4">
+					<Box bg="rgba(var(--teal-rgb),0.06)" border="1px solid rgba(var(--teal-rgb),0.22)" borderRadius="14px" p="4">
 						<Text fontSize="xs" color="var(--teal)" mb="1">{t("transactionSigned")}</Text>
 						<Text fontSize="xs" fontFamily="mono" color="kk.textSecondary" maxH="80px" overflow="auto" wordBreak="break-all">
 							{typeof signedTx === 'string' ? signedTx : (signedTx?.value?.signatures?.[0]?.serializedTx || signedTx?.serializedTx || signedTx?.serialized || JSON.stringify(signedTx))}
@@ -1279,7 +1212,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						<Button
 							size="sm"
 							flex="2"
-							bg="var(--teal)"
+							bg="var(--teal-fill)"
 							color="black"
 							_hover={{ opacity: 0.9 }}
 							onClick={handleBroadcast}
@@ -1305,7 +1238,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 					))}
 
 					<VStack gap="3" position="relative" zIndex={1}>
-						<Box bg="rgba(139,227,196,0.08)" border="1px solid rgba(139,227,196,0.25)" borderRadius="14px" p="3.5" w="full">
+						<Box bg="rgba(var(--teal-rgb),0.08)" border="1px solid rgba(var(--teal-rgb),0.25)" borderRadius="14px" p="3.5" w="full">
 							<Text fontSize="xs" color="var(--teal)" fontWeight="600" mb="2">{t("sent")}</Text>
 							<Flex justify="space-between" align="center" gap="2">
 								<Flex align="center" gap="1" minW="0" flex="1">
@@ -1323,7 +1256,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						<Flex gap="2" w="full">
 							{explorerUrl && (
 								<Button
-									size="sm" flex="1" bg="var(--teal)" color="black"
+									size="sm" flex="1" bg="var(--teal-fill)" color="black"
 									_hover={{ opacity: 0.9 }}
 									onClick={() => rpcRequest('openUrl', { url: explorerUrl! }).catch(() => {})}
 								>
@@ -1331,8 +1264,8 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 								</Button>
 							)}
 							<Button
-								size="sm" flex="1" bg="var(--gold)" color="var(--ink-0)" fontWeight="600" borderRadius="12px"
-								_hover={{ bg: "var(--gold-2)" }}
+								size="sm" flex="1" bg="var(--gold-fill)" color="var(--on-gold)" fontWeight="600" borderRadius="12px"
+								_hover={{ bg: "var(--gold-fill-2)" }}
 								onClick={reset}
 							>
 								{t("sendAnother")}
@@ -1344,7 +1277,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 
 			{/* Error display */}
 			{error && (
-				<Box bg="rgba(224,140,123,0.08)" border="1px solid rgba(224,140,123,0.25)" borderRadius="14px" p="3">
+				<Box bg="rgba(var(--rose-rgb),0.08)" border="1px solid rgba(var(--rose-rgb),0.25)" borderRadius="14px" p="3">
 					<Text fontSize="xs" color="kk.error">{error}</Text>
 				</Box>
 			)}
@@ -1382,14 +1315,6 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	)
 }
 
-function SwapIcon() {
-	return (
-		<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-			<path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4" />
-		</svg>
-	)
-}
-
 function QrIcon() {
 	return (
 		<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
@@ -1421,22 +1346,11 @@ function Field({ label, value, onChange, placeholder, disabled }: {
 }) {
 	return (
 		<Box>
-			<Text fontSize="xs" color="kk.textMuted" mb="1">{label}</Text>
-			<Input
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
-				placeholder={placeholder}
-				bg="transparent"
-				border="1px solid var(--line-2)"
-				borderRadius="12px"
-				color="var(--text-0)"
-				size="sm"
-				fontFamily="mono"
-				disabled={disabled}
-				px="3"
-				_hover={{ borderColor: "rgba(255,255,255,0.18)" }}
-				_focus={{ borderColor: "var(--gold)", bg: "rgba(255,255,255,0.02)" }}
-			/>
+			<Text fontSize="13px" fontWeight="500" color="var(--text-1)" mb="1.5">{label}</Text>
+			<Box {...FIELD}>
+				<Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} disabled={disabled}
+					{...BARE_INPUT} h="46px" fontSize="14px" fontFamily="mono" px="3.5" />
+			</Box>
 		</Box>
 	)
 }

@@ -213,7 +213,7 @@ export function AddressBookView() {
                 onClick={reviewCertify} disabled={certifying || !clearSignSupported || certifyUnsupported}
                 title={certifyUnsupported ? uiText("This firmware build cannot certify contacts") : undefined}>{certifying ? uiText("Review on device…") : uiText("Certify contacts")}</Button>}
         <Button size="sm" variant="outline" borderColor="var(--gold)" color="var(--gold)" borderRadius="10px" px="3" h="34px"
-                _hover={{ bg: "rgba(233,196,106,0.10)" }} onClick={() => setAddOpen(true)} flexShrink={0} title={t("addAddressHint", { defaultValue: "Add an address to your Address Book" })}>
+                _hover={{ bg: "rgba(var(--gold-rgb),0.10)" }} onClick={() => setAddOpen(true)} flexShrink={0} title={t("addAddressHint", { defaultValue: "Add an address to your Address Book" })}>
           <Flex align="center" gap="1.5">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
             <Text fontSize="12.5px" fontWeight="700">{t("addAddress", { defaultValue: "Add Address" })}</Text>
@@ -222,10 +222,10 @@ export function AddressBookView() {
         </Flex>
       </Flex>
       {certifyPreview && (
-        <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" bg="rgba(0,0,0,0.6)"
+        <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" bg="rgba(0,0,0,calc(0.6 * var(--veil)))"
              onClick={() => setCertifyPreview(null)}>
           <Box bg="kk.cardBg" border="1px solid" borderColor="rgba(72,187,170,0.45)" borderRadius="16px" p="5" w="92%" maxW="540px" maxH="80vh" overflowY="auto"
-               boxShadow="0 0 0 1px rgba(72,187,170,0.15), 0 8px 32px rgba(0,0,0,0.6)" onClick={(e) => e.stopPropagation()}>
+               boxShadow="0 0 0 1px rgba(72,187,170,0.15), 0 8px 32px rgba(0,0,0,calc(0.6 * var(--shade)))" onClick={(e) => e.stopPropagation()}>
             <Flex align="center" gap="2.5" mb="1">
               <Flex w="32px" h="32px" borderRadius="full" bg="rgba(72,187,170,0.15)" align="center" justify="center" flexShrink={0}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
@@ -251,15 +251,15 @@ export function AddressBookView() {
                     <Box flex="1" minW="0">
                       <Flex align="center" gap="2">
                         <Text fontSize="sm" fontWeight="700" color="var(--gold)" truncate>{c.label}</Text>
-                        <Flex align="center" gap="1" px="1.5" py="0.5" borderRadius="6px" bg="rgba(255,255,255,0.05)" flexShrink={0}>
-                          {chain && <AssetIcon caip={chain.caip} size={12} alt={chain.symbol} />}
+                        <Flex align="center" gap="1" px="1.5" py="0.5" borderRadius="6px" bg="rgba(var(--tint),0.05)" flexShrink={0}>
+                          {chain && <AssetIcon caip={chain.caip} size={12} alt={chain.symbol} bare />}
                           <Text fontSize="10px" color="var(--text-1)">{chain?.coin || evmChainLabel(c.network.split(":")[1])?.name || c.network}</Text>
                         </Flex>
                       </Flex>
                       <Text fontSize="xs" color="var(--text-1)" fontFamily="mono" wordBreak="break-all">{c.address}</Text>
                     </Box>
                     <Box as="button" aria-label={`Leave ${c.label} out`} title={uiText("Leave out of this certification")} flexShrink={0}
-                         w="26px" h="26px" borderRadius="full" color="var(--text-2)" _hover={{ color: "var(--rose)", bg: "rgba(224,140,123,0.12)" }}
+                         w="26px" h="26px" borderRadius="full" color="var(--text-2)" _hover={{ color: "var(--rose)", bg: "rgba(var(--rose-rgb),0.12)" }}
                          onClick={() => setCertifyPreview(prev => {
                            const next = (prev || []).filter(p => `${p.network}:${p.address}` !== key)
                            return next.length ? next : null
@@ -272,7 +272,7 @@ export function AddressBookView() {
             </Flex>
             <Flex justify="flex-end" gap="2" mt="4">
               <Button size="sm" variant="outline" borderColor="var(--line)" color="var(--text-1)" onClick={() => setCertifyPreview(null)}>{uiText("Cancel")}</Button>
-              <Button size="sm" bg="var(--teal)" color="black" fontWeight="700" disabled={certifyPreview.length > 16} _hover={{ opacity: 0.9 }} onClick={() => certify(certifyPreview)}>{uiText("Certify")}{" "}{certifyPreview.length}{" "}{uiText("on KeepKey")}</Button>
+              <Button size="sm" bg="var(--teal-fill)" color="black" fontWeight="700" disabled={certifyPreview.length > 16} _hover={{ opacity: 0.9 }} onClick={() => certify(certifyPreview)}>{uiText("Certify")}{" "}{certifyPreview.length}{" "}{uiText("on KeepKey")}</Button>
             </Flex>
           </Box>
         </Box>
@@ -293,7 +293,7 @@ export function AddressBookView() {
                 {tb.external ? (
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
                 ) : (
-                  <Box w="7px" h="7px" borderRadius="full" bg={tb.connected ? "var(--teal)" : "var(--text-2)"} title={tb.connected ? t("connected", { defaultValue: "Connected" }) : t("watchOnly", { defaultValue: "Watch-only" })} />
+                  <Box w="7px" h="7px" borderRadius="full" bg={tb.connected ? "var(--teal-fill)" : "var(--text-2)"} title={tb.connected ? t("connected", { defaultValue: "Connected" }) : t("watchOnly", { defaultValue: "Watch-only" })} />
                 )}
                 {/* Device names can be long, so their tabs cut at 140px and show the full name on hover.
                     "Saved recipients" is fixed copy: never cut, it outgrows 140px in Portuguese and French
@@ -406,7 +406,7 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
           <AddressIdenticon seed={seed} size={36} />
           {isOwn && (
             <Box position="absolute" bottom="-2px" right="-2px" w="11px" h="11px" borderRadius="full"
-                 bg={connected ? "var(--teal)" : "var(--text-2)"} border="2px solid var(--ink-0)"
+                 bg={connected ? "var(--teal-fill)" : "var(--text-2)"} border="2px solid var(--ink-0)"
                  title={connected ? t("connected", { defaultValue: "Connected" }) : t("watchOnly", { defaultValue: "Watch-only" })} />
           )}
         </Box>
@@ -416,16 +416,6 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
               {addressBookLabel(entry, t) || t("unlabeled", { defaultValue: "Unlabeled" })}
             </Text>
             {isVault && <VaultIdentityBadge vault={entry.vault!} />}
-            {!isOwn && !isVault && (
-              <Flex align="center" gap="0.5" px="1" py="0.5" borderRadius="sm" bg="rgba(224,140,123,0.12)" border="1px solid rgba(224,140,123,0.30)" flexShrink={0}>
-                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="var(--rose)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-                <Text fontSize="9px" fontWeight="700" color="var(--rose)" textTransform="uppercase" letterSpacing="0.04em">
-                  {t("external", { defaultValue: "External" })}
-                </Text>
-              </Flex>
-            )}
             {entry.isEns && <Text fontSize="9px" color="var(--teal)" px="1" borderRadius="sm" border="1px solid var(--teal)" title={entry.ensName}>ENS</Text>}
             {/* Older Vaults saved the ENS name itself. Never resolve it silently: the user re-adds it and confirms the address. */}
             {entry.networkId.startsWith("eip155:") && isEnsName(entry.address) && (
@@ -456,7 +446,7 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
           )}
         </Flex>
         <CopyButton value={entry.address} label={t("copyAddress", { defaultValue: "Copy address" })} />
-        {chain && !isVault && <AssetIcon caip={chain.caip} size={30} alt={chain.symbol} />}
+        {chain && !isVault && <AssetIcon caip={chain.caip} size={28} alt={chain.symbol} bare />}
       </Flex>
 
       {expanded && (

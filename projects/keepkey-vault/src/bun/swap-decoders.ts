@@ -24,19 +24,30 @@
  */
 import { utils } from 'ethers'
 import type { CalldataDecodedField, CalldataDecodedInfo } from '../shared/types'
+import { evmTokenIdentity } from '../shared/evm-contract-identity'
 import { ACROSS_NAMED_TOKENS, REVIEWED_EVM_TOKENS, REVIEWED_SWAP_TOKENS } from '../shared/reviewed-evm-tokens'
 
 /** WETH: symbol() "WETH" and decimals() 18 on chain, checked 2026-10-29. */
-const CHAINS: Record<number, { name: string; weth: string }> = {
+const CHAINS: Record<number, { name: string; weth: string; coin?: string; zeroExOnly?: true }> = {
   1: { name: 'Ethereum', weth: '0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2' },
   8453: { name: 'Base', weth: '0x4200000000000000000000000000000000000006' },
+  // 0x only. Checked 2026-12-27 on each chain: AllowanceHolder has the same
+  // code size as on Ethereum, Deployer.ownerOf(2) is an address genuineSettler
+  // derives, and the wrapped coin's symbol() and decimals() 18. CoW EthFlow and
+  // Relay were not checked here, so they stay undecoded.
+  10: { name: 'Optimism', weth: '0x4200000000000000000000000000000000000006', zeroExOnly: true },
+  56: { name: 'BNB Smart Chain', weth: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c', coin: 'BNB', zeroExOnly: true },
+  100: { name: 'Gnosis', weth: '0xe91d153e0b41518a2ce8dd3d7944fa863463a97d', coin: 'xDAI', zeroExOnly: true },
+  137: { name: 'Polygon', weth: '0x0d500b1d8e8ef31e21c99d1db9a6444d3adf1270', coin: 'POL', zeroExOnly: true },
+  42161: { name: 'Arbitrum', weth: '0x82af49447d8a07e3bd95bd0d56f35241523fbab1', zeroExOnly: true },
+  43114: { name: 'Avalanche', weth: '0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7', coin: 'AVAX', zeroExOnly: true },
 }
 
 // https://github.com/0xProject/0x-settler/blob/master/README.md ("AllowanceHolder
 // addresses", "How do I find the most recent deployment?"). Sourcify: AllowanceHolder.
 const ALLOWANCE_HOLDER = '0x0000000000001ff3684f28c67538d4d072c22734'
 const ZERO_EX_DEPLOYER = '0x00000000000004533fe15556b1e086bb1a72ceae'
-/** computeGenuineSettler in the same README, Cancun chains (Ethereum, Base). */
+/** computeGenuineSettler in the same README, Cancun chains (every chain above). */
 const SETTLER_SHIM_INIT_HASH = '0x3bf3f97f0be1e2c00023033eefeb4fc062ac552ff36778b17060d90b6764902f'
 /** Deployer feature 2: taker-submitted swaps (the AllowanceHolder flow). */
 const SETTLER_TAKER_FEATURE = 2n
@@ -129,10 +140,13 @@ function units(raw: bigint, decimals: number): string {
 
 /** Names only from KeepKey's reviewed lists, plus ETH and the chain's WETH. */
 function tokenInfo(chainId: number, token: string): { symbol: string; decimals: number } | undefined {
-  if (token === NATIVE || token === ZERO) return { symbol: 'ETH', decimals: 18 }
-  if (token === CHAINS[chainId].weth) return { symbol: 'WETH', decimals: 18 }
+  const { coin = 'ETH', weth, zeroExOnly } = CHAINS[chainId]
+  if (token === NATIVE || token === ZERO) return { symbol: coin, decimals: 18 }
+  if (token === weth) return { symbol: `W${coin === 'xDAI' ? 'XDAI' : coin}`, decimals: 18 }
   const key = `${chainId}:${token}`
   return REVIEWED_EVM_TOKENS[key] ?? REVIEWED_SWAP_TOKENS[key] ?? ACROSS_NAMED_TOKENS[key]
+    // The reviewed swap lists cover Ethereum and Base; elsewhere the exact-address catalog names the token.
+    ?? (zeroExOnly ? evmTokenIdentity(chainId, token) : undefined)
 }
 
 interface Amount { token: string; raw: bigint }
@@ -408,6 +422,7 @@ export function decodeSwapCall(to: string | undefined, data: string | undefined,
   if (!chainId || !CHAINS[chainId] || v === undefined || !/^0x([0-9a-f]{2})*$/.test(hex) || hex.length < 10) return null
   try {
     if (dest === ALLOWANCE_HOLDER && hex.startsWith('0x2213bc0b')) return zeroEx(chainId, hex, v)
+    if (CHAINS[chainId].zeroExOnly) return null
     if (dest === COW_ETHFLOW && hex.startsWith('0x322bba21')) return cowEthFlow(chainId, hex, v)
     return relaySwap(chainId, dest, hex, v)
   } catch {

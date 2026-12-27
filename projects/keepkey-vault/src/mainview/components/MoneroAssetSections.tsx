@@ -502,7 +502,7 @@ export function MoneroChainRow({ chain, iconSrc, privateMode, onOpen, client, vi
 	const hasBalance = balance !== null && balance !== "0"
 	return (
 		<Box data-monero-row="" as="button" onClick={onOpen} w="100%" textAlign="left" p="2.5" mb="1.5" borderRadius="lg" bg="transparent"
-			border="1px solid transparent" _hover={{ bg: "kk.cardBg", borderColor: `${chain.color}50` }} cursor="pointer" transition="all 0.15s"
+			border="1px solid transparent" _hover={{ bg: "kk.cardBg", borderColor: `color-mix(in srgb, ${chain.color} 31.4%, transparent)` }} cursor="pointer" transition="all 0.15s"
 			opacity={hasBalance || balance === null ? 1 : 0.55}>
 			<Flex align="center" gap="3">
 				<Image src={iconSrc} alt={chain.symbol} w="32px" h="32px" borderRadius="full" flexShrink={0} bg="var(--ink-2)" boxShadow="0 0 0 1px var(--line)" />

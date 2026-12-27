@@ -165,14 +165,14 @@ function SolanaSignCountdown() {
     const timer = setInterval(() => setLeft(Math.max(0, Math.ceil((end - Date.now()) / 1000))), 250)
     return () => clearInterval(timer)
   }, [])
-  const color = left > 15 ? 'var(--gold)' : left > 7 ? '#F5A33B' : '#E5484D'
+  const color = left > 15 ? 'var(--gold)' : left > 7 ? 'var(--amber)' : 'var(--rose)'
   return (
     <div data-solana-countdown role="timer" aria-live="off" style={{ margin: '12px 0 4px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', color, fontWeight: 600, fontSize: 13 }}>
         <span>{left > 0 ? uiText('Finish confirming on your KeepKey') : uiText('Time is up: if it fails, get a new quote')}</span>
         <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 18 }}>{left}s</span>
       </div>
-      <div style={{ height: 4, borderRadius: 2, background: 'rgba(255,255,255,0.12)', marginTop: 6 }}>
+      <div style={{ height: 4, borderRadius: 2, background: 'rgba(var(--tint),0.12)', marginTop: 6 }}>
         <div style={{ height: 4, borderRadius: 2, background: color, width: `${(left / SOLANA_SIGN_SECONDS) * 100}%`, transition: 'width 0.25s linear' }} />
       </div>
       <div style={{ fontSize: 12, opacity: 0.7, marginTop: 6 }}>{uiText('Solana swaps expire about 30 seconds after signing starts.')}</div>
@@ -405,7 +405,7 @@ function EvmTxSummaryCard({
   const spenderName = spenderHint(tx?.chainId, approve?.spender)
 
   return (
-    <Box bg="rgba(0,0,0,0.20)" border="1px solid" borderColor="kk.border" borderRadius="lg" px="3" py="2">
+    <Box bg="rgba(0,0,0,calc(0.20 * var(--shade)))" border="1px solid" borderColor="kk.border" borderRadius="lg" px="3" py="2">
       <Flex align="center" justify="space-between" mb="2" gap="2">
         <Text fontSize="11px" fontWeight="700" color="kk.textPrimary">{title}</Text>
         <Text fontSize="10px" color="var(--teal)" fontFamily="mono">{uiText("payload ready")}</Text>
@@ -474,7 +474,7 @@ const ExternalLinkIcon = () => (
 
 // ── Confetti burst (CSS-only, 30 particles) ─────────────────────────
 function ConfettiBurst() {
-  const colors = ['var(--teal)', 'var(--teal)', 'var(--gold)', 'var(--rose)', '#A78BFA', '#3B82F6', 'var(--gold)', '#F472B6']
+  const colors = ['var(--teal)', 'var(--teal)', 'var(--gold)', 'var(--rose)', 'var(--purple)', 'var(--blue-3)', 'var(--gold)', '#F472B6']
   const particles = Array.from({ length: 30 }, (_, i) => {
     const angle = (i / 30) * 360
     const dist = 80 + Math.random() * 100
@@ -558,8 +558,8 @@ const DIALOG_CSS = `
     to { transform: rotate(360deg); }
   }
   @keyframes kkSwapPulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(139,227,196,0.5); }
-    50% { box-shadow: 0 0 0 8px rgba(35,220,200,0); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--teal-rgb),0.5); }
+    50% { box-shadow: 0 0 0 8px rgba(var(--cyan-rgb),0); }
   }
   @keyframes kkSwapCheckPop {
     0% { transform: scale(0); opacity: 0; }
@@ -567,8 +567,8 @@ const DIALOG_CSS = `
     100% { transform: scale(1); opacity: 1; }
   }
   @keyframes kkSwapDevicePulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(233,196,106,0.4); transform: scale(1); }
-    50% { box-shadow: 0 0 20px 8px rgba(233,196,106,0.15); transform: scale(1.02); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--gold-rgb),0.4); transform: scale(1); }
+    50% { box-shadow: 0 0 20px 8px rgba(var(--gold-rgb),0.15); transform: scale(1.02); }
   }
   @keyframes kkSwapFadeIn {
     from { opacity: 0; transform: translateY(8px); }
@@ -588,12 +588,12 @@ const DIALOG_CSS = `
     50% { transform: translateY(-4px); }
   }
   @keyframes kkLogoGlow {
-    0%, 100% { filter: drop-shadow(0 0 8px rgba(139,227,196,0.28)); }
-    50% { filter: drop-shadow(0 0 20px rgba(139,227,196,0.5)); }
+    0%, 100% { filter: drop-shadow(0 0 8px rgba(var(--teal-rgb),0.28)); }
+    50% { filter: drop-shadow(0 0 20px rgba(var(--teal-rgb),0.5)); }
   }
   @keyframes kkGoldPulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(233,196,106,0.4); }
-    50% { box-shadow: 0 0 16px 6px rgba(233,196,106,0.15); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--gold-rgb),0.4); }
+    50% { box-shadow: 0 0 16px 6px rgba(var(--gold-rgb),0.15); }
   }
   @keyframes kkGoldSpin {
     0% { transform: rotate(0deg); }
@@ -638,7 +638,7 @@ const DIALOG_CSS = `
   .kk-sw-receive-type select, .kk-sw-add-account {
     max-width: 100%; min-height: 30px; border-radius: 8px; padding: 6px; cursor: pointer;
     border: 1px solid var(--line-2); background: var(--ink-2); color: var(--gold);
-    font: 12px var(--font-mono); appearance: auto; color-scheme: dark;
+    font: 12px var(--font-mono); appearance: auto; color-scheme: inherit;
   }
   .kk-sw-add-account { width: 30px; padding: 0; font-size: 18px; flex-shrink: 0; }
   .kk-sw-receive-type :disabled { opacity: .65; cursor: default; }
@@ -3092,21 +3092,21 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   if (unsupported) {
     return (
       <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="flex-start" justifyContent="center" pt="5vh" onKeyDown={dialogKeys}>
-        <Box position="absolute" inset="0" bg="rgba(11,11,14,0.72)" backdropFilter="blur(20px) saturate(140%)" onClick={busy || phase === 'submitted' ? undefined : handleClose} data-testid="swap-backdrop" />
+        <Box position="absolute" inset="0" bg="color-mix(in srgb, var(--ink-0) 72%, transparent)" backdropFilter="blur(20px) saturate(140%)" onClick={busy || phase === 'submitted' ? undefined : handleClose} data-testid="swap-backdrop" />
         <Box ref={dialogPanel} role="dialog" aria-modal="true" aria-label={t('title')} tabIndex={-1}
           position="relative"
           borderRadius="22px"
-          border="1px solid rgba(255,255,255,0.10)"
+          border="1px solid rgba(var(--tint),0.10)"
           p="6"
           w="400px"
           maxW="90vw"
           textAlign="center"
           style={{
-            backgroundColor: "rgba(16,16,21,0.97)",
-            backgroundImage: "linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.015))",
+            backgroundColor: "color-mix(in srgb, var(--ink-1) 97%, transparent)",
+            backgroundImage: "linear-gradient(180deg, rgba(var(--tint),0.04), rgba(var(--tint),0.015))",
             backdropFilter: "blur(32px) saturate(160%)",
             WebkitBackdropFilter: "blur(32px) saturate(160%)",
-            boxShadow: "0 0 0 1px rgba(255,255,255,0.06), 0 24px 60px -16px rgba(0,0,0,0.8), 0 4px 12px -4px rgba(0,0,0,0.5)",
+            boxShadow: "0 0 0 1px rgba(var(--tint),0.06), 0 24px 60px -16px rgba(0,0,0,calc(0.8 * var(--shade))), 0 4px 12px -4px rgba(0,0,0,calc(0.5 * var(--shade)))",
           }}
         >
           {/* No provider badge: the swappable-asset list is a union across
@@ -3136,8 +3136,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" p="16px" onKeyDown={dialogKeys}>
       <style>{DIALOG_CSS}</style>
       <PreflightStyles />
-      <Box position="absolute" inset="0" bg="rgba(11,11,14,0.72)" backdropFilter="blur(20px) saturate(140%)" onClick={busy || phase === 'submitted' ? undefined : handleClose} data-testid="swap-backdrop" />
+      <Box position="absolute" inset="0" bg="color-mix(in srgb, var(--ink-0) 72%, transparent)" backdropFilter="blur(20px) saturate(140%)" onClick={busy || phase === 'submitted' ? undefined : handleClose} data-testid="swap-backdrop" />
       <Box ref={dialogPanel} role="dialog" aria-modal="true" aria-label={t('title')} tabIndex={-1} data-swap-panel
+        bg="var(--ink-0)"
         position="relative"
         borderRadius="18px"
         w={consoleView ? "min(980px, 94vw)" : isSwapComplete && phase === 'submitted' ? "1040px" : "760px"}
@@ -3155,9 +3156,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         style={{
           animation: 'kkSwapFadeIn 0.2s ease-out',
           // The preflight console's own surface (one surface, no nested cards).
-          backgroundColor: "#0b0b0e",
-          backgroundImage: "radial-gradient(120% 80% at 0% 0%, rgba(233,196,106,.10), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.07), transparent 60%)",
-          boxShadow: "inset 0 0 0 1px rgba(255,255,255,.06), 0 30px 80px -30px rgba(0,0,0,.8)",
+          backgroundImage: "radial-gradient(120% 80% at 0% 0%, rgba(var(--gold-rgb),.10), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.07), transparent 60%)",
+          boxShadow: "inset 0 0 0 1px rgba(var(--tint),.06), 0 30px 80px -30px rgba(0,0,0,calc(.8 * var(--shade)))",
         }}
       >
         {/* ── Header ──────────────────────────────────────────────── */}
@@ -3183,7 +3183,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   borderRadius="md"
                   cursor="pointer"
                   bg="transparent"
-                  _hover={{ bg: 'rgba(255,255,255,0.06)' }}
+                  _hover={{ bg: 'rgba(var(--tint),0.06)' }}
                   border="0"
                   title={label}
                   onClick={() => setHealthDialogOpen(true)}
@@ -3192,7 +3192,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 >
                   {heights.map((h, i) => {
                     const active = i < activeBars
-                    return <Box key={i} w="3px" h={`${h}px`} borderRadius="1px" bg={active ? color : 'rgba(255,255,255,0.10)'} />
+                    return <Box key={i} w="3px" h={`${h}px`} borderRadius="1px" bg={active ? color : 'rgba(var(--tint),0.10)'} />
                   })}
                 </Box>
               )
@@ -3237,7 +3237,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           {(assetLoad === 'slow' || assetLoadError) && phase === 'input' && (
             <VStack gap="3" py="6" textAlign="center">
               {assetLoad === 'slow' ? <Spinner size="md" color="kk.gold" /> : (
-                <Box w="48px" h="48px" borderRadius="full" bg="rgba(233,196,106,0.1)" display="flex" alignItems="center" justifyContent="center" mx="auto">
+                <Box w="48px" h="48px" borderRadius="full" bg="rgba(var(--gold-rgb),0.1)" display="flex" alignItems="center" justifyContent="center" mx="auto">
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
                   </svg>
@@ -3246,7 +3246,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
               <Text role="status" fontSize="sm" color="kk.textSecondary">{assetLoad === 'slow' ? t('assetsSlow') : assetLoadError}</Text>
               <Flex gap="2">
                 <Button size="sm" variant="outline" color="kk.textSecondary" borderColor="kk.border"
-                  px="4" py="2" _hover={{ bg: "rgba(255,255,255,0.06)" }}
+                  px="4" py="2" _hover={{ bg: "rgba(var(--tint),0.06)" }}
                   onClick={() => setAssetAttempt(attempt => attempt + 1)}>{t("retry")}</Button>
                 <Button size="sm" variant="ghost" color="kk.textMuted" px="4" py="2" onClick={handleClose}>
                   {t("close")}
@@ -3302,9 +3302,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     overflow="hidden"
                     style={{
                       background:
-                        'radial-gradient(circle at 50% 42%, rgba(233,196,106,0.10), transparent 55%),' +
-                        ' radial-gradient(circle at 50% 42%, rgba(139,227,196,0.08), transparent 60%),' +
-                        ' #050706',
+                        'radial-gradient(circle at 50% 42%, rgba(var(--gold-rgb),0.10), transparent 55%),' +
+                        ' radial-gradient(circle at 50% 42%, rgba(var(--teal-rgb),0.08), transparent 60%),' +
+                        ' var(--well)',
                     }}>
                   {/* Top spacer */}
                   <Box />
@@ -3314,13 +3314,13 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     <Box position="relative" w="300px" h="300px" display="grid" style={{ placeItems: 'center' }}>
                       {/* concentric pulse rings — staggered animation delays */}
                       <Box position="absolute" top="0" left="0" right="0" bottom="0"
-                        borderRadius="full" border="1px solid rgba(139,227,196,0.10)"
+                        borderRadius="full" border="1px solid rgba(var(--teal-rgb),0.10)"
                         style={{ animation: 'kkPulseRing 3.6s ease-in-out infinite' }} />
                       <Box position="absolute" top="18px" left="18px" right="18px" bottom="18px"
-                        borderRadius="full" border="1px solid rgba(139,227,196,0.16)"
+                        borderRadius="full" border="1px solid rgba(var(--teal-rgb),0.16)"
                         style={{ animation: 'kkPulseRing 3.6s ease-in-out -1.2s infinite' }} />
                       <Box position="absolute" top="36px" left="36px" right="36px" bottom="36px"
-                        borderRadius="full" border="1px solid rgba(139,227,196,0.22)"
+                        borderRadius="full" border="1px solid rgba(var(--teal-rgb),0.22)"
                         style={{ animation: 'kkPulseRing 3.6s ease-in-out -2.4s infinite' }} />
                       {/* Mascot slot — clipped to a circle. Gif is sized larger than
                           the container and scale-zoomed so its black square margins fall
@@ -3329,8 +3329,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         style={{
                           boxShadow:
                             '0 18px 50px rgba(0,0,0,0.55),' +
-                            ' 0 0 0 1px rgba(255,255,255,0.04) inset,' +
-                            ' 0 0 60px rgba(139,227,196,0.18)',
+                            ' 0 0 0 1px rgba(var(--tint),0.04) inset,' +
+                            ' 0 0 60px rgba(var(--teal-rgb),0.18)',
                         }}>
                         <Image src={completedGif} alt=""
                           position="absolute" top="50%" left="50%"
@@ -3352,16 +3352,16 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     {/* Slim stepper pill */}
                     <Flex align="center" justify="center" gap="2"
                       px="3.5" py="1.5"
-                      bg="rgba(139,227,196,0.06)"
-                      border="1px solid rgba(139,227,196,0.16)"
+                      bg="rgba(var(--teal-rgb),0.06)"
+                      border="1px solid rgba(var(--teal-rgb),0.16)"
                       borderRadius="full"
                       fontSize="11px" color="kk.textSecondary">
                       {[t("stageInput"), t("stageProtocol"), t("stageOutput")].map((name, i, arr) => (
                         <Box as="span" key={name} display="inline-flex" alignItems="center" gap="2">
                           <Box display="inline-flex" alignItems="center" gap="1.5">
-                            <Box w="14px" h="14px" borderRadius="full" bg="var(--teal)"
+                            <Box w="14px" h="14px" borderRadius="full" bg="var(--teal-fill)"
                               display="grid" placeItems="center"
-                              style={{ boxShadow: '0 0 8px rgba(139,227,196,0.30)' }}>
+                              style={{ boxShadow: '0 0 8px rgba(var(--teal-rgb),0.30)' }}>
                               <svg width="8" height="8" viewBox="0 0 16 16" fill="none">
                                 <path d="M3.5 8.5L6.5 11.5L12.5 5" stroke="#062018" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
                               </svg>
@@ -3382,15 +3382,15 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {/* ── DETAILS (result card + accordions) ── */}
                   <Box p="6" display="flex" flexDirection="column" gap="2.5" minW="0">
                     {/* Headline result card */}
-                    <Box position="relative" bg="rgba(255,255,255,0.03)"
+                    <Box position="relative" bg="rgba(var(--tint),0.03)"
                       border="1px solid" borderColor="kk.border" borderRadius="lg" p="4" overflow="hidden">
                       <Box position="absolute" top="0" left="0" right="0" bottom="0" pointerEvents="none"
-                        style={{ background: 'radial-gradient(120% 80% at 0% 0%, rgba(233,196,106,0.07), transparent 50%)' }} />
+                        style={{ background: 'radial-gradient(120% 80% at 0% 0%, rgba(var(--gold-rgb),0.07), transparent 50%)' }} />
                       <Flex position="relative" align="center" gap="2" mb="1.5"
                         fontSize="10px" color="var(--teal)" fontWeight="600"
                         textTransform="uppercase" letterSpacing="0.10em">
-                        <Box w="6px" h="6px" borderRadius="full" bg="var(--teal)"
-                          style={{ boxShadow: '0 0 8px rgba(139,227,196,0.30)' }} />
+                        <Box w="6px" h="6px" borderRadius="full" bg="var(--teal-fill)"
+                          style={{ boxShadow: '0 0 8px rgba(var(--teal-rgb),0.30)' }} />
                         <Text>{liveReceivedOutput ? t("youReceived", "You received") : uiText("Quoted output — received amount unverified")}</Text>
                       </Flex>
                       <Flex position="relative" align="baseline" gap="2.5">
@@ -3415,7 +3415,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
                       {/* Sent row */}
                       <Flex position="relative" mt="3" pt="3" align="center" gap="2.5" fontSize="12px"
-                        style={{ borderTop: '1px dashed var(--line-1, rgba(255,255,255,0.08))' }}>
+                        style={{ borderTop: '1px dashed var(--line-1, rgba(var(--tint),0.08))' }}>
                         <Text color="kk.textMuted" fontSize="11px" textTransform="uppercase" letterSpacing="0.06em" minW="44px">
                           {t("sent", "Sent")}
                         </Text>
@@ -3436,11 +3436,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
                     {/* Transaction details accordion */}
                     <chakra.details open className="kk-acc"
-                      bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="kk.border"
+                      bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="kk.border"
                       borderRadius="lg" overflow="hidden">
                       <Box as="summary" px="3.5" py="2.5"
                         display="flex" alignItems="center" justifyContent="space-between" gap="3"
-                        _hover={{ bg: "rgba(255,255,255,0.03)" }}
+                        _hover={{ bg: "rgba(var(--tint),0.03)" }}
                         style={{ transition: 'background 120ms ease-out' }}>
                         <Text fontSize="12px" fontWeight={500} color="kk.textPrimary" letterSpacing="-0.01em">
                           {t("transactionDetails", "Transaction details")}
@@ -3458,7 +3458,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         </Flex>
                       </Box>
                       <Box className="kk-acc-body" px="3.5" pt="1" pb="3"
-                        style={{ borderTop: '1px dashed var(--line-1, rgba(255,255,255,0.08))' }}>
+                        style={{ borderTop: '1px dashed var(--line-1, rgba(var(--tint),0.08))' }}>
                         {/* Input tx */}
                         <Flex align="center" gap="2.5" py="2" minW="0">
                           <Text fontSize="10px" color="kk.textMuted" textTransform="uppercase"
@@ -3488,7 +3488,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                             (absent on many swaps); clickable on EVM/UTXO explorers. */}
                         {liveInboundBlockNumber !== undefined && (
                           <Flex align="center" gap="2.5" py="2" minW="0"
-                            style={{ borderTop: '1px dashed rgba(255,255,255,0.04)' }}>
+                            style={{ borderTop: '1px dashed rgba(var(--tint),0.04)' }}>
                             <Text fontSize="10px" color="kk.textMuted" textTransform="uppercase"
                               letterSpacing="0.06em" fontWeight={500} w="70px" flexShrink={0}>
                               {t("block", "Block")}
@@ -3510,7 +3510,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         {/* Input-confirmed timing — confirmedAt minus broadcast (createdAt). */}
                         {liveInboundConfirmedAt !== undefined && liveCreatedAt !== undefined && liveInboundConfirmedAt > liveCreatedAt && (
                           <Flex align="center" gap="2.5" py="2" minW="0"
-                            style={{ borderTop: '1px dashed rgba(255,255,255,0.04)' }}>
+                            style={{ borderTop: '1px dashed rgba(var(--tint),0.04)' }}>
                             <Text fontSize="10px" color="kk.textMuted" textTransform="uppercase"
                               letterSpacing="0.06em" fontWeight={500} w="70px" flexShrink={0}>
                               {t("confirmed", "Confirmed")}
@@ -3524,7 +3524,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                             gasUsed is vbytes (not gas) on UTXO/Cosmos/Solana. */}
                         {fromAsset.chainFamily === 'evm' && liveInboundGasUsed && (
                           <Flex align="center" gap="2.5" py="2" minW="0"
-                            style={{ borderTop: '1px dashed rgba(255,255,255,0.04)' }}>
+                            style={{ borderTop: '1px dashed rgba(var(--tint),0.04)' }}>
                             <Text fontSize="10px" color="kk.textMuted" textTransform="uppercase"
                               letterSpacing="0.06em" fontWeight={500} w="70px" flexShrink={0}>
                               {t("gas", "Gas")}
@@ -3537,7 +3537,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         {/* Output tx */}
                         {liveOutboundTxid && (
                           <Flex align="center" gap="2.5" py="2" minW="0"
-                            style={{ borderTop: '1px dashed rgba(255,255,255,0.04)' }}>
+                            style={{ borderTop: '1px dashed rgba(var(--tint),0.04)' }}>
                             <Text fontSize="10px" color="var(--teal)" textTransform="uppercase"
                               letterSpacing="0.06em" fontWeight={500} w="70px" flexShrink={0}>
                               {t("outputTx", "Output Tx")}
@@ -3569,7 +3569,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                           const tracker = providerTrackerUrl(protoHint, txid, { relayRequestId: liveRelayRequestId, nearTxHash: liveNearTxHash })
                           return tracker ? (
                             <Flex align="center" gap="2.5" py="2" minW="0"
-                              style={{ borderTop: '1px dashed rgba(255,255,255,0.04)' }}>
+                              style={{ borderTop: '1px dashed rgba(var(--tint),0.04)' }}>
                               <Text fontSize="10px" color="kk.textMuted" textTransform="uppercase"
                                 letterSpacing="0.06em" fontWeight={500} w="70px" flexShrink={0}>
                                 {t("tracker", "Tracker")}
@@ -3579,7 +3579,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                                 {t("trackerHint", "End-to-end status & quote breakdown")}
                               </Text>
                               <Button size="xs" variant="outline" flexShrink={0}
-                                borderColor="rgba(139,227,196,0.32)" color="var(--teal)"
+                                borderColor="rgba(var(--teal-rgb),0.32)" color="var(--teal)"
                                 px="2" h="26px" fontSize="11px"
                                 onClick={() => rpcRequest('openUrl', { url: tracker.url }).catch(() => { })}>
                                 <HStack gap="1">
@@ -3596,11 +3596,11 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     {/* Balance changes accordion */}
                     {(beforeFromBal || beforeToBal) && (
                       <chakra.details open className="kk-acc"
-                        bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="kk.border"
+                        bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="kk.border"
                         borderRadius="lg" overflow="hidden">
                         <Box as="summary" px="3.5" py="2.5"
                           display="flex" alignItems="center" justifyContent="space-between" gap="3"
-                          _hover={{ bg: "rgba(255,255,255,0.03)" }}
+                          _hover={{ bg: "rgba(var(--tint),0.03)" }}
                           style={{ transition: 'background 120ms ease-out' }}>
                           <Text fontSize="12px" fontWeight={500} color="kk.textPrimary" letterSpacing="-0.01em">
                             {t("balanceChanges", "Balance changes")}
@@ -3615,7 +3615,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                                     {d >= 0 ? '+' : '−'}{fmtCompact(Math.abs(d))}
                                   </Text>
                                   {hasToPrice && afterToBal && beforeToBal && (
-                                    <Text color="rgba(255,255,255,0.18)">·</Text>
+                                    <Text color="rgba(var(--tint),0.18)">·</Text>
                                   )}
                                 </>
                               )
@@ -3637,7 +3637,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                           </Flex>
                         </Box>
                         <Box className="kk-acc-body" px="3.5" pt="1" pb="3"
-                          style={{ borderTop: '1px dashed var(--line-1, rgba(255,255,255,0.08))' }}>
+                          style={{ borderTop: '1px dashed var(--line-1, rgba(var(--tint),0.08))' }}>
                           {/* From asset balance row */}
                           <Box display="grid" gridTemplateColumns="84px 1fr auto" alignItems="center"
                             fontFamily="mono" fontSize="12px" py="1.5">
@@ -3666,7 +3666,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                           {/* To asset balance row */}
                           <Box display="grid" gridTemplateColumns="84px 1fr auto" alignItems="center"
                             fontFamily="mono" fontSize="12px" py="1.5"
-                            style={{ borderTop: '1px dashed rgba(255,255,255,0.04)' }}>
+                            style={{ borderTop: '1px dashed rgba(var(--tint),0.04)' }}>
                             <HStack gap="2" style={{ fontFamily: 'var(--font-body, inherit)' }}>
                               <AssetIcon caip={toAsset.caip} iconUrl={toAsset.icon} size={16} alt={toAsset.symbol} />
                               <Text color="kk.textPrimary" fontWeight={500}>{toAsset.symbol}</Text>
@@ -3697,18 +3697,18 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
                 {/* Footer — spans full modal width */}
                 <Flex px="5" py="3.5" gap="2.5" borderTop="1px solid" borderColor="kk.border"
-                  bg="rgba(255,255,255,0.012)">
+                  bg="rgba(var(--tint),0.012)">
                   <Button flex="1" h="42px"
                     variant="outline" borderColor="kk.border" color="kk.textPrimary"
                     borderRadius="md" fontSize="14px" fontWeight={500} letterSpacing="-0.01em"
-                    _hover={{ borderColor: "rgba(255,255,255,0.18)", bg: "rgba(255,255,255,0.04)" }}
+                    _hover={{ borderColor: "rgba(var(--tint),0.18)", bg: "rgba(var(--tint),0.04)" }}
                     onClick={() => { reset(); }}>
                     {t("newSwap")}
                   </Button>
                   <Button flex="1.4" h="42px"
-                    bg="var(--gold)" color="#1a1305" border="0"
+                    bg="var(--gold-fill)" color="#1a1305" border="0"
                     borderRadius="md" fontSize="14px" fontWeight={600} letterSpacing="-0.01em"
-                    _hover={{ bg: "var(--gold-2)", boxShadow: '0 0 24px rgba(233,196,106,0.30)' }}
+                    _hover={{ bg: "var(--gold-fill-2)", boxShadow: '0 0 24px rgba(var(--gold-rgb),0.30)' }}
                     onClick={() => { onClose(); setTimeout(reset, 200) }}>
                     {t("done")}
                   </Button>
@@ -3741,7 +3741,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
               </Flex>
 
               {/* ── Progress bar with hero animation + checkpoints ──── */}
-              <Box w="full" bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="kk.border" borderRadius="lg" px="5" pt="4" pb="4">
+              <Box w="full" bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="kk.border" borderRadius="lg" px="5" pt="4" pb="4">
                 {/* Hero animation — embedded inside the bar component so the
                     submitted view stays compact and the bar isn't clipped by
                     a large halo above. shiftingGif covers all in-flight steps
@@ -3759,15 +3759,15 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     justifyContent="center"
                     style={{
                       background: isSwapComplete
-                        ? 'radial-gradient(circle at 50% 45%, rgba(139,227,196,0.28), rgba(139,227,196,0.06) 70%)'
+                        ? 'radial-gradient(circle at 50% 45%, rgba(var(--teal-rgb),0.28), rgba(var(--teal-rgb),0.06) 70%)'
                         : isSwapFailed
-                          ? 'radial-gradient(circle at 50% 45%, rgba(224,140,123,0.22), rgba(224,140,123,0.05) 70%)'
-                          : 'radial-gradient(circle at 50% 45%, rgba(233,196,106,0.24), rgba(233,196,106,0.05) 70%)',
+                          ? 'radial-gradient(circle at 50% 45%, rgba(var(--rose-rgb),0.22), rgba(var(--rose-rgb),0.05) 70%)'
+                          : 'radial-gradient(circle at 50% 45%, rgba(var(--gold-rgb),0.24), rgba(var(--gold-rgb),0.05) 70%)',
                       boxShadow: isSwapComplete
-                        ? '0 0 0 1px rgba(139,227,196,0.30), 0 8px 28px -10px rgba(139,227,196,0.35)'
+                        ? '0 0 0 1px rgba(var(--teal-rgb),0.30), 0 8px 28px -10px rgba(var(--teal-rgb),0.35)'
                         : isSwapFailed
-                          ? '0 0 0 1px rgba(224,140,123,0.30)'
-                          : '0 0 0 1px rgba(233,196,106,0.28), 0 8px 28px -10px rgba(233,196,106,0.30)',
+                          ? '0 0 0 1px rgba(var(--rose-rgb),0.30)'
+                          : '0 0 0 1px rgba(var(--gold-rgb),0.28), 0 8px 28px -10px rgba(var(--gold-rgb),0.30)',
                     }}
                   >
                     <Image
@@ -3784,17 +3784,17 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 </Box>
 
                 {/* Bar track + filled portion */}
-                <Box position="relative" h="6px" bg="rgba(255,255,255,0.08)" borderRadius="full" mb="3">
+                <Box position="relative" h="6px" bg="rgba(var(--tint),0.08)" borderRadius="full" mb="3">
                   {/* Filled bar — width based on step progress, animated stripes when in progress */}
                   <Box
                     position="absolute" top="0" left="0" h="6px" borderRadius="full"
-                    bg={isSwapComplete ? 'linear-gradient(90deg, var(--teal-2), var(--teal))' : undefined}
-                    boxShadow="0 0 8px rgba(139,227,196,0.4)"
+                    bg={isSwapComplete ? 'linear-gradient(90deg, var(--teal-fill-2), var(--teal-fill))' : undefined}
+                    boxShadow="0 0 8px rgba(var(--teal-rgb),0.4)"
                     w={swapStep >= 3 ? '100%' : swapStep >= 2 ? '83%' : swapStep >= 1 ? '50%' : '17%'}
                     transition="width 0.6s ease-in-out"
                     overflow="hidden"
                     style={!isSwapComplete ? {
-                      backgroundImage: 'linear-gradient(45deg, rgba(139,227,196,0.9) 25%, rgba(168,239,210,0.7) 25%, rgba(168,239,210,0.7) 50%, rgba(139,227,196,0.9) 50%, rgba(139,227,196,0.9) 75%, rgba(168,239,210,0.7) 75%)',
+                      backgroundImage: 'linear-gradient(45deg, rgba(var(--teal-rgb),0.9) 25%, rgba(var(--teal-rgb-2),0.7) 25%, rgba(var(--teal-rgb-2),0.7) 50%, rgba(var(--teal-rgb),0.9) 50%, rgba(var(--teal-rgb),0.9) 75%, rgba(var(--teal-rgb-2),0.7) 75%)',
                       backgroundSize: '40px 40px',
                       animation: 'kkBarStripes 1s linear infinite',
                     } : undefined}
@@ -3803,9 +3803,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {/* Checkpoint 0: Input — left */}
                   <Flex position="absolute" left="0" top="50%" transform="translate(-50%, -50%)" direction="column" align="center" gap="1">
                     <Box w="32px" h="32px" borderRadius="full" display="flex" alignItems="center" justifyContent="center"
-                      bg={swapStep > 0 ? 'linear-gradient(135deg, var(--teal-2), var(--teal))' : 'linear-gradient(135deg, var(--teal), var(--teal))'}
+                      bg={swapStep > 0 ? 'linear-gradient(135deg, var(--teal-fill-2), var(--teal-fill))' : 'linear-gradient(135deg, var(--teal-fill), var(--teal-fill))'}
                       border="2px solid" borderColor={swapStep > 0 ? 'var(--teal-2)' : 'var(--teal)'}
-                      boxShadow={swapStep === 0 ? '0 4px 14px rgba(139,227,196,0.5), 0 0 25px 5px rgba(139,227,196,0.32)' : '0 2px 8px rgba(168,239,210,0.4)'}
+                      boxShadow={swapStep === 0 ? '0 4px 14px rgba(var(--teal-rgb),0.5), 0 0 25px 5px rgba(var(--teal-rgb),0.32)' : '0 2px 8px rgba(var(--teal-rgb-2),0.4)'}
                       style={swapStep === 0 ? { animation: 'kkSwapPulse 2s ease-in-out infinite' } : {}}>
                       {swapStep > 0 ? (
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><path d="M20 6L9 17l-5-5"/></svg>
@@ -3818,9 +3818,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {/* Checkpoint 1: Protocol — center */}
                   <Flex position="absolute" left="50%" top="50%" transform="translate(-50%, -50%)" direction="column" align="center" gap="1">
                     <Box w="32px" h="32px" borderRadius="full" display="flex" alignItems="center" justifyContent="center"
-                      bg={swapStep > 1 ? 'linear-gradient(135deg, var(--teal-2), var(--teal))' : swapStep === 1 ? 'linear-gradient(135deg, var(--teal), var(--teal))' : 'linear-gradient(135deg, #374151, #1F2937)'}
+                      bg={swapStep > 1 ? 'linear-gradient(135deg, var(--teal-fill-2), var(--teal-fill))' : swapStep === 1 ? 'linear-gradient(135deg, var(--teal-fill), var(--teal-fill))' : 'linear-gradient(135deg, #374151, #1F2937)'}
                       border="2px solid" borderColor={swapStep > 1 ? 'var(--teal-2)' : swapStep === 1 ? 'var(--teal)' : '#4B5563'}
-                      boxShadow={swapStep === 1 ? '0 4px 14px rgba(139,227,196,0.5), 0 0 25px 5px rgba(139,227,196,0.32)' : swapStep > 1 ? '0 2px 8px rgba(168,239,210,0.4)' : '0 2px 6px rgba(75,85,99,0.3)'}
+                      boxShadow={swapStep === 1 ? '0 4px 14px rgba(var(--teal-rgb),0.5), 0 0 25px 5px rgba(var(--teal-rgb),0.32)' : swapStep > 1 ? '0 2px 8px rgba(var(--teal-rgb-2),0.4)' : '0 2px 6px rgba(75,85,99,0.3)'}
                       style={swapStep === 1 ? { animation: 'kkSwapPulse 2s ease-in-out infinite' } : {}}>
                       {swapStep > 1 ? (
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><path d="M20 6L9 17l-5-5"/></svg>
@@ -3833,9 +3833,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {/* Checkpoint 2: Output — right */}
                   <Flex position="absolute" right="0" top="50%" transform="translate(50%, -50%)" direction="column" align="center" gap="1">
                     <Box w="32px" h="32px" borderRadius="full" display="flex" alignItems="center" justifyContent="center"
-                      bg={swapStep > 2 ? 'linear-gradient(135deg, var(--teal-2), var(--teal))' : swapStep === 2 ? 'linear-gradient(135deg, var(--teal), var(--teal))' : 'linear-gradient(135deg, #374151, #1F2937)'}
+                      bg={swapStep > 2 ? 'linear-gradient(135deg, var(--teal-fill-2), var(--teal-fill))' : swapStep === 2 ? 'linear-gradient(135deg, var(--teal-fill), var(--teal-fill))' : 'linear-gradient(135deg, #374151, #1F2937)'}
                       border="2px solid" borderColor={swapStep > 2 ? 'var(--teal-2)' : swapStep === 2 ? 'var(--teal)' : '#4B5563'}
-                      boxShadow={swapStep === 2 ? '0 4px 14px rgba(139,227,196,0.5), 0 0 25px 5px rgba(139,227,196,0.32)' : swapStep > 2 ? '0 2px 8px rgba(168,239,210,0.4)' : '0 2px 6px rgba(75,85,99,0.3)'}
+                      boxShadow={swapStep === 2 ? '0 4px 14px rgba(var(--teal-rgb),0.5), 0 0 25px 5px rgba(var(--teal-rgb),0.32)' : swapStep > 2 ? '0 2px 8px rgba(var(--teal-rgb-2),0.4)' : '0 2px 6px rgba(75,85,99,0.3)'}
                       style={swapStep === 2 ? { animation: 'kkSwapPulse 2s ease-in-out infinite' } : {}}>
                       {swapStep > 2 ? (
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3"><path d="M20 6L9 17l-5-5"/></svg>
@@ -3875,7 +3875,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
               {(elapsedSeconds !== undefined || statusCheck) && (
                 <Flex w="full" justify="center" align="center" gap="3" flexWrap="wrap"
-                  bg="rgba(139,227,196,0.08)" border="1px solid" borderColor="rgba(139,227,196,0.18)"
+                  bg="rgba(var(--teal-rgb),0.08)" border="1px solid" borderColor="rgba(var(--teal-rgb),0.18)"
                   borderRadius="lg" px="4" py="2">
                   {elapsedSeconds !== undefined && <Text fontSize="11px" color="kk.textSecondary">
                     {t("elapsed")} {Math.floor(elapsedSeconds / 60)}:{(elapsedSeconds % 60).toString().padStart(2, '0')}
@@ -3893,7 +3893,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
               )}
 
               {/* Amount summary */}
-              <Flex w="full" bg="rgba(139,227,196,0.08)" border="1px solid" borderColor="rgba(139,227,196,0.18)"
+              <Flex w="full" bg="rgba(var(--teal-rgb),0.08)" border="1px solid" borderColor="rgba(var(--teal-rgb),0.18)"
                 borderRadius="xl" p="4" justify="center" align="center" gap="4">
                 <VStack gap="0.5">
                   <HStack gap="3">
@@ -3921,7 +3921,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
               </Flex>
 
               {/* Input Txid + CTA buttons */}
-              <Box w="full" bg="rgba(255,255,255,0.04)" borderRadius="lg" p="3">
+              <Box w="full" bg="rgba(var(--tint),0.04)" borderRadius="lg" p="3">
                 <Flex align="center" gap="1.5" mb="2">
                   <Text fontSize="10px" color="kk.textMuted" flexShrink={0}>{t("txid")}</Text>
                   <Text fontSize="10px" fontFamily="mono" color="kk.textPrimary" wordBreak="break-all" lineHeight="1.3" flex="1">
@@ -3956,8 +3956,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   {/* Always available — even on failed/refunded — so the user can
                       force a Pioneer rescan to recover a mis-classified swap. */}
                   <Button size="xs" flex="1" variant="outline"
-                    borderColor="rgba(139,227,196,0.32)" color="var(--teal)"
-                    _hover={{ bg: "rgba(139,227,196,0.10)", borderColor: "var(--teal)" }}
+                    borderColor="rgba(var(--teal-rgb),0.32)" color="var(--teal)"
+                    _hover={{ bg: "rgba(var(--teal-rgb),0.10)", borderColor: "var(--teal)" }}
                     disabled={rechecking}
                     onClick={handleRecheck}>
                     <HStack gap="1">
@@ -3974,7 +3974,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     const url = getExplorerTxUrl(fromAsset.chainId, safeTxid)
                     return url ? (
                       <Button size="xs" flex="1" variant="outline" borderColor="kk.border" color="kk.textSecondary"
-                        _hover={{ bg: "rgba(255,255,255,0.06)", color: "kk.textPrimary" }}
+                        _hover={{ bg: "rgba(var(--tint),0.06)", color: "kk.textPrimary" }}
                         onClick={() => rpcRequest('openUrl', { url }).catch(() => {})}>
                         <HStack gap="1"><ExternalLinkIcon /><Text fontSize="10px">{uiText("Explorer")}</Text></HStack>
                       </Button>
@@ -3988,8 +3988,8 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     const tracker = providerTrackerUrl(protoHint, txid, { relayRequestId: liveRelayRequestId, nearTxHash: liveNearTxHash })
                     if (!tracker) return null
                     return (
-                      <Button size="xs" flex="1" variant="outline" borderColor="rgba(139,227,196,0.32)" color="var(--teal)"
-                        _hover={{ bg: "rgba(139,227,196,0.10)", borderColor: "var(--teal)" }}
+                      <Button size="xs" flex="1" variant="outline" borderColor="rgba(var(--teal-rgb),0.32)" color="var(--teal)"
+                        _hover={{ bg: "rgba(var(--teal-rgb),0.10)", borderColor: "var(--teal)" }}
                         onClick={() => rpcRequest('openUrl', { url: tracker.url }).catch(() => {})}>
                         <HStack gap="1">
                           {tracker.iconUrl && <Image src={tracker.iconUrl} w="12px" h="12px" borderRadius="full" />}
@@ -4005,7 +4005,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                   structured error (message + actionable) that the submitted view
                   previously dropped entirely, leaving "Swap failed" with no why. */}
               {isSwapFailed && (liveRefundReason || liveError || liveErrorActionable) && (
-                <Box w="full" bg="rgba(224,140,123,0.07)" border="1px solid" borderColor="rgba(224,140,123,0.25)" borderRadius="lg" p="3">
+                <Box w="full" bg="rgba(var(--rose-rgb),0.07)" border="1px solid" borderColor="rgba(var(--rose-rgb),0.25)" borderRadius="lg" p="3">
                   <Text fontSize="10px" fontWeight="600" color="var(--rose)" textTransform="uppercase" letterSpacing="0.05em" mb="1.5">
                     {liveStatus === 'refunded' ? t("refunded", "Refunded") : t("whatHappened", "What happened")}
                   </Text>
@@ -4025,7 +4025,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
 
               {/* Outbound Txid — shown when THORChain sends the output */}
               {liveOutboundTxid && (
-                <Box w="full" bg="rgba(74,222,128,0.06)" border="1px solid" borderColor="rgba(139,227,196,0.18)" borderRadius="lg" p="3">
+                <Box w="full" bg="rgba(74,222,128,0.06)" border="1px solid" borderColor="rgba(var(--teal-rgb),0.18)" borderRadius="lg" p="3">
                   <Flex justify="space-between" align="center">
                     <HStack gap="1.5" minW="0" flex="1">
                       <Text fontSize="10px" color="var(--teal)" flexShrink={0}>{t("stageOutput")}</Text>
@@ -4125,12 +4125,12 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
               {/* Actions */}
               <Flex gap="2" w="full">
                 <Button size="sm" flex="1" variant="outline" color="kk.textSecondary" borderColor="kk.border"
-                  px="4" py="2" _hover={{ bg: "rgba(255,255,255,0.06)" }}
+                  px="4" py="2" _hover={{ bg: "rgba(var(--tint),0.06)" }}
                   onClick={() => { reset(); }}>
                   {t("newSwap")}
                 </Button>
                 <Button size="sm" flex="1"
-                  bg={isSwapComplete ? "var(--teal)" : "kk.gold"} color="black" fontWeight="600"
+                  bg={isSwapComplete ? "var(--teal-fill)" : "kk.goldFill"} color="black" fontWeight="600"
                   px="4" py="2" _hover={{ opacity: 0.9 }}
                   onClick={() => { onClose(); setTimeout(reset, 200) }}>
                   {isSwapComplete ? t("done") : t("close")}
@@ -4211,7 +4211,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                     )}
                     {/* The device is showing nonce bytes: say the payoff plainly. */}
                     {subStage === 'swap-signing-nonce' && (
-                      <Box bg="rgba(35,220,200,0.08)" border="1px solid rgba(35,220,200,0.35)" borderRadius="lg" px="3.5" py="2.5" w="full" data-solana-nonce-signing>
+                      <Box bg="rgba(var(--cyan-rgb),0.08)" border="1px solid rgba(var(--cyan-rgb),0.35)" borderRadius="lg" px="3.5" py="2.5" w="full" data-solana-nonce-signing>
                         <Text fontSize="13px" fontWeight="600" color="var(--teal)">
                           {t('nonceSigningTitle', 'No rush: this swap will not expire')}
                         </Text>
@@ -4259,7 +4259,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
             <VStack gap="5" py="6" px="2" align="center" style={{ animation: 'kkSwapFadeIn 0.2s ease-out' }}>
               {/* Amber alert badge — mirrors the AdvancedMode icon in Device Settings */}
               <Flex align="center" justify="center" w="56px" h="56px" borderRadius="full" bg="rgba(245,163,59,0.12)">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F5A33B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M12 9v4M12 17h.01" />
                   <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
                 </svg>
@@ -4353,13 +4353,13 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
               </Flex>
 
               {blindSignError && (
-                <Box bg="rgba(224,140,123,0.10)" border="1px solid" borderColor="kk.error" borderRadius="lg" px="3" py="2" maxW="420px" w="full">
+                <Box bg="rgba(var(--rose-rgb),0.10)" border="1px solid" borderColor="kk.error" borderRadius="lg" px="3" py="2" maxW="420px" w="full">
                   <Text fontSize="xs" color="kk.error" textAlign="center">{blindSignError}</Text>
                 </Box>
               )}
 
               <Flex gap="3" w="full" maxW="420px" pt="1">
-                <Button size="sm" flex="1" bg="kk.gold" color="black" fontWeight="600"
+                <Button size="sm" flex="1" bg="kk.goldFill" color="black" fontWeight="600"
                   disabled={enablingBlindSign}
                   _hover={{ opacity: 0.9 }}
                   onClick={() => { setBlindSignError(null); setPhase('review') }}>
@@ -4368,7 +4368,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 <Button size="sm" flex="1" variant="outline" borderColor="kk.border" color="kk.textSecondary"
                   loading={enablingBlindSign}
                   loadingText={t('blindSignConfirmOnDevice', 'Confirm on device…')}
-                  _hover={{ bg: 'rgba(255,255,255,0.04)' }}
+                  _hover={{ bg: 'rgba(var(--tint),0.04)' }}
                   onClick={handleEnableBlindSigning}>
                   {t('deviceBlindSignEnable', 'Turn on blind signing')}
                 </Button>
@@ -4404,18 +4404,18 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                 </Text>
               </Box>
               {nonceSetupError && (
-                <Box bg="rgba(224,140,123,0.10)" border="1px solid" borderColor="kk.error" borderRadius="lg" px="3" py="2" maxW="420px" w="full">
+                <Box bg="rgba(var(--rose-rgb),0.10)" border="1px solid" borderColor="kk.error" borderRadius="lg" px="3" py="2" maxW="420px" w="full">
                   <Text fontSize="xs" color="kk.error" textAlign="center">{nonceSetupError}</Text>
                 </Box>
               )}
               <Flex gap="3" w="full" maxW="420px" pt="1">
                 <Button size="sm" flex="1" variant="outline" borderColor="kk.border" color="kk.textSecondary"
                   disabled={nonceSetupBusy}
-                  _hover={{ bg: 'rgba(255,255,255,0.04)' }}
+                  _hover={{ bg: 'rgba(var(--tint),0.04)' }}
                   onClick={handleSkipNonce}>
                   {t('nonceUseNormalMode', 'Use normal mode instead')}
                 </Button>
-                <Button size="sm" flex="1" bg="kk.gold" color="black" fontWeight="600"
+                <Button size="sm" flex="1" bg="kk.goldFill" color="black" fontWeight="600"
                   loading={nonceSetupBusy}
                   loadingText={t('blindSignConfirmOnDevice', 'Confirm on device…')}
                   _hover={{ opacity: 0.9 }}
@@ -4646,19 +4646,19 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                         {previewLoading && <p className="kk-pf-note">{uiText("Building transaction preview…")}</p>}
                         {previewBuild?.resetApproveTx && <>
                           <p className="kk-pf-note">{uiText("Allowance reset to 0 (signed first)")}</p>
-                          <Box as="pre" fontFamily="var(--font-mono)" fontSize="10px" lineHeight="1.5" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,0.28)" p="2" borderRadius="md" maxH="200px" overflowY="auto" color="var(--text-1)" m="0">
+                          <Box as="pre" fontFamily="var(--font-mono)" fontSize="10px" lineHeight="1.5" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,calc(0.28 * var(--shade)))" p="2" borderRadius="md" maxH="200px" overflowY="auto" color="var(--text-1)" m="0">
                             {JSON.stringify(previewBuild.resetApproveTx, null, 2)}
                           </Box>
                         </>}
                         {previewBuild?.approveTx && <>
                           <p className="kk-pf-note">{uiText("Approve tx (ERC-20 allowance)")}</p>
-                          <Box as="pre" fontFamily="var(--font-mono)" fontSize="10px" lineHeight="1.5" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,0.28)" p="2" borderRadius="md" maxH="200px" overflowY="auto" color="var(--text-1)" m="0">
+                          <Box as="pre" fontFamily="var(--font-mono)" fontSize="10px" lineHeight="1.5" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,calc(0.28 * var(--shade)))" p="2" borderRadius="md" maxH="200px" overflowY="auto" color="var(--text-1)" m="0">
                             {JSON.stringify(previewBuild.approveTx, null, 2)}
                           </Box>
                         </>}
                         {previewBuild?.unsignedTx && <>
                           <p className="kk-pf-note">{previewBuild.approveTx ? uiText("Swap tx (sent after approval)") : uiText("Technical details")}</p>
-                          <Box as="pre" fontFamily="var(--font-mono)" fontSize="10px" lineHeight="1.5" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,0.28)" p="2" borderRadius="md" maxH="240px" overflowY="auto" color="var(--text-1)" m="0">
+                          <Box as="pre" fontFamily="var(--font-mono)" fontSize="10px" lineHeight="1.5" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,calc(0.28 * var(--shade)))" p="2" borderRadius="md" maxH="240px" overflowY="auto" color="var(--text-1)" m="0">
                             {JSON.stringify(previewBuild.unsignedTx, null, 2)}
                           </Box>
                         </>}
@@ -5047,7 +5047,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         {/* ── Footer ──────────────────────────────────────────────── */}
         {!loadingAssets && !consoleView && phase !== 'submitted' && !busy && phase !== 'review' && phase !== 'blind-signing-required' && phase !== 'nonce-setup-required' && (
           <Flex px="5" py="2.5" borderTop="1px solid" borderColor="kk.border" justify="space-between" align="center" gap="3"
-            bg="linear-gradient(90deg, transparent 0%, rgba(35,220,200,0.02) 50%, transparent 100%)">
+            bg="linear-gradient(90deg, transparent 0%, rgba(var(--cyan-rgb),0.02) 50%, transparent 100%)">
             <Box minW="0" flex="1">
               {quote ? (
                 <ProverChip

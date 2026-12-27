@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- A speech bubble that says KeepKey. Solid ink, one gold part, flat tile: same family as the KeepKey tile. -->
+  <rect width="64" height="64" rx="15" fill="#ffffff"/>
+  <path fill="#0b0b0d" d="M23 13h18a11 11 0 0 1 11 11v9a11 11 0 0 1-11 11h-8.5l-8.7 7.6c-1 .9-2.6.2-2.6-1.2V43.9A11 11 0 0 1 12 33v-9a11 11 0 0 1 11-11Z"/>
+  <path stroke="#b5811c" stroke-width="3.4" stroke-linecap="square" stroke-linejoin="miter" d="M26 21.7v13.6M38 21.7l-6.8 6.8 6.8 6.8"/>
+</svg>

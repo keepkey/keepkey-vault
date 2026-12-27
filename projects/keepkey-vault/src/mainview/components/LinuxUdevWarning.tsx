@@ -48,21 +48,21 @@ export function LinuxUdevWarning() {
 
 				{phase === "success" ? (
 					<Box
-						bg="rgba(139,227,196,0.08)"
-						border="1px solid rgba(139,227,196,0.25)"
+						bg="rgba(var(--teal-rgb),0.08)"
+						border="1px solid rgba(var(--teal-rgb),0.25)"
 						borderRadius="var(--r-md)"
 						px={4}
 						py={3}
 					>
 						<Flex align="center" gap="2">
-							<Box w="6px" h="6px" borderRadius="full" bg="var(--teal)" />
+							<Box w="6px" h="6px" borderRadius="full" bg="var(--teal-fill)" />
 							<Text fontSize="13px" color="var(--teal-2)" fontWeight="500" letterSpacing="-0.005em">{uiText("Rules installed. Unplug and re-plug your KeepKey if it doesn't reconnect automatically in a few seconds.")}</Text>
 						</Flex>
 					</Box>
 				) : phase === "error" ? (
 					<Box
-						bg="rgba(224,140,123,0.08)"
-						border="1px solid rgba(224,140,123,0.25)"
+						bg="rgba(var(--rose-rgb),0.08)"
+						border="1px solid rgba(var(--rose-rgb),0.25)"
 						borderRadius="var(--r-md)"
 						px={4}
 						py={3}
@@ -79,10 +79,10 @@ export function LinuxUdevWarning() {
 							onClick={handleFix}
 							loading={phase === "running"}
 							loadingText="Installing..."
-							bg="var(--gold)"
-							color="var(--ink-0)"
+							bg="var(--gold-fill)"
+							color="var(--on-gold)"
 							fontWeight="600"
-							_hover={{ bg: "var(--gold-2)" }}
+							_hover={{ bg: "var(--gold-fill-2)" }}
 							className="electrobun-webkit-app-region-no-drag"
 						>{uiText("Fix it for me")}</Button>
 						<Button

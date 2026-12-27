@@ -165,7 +165,7 @@ const useConfirmedRoles = () => {
 		mismatched, (role: Role, key: string) => setMismatched(prev => new Set(prev).add(`${role}:${key}`))] as const
 }
 
-const fieldStyle = { bg: "var(--surface-1)", border: "1px solid", borderColor: "var(--border)", fontSize: "14px" } as const
+const fieldStyle = { bg: "var(--ink-2)", border: "1px solid", borderColor: "var(--line-2)", fontSize: "14px" } as const
 
 /** Optional KeepKey Client posting key: authorized next to the KeepKey's own
  *  posting key (either can post), so the browser can publish long posts the

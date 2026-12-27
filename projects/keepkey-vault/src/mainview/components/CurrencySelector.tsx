@@ -29,7 +29,7 @@ export function CurrencySelector() {
     </Flex>
     {open && <Flex flexWrap="wrap" gap="1" mt="1.5">
       {options.map(value => <Box as="button" key={value} px="2" py="1" borderRadius="md" fontSize="11px"
-        aria-pressed={locale === value} bg={locale === value ? 'kk.gold' : 'whiteAlpha.100'}
+        aria-pressed={locale === value} bg={locale === value ? 'kk.goldFill' : 'whiteAlpha.100'}
         color={locale === value ? 'black' : 'kk.textPrimary'} cursor="pointer"
         onClick={() => setLocale(value)}>
         {sample(value)} · {value}

@@ -45,18 +45,18 @@ import { formatBalance } from "../lib/formatting"
 
 const PAGE_SIZE = 40
 
-const PICKER_CSS = `
-.kk-ap-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(11,11,14,.72); backdrop-filter: blur(20px) saturate(140%); }
+export const PICKER_CSS = `
+.kk-ap-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: color-mix(in srgb, var(--ink-0) 72%, transparent); backdrop-filter: blur(20px) saturate(140%); }
 .kk-ap { position: relative; display: flex; flex-direction: column; width: min(720px, 100%); min-height: min(440px, calc(100vh - 32px)); max-height: min(680px, calc(100vh - 32px)); border-radius: 18px; overflow: hidden;
-  color: var(--text-0); font-family: var(--font-ui-sans); background-color: #0b0b0e;
-  background-image: radial-gradient(120% 80% at 0% 0%, rgba(233,196,106,.10), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.07), transparent 60%);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), 0 30px 80px -30px rgba(0,0,0,.8); }
+  color: var(--text-0); font-family: var(--font-ui-sans); background-color: var(--ink-0);
+  background-image: radial-gradient(120% 80% at 0% 0%, rgba(var(--gold-rgb),.10), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.07), transparent 60%);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint),.06), 0 30px 80px -30px rgba(0,0,0,calc(.8 * var(--shade))); }
 .kk-ap-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 24px 12px; flex: none; }
 .kk-ap-head h2 { margin: 6px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
 .kk-ap-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); cursor: pointer; display: grid; place-items: center; flex: none; }
-.kk-ap-x:hover { color: var(--text-0); background: rgba(255,255,255,.05); }
+.kk-ap-x:hover { color: var(--text-0); background: rgba(var(--tint),.05); }
 .kk-ap-x:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.kk-ap-bar { display: flex; align-items: center; gap: 10px; margin: 0 24px 6px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.12); flex: none; color: var(--text-2); }
+.kk-ap-bar { display: flex; align-items: center; gap: 10px; margin: 0 24px 6px; padding: 8px 0; border-bottom: 1px solid rgba(var(--tint),.12); flex: none; color: var(--text-2); }
 .kk-ap-bar:focus-within { border-bottom-color: var(--gold); }
 .kk-ap-bar input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text-0); font-size: 14px; font-family: inherit; padding: 0; }
 .kk-ap-bar button { background: none; border: 0; color: var(--text-2); cursor: pointer; padding: 0; line-height: 0; }
@@ -72,9 +72,9 @@ const PICKER_CSS = `
 .kk-ap-sec span { letter-spacing: 0; color: var(--text-3); }
 .kk-ap-list { list-style: none; margin: 0; padding: 0; }
 .kk-ap-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 14px; align-items: center; width: calc(100% + 16px); margin: 0 -8px; padding: 10px 8px;
-  background: transparent; border: 0; border-top: 1px solid rgba(255,255,255,.06); border-radius: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  background: transparent; border: 0; border-top: 1px solid rgba(var(--tint),.06); border-radius: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .kk-ap-list > li:first-child > .kk-ap-row { border-top: 0; }
-.kk-ap-row:hover, .kk-ap-row:focus-visible { background: rgba(255,255,255,.04); outline: none; }
+.kk-ap-row:hover, .kk-ap-row:focus-visible { background: rgba(var(--tint),.04); outline: none; }
 .kk-ap-row:focus-visible { box-shadow: inset 2px 0 0 var(--gold); }
 .kk-ap-row[aria-disabled="true"] { opacity: .5; }
 .kk-ap-main { min-width: 0; }
@@ -86,7 +86,7 @@ const PICKER_CSS = `
 .kk-ap-right small { display: block; font-size: 11px; color: var(--text-2); margin-top: 2px; }
 .kk-ap-dots { display: inline-flex; gap: 4px; align-items: center; vertical-align: middle; }
 .kk-ap-dots i { width: 6px; height: 6px; border-radius: 50%; }
-.kk-ap-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px 18px; box-shadow: 0 -1px 0 rgba(255,255,255,.06); font-size: 11px; color: var(--text-2); }
+.kk-ap-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px 18px; box-shadow: 0 -1px 0 rgba(var(--tint),.06); font-size: 11px; color: var(--text-2); }
 .kk-ap-foot .kk-pf-actions { flex: 1; margin-top: 0; }
 .kk-ap-foot .kk-pf-link { font-size: 11px; }
 .kk-ap-empty { margin: auto 0; padding: 32px 0; text-align: center; color: var(--text-2); font-size: 13px; }
@@ -104,7 +104,7 @@ const SearchIcon = () => (
     <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>
   </svg>
 )
-const CloseIcon = () => (
+export const CloseIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M18 6L6 18M6 6l12 12"/>
   </svg>
@@ -121,9 +121,9 @@ function isRowSelectable(entry: AssetEntry): boolean {
 // ── provider dots — the only colours besides logos ─────────────────────────
 
 const PROVIDER_COLORS: Record<string, string> = {
-  thorchain:  "#23DCC8",
-  mayachain:  "#3B82F6",
-  relay:      "#9F8CE0",
+  thorchain:  "var(--cyan)",
+  mayachain:  "var(--blue-3)",
+  relay:      "var(--violet)",
   zeroex:     "#5C6BC0",
   chainflip:  "#E84142",
   shapeshift: "#00C3FF",
@@ -134,13 +134,13 @@ function ProviderDots({ providers }: { providers: string[] }) {
   return (
     <span className="kk-ap-dots" title={providers.join(", ")} aria-label={providers.join(", ")}>
       {providers.slice(0, 4).map(p => <i key={p} style={{ background: PROVIDER_COLORS[p] ?? "#888" }} />)}
-      {providers.length > 4 && <i style={{ background: "rgba(255,255,255,0.2)" }} />}
+      {providers.length > 4 && <i style={{ background: "rgba(var(--tint),0.2)" }} />}
     </span>
   )
 }
 
 /** A token wears its network's logo in the corner; a native coin is its network's own. */
-function chainBadgeCaip(entry: AssetEntry): string | undefined {
+export function chainBadgeCaip(entry: AssetEntry): string | undefined {
   if (entry.isNative) return undefined
   return chainMetaForCaip2(entry.chainId)?.nativeCaip
 }
@@ -148,7 +148,7 @@ function chainBadgeCaip(entry: AssetEntry): string | undefined {
 // ── list pieces ─────────────────────────────────────────────────────────────
 
 /** ↑/↓/Home/End move between the rows of the list this handler sits on. */
-function moveBetweenRows(event: ReactKeyboardEvent<HTMLElement>) {
+export function moveBetweenRows(event: ReactKeyboardEvent<HTMLElement>) {
   const keys = ["ArrowDown", "ArrowUp", "Home", "End"]
   if (!keys.includes(event.key)) return
   const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(".kk-ap-row")]
@@ -161,7 +161,7 @@ function moveBetweenRows(event: ReactKeyboardEvent<HTMLElement>) {
   rows[next]?.scrollIntoView?.({ block: "nearest" })
 }
 
-function SearchBar({ value, onChange, placeholder, autoFocus, listRef }: {
+export function SearchBar({ value, onChange, placeholder, autoFocus, listRef }: {
   value: string; onChange: (v: string) => void; placeholder: string; autoFocus?: boolean
   /** ↓ from the box focuses the first row of this list. */
   listRef?: React.RefObject<HTMLDivElement | null>
@@ -182,29 +182,31 @@ function SearchBar({ value, onChange, placeholder, autoFocus, listRef }: {
   )
 }
 
-function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+export function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return <>
     <div className="kk-ap-sec">{title}{count !== undefined && <span>{count}</span>}</div>
     <ul className="kk-ap-list">{children}</ul>
   </>
 }
 
-function PickRow({ icon, title, tags, sub, right, onClick, disabled, tooltip, attrs }: {
+export function PickRow({ icon, title, tags, sub, detail, right, onClick, disabled, tooltip, attrs }: {
   icon: ReactNode; title: ReactNode; tags?: ReactNode; sub?: ReactNode; right?: ReactNode
+  /** A line of its own that wraps instead of being cut, like a full address. */
+  detail?: ReactNode
   onClick: () => void; disabled?: boolean; tooltip?: string; attrs?: Record<string, string>
 }) {
   return (
     <li>
       <button type="button" className="kk-ap-row" aria-disabled={disabled || undefined} title={tooltip} onClick={onClick} data-picker-row {...attrs}>
         <span style={{ display: "grid", placeItems: "center" }}>{icon}</span>
-        <span className="kk-ap-main"><b>{title}</b>{tags}{sub && <small>{sub}</small>}</span>
+        <span className="kk-ap-main"><b>{title}</b>{tags}{sub && <small>{sub}</small>}{detail}</span>
         <span className="kk-ap-right">{right}</span>
       </button>
     </li>
   )
 }
 
-function Empty({ title, hint }: { title: string; hint?: string }) {
+export function Empty({ title, hint }: { title: string; hint?: string }) {
   return <div className="kk-ap-empty"><b>{title}</b>{hint}</div>
 }
 

@@ -1,4 +1,4 @@
-import type { DashboardTile } from './dashboard-tiles'
+import type { AddressPortfolio, DashboardTile } from './dashboard-tiles'
 import type { DashboardGroup } from '../bun/dashboard-snapshot'
 import type { SyncProgress } from './sync-progress'
 import type { NftView } from './nfts'
@@ -200,7 +200,7 @@ export type VaultRPCSchema = {
       getSyncDiagnostics: {params:void;response:{balanceSync:SyncProgress|null;recentSyncs:SyncProgress[];connectivity:Array<{online:boolean;durationMs:number;checkedAt:number;status?:number;reason?:string}>}}
       /** forceRefresh defaults to TRUE (user-clicked refresh / tx pushes must bypass
        *  Pioneer's cache). Pass false only when Pioneer's cache is known-fresh. */
-      getBalance: { params: { chainId: string; forceRefresh?: boolean }; response: ChainBalance }
+      getBalance: { params: { chainId: string; forceRefresh?: boolean; refreshReason?: ProviderRefreshReason }; response: ChainBalance }
       verifyTokenBalance: { params: { chainId: string; owner: string; caip: string }; response: { balance: string } }
       buildTx: { params: BuildTxParams; response: BuildTxResult }
       // `to`/`amount`/`symbol`/`caip`/`fromAddress` populate the Address Book
@@ -313,6 +313,8 @@ export type VaultRPCSchema = {
       getDashboard: { params: void; response: DashboardGroup[] }
       /** What a tile can point at: saved KeepKeys (label, last total) and saved vaults. */
       getDashboardSources: { params: void; response: { devices: Array<{ deviceId: string; label: string; totalUsd: number | null; updatedAt: number }>; vaults: Array<{ id: string; name: string; address: string; chainId: string }> } }
+      /** What any address holds, read through the gateway and kept five minutes. networkId `eip155:*` reads every EVM network. */
+      getAddressPortfolio: { params: { networkId: string; address: string; force?: boolean }; response: AddressPortfolio }
       saveDashboardTile: { params: DashboardTile; response: void }
       deleteDashboardTile: { params: { id: string }; response: void }
       /** New order of one dashboard's tiles, all ids in one call. */

@@ -119,7 +119,7 @@ export function AuditCustomPath({ chainId, family, defaultPath, scriptType, onRe
               {BTC_SCRIPTS.map(s => (
                 <Button key={s} size="2xs" flex="1"
                   variant={script === s ? 'solid' : 'outline'}
-                  bg={script === s ? 'var(--teal)' : 'transparent'}
+                  bg={script === s ? 'var(--teal-fill)' : 'transparent'}
                   color={script === s ? 'black' : 'kk.textSecondary'}
                   borderColor="kk.border"
                   onClick={() => setScript(s)}>{s}</Button>
@@ -134,7 +134,7 @@ export function AuditCustomPath({ chainId, family, defaultPath, scriptType, onRe
 
       <Text fontSize="10px" fontFamily="mono" color="kk.textMuted" mt="2">{previewPath}</Text>
       {err && <Text fontSize="xs" color="red.400" mt="1">{err}</Text>}
-      <Button size="sm" w="100%" mt="2" bg="var(--teal)" color="black" fontWeight="600" _hover={{ bg: "#22c55e" }} loading={busy} onClick={check}>{uiText("Check this path")}</Button>
+      <Button size="sm" w="100%" mt="2" bg="var(--teal-fill)" color="black" fontWeight="600" _hover={{ bg: "var(--green-3)" }} loading={busy} onClick={check}>{uiText("Check this path")}</Button>
     </Box>
   )
 }

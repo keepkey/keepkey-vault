@@ -310,3 +310,31 @@ describe('Relay Router: a later step that spends or re-sweeps the swap output', 
     expect(fields.filter((f) => f.name === 'Relay fee').map((f) => f.value)).toContain("1 USDT to Relay's solver 0xf70da97812cb96acdf810712aa562db8dfa3dbef")
   })
 })
+
+describe('0x on the chains checked 2026-12-27', () => {
+  test('a swaps.pro USDC → ETH swap on Arbitrum reads as a swap, with short facts on the card', async () => {
+    const { approvalSummary } = await import('../shared/approval-summary')
+    const t = tx('0x-arbitrum-usdc-eth')
+    const r = await review(t)
+    expectCalmSwap(r, '0x Settler')
+    expect(r.field('Input amount')).toBe('0.103336 USDC')
+    expect(r.field('Minimum output')).toBe('0.000063597002807666 ETH')
+    const s = approvalSummary(r.info)!
+    expect(s.what.lines).toEqual([{ text: 'Swap on {{app}}', values: { app: '0x' } }])
+    expect(s.what.unknown).toBeFalsy()
+    expect(s.facts!.slice(0, 3).map((f) => f.text)).toEqual(['0.103336 USDC', '0.000063597002807666 ETH', { text: 'This wallet' }])
+
+    const bad = await review(redirected(t))
+    const b = approvalSummary(bad.info)!
+    expect(bad.risk.level).toBe('high')
+    expect(b.facts![2]).toEqual({ label: { text: 'Paid to' }, address: OTHER, flag: { text: 'Not your account' } })
+    expect(b.notice).toEqual({ text: 'What you buy goes to another address, not to you.' })
+    expect(b.enterBlocked).toBe(true)
+  })
+  test('a Settler 0x never made, and CoW or Relay on those chains, stay undecoded', () => {
+    const t = tx('0x-arbitrum-usdc-eth')
+    expect(decodeSwapCall(t.to, t.data.split('2a5db34853e857b488e9bac92f01a42370d685e6').join('2'.repeat(40)), 42161, '0x0')).toBeNull()
+    expect(decodeSwapCall(t.to, t.data, 10, '0x0')).toBeNull() // Arbitrum's Settler is not Optimism's
+    for (const f of fixtures.filter((f) => !f.data.startsWith('0x2213bc0b'))) expect(decodeSwapCall(f.to, f.data, 42161, f.value)).toBeNull()
+  })
+})

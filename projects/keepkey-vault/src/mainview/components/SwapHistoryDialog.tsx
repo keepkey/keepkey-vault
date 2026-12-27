@@ -43,16 +43,16 @@ function getStage(status: string): 1 | 2 | 3 {
 
 function getStatusColor(status: string): string {
   switch (status) {
-    case 'signing': return '#A78BFA'
+    case 'signing': return 'var(--purple)'
     case 'pending': return 'var(--gold)'
-    case 'confirming': return '#3B82F6'
-    case 'output_detected': return '#23DCC8'
-    case 'output_confirming': return '#3B82F6'
+    case 'confirming': return 'var(--blue-3)'
+    case 'output_detected': return 'var(--cyan)'
+    case 'output_confirming': return 'var(--blue-3)'
     case 'output_confirmed':
     case 'completed': return 'var(--teal)'
-    case 'failed': return '#EF4444'
-    case 'refunded': return '#FB923C'
-    default: return '#9CA3AF'
+    case 'failed': return 'var(--red-2)'
+    case 'refunded': return 'var(--orange)'
+    default: return 'var(--slate)'
   }
 }
 
@@ -86,8 +86,8 @@ const HISTORY_CSS = `
     to { opacity: 1; transform: translateY(0); }
   }
   @keyframes kkSwapPulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(35,220,200,0.5); }
-    50% { box-shadow: 0 0 0 6px rgba(35,220,200,0); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--cyan-rgb),0.5); }
+    50% { box-shadow: 0 0 0 6px rgba(var(--cyan-rgb),0); }
   }
 `
 
@@ -105,7 +105,7 @@ function StageIndicator({ stage, status }: { stage: 1 | 2 | 3; status: string })
       {[1, 2, 3].map((s) => {
         const isActive = s === stage
         const isDone = s < stage || isFinal
-        const dotColor = isDone ? 'var(--teal)' : isActive ? color : 'rgba(255,255,255,0.15)'
+        const dotColor = isDone ? 'var(--teal)' : isActive ? color : 'rgba(var(--tint),0.15)'
         return (
           <HStack key={s} gap="0">
             <Box
@@ -117,7 +117,7 @@ function StageIndicator({ stage, status }: { stage: 1 | 2 | 3; status: string })
               boxShadow={isActive ? `0 0 8px ${color}` : 'none'}
             />
             {s < 3 && (
-              <Box w="28px" h="2px" bg={isDone ? 'var(--teal)' : 'rgba(255,255,255,0.1)'} transition="background 0.3s" />
+              <Box w="28px" h="2px" bg={isDone ? 'var(--teal-fill)' : 'rgba(var(--tint),0.1)'} transition="background 0.3s" />
             )}
           </HStack>
         )
@@ -155,7 +155,7 @@ function ActiveSwapCard({ swap, onDismiss, onResume }: { swap: PendingSwap; onDi
 
   return (
     <Box
-      bg="rgba(255,255,255,0.04)"
+      bg="rgba(var(--tint),0.04)"
       border="1px solid"
       borderColor={
         isFinal
@@ -166,7 +166,7 @@ function ActiveSwapCard({ swap, onDismiss, onResume }: { swap: PendingSwap; onDi
       p="4"
       cursor={onResume ? "pointer" : undefined}
       transition="all 0.2s"
-      _hover={{ borderColor: isFinal ? undefined : 'rgba(35,220,200,0.3)' }}
+      _hover={{ borderColor: isFinal ? undefined : 'rgba(var(--cyan-rgb),0.3)' }}
       onClick={() => onResume?.(swap)}
     >
       <Flex justify="space-between" align="center" mb="1.5">
@@ -175,7 +175,7 @@ function ActiveSwapCard({ swap, onDismiss, onResume }: { swap: PendingSwap; onDi
           <Text fontSize="xs" color="kk.textMuted">{uiText("→")}</Text>
           <Text fontSize="sm" fontWeight="600" color="kk.textPrimary">{swap.toSymbol}</Text>
         </HStack>
-        <Text fontSize="10px" fontWeight="600" color={color} bg={`${color}15`} px="2" py="0.5" borderRadius="md">
+        <Text fontSize="10px" fontWeight="600" color={color} bg={`color-mix(in srgb, ${color} 8.2%, transparent)`} px="2" py="0.5" borderRadius="md">
           {statusLabel}
         </Text>
       </Flex>
@@ -204,7 +204,7 @@ function ActiveSwapCard({ swap, onDismiss, onResume }: { swap: PendingSwap; onDi
               {swap.outboundConfirmations} / {swap.outboundRequiredConfirmations}
             </Text>
           </Flex>
-          <Box h="4px" bg="rgba(255,255,255,0.08)" borderRadius="full" overflow="hidden">
+          <Box h="4px" bg="rgba(var(--tint),0.08)" borderRadius="full" overflow="hidden">
             <Box
               h="100%" bg={color}
               w={`${Math.min(100, (swap.outboundConfirmations / (swap.outboundRequiredConfirmations || 1)) * 100)}%`}
@@ -218,7 +218,7 @@ function ActiveSwapCard({ swap, onDismiss, onResume }: { swap: PendingSwap; onDi
         <Text fontSize="10px" color="var(--rose)" mt="2">{swap.error}</Text>
       )}
 
-      <Flex justify="space-between" align="center" mt="3" pt="2" borderTop="1px solid" borderColor="rgba(255,255,255,0.06)">
+      <Flex justify="space-between" align="center" mt="3" pt="2" borderTop="1px solid" borderColor="rgba(var(--tint),0.06)">
         <Text fontSize="10px" color="kk.textMuted">
           {t("elapsed")}: {formatElapsed(elapsed)}
           {!isFinal && swap.estimatedTime > 0 && ` / ${t("estimated")} ${formatElapsed(swap.estimatedTime * 1000)}`}
@@ -305,19 +305,19 @@ function HistoryCard({ record, onResume }: { record: SwapHistoryRecord; onResume
 
   return (
     <Box
-      bg="rgba(255,255,255,0.03)"
+      bg="rgba(var(--tint),0.03)"
       border="1px solid"
       borderColor={
         record.status === 'completed' ? 'rgba(74,222,128,0.15)'
         : record.status === 'failed' ? 'rgba(239,68,68,0.15)'
-        : 'rgba(255,255,255,0.06)'
+        : 'rgba(var(--tint),0.06)'
       }
       borderRadius="lg"
       p="3"
       cursor="pointer"
       onClick={() => setExpanded(!expanded)}
       transition="all 0.15s"
-      _hover={{ borderColor: 'rgba(35,220,200,0.25)' }}
+      _hover={{ borderColor: 'rgba(var(--cyan-rgb),0.25)' }}
     >
       {/* Header row */}
       <Flex justify="space-between" align="center" mb="1">
@@ -325,7 +325,7 @@ function HistoryCard({ record, onResume }: { record: SwapHistoryRecord; onResume
           <Text fontSize="sm" fontWeight="600" color="kk.textPrimary">
             {record.fromSymbol}{" "}{uiText("→")}{" "}{record.toSymbol}
           </Text>
-          <Text fontSize="10px" fontWeight="600" color={color} bg={`${color}15`} px="2" py="0.5" borderRadius="md">
+          <Text fontSize="10px" fontWeight="600" color={color} bg={`color-mix(in srgb, ${color} 8.2%, transparent)`} px="2" py="0.5" borderRadius="md">
             {record.status}
           </Text>
         </HStack>
@@ -352,7 +352,7 @@ function HistoryCard({ record, onResume }: { record: SwapHistoryRecord; onResume
       {/* Quote accuracy badge */}
       {quoteAccuracy && (
         <HStack gap="1" mt="1">
-          <Text fontSize="10px" color={quoteAccuracy.positive ? 'var(--teal)' : '#EF4444'}>
+          <Text fontSize="10px" color={quoteAccuracy.positive ? 'var(--teal)' : 'var(--red-2)'}>
             {quoteAccuracy.positive ? '+' : ''}{quoteAccuracy.pct}{uiText("% vs quote")}</Text>
         </HStack>
       )}
@@ -368,7 +368,7 @@ function HistoryCard({ record, onResume }: { record: SwapHistoryRecord; onResume
 
       {/* Expanded details */}
       {expanded && (
-        <Box mt="3" pt="3" borderTop="1px solid" borderColor="rgba(255,255,255,0.06)">
+        <Box mt="3" pt="3" borderTop="1px solid" borderColor="rgba(var(--tint),0.06)">
           <VStack gap="1.5" align="stretch">
             <Flex justify="space-between" align="center" gap="2">
               <Text fontSize="10px" color="kk.textMuted" minW="80px">{uiText("Route")}</Text>
@@ -508,11 +508,11 @@ function HistoryCard({ record, onResume }: { record: SwapHistoryRecord; onResume
                 size="xs"
                 mt="2"
                 w="full"
-                bg="rgba(35,220,200,0.12)"
+                bg="rgba(var(--cyan-rgb),0.12)"
                 color="var(--teal)"
                 fontWeight="600"
                 fontSize="11px"
-                _hover={{ bg: "rgba(35,220,200,0.2)" }}
+                _hover={{ bg: "rgba(var(--cyan-rgb),0.2)" }}
                 onClick={(e) => {
                   e.stopPropagation()
                   onResume({
@@ -577,10 +577,10 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 // ── Status Filter Pills ─────────────────────────────────────────────
 
 const STATUS_OPTIONS: { id: StatusFilter; label: string; color: string }[] = [
-  { id: 'all', label: 'All', color: '#9CA3AF' },
+  { id: 'all', label: 'All', color: 'var(--slate)' },
   { id: 'completed', label: 'Completed', color: 'var(--teal)' },
-  { id: 'failed', label: 'Failed', color: '#EF4444' },
-  { id: 'refunded', label: 'Refunded', color: '#FB923C' },
+  { id: 'failed', label: 'Failed', color: 'var(--red-2)' },
+  { id: 'refunded', label: 'Refunded', color: 'var(--orange)' },
   { id: 'pending', label: 'Pending', color: 'var(--gold)' },
 ]
 
@@ -722,7 +722,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
         position="relative"
         bg="kk.cardBg"
         border="1px solid"
-        borderColor={activeSwaps.length > 0 ? 'rgba(35,220,200,0.3)' : 'kk.border'}
+        borderColor={activeSwaps.length > 0 ? 'rgba(var(--cyan-rgb),0.3)' : 'kk.border'}
         borderRadius="xl"
         w="620px"
         maxW="95vw"
@@ -747,7 +747,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
                     {stats.failed}
                   </Text>
                 )}
-                <Text fontSize="10px" color="kk.textMuted" bg="rgba(255,255,255,0.06)" px="1.5" py="0.5" borderRadius="md">
+                <Text fontSize="10px" color="kk.textMuted" bg="rgba(var(--tint),0.06)" px="1.5" py="0.5" borderRadius="md">
                   {stats.totalSwaps}{" "}{uiText("total")}</Text>
               </HStack>
             )}
@@ -759,17 +759,17 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
         <Flex px="5" pt="3" pb="2" gap="2" flexShrink={0}>
           <Button
             size="xs" variant={tab === 'active' ? 'solid' : 'ghost'}
-            bg={tab === 'active' ? 'rgba(35,220,200,0.15)' : undefined}
-            color={tab === 'active' ? '#23DCC8' : 'kk.textMuted'}
-            _hover={{ bg: 'rgba(35,220,200,0.1)' }}
+            bg={tab === 'active' ? 'rgba(var(--cyan-rgb),0.15)' : undefined}
+            color={tab === 'active' ? 'var(--cyan)' : 'kk.textMuted'}
+            _hover={{ bg: 'rgba(var(--cyan-rgb),0.1)' }}
             onClick={() => setTab('active')}
           >{uiText("Active")}{" "}{activeSwaps.length > 0 && `(${activeSwaps.length})`}
           </Button>
           <Button
             size="xs" variant={tab === 'history' ? 'solid' : 'ghost'}
-            bg={tab === 'history' ? 'rgba(35,220,200,0.15)' : undefined}
-            color={tab === 'history' ? '#23DCC8' : 'kk.textMuted'}
-            _hover={{ bg: 'rgba(35,220,200,0.1)' }}
+            bg={tab === 'history' ? 'rgba(var(--cyan-rgb),0.15)' : undefined}
+            color={tab === 'history' ? 'var(--cyan)' : 'kk.textMuted'}
+            _hover={{ bg: 'rgba(var(--cyan-rgb),0.1)' }}
             onClick={() => setTab('history')}
           >{uiText("History")}{" "}{stats ? `(${stats.totalSwaps})` : ''}
           </Button>
@@ -781,7 +781,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
                 size="xs" variant="ghost" color="kk.textMuted" fontSize="10px"
                 onClick={() => handleExport('csv')}
                 disabled={!!exporting}
-                _hover={{ color: '#23DCC8' }}
+                _hover={{ color: 'var(--cyan)' }}
               >
                 {exporting === 'csv' ? uiText("Exporting...") : 'CSV'}
               </Button>
@@ -789,7 +789,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
                 size="xs" variant="ghost" color="kk.textMuted" fontSize="10px"
                 onClick={() => handleExport('pdf')}
                 disabled={!!exporting}
-                _hover={{ color: '#23DCC8' }}
+                _hover={{ color: 'var(--cyan)' }}
               >
                 {exporting === 'pdf' ? uiText("Exporting...") : 'PDF'}
               </Button>
@@ -804,7 +804,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
             borderRadius="md" flexShrink={0}
           >
             <Flex justify="space-between" align="center">
-              <Text fontSize="11px" color={exportResult.startsWith('Error') ? '#EF4444' : 'var(--teal)'}>
+              <Text fontSize="11px" color={exportResult.startsWith('Error') ? 'var(--red-2)' : 'var(--teal)'}>
                 {exportResult.startsWith('Error') ? exportResult : `Saved to ${exportResult}`}
               </Text>
               <Button size="xs" variant="ghost" color="kk.textMuted" px="1" minW="auto"
@@ -828,7 +828,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
                 {activeSwaps.length > 0 && (
                   <>
                     <HStack gap="2" mb="1">
-                      <Box w="6px" h="6px" borderRadius="full" bg="var(--teal)" style={{ animation: 'kkSwapPulse 1.5s ease-in-out infinite' }} />
+                      <Box w="6px" h="6px" borderRadius="full" bg="var(--teal-fill)" style={{ animation: 'kkSwapPulse 1.5s ease-in-out infinite' }} />
                       <Text fontSize="xs" fontWeight="600" color="var(--teal)" textTransform="uppercase" letterSpacing="0.05em">
                         {t("activeSwaps")} ({activeSwaps.length})
                       </Text>
@@ -841,7 +841,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
                 {/* Recently completed in active tab */}
                 {pendingSwaps.filter(s => s.status === 'completed' || s.status === 'failed' || s.status === 'refunded').length > 0 && (
                   <>
-                    {activeSwaps.length > 0 && <Box h="2px" bg="rgba(255,255,255,0.06)" my="2" />}
+                    {activeSwaps.length > 0 && <Box h="2px" bg="rgba(var(--tint),0.06)" my="2" />}
                     <Text fontSize="xs" fontWeight="600" color="kk.textMuted" textTransform="uppercase" letterSpacing="0.05em" mb="1">{uiText("Recently Finished")}</Text>
                     {pendingSwaps
                       .filter(s => s.status === 'completed' || s.status === 'failed' || s.status === 'refunded')
@@ -863,13 +863,13 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
                     key={opt.id}
                     size="xs"
                     variant={statusFilter === opt.id ? 'solid' : 'ghost'}
-                    bg={statusFilter === opt.id ? `${opt.color}20` : undefined}
+                    bg={statusFilter === opt.id ? `color-mix(in srgb, ${opt.color} 12.5%, transparent)` : undefined}
                     color={statusFilter === opt.id ? opt.color : 'kk.textMuted'}
                     borderRadius="full"
                     fontSize="10px"
                     px="3"
                     onClick={() => setStatusFilter(opt.id)}
-                    _hover={{ bg: `${opt.color}15` }}
+                    _hover={{ bg: `color-mix(in srgb, ${opt.color} 8.2%, transparent)` }}
                   >
                     {opt.label}
                     {opt.id === 'completed' && stats ? ` (${stats.completed})` : ''}
@@ -884,7 +884,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
               <Input
                 placeholder={uiText("Search by asset (BTC, ETH, USDT...)")}
                 size="sm"
-                bg="rgba(255,255,255,0.04)"
+                bg="rgba(var(--tint),0.04)"
                 border="1px solid"
                 borderColor="kk.border"
                 borderRadius="md"
@@ -893,7 +893,7 @@ export function SwapHistoryDialog({ open, onClose, onResumeSwap }: SwapHistoryDi
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 _placeholder={{ color: 'kk.textMuted' }}
-                _focus={{ borderColor: 'rgba(35,220,200,0.4)' }}
+                _focus={{ borderColor: 'rgba(var(--cyan-rgb),0.4)' }}
               />
 
               {/* History records */}

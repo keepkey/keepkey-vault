@@ -50,14 +50,14 @@ export function LanguageSelector() {
 								fontWeight={active ? "600" : "400"}
 								fontSize="12px"
 								lineHeight="1.4"
-								bg={active ? "kk.gold" : "rgba(255,255,255,0.06)"}
+								bg={active ? "kk.goldFill" : "rgba(var(--tint),0.06)"}
 								color={active ? "black" : "kk.textPrimary"}
 								border="1px solid"
-								borderColor={active ? "kk.gold" : "rgba(255,255,255,0.15)"}
+								borderColor={active ? "kk.gold" : "rgba(var(--tint),0.15)"}
 								cursor="pointer"
 								_hover={{
-									bg: active ? "kk.goldHover" : "rgba(255,255,255,0.12)",
-									borderColor: active ? "kk.goldHover" : "rgba(255,255,255,0.3)",
+									bg: active ? "kk.goldFillHover" : "rgba(var(--tint),0.12)",
+									borderColor: active ? "kk.goldHover" : "rgba(var(--tint),0.3)",
 								}}
 								transition="all 0.12s"
 								onClick={() => i18n.changeLanguage(code)}
@@ -113,11 +113,11 @@ export function LanguagePicker() {
 					top="100%"
 					right="0"
 					mt="1"
-					bg="gray.800"
+					bg="var(--ink-2)"
 					border="1px solid"
 					borderColor="gray.600"
 					borderRadius="lg"
-					boxShadow="0 8px 24px rgba(0,0,0,0.5)"
+					boxShadow="0 8px 24px rgba(0,0,0,calc(0.5 * var(--shade)))"
 					py="1"
 					zIndex={2000}
 					minW="140px"

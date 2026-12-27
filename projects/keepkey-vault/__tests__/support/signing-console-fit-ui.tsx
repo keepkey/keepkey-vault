@@ -26,7 +26,7 @@ const element = (tag: string) => React.forwardRef<any, any>((props, ref) => {
 })
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), VStack: element('div'),
   HStack: element('div'), Button: element('button'), Badge: element('span'), Link: element('a'), Image: element('img') }))
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
+mock.module('react-i18next', () => ({ initReactI18next: { type: '3rdParty', init: () => {} }, useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
 mock.module('../../src/mainview/i18n/ui', () => ({ useUiTranslation: () => translate }))
 mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: string) => { throw new Error(`Unexpected RPC: ${method}`) } }))
 globalThis.fetch = (() => { throw new Error('Network forbidden in signing fixture') }) as typeof fetch
@@ -78,7 +78,6 @@ const fold = container.querySelector('details[data-guide-fold]') as HTMLDetailsE
 expect(fold).not.toBeNull()
 expect(fold.open).toBe(false)
 expect(fold.querySelector('summary')!.textContent).toContain('On your KeepKey')
-expect(container.querySelector('.kk-pf-note')!.textContent).toContain('These choices change the app')
 result.approveShort = true
 
 // 2. Device confirm, 1280×720: Cancel pinned the same way; the KeepKey follows the device.

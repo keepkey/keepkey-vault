@@ -18,7 +18,7 @@ interface AnimatedUsdProps extends TextProps {
 const PRIVATE_MASK = "••••••"
 
 /** Animated fiat counter. Delegates all number+symbol formatting to Intl.NumberFormat. */
-export function AnimatedUsd({ value, prefix = "", suffix = "", duration = 1.5, decimals, color = "#23DCC8", ...textProps }: AnimatedUsdProps) {
+export function AnimatedUsd({ value, prefix = "", suffix = "", duration = 1.5, decimals, color = "var(--cyan)", ...textProps }: AnimatedUsdProps) {
 	const { currency: requestedCurrency, locale, privateModeEnabled } = useFiat()
 	const currency = fiatDisplayCurrency(requestedCurrency)
 	const cfg = getFiatConfig(currency)

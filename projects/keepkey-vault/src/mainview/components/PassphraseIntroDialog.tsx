@@ -7,7 +7,7 @@ import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, watch } from "../../shared/docs-links"
 
 // App-wide primary accent (was a one-off purple).
-const ACCENT = "#E9C46A"
+const ACCENT = "var(--gold)"
 
 interface PassphraseIntroDialogProps {
 	/** Called when the user dismisses — the parent persists the one-time flag. */
@@ -32,7 +32,7 @@ export function PassphraseIntroDialog({ onClose }: PassphraseIntroDialogProps) {
 			left={0}
 			w="100vw"
 			h="100vh"
-			bg="rgba(0,0,0,0.45)"
+			bg="rgba(0,0,0,calc(0.45 * var(--shade)))"
 			align="center"
 			justify="center"
 			zIndex={Z.dialog}
@@ -42,7 +42,7 @@ export function PassphraseIntroDialog({ onClose }: PassphraseIntroDialogProps) {
 				bg="kk.cardBg"
 				borderRadius="2xl"
 				border="1px solid"
-				borderColor={`${ACCENT}55`}
+				borderColor={`color-mix(in srgb, ${ACCENT} 33.3%, transparent)`}
 				p="8"
 				maxW="440px"
 				w="90%"
@@ -50,14 +50,14 @@ export function PassphraseIntroDialog({ onClose }: PassphraseIntroDialogProps) {
 				position="relative"
 				overflowX="hidden"
 				overflowY="auto"
-				boxShadow={`0 4px 24px ${ACCENT}33, 0 8px 32px rgba(0,0,0,0.6)`}
+				boxShadow={`0 4px 24px color-mix(in srgb, ${ACCENT} 20%, transparent), 0 8px 32px rgba(0,0,0,calc(0.6 * var(--shade)))`}
 			>
 				{/* Accent glow */}
 				<Box position="absolute" top="-50px" right="-50px" w="160px" h="160px"
-					borderRadius="full" bg={`${ACCENT}14`} filter="blur(40px)" />
+					borderRadius="full" bg={`color-mix(in srgb, ${ACCENT} 7.8%, transparent)`} filter="blur(40px)" />
 
 				<Flex direction="column" align="center" gap="4">
-					<Flex align="center" justify="center" w="56px" h="56px" borderRadius="full" bg={`${ACCENT}1A`}>
+					<Flex align="center" justify="center" w="56px" h="56px" borderRadius="full" bg={`color-mix(in srgb, ${ACCENT} 10.2%, transparent)`}>
 						<FaUserSecret size={28} color={ACCENT} />
 					</Flex>
 
@@ -83,9 +83,9 @@ export function PassphraseIntroDialog({ onClose }: PassphraseIntroDialogProps) {
 						w="100%"
 						size="md"
 						bg={ACCENT}
-						color="var(--ink-0)"
+						color="var(--on-gold)"
 						fontWeight="700"
-						_hover={{ bg: "var(--gold-2)" }}
+						_hover={{ bg: "var(--gold-fill-2)" }}
 						_active={{ transform: "scale(0.98)" }}
 						transition="all 0.15s ease"
 						onClick={onClose}

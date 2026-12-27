@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Box, Button, Flex, Text, VStack } from '@chakra-ui/react'
 import type { SigningRequestInfo } from '../../../shared/types'
-import { emulatorReviewPixels, signingReviewGuide, type SigningRequestKind, type SigningReviewDepth } from '../../../shared/signing-review-guide'
+import { emulatorReviewPixels, signingReviewGuide, type SigningRequestKind } from '../../../shared/signing-review-guide'
 import { NumberNode, PreflightList, PreflightStyles, TimelineItem, TimelineMark, usePreflightShort } from '../preflight/PreflightConsole'
 import { OledConfirm, OledText, SpinningDevice } from '../v3'
 import { confirmScreens, hiveDeviceMirror, mirrorPosition, type DeviceMirror } from '../../../shared/hive-device-screens'
@@ -163,26 +163,13 @@ export function SigningDevicePanel(props: { request: SigningRequestInfo; deviceP
   return mirror ? <DeviceMirrorPanel key={props.request.id} {...props} /> : <DeviceSketchPanel {...props} />
 }
 
-/** Simple / Guided / Audit as text tabs, plus the larger-text toggle. */
-export function SigningReviewModes() {
-  const uiText = useUiTranslation()
-  const [preferences, update] = useSigningReviewPreferences()
-  const labels: Record<SigningReviewDepth, string> = { essentials: uiText('Simple'), guided: uiText('Guided'), audit: uiText('Audit') }
-  return <div className="kk-pf-modes" role="group" aria-label={uiText('Review detail')}>
-    {(['essentials', 'guided', 'audit'] as const).map(depth => <button key={depth} type="button" aria-pressed={preferences.depth === depth} onClick={() => update({ depth })}>{labels[depth]}</button>)}
-    <button type="button" aria-pressed={preferences.largeText} onClick={() => update({ largeText: !preferences.largeText })}>{uiText('Larger text')}</button>
-  </div>
-}
-
 /** Right column of the signing console: a sketch of the device, the steps to
  *  take on it, the request's fields and its technical reference. Advice for
  *  reading the request only — the KeepKey's own screen is what counts. */
-export function SigningReviewCompanion({ request, phase = 'preview', devicePrompts = 0, showModes = true, showWarnings = true, showDevice = true, technical }: {
+export function SigningReviewCompanion({ request, phase = 'preview', devicePrompts = 0, showWarnings = true, showDevice = true, technical }: {
   request: SigningRequestInfo; phase?: 'preview' | 'approve' | 'sending-payload' | 'device-confirm'; devicePrompts?: number
   /** False when the device is drawn elsewhere (the confirm phase's left column). */
   showDevice?: boolean
-  /** Approve phase shows the modes in its own header. */
-  showModes?: boolean
   /** Approve phase lists the warnings as preflight rows instead. */
   showWarnings?: boolean
   /** Extra reference material placed under "Technical details". */
@@ -193,20 +180,16 @@ export function SigningReviewCompanion({ request, phase = 'preview', devicePromp
   const guide = signingReviewGuide(request)
   const font = preferences.largeText ? '17px' : '14px'
   const network = guide.fields.find(f => f.label === 'Network')?.value
-  const steps = preferences.depth === 'essentials' && guide.steps.length > 3
-    ? [guide.steps[0]!, guide.steps[1]!, guide.steps[guide.steps.length - 1]!]
-    : guide.steps
+  const steps = guide.steps
   const liveEmulator = phase === 'device-confirm' && !!request.deviceReview?.emulator
   const mirror = useDeviceMirror(request)
   // In a short window the step guide folds to one line; the user opens it.
   const fold = usePreflightShort()
   const stepItems = steps.map((step, i) => <TimelineItem key={step.title} node={<NumberNode n={i + 1} gold={i === steps.length - 1} />} title={uiText(step.title)}>
-    {preferences.depth === 'audit' && <>{uiText(step.why)}{' '}</>}{uiText(step.compare)}
+    {uiText(step.compare)}
   </TimelineItem>)
-  const guideAttrs = preferences.depth === 'essentials' ? { 'data-screen-steps': '' } : { 'data-screen-guide': '' }
-  return <VStack align="stretch" gap="5" w="100%" textAlign="left" data-signing-review-depth={preferences.depth}>
+  return <VStack align="stretch" gap="5" w="100%" textAlign="left" data-signing-review>
     <PreflightStyles />
-    {showModes && <SigningReviewModes />}
     {liveEmulator
       ? <PairedEmulatorDisplay key={`${request.id}:${request.deviceReview!.deviceId}`} request={request} />
       : !showDevice ? null
@@ -226,13 +209,12 @@ export function SigningReviewCompanion({ request, phase = 'preview', devicePromp
     {showWarnings && guide.warnings.length > 0 && <PreflightList rows={guide.warnings.map((w, i) => ({ key: `w${i}`, status: 'warn' as const, title: uiText(w.text, w.values), attrs: { 'data-review-warning': '' } }))} />}
     {/* With the KeepKey in the left column, its marks already count these. */}
     {devicePrompts > 0 && showDevice && <Text fontSize="12px" color="var(--text-2)">{uiText('Device confirmation requests: {{count}}', { count: devicePrompts })}</Text>}
-    {/* Simple shows the three essential steps; Guided/Audit the full screen guide. */}
     {fold
       ? <details className="kk-pf-tech kk-pf-fold" data-guide-fold>
         <summary>{uiText('On your KeepKey')}<small className="kk-pf-dim">{steps.length}</small></summary>
-        <div className="kk-pf-tl" {...guideAttrs}>{stepItems}</div>
+        <div className="kk-pf-tl" data-screen-guide>{stepItems}</div>
       </details>
-      : <div className="kk-pf-tl" {...guideAttrs}>
+      : <div className="kk-pf-tl" data-screen-guide>
         <TimelineMark big={uiText('On your KeepKey')} />
         {stepItems}
       </div>}
@@ -242,18 +224,17 @@ export function SigningReviewCompanion({ request, phase = 'preview', devicePromp
         <dd style={{ whiteSpace: 'pre-wrap', unicodeBidi: 'plaintext' }}>{field.value}</dd>
       </div>)}
     </dl>}
-    <details className="kk-pf-tech" open={preferences.depth === 'audit'}>
+    <details className="kk-pf-tech">
       <summary>{uiText('Technical details')}</summary>
       <VStack align="stretch" gap="3" mt="3">
         <Text fontSize="12px" fontFamily="var(--font-mono)" color="var(--text-1)">{request.method}</Text>
         <Box>
           <Text fontSize="12px" fontWeight="600" mb="1" color="var(--text-1)">{uiText('Raw signing reference')}</Text>
-          {guide.raw ? <Box as="pre" fontFamily="var(--font-mono)" fontSize={preferences.largeText ? '15px' : '12px'} lineHeight="1.6" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,0.28)" p="3" borderRadius="md" maxH="320px" overflowY="auto" color="var(--text-0)">{guide.raw}</Box>
+          {guide.raw ? <Box as="pre" fontFamily="var(--font-mono)" fontSize={preferences.largeText ? '15px' : '12px'} lineHeight="1.6" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,calc(0.28 * var(--veil)))" p="3" borderRadius="md" maxH="320px" overflowY="auto" color="var(--text-0)">{guide.raw}</Box>
             : <Text fontSize="12px" lineHeight="1.6" color="var(--text-1)">{uiText('A public byte reference is not supplied for this request. Compare the signed fields and the device review.')}</Text>}
         </Box>
         {technical}
       </VStack>
     </details>
-    <p className="kk-pf-note">{uiText('These choices change the app’s explanations and text size. Your KeepKey still requires its full device review.')}</p>
   </VStack>
 }

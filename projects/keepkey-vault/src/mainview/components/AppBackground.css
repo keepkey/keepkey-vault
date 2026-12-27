@@ -1,0 +1,17 @@
+.kk-app-background { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: var(--page); }
+.kk-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: var(--art-strength); }
+.kk-art-warm { stop-color: var(--art-warm); }
+.kk-art-cool { stop-color: var(--art-cool); }
+.kk-art-line-warm { stroke: var(--art-warm); }
+.kk-art-line-cool { stroke: var(--art-cool); }
+.kk-art-fill-warm { fill: var(--art-warm); }
+.kk-art-fill-cool { fill: var(--art-cool); }
+/* Centred on what the screen is about (lib/background-focus.ts). The box is larger than the window,
+   so the art still covers it when that is off to one side: 2400 / 1536 and 2400 / 1024 of its size. */
+.kk-art-centred { inset: auto; left: 0; top: 0; width: max(156.25vw, 234.4vh); height: auto; aspect-ratio: 3 / 2;
+  transform: translate(calc(var(--focus-x, 50vw) - 50%), calc(var(--focus-y, 50vh) - 50%)); transition: transform .5s cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .kk-art-centred { transition: none; } }
+.kk-art-still { background-size: cover; background-position: center; }
+.kk-art-glow { background:
+  radial-gradient(60% 70% at 78% 8%, color-mix(in srgb, var(--art-cool) 24%, transparent), transparent 70%),
+  radial-gradient(55% 60% at 18% 92%, color-mix(in srgb, var(--art-warm) 17%, transparent), transparent 70%); }

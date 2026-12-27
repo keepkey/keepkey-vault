@@ -47,7 +47,7 @@
 }
 .vault-asset-page button[aria-pressed="true"] {
   border-color: var(--gold);
-  background: rgba(233, 196, 106, 0.1);
+  background: rgba(var(--gold-rgb),0.1);
 }
 .vault-asset-page {
   width: min(880px, 100%);
@@ -115,8 +115,8 @@
   color: var(--gold) !important;
 }
 .vault-asset-error {
-  border: 1px solid rgba(224, 140, 123, 0.3);
-  background: rgba(224, 140, 123, 0.06);
+  border: 1px solid rgba(var(--rose-rgb),0.3);
+  background: rgba(var(--rose-rgb),0.06);
   padding: 14px;
   border-radius: 10px;
   color: var(--rose);

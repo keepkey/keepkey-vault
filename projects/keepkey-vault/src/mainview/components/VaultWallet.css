@@ -8,8 +8,8 @@
 .vault-wallet-scope .vault-asset-toolbar { display: flex; align-items: center; justify-content: center; gap: 14px; }
 .vault-wallet-scope .vault-asset-pills, .vault-wallet-scope .vault-action-pills { padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: rgba(20, 22, 25, .8); }
 .vault-wallet-scope .vault-asset-pills button, .vault-wallet-scope .vault-action-pills button { border-radius: 999px; border-color: transparent; background: transparent; padding: 9px 18px; color: var(--text-2); font-weight: 600; }
-.vault-wallet-scope .vault-asset-pills button[aria-pressed=true] { color: var(--gold); background: rgba(233, 196, 106, .12); }
-.vault-wallet-scope .vault-action-pills button[aria-pressed=true]:first-child { color: var(--teal); background: rgba(139, 227, 196, .14); }
+.vault-wallet-scope .vault-asset-pills button[aria-pressed=true] { color: var(--gold); background: rgba(var(--gold-rgb),.12); }
+.vault-wallet-scope .vault-action-pills button[aria-pressed=true]:first-child { color: var(--teal); background: rgba(var(--teal-rgb),.14); }
 .vault-wallet-scope .vault-action-pills button[aria-pressed=true]:nth-child(2) { color: #ff9a42; background: rgba(255, 154, 66, .14); }
 .vault-wallet-scope .vault-asset-receive, .vault-wallet-scope .vault-asset-send { border-radius: 20px; background: rgba(16, 18, 22, .8); border-color: var(--line); }
 @media(max-width:600px) { .vault-wallet-scope.vault-asset-page { padding: 20px 14px; } .vault-wallet-scope .vault-asset-toolbar { gap: 10px; } }

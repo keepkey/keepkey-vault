@@ -146,8 +146,8 @@ function PillToggle<T extends string | number>({
 						fontSize="11px"
 						fontWeight="500"
 						letterSpacing="-0.005em"
-						color={isActive ? "var(--ink-0)" : "var(--text-2)"}
-						bg={isActive ? "var(--gold)" : "transparent"}
+						color={isActive ? "var(--on-gold)" : "var(--text-2)"}
+						bg={isActive ? "var(--gold-fill)" : "transparent"}
 						_hover={isActive ? {} : { color: "var(--text-0)", bg: "var(--ink-3)" }}
 						transition="all 0.18s"
 						cursor="pointer"
@@ -246,15 +246,15 @@ export function ReceiveView({
 							as="button"
 							className="electrobun-webkit-app-region-no-drag"
 							onClick={() => onDerive()}
-							bg="var(--gold)"
-							color="var(--ink-0)"
+							bg="var(--gold-fill)"
+							color="var(--on-gold)"
 							fontWeight="600"
 							fontSize="13px"
 							px="5"
 							py="2.5"
 							borderRadius="12px"
 							cursor="pointer"
-							_hover={{ bg: "var(--gold-2)" }}
+							_hover={{ bg: "var(--gold-fill-2)" }}
 							transition="all 0.18s"
 						>
 							{t("retry", { ns: "common" })}
@@ -267,15 +267,15 @@ export function ReceiveView({
 							as="button"
 							className="electrobun-webkit-app-region-no-drag"
 							onClick={() => onDerive()}
-							bg="var(--gold)"
-							color="var(--ink-0)"
+							bg="var(--gold-fill)"
+							color="var(--on-gold)"
 							fontWeight="600"
 							fontSize="13px"
 							px="5"
 							py="2.5"
 							borderRadius="12px"
 							cursor="pointer"
-							_hover={{ bg: "var(--gold-2)" }}
+							_hover={{ bg: "var(--gold-fill-2)" }}
 							transition="all 0.18s"
 						>
 							{t("deriveAddress")}
@@ -342,7 +342,7 @@ export function ReceiveView({
 						fontSize="12px"
 						fontWeight="500"
 						letterSpacing="-0.005em"
-						_hover={showing ? {} : { color: "var(--gold)", borderColor: "rgba(233,196,106,0.3)" }}
+						_hover={showing ? {} : { color: "var(--gold)", borderColor: "rgba(var(--gold-rgb),0.3)" }}
 						transition="all 0.18s"
 						cursor={showing ? "default" : "pointer"}
 					>

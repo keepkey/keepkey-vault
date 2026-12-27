@@ -43,7 +43,7 @@ export function ConnectFlow({ view, title, lede, aside, children, errorStatus, o
 	const uiText = useUiTranslation()
 	const { step, problem } = connectStep(view)
 	const kicker = bitcoinOnly
-		? <span style={{ color: "#F7931A" }}>₿ {uiText("Bitcoin-Only KeepKey")}</span>
+		? <span style={{ color: "var(--bitcoin)" }}>₿ {uiText("Bitcoin-Only KeepKey")}</span>
 		: uiText("Connect your KeepKey")
 	const viewOnly = uiText("Continue view-only")
 
@@ -146,10 +146,10 @@ export function ConnectDock({ view, onOpen, errorStatus }: { view: ConnectView; 
 		<div style={{ position: "fixed", left: 0, right: 0, bottom: 16, display: "flex", justifyContent: "center", padding: "0 12px", pointerEvents: "none", zIndex: 900 }}>
 			<button type="button" autoFocus onClick={onOpen} data-connect-dock={view}
 				style={{ pointerEvents: "auto", display: "inline-flex", alignItems: "center", gap: 10, maxWidth: "100%", height: 44, padding: "0 6px 0 16px", borderRadius: 999, border: 0, cursor: "pointer",
-					background: "rgba(16,16,21,.92)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,.1), 0 12px 32px -12px rgba(0,0,0,.8)", color: "var(--text-0)", fontFamily: "var(--font-ui-sans)", fontSize: 13 }}>
+					background: "color-mix(in srgb, var(--ink-1) 92%, transparent)", boxShadow: "inset 0 0 0 1px rgba(var(--tint),.1), 0 12px 32px -12px rgba(0,0,0,calc(.8 * var(--shade)))", color: "var(--text-0)", fontFamily: "var(--font-ui-sans)", fontSize: 13 }}>
 				<span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: color, flex: "none" }} />
 				<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{errorStatus && (view === "claimed" || view === "error") ? errorStatus : text[view]}</span>
-				<span style={{ flex: "none", height: 32, display: "inline-flex", alignItems: "center", padding: "0 14px", borderRadius: 999, background: "linear-gradient(180deg, var(--gold-2), #c9aa5c)", color: "#17140a", fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 600 }}>{action}</span>
+				<span style={{ flex: "none", height: 32, display: "inline-flex", alignItems: "center", padding: "0 14px", borderRadius: 999, background: "linear-gradient(180deg, var(--gold-fill-2), var(--gold-fill-3))", color: "#17140a", fontFamily: "var(--font-mono)", fontSize: 12, fontWeight: 600 }}>{action}</span>
 			</button>
 		</div>
 	)

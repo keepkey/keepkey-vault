@@ -129,7 +129,9 @@ describe('the approval card turns Advanced Mode on from its main button', () => 
   const card = readFileSync(new URL('../src/mainview/components/device/SigningApproval.tsx', import.meta.url), 'utf8')
 
   test('the main button enables Advanced Mode while it is the blocker', () => {
-    const button = card.slice(card.indexOf('className="kk-pf-go"'), card.indexOf('</button>', card.indexOf('className="kk-pf-go"')))
+    const start = card.indexOf("className={rejectFirst ? 'kk-pf-anyway' : 'kk-pf-go'}")
+    expect(start).toBeGreaterThan(0)
+    const button = card.slice(start, card.indexOf('</button>', start))
     expect(button).toMatch(/onClick=\{\(\) => \{\s*if \(orderDeadline !== undefined && Date.now\(\) >= orderDeadline\) return\s*if \(advancedModeBlocked\) return handleEnableAdvancedMode\(\)\s*if \(allowOnce\) return onApprove\(/)
     expect(button).toContain('disabled={expired || enablingPolicy || (!advancedModeBlocked && !allowOnce && approveDisabled)}')
     expect(card).not.toContain('Enable Advanced Mode to approve')

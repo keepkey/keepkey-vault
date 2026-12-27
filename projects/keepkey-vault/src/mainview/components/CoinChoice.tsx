@@ -83,7 +83,7 @@ export function CoinChoice({ coinMode, multiVersion, btcVersion, variantUnknown,
         {options.map((opt, idx) => {
           const selected = coinMode === opt.id
           return [
-            idx > 0 && <Box key="rule" display={{ base: 'none', md: 'block' }} bg="linear-gradient(transparent, rgba(255,255,255,.09) 15%, rgba(255,255,255,.09) 85%, transparent)" />,
+            idx > 0 && <Box key="rule" display={{ base: 'none', md: 'block' }} bg="linear-gradient(transparent, rgba(var(--tint),.09) 15%, rgba(var(--tint),.09) 85%, transparent)" />,
             <Box
               key={opt.id}
               as="button"
@@ -97,17 +97,17 @@ export function CoinChoice({ coinMode, multiVersion, btcVersion, variantUnknown,
               p={3}
               borderRadius="14px"
               transition="background 0.15s ease"
-              _hover={{ bg: 'rgba(255,255,255,0.025)' }}
+              _hover={{ bg: 'rgba(var(--tint),0.025)' }}
               _focusVisible={{ outline: '2px solid var(--gold)', outlineOffset: '3px' }}
             >
               <Flex direction="column" gap={4} align="start">
                 <Flex align="center" gap={4}>
                   {/* Radio mark */}
                   <Box w="18px" h="18px" borderRadius="full" flexShrink={0} display="grid" placeItems="center"
-                    boxShadow={selected ? 'inset 0 0 0 2px var(--gold)' : 'inset 0 0 0 1.5px rgba(255,255,255,0.28)'}>
-                    {selected && <Box w="8px" h="8px" borderRadius="full" bg="var(--gold)" />}
+                    boxShadow={selected ? 'inset 0 0 0 2px var(--gold)' : 'inset 0 0 0 1.5px rgba(var(--tint),0.28)'}>
+                    {selected && <Box w="8px" h="8px" borderRadius="full" bg="var(--gold-fill)" />}
                   </Box>
-                  <Box h="52px" display="flex" alignItems="center" filter={selected ? 'drop-shadow(0 0 18px rgba(233,196,106,0.35))' : 'none'} transition="filter 0.2s">
+                  <Box h="52px" display="flex" alignItems="center" filter={selected ? 'drop-shadow(0 0 18px rgba(var(--gold-rgb),0.35))' : 'none'} transition="filter 0.2s">
                     {opt.logo}
                   </Box>
                 </Flex>

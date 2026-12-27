@@ -15,8 +15,8 @@ import { advanceSwapStatus } from "../../shared/relay-status"
 
 const TRACKER_CSS = `
   @keyframes kkTrackerPulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(35,220,200,0.5); }
-    50% { box-shadow: 0 0 0 8px rgba(35,220,200,0); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--cyan-rgb),0.5); }
+    50% { box-shadow: 0 0 0 8px rgba(var(--cyan-rgb),0); }
   }
 `
 
@@ -137,20 +137,20 @@ export function SwapTracker() {
           display="flex"
           alignItems="center"
           gap="2"
-          bg="rgba(35,220,200,0.15)"
+          bg="rgba(var(--cyan-rgb),0.15)"
           border="1px solid"
-          borderColor="rgba(35,220,200,0.4)"
+          borderColor="rgba(var(--cyan-rgb),0.4)"
           borderRadius="full"
           px="3"
           py="1.5"
           cursor="pointer"
-          _hover={{ bg: "rgba(35,220,200,0.25)", transform: "scale(1.05)" }}
+          _hover={{ bg: "rgba(var(--cyan-rgb),0.25)", transform: "scale(1.05)" }}
           transition="all 0.2s"
           onClick={handleOpen}
           style={hasNew ? { animation: 'kkTrackerPulse 2s ease-in-out infinite' } : {}}
         >
           {activeSwaps.length > 0 ? (
-            <Box w="8px" h="8px" borderRadius="full" bg="var(--teal)" style={{ animation: 'kkTrackerPulse 1.5s ease-in-out infinite' }} />
+            <Box w="8px" h="8px" borderRadius="full" bg="var(--teal-fill)" style={{ animation: 'kkTrackerPulse 1.5s ease-in-out infinite' }} />
           ) : (
             <Text fontSize="xs">&#9889;</Text>
           )}

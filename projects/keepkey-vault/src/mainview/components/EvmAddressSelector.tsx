@@ -62,7 +62,7 @@ export function EvmAddressSelector({ evmAddresses, onSelectIndex, onAddIndex, on
               position="relative"
               as="button"
               onClick={() => onSelectIndex(addr.addressIndex)}
-              bg={isSelected ? "rgba(233,196,106,0.12)" : "rgba(255,255,255,0.03)"}
+              bg={isSelected ? "rgba(var(--gold-rgb),0.12)" : "rgba(var(--tint),0.03)"}
               border="1px solid"
               borderColor={isSelected ? "kk.gold" : "kk.border"}
               borderRadius="lg"
@@ -70,7 +70,7 @@ export function EvmAddressSelector({ evmAddresses, onSelectIndex, onAddIndex, on
               py="1.5"
               cursor="pointer"
               transition="all 0.15s"
-              _hover={{ borderColor: "kk.gold", bg: "rgba(233,196,106,0.06)" }}
+              _hover={{ borderColor: "kk.gold", bg: "rgba(var(--gold-rgb),0.06)" }}
             >
               <Flex direction="column" align="center" gap="0.5">
                 <Text fontSize="11px" fontWeight="600" color={isSelected ? "kk.gold" : "kk.textPrimary"} lineHeight="1.2">
@@ -95,7 +95,7 @@ export function EvmAddressSelector({ evmAddresses, onSelectIndex, onAddIndex, on
                   w="14px"
                   h="14px"
                   borderRadius="full"
-                  bg="rgba(255,255,255,0.1)"
+                  bg="rgba(var(--tint),0.1)"
                   display="flex"
                   alignItems="center"
                   justifyContent="center"
@@ -179,7 +179,7 @@ function CompactSelector({ addresses, selectedIndex, onSelectIndex, onAddIndex, 
         minW="180px"
         cursor="pointer"
         transition="all 0.15s"
-        _hover={{ bg: "rgba(255,255,255,0.06)" }}
+        _hover={{ bg: "rgba(var(--tint),0.06)" }}
         aria-haspopup="menu"
         aria-expanded={open}
       >
@@ -187,7 +187,7 @@ function CompactSelector({ addresses, selectedIndex, onSelectIndex, onAddIndex, 
           w="22px"
           h="22px"
           borderRadius="full"
-          bg="rgba(255,255,255,0.06)"
+          bg="rgba(var(--tint),0.06)"
           display="flex"
           alignItems="center"
           justifyContent="center"
@@ -227,7 +227,7 @@ function CompactSelector({ addresses, selectedIndex, onSelectIndex, onAddIndex, 
                 px="3"
                 py="2"
                 bg="transparent"
-                _hover={{ bg: "rgba(255,255,255,0.08)" }}
+                _hover={{ bg: "rgba(var(--tint),0.08)" }}
                 cursor="pointer"
                 textAlign="left"
                 onClick={() => { onSelectIndex(addr.addressIndex); setOpen(false) }}
@@ -239,7 +239,7 @@ function CompactSelector({ addresses, selectedIndex, onSelectIndex, onAddIndex, 
                     w="22px"
                     h="22px"
                     borderRadius="full"
-                    bg={isSelected ? "rgba(139,227,196,0.15)" : "rgba(255,255,255,0.06)"}
+                    bg={isSelected ? "rgba(var(--teal-rgb),0.15)" : "rgba(var(--tint),0.06)"}
                     display="flex"
                     alignItems="center"
                     justifyContent="center"
@@ -263,14 +263,14 @@ function CompactSelector({ addresses, selectedIndex, onSelectIndex, onAddIndex, 
               </Box>
             )
           })}
-          <Box borderTop="1px solid rgba(255,255,255,0.06)" mt="1" pt="1">
+          <Box borderTop="1px solid rgba(var(--tint),0.06)" mt="1" pt="1">
             <Box
               as="button"
               w="100%"
               px="3"
               py="2"
               bg="transparent"
-              _hover={{ bg: "rgba(255,255,255,0.08)" }}
+              _hover={{ bg: "rgba(var(--tint),0.08)" }}
               cursor={adding ? "wait" : "pointer"}
               opacity={adding ? 0.5 : 1}
               textAlign="left"
@@ -282,7 +282,7 @@ function CompactSelector({ addresses, selectedIndex, onSelectIndex, onAddIndex, 
                   w="22px"
                   h="22px"
                   borderRadius="full"
-                  bg="rgba(139,227,196,0.10)"
+                  bg="rgba(var(--teal-rgb),0.10)"
                   display="flex"
                   alignItems="center"
                   justifyContent="center"

@@ -14,13 +14,13 @@ interface ApiAuditLogProps {
 }
 
 function StatusBadge({ status }: { status: number }) {
-	const color = status < 300 ? "var(--teal)" : status < 500 ? "#FB923C" : "#FF6B6B"
+	const color = status < 300 ? "var(--teal)" : status < 500 ? "var(--orange)" : "#FF6B6B"
 	return (
 		<Text
 			fontSize="9px"
 			fontWeight="600"
 			color={color}
-			bg={`${color}18`}
+			bg={`color-mix(in srgb, ${color} 9.4%, transparent)`}
 			px="1.5"
 			py="0.5"
 			borderRadius="sm"
@@ -33,13 +33,13 @@ function StatusBadge({ status }: { status: number }) {
 }
 
 function MethodBadge({ method }: { method: string }) {
-	const color = method === "GET" ? "#60A5FA" : "var(--teal)"
+	const color = method === "GET" ? "var(--blue)" : "var(--teal)"
 	return (
 		<Text
 			fontSize="9px"
 			fontWeight="600"
 			color={color}
-			bg={`${color}18`}
+			bg={`color-mix(in srgb, ${color} 9.4%, transparent)`}
 			px="1.5"
 			py="0.5"
 			borderRadius="sm"
@@ -61,7 +61,7 @@ function AppInitial({ name }: { name: string }) {
 			w="18px"
 			h="18px"
 			borderRadius="4px"
-			bg="rgba(233,196,106,0.15)"
+			bg="rgba(var(--gold-rgb),0.15)"
 			align="center"
 			justify="center"
 			flexShrink={0}
@@ -159,13 +159,13 @@ function JsonBlock({ label, data }: { label: string; data: any }) {
 				</Text>
 			</Flex>
 			<Box
-				bg="rgba(0,0,0,0.3)"
+				bg="rgba(0,0,0,calc(0.3 * var(--shade)))"
 				borderRadius="4px"
 				p="2"
 				maxH="200px"
 				overflowY="auto"
 				border="1px solid"
-				borderColor="rgba(255,255,255,0.06)"
+				borderColor="rgba(var(--tint),0.06)"
 			>
 				<Text
 					fontSize="10px"
@@ -208,7 +208,7 @@ export function ApiAuditLog({ open, entries, onClose, side = "right" }: ApiAudit
 			borderColor="kk.border"
 			zIndex={Z.drawerPanel}
 			overflowY="auto"
-			boxShadow={isLeft ? "4px 0 24px rgba(0,0,0,0.5)" : "-4px 0 24px rgba(0,0,0,0.5)"}
+			boxShadow={isLeft ? "4px 0 24px rgba(0,0,0,calc(0.5 * var(--shade)))" : "-4px 0 24px rgba(0,0,0,calc(0.5 * var(--shade)))"}
 		>
 			{/* Header */}
 			<Flex
@@ -260,7 +260,7 @@ export function ApiAuditLog({ open, entries, onClose, side = "right" }: ApiAudit
 					py="2.5"
 					borderBottom="1px solid"
 					borderColor="kk.border"
-					bg="rgba(233,196,106,0.04)"
+					bg="rgba(var(--gold-rgb),0.04)"
 				>
 					<Text fontSize="9px" fontWeight="600" color="kk.textMuted" mb="1.5" textTransform="uppercase" letterSpacing="0.05em">
 						{t('auditLogPanel.pairedAppsCount', { count: pairedApps.length })}
@@ -271,12 +271,12 @@ export function ApiAuditLog({ open, entries, onClose, side = "right" }: ApiAudit
 								key={app.name}
 								align="center"
 								gap="1.5"
-								bg="rgba(255,255,255,0.04)"
+								bg="rgba(var(--tint),0.04)"
 								borderRadius="6px"
 								px="2"
 								py="1"
 								border="1px solid"
-								borderColor="rgba(255,255,255,0.06)"
+								borderColor="rgba(var(--tint),0.06)"
 							>
 								<AppLogo name={app.name} imageUrl={app.imageUrl} size={16} />
 								<Text fontSize="10px" fontWeight="500" color="kk.textSecondary" lineHeight="1">
@@ -304,8 +304,8 @@ export function ApiAuditLog({ open, entries, onClose, side = "right" }: ApiAudit
 							<Box
 								key={`${entry.timestamp}-${i}`}
 								borderBottom="1px solid"
-								borderColor="rgba(255,255,255,0.04)"
-								_hover={{ bg: "rgba(255,255,255,0.02)" }}
+								borderColor="rgba(var(--tint),0.04)"
+								_hover={{ bg: "rgba(var(--tint),0.02)" }}
 								cursor={hasDetail ? "pointer" : "default"}
 								onClick={() => {
 									if (hasDetail) setExpandedIndex(isExpanded ? null : i)
