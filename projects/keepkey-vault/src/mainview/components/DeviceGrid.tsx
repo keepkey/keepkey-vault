@@ -14,6 +14,7 @@ import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import { useState, useEffect, useCallback } from "react"
 import { Box, Flex, Text, Image } from "@chakra-ui/react"
 import kkIcon from "../assets/icon.png"
+import { setWalletPicture } from "../lib/wallet-picture"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { retryOnTimeout } from "../lib/retry-on-timeout"
 import type { RegisteredDevice, EmulatorStatus, EmulatorWalletInfo } from "../../shared/types"
@@ -109,6 +110,7 @@ export function DeviceGrid({ onViewPortfolio, onOpenVault, emulatorEnabled = fal
 		setLoading(deviceId)
 		try {
 			await rpcRequest("forgetDevice", { deviceId }, 5000)
+			setWalletPicture(deviceId, null)
 			await refresh()
 		} catch (e: any) { setError(e?.message || String(e)) }
 		setLoading(null)

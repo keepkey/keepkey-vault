@@ -1,19 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="kkAcadBg" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#17171c"/>
-      <stop offset="1" stop-color="#0a0a0c"/>
-    </linearGradient>
-    <radialGradient id="kkAcadGlow" cx="32" cy="22" r="26" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#e9c46a" stop-opacity="0.16"/>
-      <stop offset="1" stop-color="#e9c46a" stop-opacity="0"/>
-    </radialGradient>
-  </defs>
-  <rect width="64" height="64" rx="15" fill="url(#kkAcadBg)"/>
-  <rect width="64" height="64" rx="15" fill="url(#kkAcadGlow)"/>
-  <rect x="0.5" y="0.5" width="63" height="63" rx="14.5" stroke="#ffffff" stroke-opacity="0.06"/>
-  <!-- university: pediment, columns, base -->
-  <path d="M14 26L32 15l18 11H14z" stroke="#e9c46a" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M19 30v13M27 30v13M37 30v13M45 30v13" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
-  <path d="M15 48h34" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- A graduation cap. Solid ink, one gold part, flat tile: same family as the KeepKey tile. -->
+  <rect width="64" height="64" rx="15" fill="#0b0b0d"/>
+  <path fill="#ffffff" d="M30.700 14.800 9.900 24.500c-1.200.6-1.200 2.300 0 2.900l20.800 9.700c.8.4 1.800.4 2.600 0l20.800-9.700c1.200-.6 1.200-2.300 0-2.900l-20.800-9.700c-.8-.4-1.800-.4-2.600 0Z"/>
+  <path fill="#ffffff" d="M18.500 35v8.200c0 3.500 6 6.300 13.500 6.300s13.500-2.800 13.500-6.300V35l-10.700 5c-1.800.8-3.800.8-5.600 0Z"/>
+  <path stroke="#e9c46a" stroke-width="3.400" stroke-linecap="round" d="M51.300 30.500v12.200"/>
 </svg>

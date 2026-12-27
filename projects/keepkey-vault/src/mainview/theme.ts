@@ -96,6 +96,8 @@ const config = defineConfig({
 			letterSpacing: "-0.005em",
 			fontFeatureSettings: '"ss01", "cv11"',
 		},
+		/* Chakra's own grey hides dark text in light mode. */
+		"*::selection": { bg: "color-mix(in srgb, var(--gold) 38%, transparent)", color: "var(--text-0)" },
 	},
 	theme: {
 		recipes: {

@@ -1,4 +1,5 @@
 import { Box } from "@chakra-ui/react"
+import { useWalletPicture } from "../lib/wallet-picture"
 
 /** FNV-1a 32-bit — synchronous, zero-dep, deterministic. */
 function fnv1a(str: string): number {
@@ -22,6 +23,8 @@ interface Props {
  *  seed. Pure inline SVG — no library, works for any string (deviceId, 0x addr,
  *  bech32, base58, xpub …) which R3 requires. */
 export function AddressIdenticon({ seed: rawSeed, size = 28 }: Props) {
+  // An own entry is seeded by its deviceId: a wallet with a picture shows that instead.
+  const picture = useWalletPicture(rawSeed)
   const seed = (rawSeed || "?").toLowerCase()
   const hCells = fnv1a(seed)
   const hColor = fnv1a(seed + "#c")
@@ -41,6 +44,8 @@ export function AddressIdenticon({ seed: rawSeed, size = 28 }: Props) {
       if (mirror !== col) rects.push(<rect key={`m-${col}-${row}`} x={mirror * CELL} y={row * CELL} width={CELL} height={CELL} fill={fg} />)
     }
   }
+
+  if (picture) return <img src={picture} alt="" width={size} height={size} style={{ width: size, height: size, flexShrink: 0, borderRadius: size > 24 ? 9 : 5, objectFit: "cover" }} />
 
   return (
     <Box w={`${size}px`} h={`${size}px`} borderRadius="6px" overflow="hidden" flexShrink={0}

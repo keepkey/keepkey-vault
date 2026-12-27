@@ -2,10 +2,11 @@ import { getNumberLocale } from "../lib/number-locale"
 import { useUiTranslation } from "../i18n/ui"
 import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
 import { useEffect, useMemo, useRef, useState } from "react"
-import { chakra, Box, Flex, Text, Image } from "@chakra-ui/react"
+import { chakra, Box, Flex, Text } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { rpcRequest } from "../lib/rpc"
-import kkIcon from "../assets/icon.png"
+import { WalletPicture } from "./WalletPictureDialog"
+import { openWalletPicture } from "../lib/wallet-picture"
 import type { RegisteredDevice } from "../../shared/types"
 import { WATCH_ONLY_IMPORT_EVENT } from "./WatchOnlyImportDialog"
 
@@ -216,7 +217,7 @@ export function WalletSelector({
 					>
 						<Flex align="center" gap="2.5">
 							<Box position="relative" w="32px" h="32px" borderRadius="8px" overflow="hidden" bg="#000" border="1px solid var(--line-2)" flexShrink={0}>
-								<Image src={kkIcon} alt="" w="100%" h="100%" objectFit="cover" />
+								<WalletPicture deviceId={d.deviceId} />
 								<Box
 									position="absolute"
 									bottom="-2px"
@@ -269,9 +270,18 @@ export function WalletSelector({
 				)
 			})}
 
+			{activeDeviceId && (
+				<Box
+					as="button" w="100%" px="3" py="2" mt="1" textAlign="left" cursor="pointer"
+					borderTop="1px solid rgba(var(--tint),0.07)" _hover={{ bg: "rgba(var(--tint),0.04)" }}
+					onClick={() => { close(); openWalletPicture(activeDeviceId, (activeDeviceId === connectedDeviceId && connectedLabel) || devices.find(d => d.deviceId === activeDeviceId)?.label || "KeepKey") }}
+				>
+					<Text fontSize="12px" fontWeight="600" color="var(--gold)">{uiText("Change wallet picture")}</Text>
+				</Box>
+			)}
 			<Box
-				as="button" w="100%" px="3" py="2" mt="1" textAlign="left" cursor="pointer"
-				borderTop="1px solid rgba(var(--tint),0.07)" _hover={{ bg: "rgba(var(--tint),0.04)" }}
+				as="button" w="100%" px="3" py="2" mt={activeDeviceId ? undefined : "1"} textAlign="left" cursor="pointer"
+				borderTop={activeDeviceId ? undefined : "1px solid rgba(var(--tint),0.07)"} _hover={{ bg: "rgba(var(--tint),0.04)" }}
 				onClick={() => { close(); window.dispatchEvent(new Event(WATCH_ONLY_IMPORT_EVENT)) }}
 			>
 				<Text fontSize="12px" fontWeight="600" color="var(--gold)">

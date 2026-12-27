@@ -77,16 +77,13 @@ const CONFETTI_CSS = `
 
 // Nudges the swap arrows on hover so the converted-amount pill reads as a
 // tappable unit toggle (USD ⇄ native) rather than static helper text.
-const AMOUNT_FLIP_CSS = `
-  @keyframes kkAmountFlipNudge {
-    0%, 100% { transform: translateY(0) rotate(0deg); }
-    30%      { transform: translateY(-2px) rotate(-10deg); }
-    65%      { transform: translateY(1px) rotate(10deg); }
-  }
-  .kk-amount-flip:hover .kk-amount-flip-icon {
-    animation: kkAmountFlipNudge 0.5s ease-in-out;
-  }
-`
+
+/** A bordered field that lights up when anything typed into it has focus. */
+const FIELD = {
+	border: "1px solid var(--line-2)", borderRadius: "14px", bg: "rgba(var(--tint),0.02)", transition: "border-color .15s",
+	_hover: { borderColor: "rgba(var(--tint),0.2)" }, _focusWithin: { borderColor: "var(--gold)" },
+} as const
+const BARE_INPUT = { bg: "transparent", border: "0", outline: "none", boxShadow: "none", color: "var(--text-0)", _focus: { outline: "none", boxShadow: "none" }, _focusVisible: { outline: "none", boxShadow: "none" } } as const
 
 interface SendFormProps {
 	chain: ChainDef
@@ -95,7 +92,6 @@ interface SendFormProps {
 	/** A balance lookup is pending; retain known amounts while it refreshes. */
 	balanceLoading?: boolean
 	token?: TokenBalance | null
-	onClearToken?: () => void
 	xpubOverride?: string         // BTC multi-account: use this xpub for buildTx
 	scriptTypeOverride?: string   // BTC multi-account: use this scriptType for buildTx
 	evmAddressIndex?: number      // EVM multi-address: derivation index for buildTx
@@ -104,7 +100,7 @@ interface SendFormProps {
 	initialAmount?: string
 }
 
-export function SendForm({ chain, address, balance: balanceProp, balanceLoading = false, token, onClearToken, xpubOverride, scriptTypeOverride, evmAddressIndex, initialRecipient = '', initialAmount = '' }: SendFormProps) {
+export function SendForm({ chain, address, balance: balanceProp, balanceLoading = false, token, xpubOverride, scriptTypeOverride, evmAddressIndex, initialRecipient = '', initialAmount = '' }: SendFormProps) {
   const uiText = useUiTranslation()
 
 	const { t, i18n } = useTranslation("send")
@@ -336,7 +332,6 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		setInputMode(usd ? 'usd' : 'crypto')
 		selectAmountInput(amountInput)
 	}
-	const toggleInputMode = () => selectUnit(inputMode === 'crypto')
 
 	// USD equivalent of current amount for display
 	const amountUsdPreview = useMemo(() => {
@@ -710,64 +705,15 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		? nativeUnitPrice > 0 && (token?.priceUsd ?? 0) > 0 && Number(buildResult.fee) * nativeUnitPrice > Number(reviewAmount) * token!.priceUsd * 0.25
 		: Number(buildResult.fee) > Number(reviewAmount) * 0.25)
 
-	return (
-		<VStack gap="4" align="stretch" py="2" px="2">
-			<Flex justify="flex-end" gap="3">
-				<DocsLink href={DOCS_LINKS.send} />
-				<DocsLink href={watch('course-05-send')} label={uiText("Watch video")} />
-			</Flex>
-			<SecurityTips kind="send" />
-			{/* Token badge — shown when sending a token */}
-			{isTokenSend && (
-				<Flex align="center" justify="space-between" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" px="3" py="2" borderRadius="999px">
-					<Flex align="center" gap="2">
-						<Text fontSize="xs" color="kk.gold" fontWeight="600">{t("sendingToken")}</Text>
-						<Text fontSize="xs" fontWeight="600" color="kk.textPrimary">{token!.symbol}</Text>
-						<Text fontSize="10px" color="kk.textMuted">{token!.name}</Text>
-					</Flex>
-					{onClearToken && (
-						<Button size="xs" variant="ghost" color="kk.textMuted" _hover={{ color: "kk.textPrimary" }} onClick={onClearToken} px="1" minW="auto">{uiText("×")}</Button>
-					)}
-				</Flex>
-			)}
+	const amountControls = {
+		symbol: displaySymbol, decimals: entryDecimals, usd: inputMode === 'usd', hasPrice, onUnitChange: selectUnit,
+		maxAmount: activeAssetUnverified ? null : displayBalance, maxActive: isMax, maxLabel: t('max'), onFraction: handleCryptoChange,
+		maxDisabled: !senderReady || (balanceLoading && activeAssetUnverified),
+		onMax: () => { setInputMode('crypto'); setIsMax(prev => !prev); setAmount(""); setUsdAmount(""); setAmountFromUsd(false) },
+	}
 
-			{/* Available balance — centered, borderless. The label sits as a
-			    small overline above the number so the figure itself reads as the
-			    focal point of the row instead of a labeled card. */}
-			<Flex direction="column" align="center" gap="0.5" py="2">
-				<Text fontSize="9px" color="kk.textMuted" letterSpacing="0.18em" textTransform="uppercase" fontFamily="mono">
-					{t("available")}
-				</Text>
-				<Flex align="baseline" gap="2" css={{ fontVariantNumeric: "tabular-nums" }}>
-					<Text
-						fontSize={{ base: "18px", md: "22px" }}
-						fontFamily="mono"
-						fontWeight="600"
-						color="kk.textPrimary"
-						letterSpacing="-0.01em"
-						title={balanceLoading && activeAssetUnverified ? uiText("Refreshing balance") : activeAssetUnverified
-							? unverifiedTitle
-							: `${displayBalance} ${displaySymbol}`}
-						cursor="help"
-					>
-						{activeAssetUnverified ? "—" : formatBalance(displayBalance)}
-					</Text>
-					<Text fontSize={{ base: "12px", md: "13px" }} fontFamily="mono" color="kk.textMuted" letterSpacing="0.04em">
-						{displaySymbol}
-					</Text>
-					{balanceLoading && <Spinner size="xs" color="kk.textMuted" aria-label={uiText("Refreshing balance")} />}
-					{hasPrice && !activeAssetUnverified && (
-						<Text fontSize="12px" fontFamily="mono" color="kk.textMuted" ml="2">
-							{fmtCompact(parseFloat(displayBalance) * pricePerUnit)}
-						</Text>
-					)}
-				</Flex>
-			</Flex>
-			{!isTokenSend && !activeAssetUnverified && balance?.updatedAt ? (
-				<Text fontSize="9px" fontFamily="mono" color="kk.textMuted" textAlign="center" mt="-1">
-					{uiText("Last updated {{time}}", { time: new Date(balance.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" }) })}
-				</Text>
-			) : null}
+	return (
+		<VStack gap="5" align="stretch" py="2" w="100%" maxW={visiblePhase === 'input' ? undefined : "640px"} mx="auto">
 			{/* Host readiness binds the current signer and Nu7 builder. */}
 			{chain.id === 'zcash' && !zcashSupport.available && (zcashSupport.pending || zcashSupport.reason) && (
 				<Flex role="status" align="center" gap="2" px="3" py="2" borderRadius="10px" bg="var(--ink-2)">
@@ -778,7 +724,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						: uiText("Couldn't check Zcash sending support. Try again.")}</Text>
 				</Flex>
 			)}
-			{/* Gas balance hint for token sends */}
+			{/* No gas for a token send. When there is some, the fee panel shows how much. */}
 			{isTokenSend && balance && (() => {
 				// ponytail: gate on the native balance itself, not on nativeBalanceUsd.
 				// That field is a subtraction (chain total − tokens − defi) and collapses to ~0
@@ -807,67 +753,56 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						</Box>
 					)
 				}
-				return (
-					<Flex justify="space-between" align="center" px="3">
-						<Text fontSize="10px" color="kk.textMuted">{t("balance", "Balance")} ({chain.symbol})</Text>
-						<Text
-							fontSize="10px"
-							fontFamily="mono"
-							color="kk.textMuted"
-							title={nativeBalanceUnverified ? unverifiedTitle : undefined}
-						>
-							{nativeBalanceUnverified ? "—" : formatBalance(balance.balance)} {chain.symbol}
-						</Text>
-					</Flex>
-				)
+				return null
 			})()}
 
 			{/* Phase: Input */}
 			{visiblePhase === 'input' && (
 				<>
+				{/* What and to whom on the left; what it costs and the decision on the right. Stacks when narrow. */}
+				<Flex wrap="wrap" align="stretch" gap="5">
+				<VStack flex="3 1 420px" minW="0" gap="5" align="stretch">
 					<Box>
-						<Text fontSize="xs" color="kk.textMuted" mb="1">{t("recipient")}</Text>
-						<Flex gap="2">
+						<Text fontSize="13px" fontWeight="500" color="var(--text-1)" mb="1.5">{t("recipient")}</Text>
+						<Flex align="center" gap="0.5" pr="1.5" {...FIELD}>
 							<Input
 								value={recipient}
 								onChange={(e) => setRecipient(e.target.value)}
 								placeholder={t("addressPlaceholder")}
-								bg="transparent"
-								border="1px solid var(--line-2)"
-								borderRadius="12px"
-								color="var(--text-0)"
-								size="sm"
+								aria-label={t("recipient")}
+								{...BARE_INPUT}
+								h="46px"
+								fontSize="14px"
 								fontFamily="mono"
-								px="3"
+								px="3.5"
 								flex="1"
-								_hover={{ borderColor: "rgba(var(--tint),0.18)" }}
-								_focus={{ borderColor: "var(--gold)", bg: "rgba(var(--tint),0.02)" }}
+								minW="0"
 							/>
 							<Button
 								size="sm"
-								variant="outline"
-								borderColor="kk.border"
-								color="kk.textSecondary"
-								_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(var(--gold-rgb),0.06)" }}
+								variant="ghost"
+								color="var(--text-2)"
+								_hover={{ color: "var(--text-0)", bg: "rgba(var(--tint),0.06)" }}
 								onClick={() => setShowAddressBook(true)}
 								px="2"
 								minW="36px"
 								h="32px"
 								title={t("openAddressBook", { ns: "addressbook" })}
+								aria-label={t("openAddressBook", { ns: "addressbook" })}
 							>
 								<BookIcon />
 							</Button>
 							<Button
 								size="sm"
-								variant="outline"
-								borderColor="kk.border"
-								color="kk.textSecondary"
-								_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(var(--gold-rgb),0.06)" }}
+								variant="ghost"
+								color="var(--text-2)"
+								_hover={{ color: "var(--text-0)", bg: "rgba(var(--tint),0.06)" }}
 								onClick={() => setShowScanner(true)}
 								px="2"
 								minW="36px"
 								h="32px"
 								title={t("scanQrCode")}
+								aria-label={t("scanQrCode")}
 							>
 								<QrIcon />
 							</Button>
@@ -945,71 +880,47 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 
 					{/* Amount input with USD conversion */}
 					<Box>
-						<div className="kk-amount-heading">
-							<span>{t("amount")}</span>
-							<AmountControls symbol={displaySymbol} decimals={entryDecimals}
-								usd={inputMode === 'usd'} hasPrice={hasPrice} onUnitChange={selectUnit}
-								maxAmount={activeAssetUnverified ? null : displayBalance}
-								maxActive={isMax} maxLabel={t('max')} onFraction={handleCryptoChange}
-								maxDisabled={!senderReady || (balanceLoading && activeAssetUnverified)}
-								onMax={() => { setInputMode('crypto'); setIsMax(prev => !prev); setAmount(""); setUsdAmount(""); setAmountFromUsd(false) }} />
-						</div>
-						<Input ref={amountInput} aria-label={t("amount") + " (" + (inputMode === "usd" ? "USD" : displaySymbol) + ")"}
-							inputMode="decimal"
-							aria-invalid={invalidAmountInput || undefined}
-							value={isMax ? 'MAX' : (inputMode === 'crypto' ? amount : usdDisplay)}
-							onChange={(e) => inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleUsdChange(e.target.value)}
-							placeholder={inputMode === 'usd' ? '0.00' : t("amountPlaceholder")}
-							bg="transparent"
-							border="1px solid var(--line-2)"
-							borderRadius="12px"
-							color="var(--text-0)"
-							size="sm"
-							fontFamily="mono"
-							onFocus={e => { if (isMax) e.currentTarget.select() }}
-							px="3"
-							_hover={{ borderColor: "rgba(var(--tint),0.18)" }}
-							_focus={{ borderColor: "var(--gold)", bg: "rgba(var(--tint),0.02)" }}
-						/>
-						{invalidAmountInput && <Text fontSize="xs" color="kk.error" mt="1">{t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</Text>}
-
-						{/* Clickable secondary value — tap to flip input mode (USD ⇄ native) */}
-						{hasPrice && (
-							<Flex mt="1.5" px="1" justify="space-between" align="center" py="0.5">
-								<style>{AMOUNT_FLIP_CSS}</style>
-								{!isMax ? (
-									<Flex
-										as="button"
-										className="kk-amount-flip"
-										align="center"
-										gap="1.5"
-										onClick={toggleInputMode}
-										cursor="pointer"
-										px="2.5"
-										py="1"
-										borderRadius="999px"
-										bg="rgba(var(--gold-rgb),0.10)"
-										border="1px solid rgba(var(--gold-rgb),0.30)"
-										color="kk.gold"
-										transition="all 0.15s"
-										_hover={{ bg: "rgba(var(--gold-rgb),0.18)", borderColor: "rgba(var(--gold-rgb),0.55)" }}
-										title={t("switchAmountUnit", { defaultValue: "Tap to switch between USD and native amount" })}
-									>
-										<Text fontSize="12px" fontWeight="600" fontFamily="mono" letterSpacing="0.01em">
-											{inputMode === 'crypto'
-												? (amountUsdPreview !== null ? (fmtCompact(amountUsdPreview) || fmt(0)) : fmt(0))
-												: (amount ? `${formatBalance(amount)} ${displaySymbol}` : `0 ${displaySymbol}`)}
-										</Text>
-										<Box className="kk-amount-flip-icon" display="flex">
-											<SwapIcon />
-										</Box>
-									</Flex>
-								) : <Box />}
-								{pricePerUnit > 0 && (
-									<Text fontSize="10px" color="kk.textMuted">1 {displaySymbol} = {fmtCompact(pricePerUnit)}</Text>
-								)}
+						<Text fontSize="13px" fontWeight="500" color="var(--text-1)" mb="1.5">{t("amount")}</Text>
+						{/* One box: what you type, what it is worth, and what you can spend. */}
+						<Box {...FIELD}>
+							<Flex align="center" pr="2.5">
+								<Input ref={amountInput} aria-label={t("amount") + " (" + (inputMode === "usd" ? "USD" : displaySymbol) + ")"}
+									inputMode="decimal"
+									aria-invalid={invalidAmountInput || undefined}
+									value={isMax ? 'MAX' : (inputMode === 'crypto' ? amount : usdDisplay)}
+									onChange={(e) => inputMode === 'crypto' ? handleCryptoChange(e.target.value) : handleUsdChange(e.target.value)}
+									placeholder={inputMode === 'usd' ? '0.00' : t("amountPlaceholder")}
+									onFocus={e => { if (isMax) e.currentTarget.select() }}
+									{...BARE_INPUT}
+									h="56px"
+									fontSize="26px"
+									fontWeight="500"
+									fontFamily="mono"
+									px="3.5"
+									flex="1"
+									minW="0"
+								/>
+								<AmountControls part="unit" {...amountControls} />
 							</Flex>
-						)}
+							{hasPrice && !isMax && (
+								<Text px="3.5" mt="-1" mb="2.5" fontSize="13px" fontFamily="mono" color="var(--text-2)" title={`1 ${displaySymbol} = ${fmtCompact(pricePerUnit)}`}>
+									≈ {inputMode === 'crypto'
+										? (amountUsdPreview !== null ? (fmtCompact(amountUsdPreview) || fmt(0)) : fmt(0))
+										: (amount ? `${formatBalance(amount)} ${displaySymbol}` : `0 ${displaySymbol}`)}
+								</Text>
+							)}
+							<Flex align="center" justify="space-between" gap="2" wrap="wrap" pl="3.5" pr="2.5" py="2" borderTop="1px solid var(--line)">
+								<Flex align="center" gap="1.5" fontSize="12px" color="var(--text-2)" css={{ fontVariantNumeric: "tabular-nums" }}
+									title={balanceLoading && activeAssetUnverified ? uiText("Refreshing balance") : activeAssetUnverified ? unverifiedTitle
+										: `${displayBalance} ${displaySymbol}${!isTokenSend && balance?.updatedAt ? ` · ${uiText("Last updated {{time}}", { time: new Date(balance.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" }) })}` : ''}`}>
+									<Text fontSize="inherit">{t("available")}</Text>
+									<Text fontSize="inherit" fontWeight="600" color="var(--text-0)">{activeAssetUnverified ? "—" : formatBalance(displayBalance)} {displaySymbol}</Text>
+									{balanceLoading && <Spinner size="xs" color="var(--text-2)" aria-label={uiText("Refreshing balance")} />}
+								</Flex>
+								<AmountControls part="shares" {...amountControls} />
+							</Flex>
+						</Box>
+						{invalidAmountInput && <Text fontSize="xs" color="kk.error" mt="1">{t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</Text>}
 					</Box>
 
 					{needsMemo && (
@@ -1021,14 +932,17 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						/>
 					)}
 
+				</VStack>
+				<VStack flex={supportsFeePresets ? "1 1 260px" : "1 1 100%"} minW="0" gap="4" align="stretch"
+					{...(supportsFeePresets ? { p: "4", borderRadius: "16px", bg: "rgba(var(--tint),0.035)" } : {})}>
 					{supportsFeePresets && (
 						<Box>
 							<Flex justify="space-between" align="center" mb="1">
-								<Text fontSize="xs" color="kk.textMuted">{t("feePriority")}</Text>
+								<Text fontSize="13px" fontWeight="500" color="var(--text-1)">{t("feePriority")}</Text>
 								{supportsCustomFee && (
 									<Text
 										as="button"
-										fontSize="10px"
+										fontSize="12px"
 										color={feeMode === 'custom' ? "var(--gold)" : "kk.textMuted"}
 										_hover={{ color: "var(--gold)" }}
 										cursor="pointer"
@@ -1041,22 +955,23 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 
 							{/* Default, low-friction view: just the three presets. */}
 							{feeMode === 'preset' && (
-								<Flex gap="2">
+								<Flex gap="3px" p="3px" borderRadius="12px" bg="rgba(var(--tint),0.05)">
 									{[{ label: t("feeSlow"), val: 1 }, { label: t("feeNormal"), val: 3 }, { label: t("feeFast"), val: 10 }].map((opt) => {
 										const active = feeLevel === opt.val
 										return (
 											<Button
 												key={opt.val}
-												size="xs"
+												size="sm"
+												h="34px"
 												flex="1"
-												variant="outline"
-												bg={active ? "rgba(var(--gold-rgb),0.12)" : "transparent"}
-												color={active ? "var(--gold)" : "kk.textMuted"}
-												border="1px solid"
-												borderColor={active ? "rgba(var(--gold-rgb),0.45)" : "var(--line)"}
-												borderRadius="10px"
-												fontWeight={active ? "600" : "400"}
-												_hover={{ bg: active ? "rgba(var(--gold-rgb),0.18)" : "var(--ink-3)", color: active ? "var(--gold)" : "var(--text-1)" }}
+												variant="ghost"
+												aria-pressed={active}
+												bg={active ? "var(--ink-1)" : "transparent"}
+												color={active ? "var(--text-0)" : "var(--text-2)"}
+												boxShadow={active ? "0 0 0 1px var(--line-2)" : "none"}
+												borderRadius="9px"
+												fontWeight={active ? "600" : "500"}
+												_hover={{ color: "var(--text-0)", bg: active ? "var(--ink-1)" : "rgba(var(--tint),0.04)" }}
 												onClick={() => setFeeLevel(opt.val)}
 											>
 												{opt.label}
@@ -1111,6 +1026,14 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							)}
 						</Box>
 					)}
+					{isTokenSend && balance && (nativeBalanceUnverified || parseFloat(balance.balance || '0') > 0) && (
+						<Flex justify="space-between" align="center" fontSize="12px" data-gas-balance>
+							<Text color="var(--text-2)">{t("balance", "Balance")} ({chain.symbol})</Text>
+							<Text fontFamily="mono" color="var(--text-1)" title={nativeBalanceUnverified ? unverifiedTitle : undefined}>
+								{nativeBalanceUnverified ? "—" : formatBalance(balance.balance)} {chain.symbol}
+							</Text>
+						</Flex>
+					)}
 
 					{exceedsBalance && (
 						<Text fontSize="xs" color="kk.error">{t("exceedsBalance", { balance: formatBalance(displayBalance), symbol: displaySymbol })}</Text>
@@ -1119,17 +1042,15 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						<Text fontSize="xs" color="kk.error">{t("exceedsBalanceWithFee", { fee: formatBalance(cosmosFee!), balance: formatBalance(displayBalance), symbol: displaySymbol })}</Text>
 					)}
 
-					{buildBlocker && (
-						<Text fontSize="xs" color="kk.textMuted" role="status">{buildBlocker}</Text>
-					)}
+					<Box flex="1" display={supportsFeePresets ? "block" : "none"} />
 					{/* Self-send and burn/contract recipients: Build waits for the explicit confirmation above. */}
 					{(isSelfSend && !selfSendConfirmed) || (recipientNeedsAck && !riskConfirmed) ? (
-						<Button w="full" px="4" py="2" borderRadius="12px" bg="var(--gold-fill)" color="var(--on-gold)" fontWeight="600" onClick={handleBuild} disabled>
+						<Button w="full" h="46px" px="4" borderRadius="12px" bg="var(--gold-fill)" color="var(--on-gold)" fontWeight="600" onClick={handleBuild} disabled>
 							{t("buildTransaction")}
 						</Button>
 					) : (
 					<Button
-						size="sm"
+						h="46px"
 						bg="var(--gold-fill)"
 						color="var(--on-gold)"
 						fontWeight="600"
@@ -1143,6 +1064,18 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						{loading ? t("buildingTransaction") : t("buildTransaction")}
 					</Button>
 					)}
+					{buildBlocker && (
+						<Text mt="-1.5" fontSize="13px" color="var(--text-2)" textAlign="center" role="status">{buildBlocker}</Text>
+					)}
+				</VStack>
+				</Flex>
+					<Flex align="flex-start" justify="space-between" gap="4" wrap="wrap" pt="4" borderTop="1px solid var(--line)">
+						<SecurityTips kind="send" bare />
+						<Flex gap="4" flexShrink={0}>
+							<DocsLink href={DOCS_LINKS.send} />
+							<DocsLink href={watch('course-05-send')} label={uiText("Watch video")} />
+						</Flex>
+					</Flex>
 				</>
 			)}
 
@@ -1382,14 +1315,6 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	)
 }
 
-function SwapIcon() {
-	return (
-		<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-			<path d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4" />
-		</svg>
-	)
-}
-
 function QrIcon() {
 	return (
 		<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
@@ -1421,22 +1346,11 @@ function Field({ label, value, onChange, placeholder, disabled }: {
 }) {
 	return (
 		<Box>
-			<Text fontSize="xs" color="kk.textMuted" mb="1">{label}</Text>
-			<Input
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
-				placeholder={placeholder}
-				bg="transparent"
-				border="1px solid var(--line-2)"
-				borderRadius="12px"
-				color="var(--text-0)"
-				size="sm"
-				fontFamily="mono"
-				disabled={disabled}
-				px="3"
-				_hover={{ borderColor: "rgba(var(--tint),0.18)" }}
-				_focus={{ borderColor: "var(--gold)", bg: "rgba(var(--tint),0.02)" }}
-			/>
+			<Text fontSize="13px" fontWeight="500" color="var(--text-1)" mb="1.5">{label}</Text>
+			<Box {...FIELD}>
+				<Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={label} disabled={disabled}
+					{...BARE_INPUT} h="46px" fontSize="14px" fontFamily="mono" px="3.5" />
+			</Box>
 		</Box>
 	)
 }

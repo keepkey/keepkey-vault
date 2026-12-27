@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom"
 import { useState } from "react"
 import { Box, Flex, Text, Input, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
@@ -48,7 +49,8 @@ export function SaveRecipientDialog({ address, networkId, assetCaip, symbol, onC
     }
   }
 
-  return (
+  // A card with backdrop blur traps position:fixed, so this lives outside it.
+  return createPortal(
     <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center"
          onClick={onClose} role="dialog" aria-modal="true">
       <Box position="absolute" inset="0" bg="blackAlpha.700" />
@@ -105,6 +107,7 @@ export function SaveRecipientDialog({ address, networkId, assetCaip, symbol, onC
           </Button>
         </Flex>
       </Box>
-    </Box>
+    </Box>,
+    document.body,
   )
 }

@@ -24,6 +24,15 @@ test('balance pushes and refreshes keep the same receive view and verified addre
   expect(result.purged).toEqual({ address: '', oldOwnerShown: false, aggregateShown: false })
 })
 
+test('reopening shows the known amounts but never an unconfirmed address, and Send gets neither', () => {
+  expect(result.reopened).toEqual({ amountShown: true, status: false, address: '', balanceReads: 0 })
+  expect(result.reopenedSend).toBe('none:none')
+})
+
+test('opening reads a balance older than 5 minutes once, and never a recent one', () => {
+  expect(result.oldReads).toBe(1)
+})
+
 test('watch-only addresses do not start either personal account manager', () => {
   expect(result.watchOnly).toEqual({ address: result.savedOwner, additionalEvmReads: 0, additionalBtcReads: 0 })
 })

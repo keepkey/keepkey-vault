@@ -18,7 +18,7 @@ import { confirmedDashboardBalance, dashboardBalanceUpdatedAt, dashboardCacheIsQ
 import { isLocalDeviceAccessError } from "../../shared/device-access-error"
 import { versionCompare } from "../../shared/firmware-versions"
 import { formatBalance, formatCompactBalance, hasNonZeroBalance } from "../lib/formatting"
-import { splitDustTokens } from "../lib/token-dust"
+import { DUST_USD, splitDustTokens } from "../lib/token-dust"
 import { getAssetIcon, registerCustomAsset } from "../../shared/assetLookup"
 import { moneroChainVisible } from "../../shared/monero-asset"
 import { MoneroChainRow, useMoneroView } from "./MoneroAssetSections"
@@ -373,7 +373,9 @@ function OrbitalView({
 						p={0}
 						display="grid"
 						placeItems="center"
-						transition="all 0.3s cubic-bezier(0.2,0.8,0.2,1)"
+						// Only the hover zoom moves, on its own layer: animating position under a filter left slices of the logo behind in WebKit.
+						transition="transform 0.3s cubic-bezier(0.2,0.8,0.2,1)"
+						willChange="transform"
 						transform={isHover ? 'scale(1.12)' : 'scale(1)'}
 						filter="drop-shadow(0 4px 14px rgba(0,0,0,calc(0.55 * var(--shade))))"
 						zIndex={isHover ? 10 : 1}
@@ -587,6 +589,10 @@ function ChainTokenRow({ tok, chain, privateMode, onOpen }: {
 	privateMode: boolean
 	onOpen: (tok: TokenBalance) => void
 }) {
+	const amount = `${formatCompactBalance(tok.balance)} ${tok.symbol}`
+	// Worth less than a cent: "$0.00" says nothing, so the amount leads alone.
+	const dust = illiquidValue(tok) === null && !hasNoPrice(tok) && (tok.balanceUsd ?? 0) < DUST_USD
+	const subtitle = tok.name && tok.name !== tok.symbol ? tok.name : tok.name ? null : chain.coin
 	return (
 		<Flex
 			as="button"
@@ -609,17 +615,17 @@ function ChainTokenRow({ tok, chain, privateMode, onOpen }: {
 				<Text fontSize="13px" fontWeight="600" color="var(--text-0)" lineHeight="1.25" truncate>
 					{tok.symbol}
 				</Text>
-				<Text fontSize="11px" color="var(--text-2)" lineHeight="1.3" truncate>
-					{tok.name || chain.coin}
-				</Text>
+				{subtitle && <Text fontSize="11px" color="var(--text-2)" lineHeight="1.3" truncate>
+					{subtitle}
+				</Text>}
 			</Box>
 			<Box textAlign="right" flexShrink={0} fontFamily="var(--font-mono)" style={{ fontVariantNumeric: 'tabular-nums' }}>
 				<Text fontSize="13px" fontWeight="500" color="var(--text-0)" lineHeight="1.25">
-					{privateMode ? '••••' : illiquidValue(tok) !== null ? <>≈ {formatUsd(illiquidValue(tok)!)}<IlliquidMark /></> : hasNoPrice(tok) ? <NoPrice /> : formatUsd(tok.balanceUsd ?? 0)}
+					{privateMode ? '••••' : illiquidValue(tok) !== null ? <>≈ {formatUsd(illiquidValue(tok)!)}<IlliquidMark /></> : hasNoPrice(tok) ? <NoPrice /> : dust ? amount : formatUsd(tok.balanceUsd ?? 0)}
 				</Text>
-				<Text fontSize="11px" color="var(--text-2)" lineHeight="1.3">
-					{privateMode ? '••••' : `${formatCompactBalance(tok.balance)} ${tok.symbol}`}
-				</Text>
+				{!dust && <Text fontSize="11px" color="var(--text-2)" lineHeight="1.3">
+					{privateMode ? '••••' : amount}
+				</Text>}
 			</Box>
 		</Flex>
 	)
@@ -647,7 +653,8 @@ export function ChainTokenList({ tokens, review = [], chain, privateMode, onOpen
 	return (
 		<Box w="100%" mt="1" id={CHAIN_TOKEN_LIST_ID}>
 			<Text fontSize="11px" fontFamily="var(--font-ui-sans)" color="var(--text-2)" letterSpacing="0.14em" textTransform="uppercase" fontWeight="500" mb="1.5" px="2">
-				{t("tokensHeader", { n: tokens.length, usd: privateMode ? '••••' : formatUsd(sumUsd) })}
+				{!privateMode && sumUsd < DUST_USD ? `${tAsset("tokens")} · ${tokens.length}`
+					: t("tokensHeader", { n: tokens.length, usd: privateMode ? '••••' : formatUsd(sumUsd) })}
 			</Text>
 			<Flex direction="column" gap="0.5" maxH="38vh" overflowY="auto" pr="1" className="kk-tokens-scroll">
 				{main.map(tok => <ChainTokenRow key={tok.caip} tok={tok} chain={chain} privateMode={privateMode} onOpen={onOpen} />)}
@@ -757,8 +764,10 @@ function ChainDetailOrbital({
 	// amount: "$0.00" next to a real holding reads as lost money.
 	const fiatKnown = balance?.fiatValueState !== 'unavailable' && (totalUsd > 0 || !hasNonZeroBalance(combinedBal))
 	const heroText = privateModeEnabled ? '••••' : unknown ? '—' : fiatKnown ? formatUsd(totalUsd) : amountText
+	// The coin is everything here: its value is already the big number.
+	const onlyNative = cleanTokens.length === 0 && Math.abs(totalUsd - nativeUsd) < 0.01
 	const subText = privateModeEnabled || unknown || !fiatKnown ? null
-		: t('chainNativeLine', { amount: amountText, usd: formatUsd(nativeUsd) })
+		: onlyNative ? amountText : t('chainNativeLine', { amount: amountText, usd: formatUsd(nativeUsd) })
 	// Hero auto-shrink: mono glyphs are ~0.62em wide, so size the line to fit.
 	const heroPx = Math.max(22, Math.min(44, Math.floor((avail - 32) / (heroText.length * 0.62))))
 
@@ -869,7 +878,7 @@ function ChainDetailOrbital({
 			{/* Label + hero total + native line — normal flow, always below the crown. */}
 			<Flex direction="column" align="center" gap="1.5" mt="3" w="100%" px="4" textAlign="center">
 				<Text fontSize="12px" fontFamily="var(--font-ui-sans)" color="var(--text-1)" letterSpacing="0.16em" textTransform="uppercase" fontWeight="500">
-					{fiatKnown ? t('chainTotalLabel', { chain: chain.coin }) : chain.coin}
+					{fiatKnown && !onlyNative ? t('chainTotalLabel', { chain: chain.coin }) : chain.coin}
 				</Text>
 				<Text
 					fontSize={`${heroPx}px`}
@@ -2286,7 +2295,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			return (
 				<AssetPageErrorBoundary onBack={() => {}} chainName={btc.coin}>
                     <BalanceSyncProgress loading={loadingBalances} overlay />
-					<AssetPage chain={btc} balance={balances.get('bitcoin')} balanceLoading={loadingBalances || !initialLoaded} onBack={() => {}} hideBack firmwareVersion={firmwareVersion} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
+					<AssetPage chain={btc} knownEvmAddresses={evmAddressSet} balance={balances.get('bitcoin')} balanceLoading={loadingBalances || !initialLoaded} onBack={() => {}} hideBack firmwareVersion={firmwareVersion} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
 				</AssetPageErrorBoundary>
 			)
 		}
@@ -2299,7 +2308,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
                 <BalanceSyncProgress loading={loadingBalances} overlay />
 				{/* key: remount on chain switch — AssetPage's mount-only effects (address
 				    derive, initial view) must not leak chain A state into chain B */}
-				<AssetPage key={selectedChain.id} chain={selectedChain} balance={bal} xmrPrice={xmrPrice} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
+				<AssetPage key={selectedChain.id} chain={selectedChain} knownEvmAddresses={evmAddressSet} balance={bal} xmrPrice={xmrPrice} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
 			</AssetPageErrorBoundary>
 		)
 	}
@@ -3126,12 +3135,17 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 														{privateModeEnabled ? "••••" : `$${(agg!.balanceUsd || 0).toLocaleString(getNumberLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
 													</Text>
 													<Text fontSize="12px" color="var(--text-2)" fontFamily="mono" mt="1">
-														{formatBalance(agg!.balance || '0')} {dchain.symbol}
+														{(() => {
+															// Say where the money is on the same line, so the amount is never repeated below.
+															const coin = `${formatBalance(agg!.balance || '0')} ${dchain.symbol}`
+															// The value above counts tokens too, so the coin alone would not explain it.
+															const amount = agg!.tokens?.some(tok => (tok.balanceUsd ?? 0) >= 0.01) ? uiText("{{amount}} and tokens", { amount: coin }) : coin
+															return fundedAddrs.length === 1 ? uiText("{{amount}} in account #{{index}}", { amount, index: fundedAddrs[0].addressIndex })
+																: fundedAddrs.length > 1 ? uiText("{{amount}} in {{count}} accounts", { amount, count: fundedAddrs.length }) : amount
+														})()}
 													</Text>
 													{isEvm && fundedAddrs.length > 0 && (
-														<Flex direction="column" align="center" gap="1.5" mt="3">
-															<Text fontSize="11px" color="var(--text-3)">{uiText("Selected account has $0 — held on")}{" "}{fundedAddrs.length === 1 ? uiText("1 other account") : `${fundedAddrs.length} other accounts`}
-															</Text>
+														<Flex justify="center" wrap="wrap" gap="2" mt="4" mb="6">
 															{fundedAddrs.slice(0, 3).map(a => (
 																<Box
 																	key={a.addressIndex}
@@ -3147,13 +3161,16 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 																	_hover={{ bg: "rgba(var(--tint),0.06)" }}
 																	transition="all 0.15s"
 																>
-																	<Text fontSize="10px" fontFamily="mono" color="var(--text-2)" fontWeight="600">
-																		#{a.addressIndex}
-																	</Text>
-																	<Text fontSize="11px" fontFamily="mono" color="var(--text-0)">
-																		{formatBalance(String(a.chainBalances?.[drilledChainId]?.balance || '0'))} {dchain.symbol}
-																	</Text>
-																	<Text fontSize="10px" color="var(--text-3)">→</Text>
+																	{fundedAddrs.length === 1 ? (
+																		<Text fontSize="12px" fontWeight="500" color="var(--text-0)">{uiText("Use this account")}</Text>
+																	) : (
+																		<>
+																			<Text fontSize="11px" fontFamily="mono" color="var(--text-2)" fontWeight="600">#{a.addressIndex}</Text>
+																			<Text fontSize="11px" fontFamily="mono" color="var(--text-0)">
+																				{formatBalance(String(a.chainBalances?.[drilledChainId]?.balance || '0'))} {dchain.symbol}
+																			</Text>
+																		</>
+																	)}
 																</Box>
 															))}
 														</Flex>
@@ -3528,7 +3545,6 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 										<Suspense fallback={null}>
 											<LazyDefiPositionsPanel
 												address={bal?.address || null}
-												color={readableTint(dchain.color)}
 												positions={bal?.defiPositions}
 											/>
 										</Suspense>

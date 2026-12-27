@@ -252,7 +252,7 @@ export function AddressBookView() {
                       <Flex align="center" gap="2">
                         <Text fontSize="sm" fontWeight="700" color="var(--gold)" truncate>{c.label}</Text>
                         <Flex align="center" gap="1" px="1.5" py="0.5" borderRadius="6px" bg="rgba(var(--tint),0.05)" flexShrink={0}>
-                          {chain && <AssetIcon caip={chain.caip} size={12} alt={chain.symbol} />}
+                          {chain && <AssetIcon caip={chain.caip} size={12} alt={chain.symbol} bare />}
                           <Text fontSize="10px" color="var(--text-1)">{chain?.coin || evmChainLabel(c.network.split(":")[1])?.name || c.network}</Text>
                         </Flex>
                       </Flex>
@@ -446,7 +446,7 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
           )}
         </Flex>
         <CopyButton value={entry.address} label={t("copyAddress", { defaultValue: "Copy address" })} />
-        {chain && !isVault && <AssetIcon caip={chain.caip} size={30} alt={chain.symbol} />}
+        {chain && !isVault && <AssetIcon caip={chain.caip} size={28} alt={chain.symbol} bare />}
       </Flex>
 
       {expanded && (

@@ -9,6 +9,7 @@ import { IS_WINDOWS, IS_MAC } from "../lib/platform"
 import { useWindowDrag } from "../hooks/useWindowDrag"
 import { rpcRequest } from "../lib/rpc"
 import kkIcon from "../assets/icon.png"
+import { WalletPicture, WalletPictureHost } from "./WalletPictureDialog"
 import { NAV_HEIGHT } from "../layout"
 import { WalletSelector } from "./WalletSelector"
 import { EmulatorBadge } from "./EmulatorIdentity"
@@ -87,7 +88,7 @@ const ShieldCheckIcon = ({ color }: { color: string }) => (
 
 /** Logo tile reused by both nav variants. Subtle ambient glow when active
     /signing — gold/teal hint without the alarm-bell red of the old border. */
-const LogoTile = ({ glow, onClick, title }: { glow?: 'idle' | 'connected' | 'signing'; onClick?: () => void; title?: string }) => {
+const LogoTile = ({ glow, onClick, title, deviceId }: { deviceId?: string | null; glow?: 'idle' | 'connected' | 'signing'; onClick?: () => void; title?: string }) => {
   const uiText = useUiTranslation()
 
 	const halo =
@@ -114,7 +115,7 @@ const LogoTile = ({ glow, onClick, title }: { glow?: 'idle' | 'connected' | 'sig
 			display="grid"
 			placeItems="center"
 		>
-			<Image src={kkIcon} alt={uiText("KeepKey")} w="100%" h="100%" objectFit="cover" />
+			<WalletPicture deviceId={deviceId} alt={uiText("KeepKey")} />
 		</Box>
 	)
 }
@@ -273,6 +274,7 @@ export function TopNav({
 				<Box ref={logoTileRef} display="inline-block">
 					<LogoTile
 						glow={logoGlow}
+						deviceId={watchingDeviceId || connectedDeviceId}
 						onClick={walletSelectorEnabled
 							? openWalletMenu
 							: (onExitToDeviceSelect || (() => rpcRequest("openUrl", { url: "https://keepkey.com" }).catch(() => {})))}
@@ -506,6 +508,7 @@ export function TopNav({
 				</IconButton>
 			</Flex>
 
+			<WalletPictureHost ownNfts={connected && !watchOnly && !passphraseActive ? connectedDeviceId ?? null : null} />
 			{walletSelectorEnabled && (
 				<WalletSelector
 					open={walletMenuOpen}

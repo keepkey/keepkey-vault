@@ -2,7 +2,7 @@ import { Box, Text, VStack } from "@chakra-ui/react"
 import { useUiTranslation } from "../i18n/ui"
 
 /** Soft, collapsible reminders. Never blocks, never required. */
-export function SecurityTips({ kind }: { kind: 'send' | 'receive' }) {
+export function SecurityTips({ kind, bare }: { kind: 'send' | 'receive'; /** No box, for use inside a form. */ bare?: boolean }) {
 	const uiText = useUiTranslation()
 	const tips = kind === 'send'
 		? ["Check that the recipient address matches the selected network.",
@@ -11,7 +11,7 @@ export function SecurityTips({ kind }: { kind: 'send' | 'receive' }) {
 		: ["For a large amount, press Show on device and confirm the address on your KeepKey screen before sharing it.",
 			"Share this address only with the person or service that is paying you."]
 	return (
-		<Box as="details" bg="rgba(var(--tint),0.03)" border="1px solid var(--line, rgba(var(--tint),0.08))" borderRadius="12px" px="3" py="2">
+		<Box as="details" {...(bare ? {} : { bg: "rgba(var(--tint),0.03)", border: "1px solid var(--line, rgba(var(--tint),0.08))", borderRadius: "12px", px: "3", py: "2" })}>
 			<Text as="summary" fontSize="13px" fontWeight="600" color="var(--text-2)" cursor="pointer">
 				{uiText(kind === 'send' ? "How to send securely" : "Receiving a large amount?")}
 			</Text>

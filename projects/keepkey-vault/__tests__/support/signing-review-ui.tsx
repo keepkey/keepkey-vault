@@ -15,7 +15,7 @@ const element = (tag: string) => React.forwardRef<any, any>((props, ref) => {
 })
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), VStack: element('div'),
   HStack: element('div'), Button: element('button'), Badge: element('span'), Link: element('a'), Image: element('img') }))
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
+mock.module('react-i18next', () => ({ initReactI18next: { type: '3rdParty', init: () => {} }, useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
 mock.module('../../src/mainview/i18n/ui', () => ({ useUiTranslation: () => translate }))
 const calls: Array<{ method: string; params: any }> = []
 mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: string, params: any) => {
@@ -136,7 +136,7 @@ await render(<SigningApproval startExpanded key="emulator" request={{ ...base, i
 expect(calls.length).toBeGreaterThan(0)
 expect(calls.every(call => call.method === 'signingReviewFrame' && call.params.signingId === 'signing-1' && call.params.deviceId === 'emulator-1')).toBe(true)
 await render(<div />); const after = calls.length; await settle(250); expect(calls).toHaveLength(after)
-// Default: the three rows only. Enter never approves a dangerous request;
+// Default: the title, the limit and who may spend it. Enter never approves a dangerous request;
 // Expand opens the full review.
 const danger = { id: 'd1', method: '/eth/sign-transaction', appName: 'dapp', chainId: 1, firmwareVersion: '7.17.0', deviceClearSigns: true,
   from: '0x' + '11'.repeat(20), to: '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', value: '0x0',
@@ -158,7 +158,8 @@ for (const expanded of [false, true]) {
 }
 
 await render(<SigningApproval key="short" request={danger} phase="approve" {...callbacks} />)
-expect(container.querySelectorAll('[data-approval-row]')).toHaveLength(3)
+expect(container.querySelectorAll('[data-approval-row="what"]')).toHaveLength(1)
+expect(Array.from(container.querySelectorAll('[data-approval-fact]')).map(f => f.textContent)).toEqual([expect.stringContaining('Spending limit'), expect.stringContaining('Who can spend it')])
 expect(container.querySelector('[data-approval-danger]')).not.toBeNull()
 expect(container.textContent).toContain('0x' + '22'.repeat(20))
 expect(container.querySelector('[data-signing-review]')).toBeNull()

@@ -12,6 +12,8 @@ import { useTranslation } from "react-i18next"
 import { LanguageSelector } from "../i18n/LanguageSelector"
 import { AppearancePanel } from "./AppearancePanel"
 import { CurrencySelector } from "./CurrencySelector"
+import { clearWalletPictures, openWalletPicture } from "../lib/wallet-picture"
+import { WalletPicture } from "./WalletPictureDialog"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { IS_MAC, IS_WINDOWS } from "../lib/platform"
 import { AUTO_LOCK_CHOICES, DEFAULT_AUTO_LOCK_MS, MONERO_FEATURE } from "../../shared/flags"
@@ -336,6 +338,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 	const factoryReset = useCallback(async () => {
 		setResetting(true)
 		try {
+			clearWalletPictures()
 			await rpcRequest("factoryReset", undefined, 30000)
 			// App will quit after reset — nothing more to do
 		} catch (e: any) {
@@ -908,6 +911,12 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							</Flex>
 							{labelSaved && <Text fontSize="sm" color="kk.success" mt="1">{t("labelSaved")}</Text>}
 						</Box>
+						{deviceState.deviceId && (
+							<Flex mt="4" gap="3" align="center">
+								<Box w="40px" h="40px" borderRadius="10px" overflow="hidden" bg="#000" flexShrink={0}><WalletPicture deviceId={deviceState.deviceId} /></Box>
+								<Button size="sm" variant="outline" borderColor="kk.border" color="kk.textPrimary" px="4" py="2" onClick={() => openWalletPicture(deviceState.deviceId!, deviceState.label || "KeepKey")}>{uiText("Change wallet picture")}</Button>
+							</Flex>
+						)}
 
 						<Flex gap="3" align="center" mt="3">
 							<Button size="sm" variant="outline" borderColor="kk.border" color="kk.textSecondary" px="4" py="2" _hover={{ borderColor: "kk.gold", color: "kk.gold" }} onClick={pingDevice} disabled={pinging}>

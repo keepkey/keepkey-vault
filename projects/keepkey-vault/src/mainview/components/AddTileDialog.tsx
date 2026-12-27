@@ -21,6 +21,7 @@ import { AddressIdenticon } from "./AddressIdenticon"
 import { chainBadgeCaip, CloseIcon, Empty, moveBetweenRows, PICKER_CSS, PickRow, SearchBar, Section } from "./AssetPickerDialog"
 import { FullAddress } from "./device/ApprovalCard"
 import { PreflightStyles } from "./preflight/PreflightConsole"
+import { WalletPicture } from "./WalletPictureDialog"
 import { kindName, type Sources } from "./SharedDashboard"
 
 const PAGE = 60
@@ -140,7 +141,7 @@ export function AddTileDialog({ kind: first, board, tiles, sources, mark, onAdd,
 		else hint = uiText("Paste a full address to add one that isn’t saved.")
 	} else if (kind === "keepkey") {
 		groups = [{ title: uiText("Your KeepKeys"), items: sources.devices.filter(d => matchesAll(query, d.label, d.deviceId)).map(d => ({
-			config: { kind: "keepkey", deviceId: d.deviceId }, name: "", title: d.label || d.deviceId, icon: mark("keepkey"), tooltip: d.deviceId,
+			config: { kind: "keepkey", deviceId: d.deviceId }, name: "", title: d.label || d.deviceId, icon: <span style={{ width: 32, height: 32, borderRadius: 9, overflow: "hidden", background: "#000" }}><WalletPicture deviceId={d.deviceId} /></span>, tooltip: d.deviceId,
 			sub: uiText("Updated {{time}}", { time: relativeTime(d.updatedAt, i18n.resolvedLanguage) }), right: d.totalUsd === null ? undefined : usd(d.totalUsd),
 		} satisfies Item)) }]
 		if (!sources.devices.length) { empty = uiText("No KeepKey here yet"); hint = uiText("Connect one and open its wallet once.") }

@@ -17,7 +17,7 @@ const element = (tag: string) => React.forwardRef<any, any>((props, ref) => {
 })
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), VStack: element('div'),
   HStack: element('div'), Button: element('button'), Badge: element('span'), Link: element('a'), Image: element('img') }))
-mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
+mock.module('react-i18next', () => ({ initReactI18next: { type: '3rdParty', init: () => {} }, useTranslation: () => ({ t: translate, i18n: { language: 'en' } }) }))
 mock.module('../../src/mainview/i18n/ui', () => ({ useUiTranslation: () => translate }))
 mock.module('../../src/mainview/lib/rpc', () => ({ rpcRequest: async (method: string) => { throw new Error(`Unexpected RPC: ${method}`) } }))
 globalThis.fetch = (() => { throw new Error('Network forbidden in signing fixture') }) as typeof fetch

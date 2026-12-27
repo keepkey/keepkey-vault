@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom"
 import { useUiTranslation } from "../i18n/ui"
 import { addressBookLabel } from "../lib/addressbook-label"
 import { useState, useEffect, useMemo } from "react"
@@ -61,7 +62,8 @@ export function AddressBookPicker({ networkId, chainFamily, assetCaip, entryFilt
       .sort((a, b) => Number(b.kind === "external") - Number(a.kind === "external"))
   }, [entries, networkId, assetCaip, chainFamily, entryFilter, search, t])
 
-  return (
+  // A card with backdrop blur traps position:fixed, so this lives outside it.
+  return createPortal(
     <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center"
          onClick={onClose} role="dialog" aria-modal="true">
       <Box position="absolute" inset="0" bg="blackAlpha.700" />
@@ -117,6 +119,7 @@ export function AddressBookPicker({ networkId, chainFamily, assetCaip, entryFilt
           ))}
         </Box>
       </Box>
-    </Box>
+    </Box>,
+    document.body,
   )
 }

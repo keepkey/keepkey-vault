@@ -1409,7 +1409,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 	const rejectFirst = !!summary && summary.tone !== 'calm'
 	const decision = (
 					<div className="kk-pf-foot">
-					{advancedModeBlocked && <p className="kk-pf-why">{uiText("Your KeepKey can’t show all of this, so signing needs Advanced Mode. It stays on for every app until your KeepKey locks or is unplugged.")}</p>}
+					{advancedModeBlocked && <p className="kk-pf-why" role={enablingPolicy ? 'status' : undefined}>{enablingPolicy ? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN") : uiText("Your KeepKey can’t show all of this, so signing needs Advanced Mode. It stays on for every app until your KeepKey locks or is unplugged.")}</p>}
 					<div className="kk-pf-actions" data-reject-first={rejectFirst ? '' : undefined}>
 						<button type="button" className={rejectFirst ? 'kk-pf-reject' : 'kk-pf-cancel'} onClick={onReject}>{t("signing.reject")}</button>
 						<button
@@ -1424,7 +1424,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 							disabled={expired || enablingPolicy || (!advancedModeBlocked && !allowOnce && approveDisabled)}
 						>
 							{expired ? uiText("Order expired") : enablingPolicy
-								? t("signing.advancedModeConfirmOnDevice", "Confirm on your KeepKey, then re-enter your PIN")
+								? uiText("Waiting for KeepKey…")
 								: firmwareCannotSign
 								? t("signing.firmwareCannotSign", "This KeepKey firmware cannot sign this")
 								: advancedModeBlocked

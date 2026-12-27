@@ -200,7 +200,7 @@ export type VaultRPCSchema = {
       getSyncDiagnostics: {params:void;response:{balanceSync:SyncProgress|null;recentSyncs:SyncProgress[];connectivity:Array<{online:boolean;durationMs:number;checkedAt:number;status?:number;reason?:string}>}}
       /** forceRefresh defaults to TRUE (user-clicked refresh / tx pushes must bypass
        *  Pioneer's cache). Pass false only when Pioneer's cache is known-fresh. */
-      getBalance: { params: { chainId: string; forceRefresh?: boolean }; response: ChainBalance }
+      getBalance: { params: { chainId: string; forceRefresh?: boolean; refreshReason?: ProviderRefreshReason }; response: ChainBalance }
       verifyTokenBalance: { params: { chainId: string; owner: string; caip: string }; response: { balance: string } }
       buildTx: { params: BuildTxParams; response: BuildTxResult }
       // `to`/`amount`/`symbol`/`caip`/`fromAddress` populate the Address Book

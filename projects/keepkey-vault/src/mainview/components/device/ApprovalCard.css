@@ -10,6 +10,8 @@
 .kk-ac-label { font-size: 13px; color: var(--text-2); }
 .kk-ac-label em { font-style: normal; color: var(--rose); }
 .kk-ac-name, .kk-ac-fact strong { color: var(--text-0); font-weight: 500; }
+.kk-ac-value { color: var(--text-0); font-size: 17px; line-height: 1.4; font-weight: 500; }
+.kk-ac[data-compact] .kk-ac-value { font-size: 15px; }
 .kk-ac-quiet { display: flex; justify-content: space-between; gap: 20px; font-size: 14px; }
 .kk-ac-quiet > span:last-child { text-align: end; }
 .kk-ac-address { display: flex; flex-wrap: wrap; column-gap: 5px; font-family: var(--font-mono); font-size: 13.5px; line-height: 1.55; color: var(--text-1); }

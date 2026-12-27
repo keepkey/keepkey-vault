@@ -37,6 +37,19 @@ export interface ApprovalCall {
   /** This computer cannot say what this call does. */
   unread?: true
 }
+/** One labelled line of a request that has its own reading (a swap order).
+ *  These replace the stake and who rows on the card. */
+export interface ApprovalFact {
+  label: UiMessage
+  text?: ApprovalLine
+  address?: string
+  /** An amount of a token this computer has not reviewed. `decimals` is what the token itself reports. */
+  units?: { amount?: string; chainId: number; token: string; decimals?: number }
+  /** Unix seconds. */
+  time?: number
+  /** Why this line deserves a second look. */
+  flag?: UiMessage
+}
 /** calm: nothing stands out. caution: something is unknown or needs a second
  *  look. danger: it can lose what the account or Safe holds. */
 export type ApprovalTone = 'calm' | 'caution' | 'danger'
@@ -44,6 +57,7 @@ export type ApprovalTone = 'calm' | 'caution' | 'danger'
 export const DEVICE_CANNOT_SHOW = 'Your KeepKey cannot show everything in this request.'
 export interface ApprovalSummary {
   tone: ApprovalTone
+  facts?: ApprovalFact[]
   /** The calls of a Safe transaction, when they parse. */
   calls?: ApprovalCall[]
   /** Keep output order, including repeated addresses. A memo is separate from verified output facts. */
@@ -81,7 +95,9 @@ const ABOUT_SCREENS = /^(Your KeepKey|This computer decodes|This computer does n
 const SAID_BY_ROWS = /cannot show what this call|cannot read|Nobody can check|cannot confirm what your KeepKey/
 
 type Partial3 = Record<'what' | 'atStake' | 'who', { lines: ApprovalLine[]; unknown?: boolean; addresses?: string[]; labels?: UiMessage[]; badge?: ApprovalBadge }>
-  & { calls?: ApprovalCall[] }
+  & { calls?: ApprovalCall[]; facts?: ApprovalFact[]
+    /** The risk sentence the facts already say, and the short line shown in its place. Any other serious sentence still wins. */
+    said?: { risk: RegExp; notice: UiMessage } }
 
 const unknownAction = (to?: string, value?: string): Partial3 => ({
   what: { lines: [WHAT_UNKNOWN], unknown: true },
@@ -204,7 +220,12 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
     return { what: { lines: [msg('Send')] }, atStake: { lines: [native, ...fee] }, who: party(to, nameOf(req, to)) }
   }
   if (sel === '0xa9059cbb' && data.length === 138 && addr(0) && num(1) !== undefined) {
-    return { what: { lines: [msg('Send tokens')] }, atStake: stake(amount(num(1)!)), who: party(addr(0), req.recognizedRecipient ?? nameOf(req, addr(0)!)) }
+    return { what: { lines: [msg('Send tokens')] }, atStake: stake(amount(num(1)!)), who: party(addr(0), req.recognizedRecipient ?? nameOf(req, addr(0)!)),
+      ...(token || sends ? {} : { facts: [
+        { label: msg('Amount'), units: unlisted(req, chainId ?? 0, to!, String(num(1))) },
+        { label: msg('To'), ...((n) => (n ? { text: n } : {}))(req.recognizedRecipient ?? nameOf(req, addr(0)!)), address: addr(0) },
+        ...(maxFee ? [{ label: msg('Network fee, at most'), text: maxFee }] : []),
+      ] }) }
   }
   if ((sel === '0x095ea7b3' || sel === '0x39509351') && data.length === 138 && addr(0) && num(1) !== undefined) {
     const v = num(1)!
@@ -215,6 +236,8 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
         : v >= BOUND_LIMIT ? msg('All your {{token}}, now and later', { token: tokenName })
           : msg('Up to {{amount}}, now and later', { amount: amount(v) })),
       who: party(addr(0), req.recognizedSpender),
+      ...(revoke ? {} : spending([v >= BOUND_LIMIT ? { text: token ? msg('All your {{token}}', { token: tokenName }) : msg('All of this token'), ...(token ? {} : { units: unlisted(req, chainId ?? 0, to!) }) }
+        : token ? { text: amount(v) } : { units: unlisted(req, chainId ?? 0, to!, String(v)) }], addr(0), req.recognizedSpender, SPEND_AGAIN, maxFee ?? undefined)),
     }
   }
   if (sel === '0xa22cb465' && data.length === 138 && addr(0) && num(1) !== undefined) {
@@ -272,6 +295,7 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
       what: { lines: [msg('Swap')] },
       atStake: stake(field('Input amount')!, msg('Receive at least {{amount}}', { amount: field('Minimum output')! })),
       who: { ...party(to, field('Protocol')), addresses: [to!, ...(recipient ? [bare ?? recipient] : [])] },
+      ...(req.calldataDecoded!.source === 'local' && req.calldataDecoded!.functionType === 'swap' && bare === recipient && bare && req.from ? decodedSwap(req, field, bare, chainId ?? 0, maxFee ?? undefined) : {}),
     }
   }
   const d = req.erc7730Description
@@ -297,6 +321,71 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
     if (g) { g.who.addresses = [to!, ...(g.who.addresses ?? [])]; return g }
   }
   return unknownAction(to, sends)
+}
+
+/** An amount of a token outside the reviewed list, with the decimals read from the token when it answered. */
+const unlisted = (req: SigningRequestInfo, chainId: number, token: string, amount?: string): NonNullable<ApprovalFact['units']> => {
+  const decimals = req.tokenDecimals?.[token.toLowerCase()]
+  return { ...(amount !== undefined ? { amount } : {}), chainId, token, ...(decimals !== undefined ? { decimals } : {}) }
+}
+
+/** A swap this computer decoded in full at a pinned contract, paid out on this chain. */
+function decodedSwap(req: SigningRequestInfo, field: (n: string) => string | undefined, recipient: string, chainId: number, fee?: string): Partial<Partial3> & Pick<Partial3, 'what'> {
+  const own = recipient.toLowerCase() === req.from!.toLowerCase()
+  const amount = (text: string): Pick<ApprovalFact, 'text' | 'units'> => {
+    const raw = /^(\d+) base units of token (0x[0-9a-fA-F]{40})$/.exec(text)
+    return raw ? { units: unlisted(req, chainId, raw[2]!, raw[1]!) } : { text }
+  }
+  const validUntil = field('Valid until')
+  return {
+    what: { lines: [msg('Swap on {{app}}', { app: req.calldataDecoded!.dappName })] },
+    facts: [
+      { label: msg('You pay'), ...amount(field('Input amount')!) },
+      { label: msg('You receive, at least'), ...amount(field('Minimum output')!) },
+      own ? { label: msg('Paid to'), text: msg('This wallet') } : { label: msg('Paid to'), address: recipient, flag: msg('Not your account') },
+      ...(validUntil ? [{ label: msg('Valid until'), text: validUntil }] : []),
+      ...(fee ? [{ label: msg('Network fee, at most'), text: fee }] : []),
+    ],
+    ...(own ? {} : { said: { risk: /^The swap output goes to 0x[0-9a-f]{40}, which is NOT the account signing this/, notice: msg('What you buy goes to another address, not to you.') } }),
+  }
+}
+
+/** A spending permission: how much, and who may take it. */
+function spending(limit: Pick<ApprovalFact, 'text' | 'units'>[], spender: string | undefined, name: string | undefined, notice: UiMessage, fee?: ApprovalLine): Pick<Partial3, 'facts' | 'said'> {
+  return {
+    facts: [
+      ...limit.map((l): ApprovalFact => ({ label: msg('Spending limit'), ...l })),
+      { label: msg('Who can spend it'), ...(name ? { text: name } : { flag: NOT_IDENTIFIED }), ...(spender ? { address: spender } : {}) },
+      ...(fee ? [{ label: msg('Network fee, at most'), text: fee }] : []),
+    ],
+    said: { risk: /^Lets .+ (spend|take) .+(without asking you again|no transaction from you is needed)\.$/, notice },
+  }
+}
+const SPEND_AGAIN = msg('It can spend this now and later, without asking you again.')
+
+/** A CoW order the decoder matched at the pinned settlement: who pays what, to whom, until when. */
+function cowOrder(req: SigningRequestInfo, lines: string[]): Partial3 {
+  const d = req.typedDataDecoded!
+  const field = (label: string) => d.fields.find((f) => f.label === label)
+  const sell = field('Sell') ?? field('Sell at most'), buy = field('Receive at least') ?? field('Receive')
+  const receiver = String(field('Receiver')?.raw ?? '')
+  const own = /^0x0{40}$/.test(receiver) || (!!req.from && receiver.toLowerCase() === req.from.toLowerCase())
+  const amount = (f: typeof sell, token: string): Pick<ApprovalFact, 'text' | 'units'> => (/ base units of token /.test(f?.value ?? '')
+    ? { units: unlisted(req, Number(d.domain.chainId), String(field(token)?.raw ?? ''), String(f!.raw)) } : { text: f?.value ?? '' })
+  const fee = field('Fee')
+  return {
+    what: { lines: [msg('Swap on {{app}}', { app: 'CoW Protocol' })] },
+    atStake: { lines },
+    who: party(receiver, d.operationName),
+    facts: [
+      { label: msg(field('Sell') ? 'You pay' : 'You pay, at most'), ...amount(sell, 'Sell Token') },
+      { label: msg(field('Receive') ? 'You receive' : 'You receive, at least'), ...amount(buy, 'Buy Token') },
+      own ? { label: msg('Paid to'), text: msg('This wallet') } : { label: msg('Paid to'), address: receiver, flag: msg('Not your account') },
+      { label: msg('Valid until'), time: Number(field('Valid Until')?.raw) },
+      ...(/^(0x)?0*$/.test(String(fee?.raw ?? '0')) ? [] : [{ label: msg('Fee, taken from what you pay'), ...amount(fee, 'Sell Token') }]),
+    ],
+    ...(own ? {} : { said: { risk: /^The tokens bought go to 0x[0-9a-f]{40}, which is NOT the account signing this/, notice: msg('What you buy goes to another address, not to you.') } }),
+  }
 }
 
 function typedData(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3 {
@@ -329,8 +418,11 @@ function typedData(req: SigningRequestInfo, risk: RiskAssessment | null): Partia
       atStake: { lines: unlimited ? [msg('All your {{token}}, now and later', { token })]
         : amounts.length ? amounts.map((a) => msg('Up to {{amount}}, now and later', { amount: a.text })) : lines },
       who: party(spender || undefined, req.recognizedSpender),
+      ...(amounts.length || unlimited ? spending(unlimited ? [{ text: msg('All your {{token}}', { token }) }] : amounts.map((a) => (a.unlisted && !a.unlimited ? { units: unlisted(req, Number(d.domain.chainId), a.unlisted, String(a.raw)) } : { text: a.text })), spender || undefined, req.recognizedSpender,
+        msg(/TransferFrom$/.test(d.primaryType) ? 'It can take this once. Your signature alone is enough.' : 'It can spend this now and later. Your signature alone is enough.')) : {}),
     }
   }
+  if (d.operationName === 'CoW Protocol Order' && d.isKnownType) return cowOrder(req, lines)
   return {
     what: { lines: [msg('Sign data: {{type}}', { type: d.primaryType })] },
     atStake: { lines: lines.length ? lines : [STAKE_UNKNOWN], unknown: !lines.length || !d.isKnownType },
@@ -415,6 +507,7 @@ function tron(req: SigningRequestInfo, risk: RiskAssessment | null): Partial3 {
       atStake: { lines: [c.revoke ? msg('No longer allowed to spend {{token}}', { token })
         : c.unlimited ? msg('All your {{token}}, now and later', { token }) : msg('Up to {{amount}}, now and later', { amount: String(c.amount) })] },
       who: party(c.spender, c.spenderName),
+      ...(c.revoke ? {} : spending([{ text: c.unlimited ? msg('All your {{token}}', { token }) : String(c.amount) }], c.spender, c.spenderName, SPEND_AGAIN)),
     }
   }
   if (c.kind === 'Contract call' && !c.contractName) return unknownAction(c.contract, c.callValue)
@@ -526,13 +619,15 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   const safeCallsRead = !!rows.calls && !rows.atStake.unknown && rows.calls.every((c) => !c.unread)
   if (safeCallsRead) dangers.delete('delegatecall')
   const danger = DANGER.find(([kind]) => dangers.has(kind))
-  const serious = risk?.reasons.find((r) => !r.danger && (r.level === 'high' || r.level === 'critical') && !SAID_BY_ROWS.test(r.text))
+  const alarms = (risk?.reasons ?? []).filter((r) => !r.danger && (r.level === 'high' || r.level === 'critical') && !SAID_BY_ROWS.test(r.text))
+  const serious = alarms.find((r) => !rows.said?.risk.test(r.text))
   const expired = !!risk?.reasons.some((r) => /\bEXPIRED\b/.test(r.text))
   // The card reports unreadable data next to each affected output.
   const utxoNotice = utxo?.warnings.find(w => w.text !== UNREADABLE_MEMO)
   const notice: ApprovalLine | null = req.firmwareCannotSign ? msg('This KeepKey firmware cannot sign this.')
     : req.safeProxyWarnings?.length ? req.safeProxyWarnings[0]
     : serious ? serious.text
+      : alarms.length ? rows.said!.notice
       : expired ? msg('This quote has expired.')
       : signingReviewGuide(req).warnings.some((w) => w.text.includes('hidden or direction-changing')) ? msg('Hidden characters change how this message reads.')
         : utxoNotice ? utxoNotice
@@ -544,7 +639,7 @@ export function approvalSummary(req: SigningRequestInfo): ApprovalSummary | null
   const caution = !!notice && !(typeof notice !== 'string' && notice.text === DEVICE_CANNOT_SHOW)
   const tone: ApprovalTone = danger ? 'danger' : caution || result.what.unknown || result.atStake.unknown ? 'caution' : 'calm'
   return {
-    ...result, tone, ...(rows.calls ? { calls: rows.calls } : {}), danger: danger ? msg(danger[1]) : null, notice, enterBlocked,
+    ...result, tone, ...(rows.calls ? { calls: rows.calls } : {}), ...(rows.facts ? { facts: rows.facts } : {}), danger: danger ? msg(danger[1]) : null, notice, enterBlocked,
     ...(destinations ? { destinations } : {}),
     ...(utxo?.memos.length ? { memos: utxo.memos, memo: utxo.memo } : {}),
   }

@@ -4,10 +4,13 @@ import { getNumberLocale } from "../lib/number-locale"
 import { useUiTranslation } from "../i18n/ui"
 import { MULTISIG_POLICY_EVENT } from "../../shared/multisig-policy"
 import { BITCOIN_QR_SCAN_EVENT } from "./BitcoinQrImport"
-import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react"
+import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { NftSection } from "./NftSection"
 import { IlliquidMark, illiquidValue, NoPrice } from "./IlliquidMark"
+import { createPortal } from "react-dom"
+import { ChainContextMenu, type ChainMenuItem } from "./ChainContextMenu"
+import { DUST_USD } from "../lib/token-dust"
 import { hasNoPrice } from "../../shared/price-state"
 import { canRenameToken, displayTokenSymbol } from "../../shared/token-identity"
 import { assetHeaderFiat } from "../lib/asset-header-fiat"
@@ -19,7 +22,7 @@ import type { ChainDef } from "../../shared/chains"
 import { CHAINS, LTC_SCRIPT_TYPES, btcScriptTypeConfig, btcAccountPath, evmAddressPath, isChainSupported } from "../../shared/chains"
 import { hardenedAccount, isAccountIndex } from "../../shared/bip32-account"
 import { accountBalance, chainAtPath, hasPathAccounts, parseAccountPath, requestPath } from "../../shared/chain-accounts"
-import type { ChainBalance, TokenBalance, TokenVisibilityStatus, AppSettings, SwapAsset, BtcWatchOnlyReceive } from "../../shared/types"
+import type { ChainBalance, TokenBalance, TokenVisibilityStatus, AppSettings, SwapAsset, BtcWatchOnlyReceive, EvmAddressSet } from "../../shared/types"
 import { SWAP_ASSET_RPC_TIMEOUT_MS, VAULT_CHAIN_TO_THOR } from "../../shared/swap-discovery"
 import { getAssetIcon } from "../../shared/assetLookup"
 import { AnimatedUsd } from "./AnimatedUsd"
@@ -60,6 +63,7 @@ import { useBtcAccounts } from "../hooks/useBtcAccounts"
 import { isBalanceUnverified } from "../../shared/balance-display-state"
 import { ownerUsdAtAggregatePrice } from "../lib/effective-balance"
 import { useEvmAddresses } from "../hooks/useEvmAddresses"
+import { shouldReadOnOpen } from "../lib/balance-age"
 import { AddTokenDialog } from "./AddTokenDialog"
 import { PSBT_PASTE_EVENT } from "./PsbtSignDialog"
 import { WatchOnlyExportDialog } from "./WatchOnlyExportDialog"
@@ -103,6 +107,8 @@ interface AssetPageProps {
 	vault?: VaultIdentity
 	chain: ChainDef
 	balance?: ChainBalance
+	/** The wallet's EVM accounts as the Dashboard holds them now, shown until this page has read them itself. */
+	knownEvmAddresses?: EvmAddressSet
 	/** A same-wallet portfolio refresh is still in flight. Keep unknown rows pending. */
 	balanceLoading?: boolean
 	onBack: () => void
@@ -213,7 +219,7 @@ interface PersonalAssetPageProps extends AssetPageProps {
 	onCustomPath?: (path: number[]) => void
 }
 
-function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack, savedAddress = balance?.address, accountSelector, onView, onCustomPath }: PersonalAssetPageProps) {
+function PersonalAssetPage({ chain, balance, knownEvmAddresses, xmrPrice, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack, savedAddress = balance?.address, accountSelector, onView, onCustomPath }: PersonalAssetPageProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("asset")
@@ -284,13 +290,13 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	// Shielded ZEC: the refresh button asks the Zcash panel for a quick scan and shows its progress.
 	const [zcashScanRequest, setZcashScanRequest] = useState(0)
 	const [zcashScanning, setZcashScanning] = useState(false)
-	const handleRefresh = useCallback(async () => {
+	const handleRefresh = useCallback(async (automatic = false) => {
 		if (isMonero) { setRefreshing(true); try { await monero.refresh() } finally { setRefreshing(false) } return }
 		setRefreshing(true)
 		try {
 			// 90s: backend budget is 60s of Pioneer time plus device derivation —
 			// the 30s rpc default made slow forced refreshes fail invisibly.
-			const refreshed = await rpcRequest<ChainBalance>("getBalance", { chainId: chain.id }, 90000)
+			const refreshed = await rpcRequest<ChainBalance>("getBalance", { chainId: chain.id, ...(automatic && { refreshReason: 'automatic' as const }) }, 90000)
 			if (refreshed.txPending) return // the last tx has not landed yet: "Cached", not a failure (H3)
 			// Not refreshed yet is not an error: the chip shows "Cached · <time>" (or
 			// "Balance unverified") until a read lands. Never cry wolf over a missed read.
@@ -304,6 +310,12 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 			setRefreshing(false)
 		}
 	}, [chain.id, isMonero, monero.refresh])
+	// Opening the page reads again only when the last read is over 5 minutes old.
+	useEffect(() => {
+		if (watchOnly || isMonero || balanceLoading) return
+		if (shouldReadOnOpen(chain.id, balance?.updatedAt)) void handleRefresh(true)
+	// Decided once the first balance is there, not again as it ages while the page is open.
+	}, [chain.id, watchOnly, isMonero, balanceLoading, !balance])
 	// A fresh balance for this chain from any refresh path (incl. a backend
 	// getBalance that outlived the 90s rpc timeout above) updates "Synced · <time>".
 	useEffect(() => {
@@ -362,15 +374,19 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	const selectedEvmAddress = isEvm
 		? evmAddresses.addresses.find(a => a.addressIndex === evmAddresses.selectedIndex)
 		: undefined
-	const selectedEvmChainBalance = selectedEvmAddress?.chainBalances?.[chain.id]
+	// While the KeepKey confirms its addresses again, the header keeps the amounts the Dashboard already
+	// shows. The address itself is never taken from there: Receive and Send wait for the KeepKey.
+	const knownEvm = isEvm && !watchOnly && !evmInitialLoaded ? knownEvmAddresses?.addresses.find(a => a.addressIndex === knownEvmAddresses.selectedIndex) : undefined
+	const shownEvmAddress = selectedEvmAddress ?? knownEvm
+	const selectedEvmChainBalance = shownEvmAddress?.chainBalances?.[chain.id]
 	const portfolioBalance: ChainBalance | undefined = isEvm && !watchOnly
-		? selectedEvmAddress && selectedEvmChainBalance ? {
+		? shownEvmAddress && selectedEvmChainBalance ? {
 			chainId: chain.id,
 			symbol: chain.symbol,
 			balance: selectedEvmChainBalance.balance,
 			// Priced like the sidebar (the `balance` aggregate), not the owner row's older price (H18).
 			...ownerUsdAtAggregatePrice(balance, selectedEvmChainBalance),
-			address: selectedEvmAddress.address,
+			address: shownEvmAddress.address,
 			tokens: selectedEvmChainBalance.tokens,
 			defiPositions: selectedEvmChainBalance.defiPositions,
 			syncState: selectedEvmChainBalance.syncState,
@@ -386,6 +402,8 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	// the outage lasts (audit v4 H7; SwapDialog does the same).
 	const [nativeProofEpoch, setNativeProofEpoch] = useState(0)
 	const activeBalance = applyNativeProof(portfolioBalance, chain.caip, nativeProof)
+	/** What Send and Swap may spend from: only an account the KeepKey has confirmed. */
+	const spendable = knownEvm ? undefined : activeBalance
 	const nativeProofKey = isEvm && !watchOnly && portfolioBalance?.address && isBalanceUnverified(portfolioBalance, chain.caip)
 		? `${chain.id}|${portfolioBalance.address}|${refreshNonce}|${nativeProofEpoch}` : null
 	useEffect(() => {
@@ -408,11 +426,11 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 		setNativeProof(null)
 		setNativeProofEpoch(n => n + 1)
 	}), [chain.id])
-	const balanceReadPending = balanceLoading || refreshing || (isEvm && !watchOnly && !evmInitialLoaded)
+	const balanceReadPending = balanceLoading || refreshing || (isEvm && !watchOnly && !evmInitialLoaded && !selectedEvmChainBalance)
 	const selectedTokenOwner = isEvm && !watchOnly ? selectedEvmAddress?.address : activeBalance?.address || address
 	// The aggregate balance prop can contain tokens summed across EVM owners.
 	// It must never fill an absent selected-owner cache or prove token absence.
-	const selectedTokenBalanceSource = isEvm && !watchOnly && !selectedEvmChainBalance ? undefined : activeBalance
+	const selectedTokenBalanceSource = isEvm && !watchOnly && !selectedEvmChainBalance ? undefined : spendable
 	// ponytail: the page shows the last-known token balance and never waits on the
 	// network; the send path reads it fresh (txbuilder/evm.ts Max).
 	const tokenReconciliation = reconcileSelectedToken(selectedTokenState, {
@@ -420,6 +438,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 	}, selectedTokenBalanceSource)
 	const selectedToken = tokenReconciliation.selection?.token ?? null
 	const vaultAssetCaip = vaultSelection?.assetCaip || selectedToken?.caip || chain.caip
+	const [assetMenu, setAssetMenu] = useState<{ x: number; y: number; el: HTMLElement } | null>(null)
 	const setSelectedToken = (token: TokenBalance | null) => {
 		if (chain.id === 'zcash' && token?.type === 'shielded') {
 			setZcashPool('shielded')
@@ -1033,34 +1052,23 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 		const isUserHidden = override === 'hidden'
 		const isUserSafe = override === 'visible'
 
-		// Per-row signal: a thin colored left edge replaces the boxy outline.
-		// Funded rows pick up the chain accent, spam glows orange, user-hidden
-		// rows go red — all expressed as a 2px inset border for the glass-row
-		// hairline pattern (matches the design study).
-		const edgeColor = isUserHidden ? "rgba(220,72,72,0.55)"
-			: spamResult?.isSpam ? "rgba(232,154,67,0.55)"
-			: tok.balanceUsd > 0 ? `color-mix(in srgb, ${chain.color} 50.2%, transparent)`
-			: "transparent"
 		return (
 			<Box
 				key={tok.caip}
 				className="v3-glass-row"
 				w="100%"
-				py="2"
+				py="2.5"
 				px="3"
-				bg="transparent"
-				borderLeft="2px solid"
-				borderLeftColor={edgeColor}
-				borderRadius="md"
-				transition="all 0.15s"
+				borderRadius="12px"
 				opacity={isUserHidden ? 0.5 : 1}
+				css={{ "& .kk-row-hide": { opacity: 0, transition: "opacity .15s" }, "&:hover .kk-row-hide, &:focus-within .kk-row-hide": { opacity: 1 } }}
 			>
 				<Flex align="center" justify="space-between">
 					<HStack
-						gap="2"
+						gap="3"
 						flex="1"
+						minW="0"
 						cursor="pointer"
-						_hover={{ opacity: 0.8 }}
 						onClick={() => { setSelectedToken(tok); setView('send') }}
 					>
 						<AssetIcon
@@ -1068,9 +1076,9 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 							iconUrl={tok.icon}
 							chainCaip={chain.caip}
 							alt={tok.symbol}
-							size={24}
+							size={36}
 						/>
-						<Box>
+						<Box minW="0">
 							<HStack gap="1">
 								{renaming?.caip === tok.caip ? (
 									<Input
@@ -1113,39 +1121,36 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									<Box as={FaCheck} fontSize="9px" color="green.400" />
 								)}
 							</HStack>
-							<Text fontSize="10px" color="kk.textMuted" lineHeight="1.2" maxW="140px" truncate>
-								{tok.name}
-							</Text>
-							{tok.contractAddress && (
-								<HStack
-									gap="1"
-									mt="0.5"
-									cursor="pointer"
-									onClick={(e) => {
-										e.stopPropagation()
-										navigator.clipboard.writeText(tok.contractAddress!)
-										setCopiedCaip(tok.caip)
-										setTimeout(() => setCopiedCaip(c => c === tok.caip ? null : c), 1500)
-									}}
-									_hover={{ color: "kk.textSecondary" }}
-									title={`Click to copy: ${tok.contractAddress}`}
-									color="kk.textMuted"
-								>
-									<Text fontSize="9px" fontFamily="mono" lineHeight="1.2">
-										{tok.contractAddress}
-									</Text>
-									<Box as={copiedCaip === tok.caip ? FaCheck : FaCopy} fontSize="8px" color={copiedCaip === tok.caip ? "green.400" : "inherit"} />
-								</HStack>
-							)}
+							<HStack gap="1.5" mt="1" fontSize="12px" lineHeight="1.3" color="var(--text-2)">
+								{tok.name && tok.name.toLowerCase() !== tok.symbol?.toLowerCase() && <Text fontSize="inherit" maxW="200px" truncate>{tok.name}</Text>}
+								{tok.contractAddress && (
+									<Flex
+										as="button"
+										align="center"
+										gap="1.5"
+										onClick={(e: React.MouseEvent) => {
+											e.stopPropagation()
+											navigator.clipboard.writeText(tok.contractAddress!)
+											setCopiedCaip(tok.caip)
+											setTimeout(() => setCopiedCaip(c => c === tok.caip ? null : c), 1500)
+										}}
+										_hover={{ color: "var(--text-0)" }}
+										title={`${uiText("Copy contract address")}: ${tok.contractAddress}`}
+									>
+										<Text fontSize="11px" fontFamily="mono">{tok.contractAddress.length > 14 ? `${tok.contractAddress.slice(0, 6)}…${tok.contractAddress.slice(-4)}` : tok.contractAddress}</Text>
+										<Box as={copiedCaip === tok.caip ? FaCheck : FaCopy} fontSize="9px" color={copiedCaip === tok.caip ? "var(--teal)" : "inherit"} />
+									</Flex>
+								)}
+							</HStack>
 						</Box>
 					</HStack>
 					<Flex align="center" gap="1.5">
 						<Box textAlign="right">
-							<Text fontSize="xs" fontFamily="mono" fontWeight="500" color="var(--text-0)" lineHeight="1.2">
+							<Text fontSize="sm" fontFamily="mono" fontWeight="500" color="var(--text-0)" lineHeight="1.2">
 								{formatBalance(tok.balance)}
 							</Text>
-							{tok.balanceUsd > 0 && (
-								<Text fontSize="11px" color="kk.textMuted" lineHeight="1.2">
+							{tok.balanceUsd >= DUST_USD && (
+								<Text mt="1" fontSize="12px" color="var(--text-2)" lineHeight="1.3">
 									{fmtCompact(tok.balanceUsd)}
 								</Text>
 							)}
@@ -1182,6 +1187,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 						{/* Hide always available: clean tokens + spam tokens in expanded section */}
 						{(!spamResult?.isSpam || opts?.showActions) && !isUserHidden && !isUserSafe && (
 							<IconButton
+								className="kk-row-hide"
 								aria-label={t("hideToken")}
 								size="xs"
 								variant="ghost"
@@ -1295,10 +1301,60 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 		walletAddress={isEvm && !watchOnly ? selectedEvmAddress?.address : address || undefined}
 		walletControls={bitcoinAccountControls}
 	/> : null
+	// Refresh sits beside the balance status it updates. It needs a connected
+	// device (bun getBalance derives on-device), so watch-only pages have none.
+	const refreshButton = !watchOnly && (!shieldedSelected || (zcashPrivacyEnabled && !!zcashShieldedSupported)) && <chakra.button
+		onClick={(shieldedSelected ? zcashScanning : refreshing) ? undefined : shieldedSelected ? () => setZcashScanRequest(n => n + 1) : () => void handleRefresh()}
+		disabled={shieldedSelected ? zcashScanning : refreshing}
+		className="electrobun-webkit-app-region-no-drag"
+		w="26px"
+		h="26px"
+		borderRadius="8px"
+		bg="transparent"
+		color={(shieldedSelected ? zcashScanning : refreshing) ? "var(--text-3)" : "var(--text-2)"}
+		display="grid"
+		placeItems="center"
+		cursor={(shieldedSelected ? zcashScanning : refreshing) ? "default" : "pointer"}
+		_hover={(shieldedSelected ? zcashScanning : refreshing) ? {} : { bg: "var(--ink-2)", color: "var(--text-0)" }}
+		transition="all 0.18s"
+		flexShrink={0}
+		title={String(t("refresh"))}
+		aria-label={String(t("refresh"))}
+	>
+		{(shieldedSelected ? zcashScanning : refreshing) ? (
+			<Spinner size="xs" color="var(--gold)" />
+		) : (
+			<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+				<path d="M21 2v6h-6" /><path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
+				<path d="M3 22v-6h6" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
+			</svg>
+		)}
+	</chakra.button>
+
+	// The title is the asset switch: the coin and its tokens, each with its own balance.
+	const assetChoices: ChainMenuItem[] = isZcash || isMonero || !cleanTokens.length ? [] : [
+		{ key: 'native', label: chain.coin, icon: <AssetIcon caip={chain.caip} alt={chain.symbol} size={22} />, checked: !selectedToken,
+			hint: headerBalanceKnown ? `${formatBalance(headerBalance)} ${chain.symbol}` : '—',
+			onSelect: () => { setSelectedToken(null) } },
+		...cleanTokens.map((tok): ChainMenuItem => ({ key: tok.caip, label: tok.symbol, icon: <AssetIcon caip={tok.caip} iconUrl={tok.icon} alt={tok.symbol} size={22} />,
+			checked: selectedToken?.caip === tok.caip, hint: formatBalance(tok.balance),
+			onSelect: () => { setSelectedToken(tok); setView('send') } })),
+	]
+	const assetTitle = (title: ReactNode) => assetChoices.length ? (
+		<chakra.button className="electrobun-webkit-app-region-no-drag" aria-haspopup="menu" aria-expanded={!!assetMenu} title={uiText("Choose an asset")}
+			onClick={e => { const r = e.currentTarget.getBoundingClientRect(); setAssetMenu(m => m ? null : { x: r.left - 8, y: r.bottom + 8, el: e.currentTarget }) }}
+			display="flex" alignItems="center" gap="2" minW="0" ml="-2" px="2" py="0.5" borderRadius="10px" cursor="pointer" _hover={{ bg: "rgba(var(--tint),0.06)" }}>
+			{title}
+			<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-2)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}><path d="m6 9 6 6 6-6" /></svg>
+		</chakra.button>
+	) : title
+
 	if (vaultSelection) return <VaultAssetAccount key={`${vaultSelection.vault.id}:${vaultSelection.assetCaip}`} vault={vaultSelection.vault} assetCaip={vaultSelection.assetCaip} networkId={chain.networkId} action={view==='send'?'send':'receive'} watchOnly={watchOnly} selector={vaultAccountSelector} onAction={setView} onAsset={assetCaip=>setVaultSelection(old=>old?{...old,assetCaip}:old)} onBack={hideBack?()=>chooseVaultAccount():onBack} onBusy={setVaultBusy}/>
 	return (
 		// pb: the last row scrolls clear of the floating Sweep button and Activity pill.
 		<Flex flex="1" direction="column" align="center" px={{ base: "3", md: "6" }} pt={{ base: "5", md: "8" }} pb="16" className="v3-page-enter">
+			{/* In body: the glass header would trap a fixed menu. */}
+			{assetMenu && createPortal(<ChainContextMenu x={assetMenu.x} y={assetMenu.y} label={uiText("Choose an asset")} items={assetChoices} onClose={() => setAssetMenu(null)} returnFocusTo={assetMenu.el} />, document.body)}
 			<Box w="100%" maxW={{ base: "100%", sm: "640px", md: "880px" }}>
 				{/* Header — back button + chain identity hero + sync status + refresh.
 				    Wrapped in its own glass card to read as a unified pill, matching
@@ -1347,11 +1403,11 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									size={52}
 								/>
 								<Box flex="1" minW="0">
-									<Flex align="baseline" gap="2" flexWrap="wrap">
-										<Text fontWeight="500" fontSize={{ base: "22px", md: "28px" }} letterSpacing="-0.01em" color="var(--text-0)" lineHeight="1.05" truncate>
+									<Flex align="center" gap="2" flexWrap="wrap">
+										{assetTitle(<Text fontWeight="500" fontSize={{ base: "22px", md: "28px" }} letterSpacing="-0.01em" color="var(--text-0)" lineHeight="1.05" truncate>
 											{selectedToken.name || selectedToken.symbol}
-										</Text>
-										<Text fontSize={{ base: "13px", md: "15px" }} color="var(--text-3)" fontWeight="500">{selectedToken.symbol}</Text>
+										</Text>)}
+										{balanceReadPending ? <Spinner size="xs" color="var(--gold)" aria-label={uiText("Refreshing balance")} /> : refreshButton}
 									</Flex>
 									<Flex align="center" gap="2" mt="0.5" flexWrap="wrap">
 										<Flex align="center" gap="1">
@@ -1406,11 +1462,10 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									borderRadius="full"
 									flexShrink={0}
 									bg="transparent"
-									boxShadow="0 0 0 1px rgba(var(--tint),0.06)"
 								/>
 								<Box flex="1" minW="0">
 									<Flex align="center" gap="2.5" flexWrap="wrap">
-										<Text
+										{assetTitle(<Text
 											fontWeight="500"
 											fontSize={{ base: "26px", md: "34px" }}
 											letterSpacing="-0.01em"
@@ -1419,7 +1474,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 											truncate
 										>
 											{chain.coin}
-										</Text>
+										</Text>)}
 										{/* Sync status — design study: replaces the redundant chain symbol
 										    that used to sit here. Single source of sync truth (the duplicate
 										    badge on the right column was removed below). */}
@@ -1457,6 +1512,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 											<Text fontSize="10px" fontFamily="mono" fontWeight="500" letterSpacing="0.02em">{uiText("Balance unverified")}</Text>
 											</Flex>
 										)}
+										{(isMonero || !balanceReadPending) && refreshButton}
 									</Flex>
 									<Flex align="center" gap="2" mt="0.5" flexWrap="wrap">
 										{!isMonero && <Text fontSize="11px" fontFamily="mono" color="var(--text-3)" letterSpacing="0.02em" truncate>
@@ -1490,12 +1546,12 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 					onSelectPool={pool => { setZcashPool(pool); setSelectedToken(null); if (view === 'privacy') setView('receive') }}
 				/></Box> : null) : selectedToken ? (
 						<Flex direction="column" align="flex-end" gap="1" flexShrink={0} display={{ base: "none", sm: "flex" }}>
-							<Text fontFamily="mono" fontSize={{ base: "16px", md: "20px" }} fontWeight="500" color="var(--text-0)" letterSpacing="0.01em" lineHeight="1.2">
+							<Text fontFamily="mono" fontSize={{ base: "26px", md: "34px" }} fontWeight="600" color="var(--text-0)" letterSpacing="-0.02em" lineHeight="1.05">
 								{formatBalance(selectedToken.balance)}
-								<Box as="span" color="var(--text-3)" ml="1.5" fontSize={{ base: "13px", md: "15px" }}>{selectedToken.symbol}</Box>
+								<Box as="span" color="var(--text-2)" ml="2" fontSize={{ base: "15px", md: "18px" }} fontWeight="500" letterSpacing="0.02em">{selectedToken.symbol}</Box>
 							</Text>
-							{selectedToken.balanceUsd > 0 && (
-								<Text fontSize="12px" fontFamily="mono" color="var(--text-2)">≈ {fmtCompact(selectedToken.balanceUsd)}</Text>
+							{selectedToken.balanceUsd >= DUST_USD && (
+								<Text fontSize="14px" fontFamily="mono" color="var(--text-2)">≈ {fmtCompact(selectedToken.balanceUsd)}</Text>
 							)}
 							{selectedToken.priceUsd > 0 && (
 								<Text fontSize="10px" fontFamily="mono" color="var(--text-3)">
@@ -1523,8 +1579,8 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 							{(
 								<>
 									{/* The page's main number: the native amount and symbol, large;
-									    under it, secondary, its own value and — when tokens make it
-									    differ — the chain total, labelled as such. */}
+									    under it its own value. Tokens have their own balance under the
+									    title's switch, so the chain total shows only when it is all we know. */}
 									<Flex align="baseline" gap="2" data-asset-header-balance>
 										<Text
 											fontFamily="mono"
@@ -1553,9 +1609,9 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 											{headerFiat.nativeUsd !== null && (
 												<AnimatedUsd value={headerFiat.nativeUsd} prefix="≈ " fontSize="14px" fontFamily="mono" color="var(--text-2)" fontWeight="400" />
 											)}
-											{headerFiat.totalUsd !== null && (
+											{headerFiat.nativeUsd === null && headerFiat.totalUsd !== null && (
 												<Box data-asset-header-total>
-													<AnimatedUsd value={headerFiat.totalUsd} prefix={`${headerFiat.nativeUsd !== null ? '· ' : ''}${uiText("Total")} `} fontSize="12px" fontFamily="mono" color="var(--text-3)" fontWeight="400" />
+													<AnimatedUsd value={headerFiat.totalUsd} prefix={`${uiText("Total")} `} fontSize="12px" fontFamily="mono" color="var(--text-3)" fontWeight="400" />
 												</Box>
 											)}
 										</Flex>
@@ -1572,34 +1628,6 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 						</Flex>
 					)}
 
-					{/* Refresh needs a connected device (bun getBalance derives on-device) —
-					    hide in watch-only mode like the other device-gated actions. */}
-					{!watchOnly && (!shieldedSelected || (zcashPrivacyEnabled && !!zcashShieldedSupported)) && <chakra.button
-						onClick={(shieldedSelected ? zcashScanning : refreshing) ? undefined : shieldedSelected ? () => setZcashScanRequest(n => n + 1) : handleRefresh}
-						disabled={shieldedSelected ? zcashScanning : refreshing}
-						className="electrobun-webkit-app-region-no-drag"
-						w="36px"
-						h="36px"
-						borderRadius="10px"
-						bg="transparent"
-						color={(shieldedSelected ? zcashScanning : refreshing) ? "var(--text-3)" : "var(--text-2)"}
-						display="grid"
-						placeItems="center"
-						cursor={(shieldedSelected ? zcashScanning : refreshing) ? "default" : "pointer"}
-						_hover={(shieldedSelected ? zcashScanning : refreshing) ? {} : { bg: "var(--ink-2)", color: "var(--text-0)" }}
-						transition="all 0.18s"
-						flexShrink={0}
-						aria-label={String(t("refresh"))}
-					>
-						{(shieldedSelected ? zcashScanning : refreshing) ? (
-							<Spinner size="xs" color="var(--gold)" />
-						) : (
-							<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-								<path d="M21 2v6h-6" /><path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
-								<path d="M3 22v-6h6" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
-							</svg>
-						)}
-					</chakra.button>}
 				</Flex>
 
 				{/* Mobile-only balance row */}
@@ -1791,9 +1819,8 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 								balance: btcSelected.xpubData.balance,
 								balanceUsd: btcSelected.xpubData.balanceUsd,
 								nativeBalanceUsd: btcSelected.xpubData.balanceUsd,
-							} : activeBalance}
+							} : spendable}
 							token={selectedToken}
-							onClearToken={() => setSelectedToken(null)}
 							xpubOverride={isBtc ? btcSelected?.xpubData?.xpub : undefined}
 							scriptTypeOverride={isBtc ? btcSelected?.scriptType : undefined}
 							evmAddressIndex={isEvm ? selectedEvmAddress?.addressIndex : undefined}
@@ -1908,8 +1935,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 
 				{/* Tokens Section — with spam filter. Hidden when viewing a specific token.
 				    Wrapped in a glass card so the rows look like a single bordered surface,
-				    matching the design study; per-row signal is now a thin colored left edge
-				    inside renderTokenRow rather than the old hard box outline. */}
+				    matching the design study. */}
 				{!selectedToken && (tokens.length > 0 || isEvmChain) && (
 					<Box mt="6" className="v3-glass-card" p={{ base: "3", md: "4" }}>
 						<Flex align="center" justify="space-between" mb="3" px="1">
@@ -1917,7 +1943,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 								{t("tokens")}{listedTokens.length > 0 && ` · ${listedTokens.length}`}
 							</Text>
 							<HStack gap="2">
-								{tokenTotalUsd > 0 && (
+								{tokenTotalUsd >= DUST_USD && (
 									<Text fontSize="12px" fontFamily="mono" color="var(--text-2)" fontWeight="500">{fmtCompact(tokenTotalUsd)}</Text>
 								)}
 								{isEvmChain && (
@@ -2001,7 +2027,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 				{!selectedToken && (isEvmChain || chain.id === 'solana') && address && (activeBalance?.defiPositions?.length ?? 0) > 0 && (
 					<Box mt="6" className="v3-glass-card" p={{ base: "3", md: "4" }}>
 						<Suspense fallback={null}>
-							<DefiPositionsPanel address={address} color={chain.color} positions={activeBalance?.defiPositions ?? []} />
+							<DefiPositionsPanel address={address} positions={activeBalance?.defiPositions ?? []} />
 						</Suspense>
 					</Box>
 				)}
@@ -2124,7 +2150,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 								balance: btcSelected.xpubData.balance,
 								balanceUsd: btcSelected.xpubData.balanceUsd,
 								nativeBalanceUsd: btcSelected.xpubData.balanceUsd,
-							} : activeBalance}
+							} : spendable}
 							address={address}
 							initialFromAsset={initialFromAsset}
 							initialFromCaip={

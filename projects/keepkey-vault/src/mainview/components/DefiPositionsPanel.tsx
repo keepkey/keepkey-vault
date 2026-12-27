@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next"
 import { rpcRequest, onRpcMessage } from "../lib/rpc"
 import { useFiat } from "../lib/fiat-context"
 import { formatBalance } from "../lib/formatting"
+import { DUST_USD } from "../lib/token-dust"
 import { defiPositionName, defiVisibilityKey, splitDefiPositions } from "../lib/defi-position"
 import { DefiPositionDialog } from "./DefiPositionDialog"
 import { IlliquidMark } from "./IlliquidMark"
@@ -13,8 +14,6 @@ import type { DefiPosition } from "../../shared/types"
 interface DefiPositionsPanelProps {
 	/** EVM address to look up DeFi positions for. */
 	address: string | null
-	/** Per-chain accent color, matching the token table. */
-	color: string
 	/**
 	 * Positions sourced from GetPortfolioBalances (includeDefi=true). When
 	 * provided, the panel skips its RPC fetch and renders directly. Used by
@@ -34,7 +33,7 @@ interface DefiPositionsPanelProps {
  * Hide-dust mirrors the token table: zero-USD positions are tucked behind a
  * "show hidden" toggle.
  */
-export function DefiPositionsPanel({ address, color, positions: positionsFromProps }: DefiPositionsPanelProps) {
+export function DefiPositionsPanel({ address, positions: positionsFromProps }: DefiPositionsPanelProps) {
 	const { t } = useTranslation("asset")
 	const { fmtCompact } = useFiat()
 	const [fetchedPositions, setFetchedPositions] = useState<DefiPosition[]>([])
@@ -102,9 +101,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 			py="2"
 			px="3"
 			bg="transparent"
-			borderLeft="2px solid"
-			borderLeftColor={pos.balanceUsd > 0 ? `color-mix(in srgb, ${color} 50.2%, transparent)` : "transparent"}
-			borderRadius="md"
+			borderRadius="12px"
 			opacity={pos.balanceUsd > 0 || safe || pos.illiquid ? 1 : 0.6}
 			transition="all 0.15s"
 		>
@@ -163,6 +160,9 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 								titleFull = withBal.map(t => `${t.balance} ${t.symbol || ''}`.trim()).join('  +  ')
 							}
 						}
+						// Worth less than a cent: "$0.00" says nothing, so the amount leads alone.
+						const amountText = amount && `${amount}${symbol ? ` ${symbol}` : ''}`
+						const amountOnly = !!amountText && pos.balanceUsd < DUST_USD && !(pos.illiquid && (pos.indicativeValueUsd ?? 0) > 0)
 						return (
 							<>
 								<Text
@@ -176,9 +176,9 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 								>
 									{pos.illiquid && !(pos.balanceUsd > 0) && (pos.indicativeValueUsd ?? 0) > 0
 										? <>{fmtCompact(pos.indicativeValueUsd!)}<IlliquidMark /></>
-										: fmtCompact(pos.balanceUsd)}
+										: amountOnly ? amountText : fmtCompact(pos.balanceUsd)}
 								</Text>
-								{amount && (
+								{amountText && !amountOnly && (
 									<Text
 										fontSize="11px"
 										color="kk.textMuted"
@@ -188,7 +188,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 										title={titleFull}
 										cursor={titleFull ? "help" : undefined}
 									>
-										{amount}{symbol ? ` ${symbol}` : ''}
+										{amountText}
 									</Text>
 								)}
 							</>
@@ -214,7 +214,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 				</Text>
 				<HStack gap="2">
 					{loading && <Spinner size="xs" color="kk.gold" />}
-					{totalUsd > 0 && (
+					{totalUsd >= DUST_USD && (
 						<Text fontSize="12px" fontFamily="mono" color="var(--text-2)" fontWeight="500">{fmtCompact(totalUsd)}</Text>
 					)}
 				</HStack>
