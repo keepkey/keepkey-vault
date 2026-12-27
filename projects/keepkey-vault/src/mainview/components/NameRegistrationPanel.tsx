@@ -4,6 +4,7 @@ import { actionToneProps } from "./ui/ActionButton"
 import { FaTag, FaExternalLinkAlt, FaCopy, FaCheck } from "react-icons/fa"
 import { useTranslation } from "react-i18next"
 import type { ChainDef } from "../../shared/chains"
+import { requestPath } from "../../shared/chain-accounts"
 import type { BuildTxResult, BroadcastResult, NameInfo, NameQuote } from "../../shared/types"
 import { rpcRequest } from "../lib/rpc"
 import { describeSigningError } from "../lib/signing-errors"
@@ -133,6 +134,7 @@ export function NameRegistrationPanel({ chain, address, availableBalance, watchO
 		try {
 			const result = await rpcRequest<BuildTxResult>("buildNameRegistrationTx", {
 				chainId: chain.id,
+				fromPath: requestPath(chain),
 				name,
 				years,
 			}, 60000)

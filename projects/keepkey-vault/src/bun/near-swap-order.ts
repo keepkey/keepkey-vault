@@ -104,10 +104,7 @@ function managerProof(reply: Record<string, any>) {
     'Invalid manager signature')
   const sig = base58.decode(signature.slice(8))
   requireOrder(sig.length <= 64 && base58.encode(sig) === signature.slice(8), 'Invalid signature encoding')
-  // Some 1Click replies encode the signature as an integer, dropping leading zeroes.
-  const padded = new Uint8Array(64)
-  padded.set(sig, 64 - sig.length)
-  const proof = signedOneClickProof({ ...reply, signature: 'ed25519:' + base58.encode(padded) })
+  const proof = signedOneClickProof(reply)
   requireOrder(proof && proof.projection.length <= 1536, 'Invalid manager signature or oversized order')
   return proof
 }

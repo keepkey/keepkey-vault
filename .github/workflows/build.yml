@@ -1224,11 +1224,10 @@ jobs:
           retention-days: 14
 
   windows-unsigned:
-    # Runs scripts/build-windows-production.ps1 -SkipSign, as the Windows box
-    # does minus signing, so a broken Windows build shows up before the box.
-    # Its exact-head success gates draft creation; the shipped installer is
-    # still built and signed separately on the Windows box. Its CI artifact
-    # must not match the release job's keepkey-vault-* download pattern.
+    # Builds the Windows app that ships. The PC with the signing token downloads
+    # ci-windows-app and runs scripts/sign_windows_release.py on it. Its exact-head
+    # success gates draft creation. No artifact of this job may match the release
+    # job's keepkey-vault-* download pattern: they are all unsigned.
     name: Windows x64 (unsigned build check)
     needs: [device-protocol-lib, monero-native-win32-x64]
     # Until the manifests pin win32-x64 helpers, a failed native build must not
@@ -1340,7 +1339,7 @@ jobs:
       - name: Build (unsigned)
         shell: pwsh
         run: |
-          ./scripts/build-windows-production.ps1 -SkipSign
+          ./scripts/build-windows-production.ps1 -SkipSign -KeepStage
           if ($LASTEXITCODE -ne 0) { throw "build-windows-production.ps1 failed ($LASTEXITCODE)" }
 
       - name: Smoke-test packaged Monero tools without developer overrides
@@ -1348,6 +1347,16 @@ jobs:
         run: |
           cd projects/keepkey-vault
           bun monero-cli/package-smoke.ts --app-dir="$PWD/_build/dev-win-x64/keepkey-vault-dev/Resources/app"
+
+      # The exact files the installer above was packed from.
+      - name: Keep the finished app for the signing PC
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-windows-app
+          path: C:/tmp/kk
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Upload Windows build
         if: always()
@@ -1357,6 +1366,53 @@ jobs:
           path: release-windows/*
           if-no-files-found: warn
           retention-days: 7
+
+  windows-signing-rehearsal:
+    # What the signing PC does with this build, on a fresh Windows and with a
+    # certificate that exists only on this machine. Uploads nothing to a release.
+    # It does not hold back the draft: if it is red, the PC can still build itself.
+    name: Windows signing rehearsal
+    needs: windows-unsigned
+    if: ${{ !cancelled() && needs.windows-unsigned.result == 'success' }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Test the signing script
+        shell: bash
+        run: python -I -S scripts/test_sign_windows_release.py
+
+      # powershell is 5.1, which the signing PC has.
+      - name: Sign with a throwaway certificate
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=Rehearsal only" -CertStoreLocation Cert:\CurrentUser\My
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\rehearsal.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\rehearsal.cer" -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          $env:KK_SIGN_THUMBPRINT = $cert.Thumbprint
+          python -I scripts\sign_windows_release.py --rehearse $env:GITHUB_RUN_ID
+          exit $LASTEXITCODE
+
+      - name: Save the rehearsal's log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-windows-rehearsal-log
+          path: release-windows/*/log.txt
+          if-no-files-found: warn
+          retention-days: 14
 
   intel-smoke:
     name: Intel macOS packaged-app smoke test

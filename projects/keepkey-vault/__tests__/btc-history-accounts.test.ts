@@ -48,3 +48,15 @@ test('without accountIndices, and on other chains, the scan keeps its single acc
   await scan([litecoin], { chainId: 'litecoin', accountIndices: [0, 1] })
   expect(accountsIn(scanned)).toEqual([0])
 })
+
+test('accounts added to THORChain are scanned at their saved address, without asking the KeepKey', async () => {
+  const thor = CHAINS.find(chain => chain.id === 'thorchain')!
+  let asked = 0
+  const device = { ...wallet, thorchainGetAddress: async () => { asked++; return 'thor-own' } }
+  clearHistoryQueryCache(); scanned.length = 0
+  await rebuildActivityHistory({ wallet: device, chains: [thor], scope,
+    addedAccounts: chain => chain.id === 'thorchain' ? [{ path: "m/44'/931'/1'/0/0", address: 'thor-one' }, { path: "m/44'/931'/0'/0/7", address: 'thor-odd' }] : [],
+    options: { dryRun: true, collectRows: true, forceRefresh: true, chainId: 'thorchain' } })
+  expect(scanned).toEqual(['thor-own', 'thor-one', 'thor-odd'])
+  expect(asked).toBe(1)
+})

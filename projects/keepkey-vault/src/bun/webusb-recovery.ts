@@ -91,7 +91,9 @@ async function releaseDevice(
   retryDelayMs: number,
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs
-  const remaining = () => Math.max(1, deadline - Date.now())
+  // On a busy computer cancelling alone can use up the time. Every step still gets a moment of its own: with the 1 ms
+  // that was left, closing could not succeed and the user had to replug.
+  const remaining = () => Math.max(Math.min(timeoutMs, 1000), deadline - Date.now())
   // A timeout does not stop a native operation. Never overlap a hung
   // cancellation, close or reset with a second operation on the same handle.
   if (owner) await bounded(owner.drain(), remaining(), 'WebUSB cancellation')

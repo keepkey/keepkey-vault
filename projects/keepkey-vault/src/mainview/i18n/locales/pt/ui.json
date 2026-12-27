@@ -3292,5 +3292,8 @@
   "me9624ae": "Envie o texto a um amigo; ele cola em Importar e recebe este painel. Por padrão, só tokens, links e notas. Para compartilhar um bloco, use o botão de copiar no bloco.",
   "mc03fc84c": "{{name}} movido para a posição {{position}} de {{count}}",
   "m66270ad6": "{{name}} agora tem {{w}} de largura e {{h}} de altura",
-  "m99f3a081": "Redimensionar: arraste o canto ou use as setas"
+  "m99f3a081": "Redimensionar: arraste o canto ou use as setas",
+  "me8da9544": "Caminho inválido. Use m/44'/0'/0'/0/0 (máximo de 10 níveis)",
+  "m7a584db5": "A conta deste caminho é salva e o saldo dela é verificado junto com o das suas outras contas.",
+  "mc8bb5bf2": "Remover desta lista. As moedas continuam neste endereço."
 }

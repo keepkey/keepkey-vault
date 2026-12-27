@@ -120,6 +120,11 @@ export function utxoAccountScriptPaths(
   if (chain.id === 'litecoin') {
     out.push({ scriptType: 'p2wpkh', path: [0x8000002C, chain.defaultPath[1], accountElement] })
   }
+  // Releases up to 1.7.9 sent DigiByte change to Bitcoin's account 0. Keep it queried so that money stays
+  // visible and spendable. It is DigiByte on a Bitcoin path: no other wallet looks there either.
+  if (chain.id === 'digibyte' && account === 0) {
+    out.push({ scriptType: 'p2pkh', path: [0x8000002C, 0x80000000, 0x80000000] })
+  }
   if (chain.id === 'digibyte' && includeDgbTaproot) {
     out.push({ scriptType: 'p2tr', path: [0x80000000 + 86, chain.defaultPath[1], accountElement] })
   }

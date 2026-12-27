@@ -41,8 +41,11 @@ export function signedOneClickProof(response: unknown, trustedKey = ONE_CLICK_KE
     for (const value of Object.values(flat)) {
       if (typeof value !== 'string' && typeof value !== 'boolean' && !Number.isSafeInteger(value)) return
     }
-    const sig = base58.decode(signature.replace(/^ed25519:/, ''))
-    if (sig.length !== 64) return
+    const encoded = base58.decode(signature.replace(/^ed25519:/, ''))
+    if (encoded.length > 64) return
+    // Some 1Click replies encode the signature as an integer, dropping leading zeroes.
+    const sig = new Uint8Array(64)
+    sig.set(encoded, 64 - encoded.length)
     const rawKey = base58.decode(trustedKey)
     if (rawKey.length !== 32) return
     const der = Buffer.alloc(44)

@@ -33,6 +33,7 @@ import { AuditInspector } from "./AuditInspector"
 import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, watch } from "../../shared/docs-links"
 import { auditTrackLevel, bitcoinAuditMatchesPortfolio, bitcoinAuditParent } from "../../shared/audit-recovery"
+import { hasPathAccounts } from "../../shared/chain-accounts"
 import type { ChainDef } from "../../shared/chains"
 import type { AuditReport, AuditPortfolioSnapshot, AuditMode, AuditChainFinding, AuditDerivedAddress, BtcAccountSet, ChainBalance } from "../../shared/types"
 
@@ -251,6 +252,8 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
 
   const catalog = useRef(new Map<string, ChainDef>())
   catalog.current = new Map(chainCatalog.map(c => [c.id, c]))
+  /** Every address of these coins can become a saved account, whatever its path. */
+  const pathAccounts = (chain: AuditChainFinding) => { const coin = catalog.current.get(chain.chainId); return !!coin && hasPathAccounts(coin) }
 
   const stopPoll = useCallback(() => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null }
@@ -420,6 +423,10 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
         return
       } else if (chain.family === 'evm') {
         await rpcRequest('addEvmAddressIndex', { index: level }, 60000)
+      } else if (pathAccounts(chain)) {
+        await rpcRequest('addChainAccount', { chainId: chain.chainId, path: finding.pathStr }, 120000)
+        // Saved either way; its amount follows with the coin's next read if this one fails.
+        await rpcRequest('getBalance', { chainId: chain.chainId, forceRefresh: true }, 90000).catch(() => {})
       } else if (chain.family === 'utxo') {
         if (isHidden || !auditIdRef.current) throw new Error(uiText("This account cannot be saved."))
         const find = finding.addressNList?.length && finding.scriptType
@@ -608,7 +615,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     // never holds hidden-wallet xpubs — so they're only trackable on the standard wallet.
     const target = (chain.chainId === 'bitcoin' && bitcoinAuditParent(a, ladder.scanned)) || a
     const trackAccount = auditTrackLevel(chain, target, isHidden)
-    const canTrack = trackAccount != null
+    const canTrack = trackAccount != null || pathAccounts(chain)
     const displayLevel = a.level ?? trackAccount
     const fundedNoTrack = a.hasBalance && !canTrack
     const hasXpubs = !!a.xpubs?.length
@@ -626,7 +633,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             : <Text flex="1" minW="0" fontSize="11px" color="var(--text-3)" truncate title={`${a.pathStr} · ${a.address}`}>{a.pathStr} · {a.address}</Text>}
           <HStack gap="3" flexShrink={0}>
             {a.explorerUrl && <Box as="button" fontSize="11px" color="var(--teal)" onClick={() => openUrl(a.explorerUrl!)}>{uiText("explorer ↗")}</Box>}
-            {a.hasBalance && canTrack && <Box as="button" fontSize="11px" color="var(--gold)" fontWeight="700" onClick={() => !ladder.recovering && trackLevel(chain, trackAccount!, target)}>{a.level == null ? uiText("track account") : uiText("track")}</Box>}
+            {a.hasBalance && canTrack && <Box as="button" fontSize="11px" color="var(--gold)" fontWeight="700" onClick={() => !ladder.recovering && trackLevel(chain, trackAccount ?? 0, target)}>{a.level == null ? uiText("track account") : uiText("track")}</Box>}
           </HStack>
         </Flex>
         {hasXpubs && <XpubRows symbol={a.symbol} xpubs={a.xpubs!} gold={gold} />}

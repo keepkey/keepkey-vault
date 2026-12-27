@@ -44,6 +44,8 @@ interface ReceiveViewProps {
 	onShowOnDevice?: () => Promise<void>
 	/** False for chains whose firmware fixes the account path (Monero): no path editor. */
 	pathEditable?: boolean
+	/** An edited path becomes a saved account (shared/chain-accounts.ts), not a look at one address. */
+	pathAddsAccount?: boolean
 	/** Account and network identifiers are available separately for simplified asset flows. */
 	showDetails?: boolean
 }
@@ -161,7 +163,7 @@ function PillToggle<T extends string | number>({
 export function ReceiveView({
 	chain, address, assetCaip, loading, error, currentPath, onDerive, scriptType, xpub,
 	isBtc, btcChangeIndex = 0, btcAddressIndex = 0, btcAddressWarning, btcAddressIndexLimit = MAX_NEW_BTC_ADDRESSES, onBtcChangeIndex, onBtcAddressIndex,
-	isTon, tonBounceable = false, onTonBounceableChange, watchOnly = false, onShowOnDevice, pathEditable = true, showDetails = true,
+	isTon, tonBounceable = false, onTonBounceableChange, watchOnly = false, onShowOnDevice, pathEditable = true, pathAddsAccount, showDetails = true,
 }: ReceiveViewProps) {
   const uiText = useUiTranslation()
 
@@ -559,6 +561,7 @@ export function ReceiveView({
 					path={currentPath}
 					onApply={handlePathApply}
 					onClose={() => setPathDialogOpen(false)}
+					addsAccount={pathAddsAccount}
 				/>
 			)}
 		</>

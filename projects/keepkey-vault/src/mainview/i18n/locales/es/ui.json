@@ -988,5 +988,8 @@
   "me9624ae": "Envía el texto a un amigo; lo pega en Importar y recibe este panel. Por defecto, solo tokens, enlaces y notas. Para compartir una tarjeta, usa el botón de copiar de la tarjeta.",
   "mc03fc84c": "{{name}} movida a la posición {{position}} de {{count}}",
   "m66270ad6": "{{name}} ahora mide {{w}} de ancho y {{h}} de alto",
-  "m99f3a081": "Cambiar tamaño: arrastra la esquina o usa las flechas"
+  "m99f3a081": "Cambiar tamaño: arrastra la esquina o usa las flechas",
+  "me8da9544": "Ruta no válida. Usa m/44'/0'/0'/0/0 (máximo 10 niveles)",
+  "m7a584db5": "La cuenta de esta ruta se guarda y su saldo se comprueba junto con tus otras cuentas.",
+  "mc8bb5bf2": "Quitar de esta lista. Las monedas permanecen en esta dirección."
 }

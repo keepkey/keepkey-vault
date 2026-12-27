@@ -1,6 +1,7 @@
 import { hex } from '@scure/base'
 import { RawTx } from '@scure/btc-signer'
-import { sha256x2 } from '@scure/btc-signer/utils'
+import { RawOldTx } from '@scure/btc-signer/script'
+import { concatBytes, sha256x2 } from '@scure/btc-signer/utils'
 import { assertPioneerSuccess, extractRawTxHex } from '../btc-backend/normalize'
 
 interface Input {
@@ -9,6 +10,15 @@ interface Input {
   amount: string
   scriptType: string
   hex: string
+}
+
+/** A payout out of Litecoin's private side (MWEB) has flag 8 and extra bytes before the lock time. Neither our parser
+ * nor hdwallet's reads that. The transaction ID covers neither them nor the witnesses, so leave all of it out. */
+export function withoutMweb(raw: string): string {
+  if (!/^[0-9a-f]{8}00[0-9a-f][89a-f]/i.test(raw)) return raw
+  const tx = hex.decode(raw.toLowerCase())
+  const plain = RawOldTx.decode(concatBytes(tx.subarray(0, 4), tx.subarray(6)), { allowUnreadBytes: true })
+  return hex.encode(RawOldTx.encode({ ...plain, lockTime: new DataView(tx.buffer, tx.byteOffset).getUint32(tx.length - 4, true) }))
 }
 
 /** Legacy inputs and multi-input witness transactions require the parent
@@ -36,6 +46,8 @@ export async function prepareLitecoinSwapInputs(pioneer: any, networkId: string,
     let parent = decoded.get(txid)
     if (!parent) {
       try {
+        raw = withoutMweb(raw)
+        supplied.set(txid, raw)
         parent = RawTx.decode(hex.decode(raw))
       } catch {
         throw new Error('Unable to read the previous Litecoin transaction.')

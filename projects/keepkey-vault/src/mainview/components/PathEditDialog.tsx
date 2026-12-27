@@ -1,16 +1,19 @@
 import { useUiTranslation } from "../i18n/ui"
 import { useState, useCallback, useEffect } from "react"
 import { Box, Flex, Text, Button, Input } from "@chakra-ui/react"
-import { pathToString, stringToPath } from "../lib/bip44"
+import { MAX_PATH_DEPTH, pathToString } from "../lib/bip44"
+import { parseBip32PathStrict } from "../../shared/bip32-account"
 import { Z } from "../lib/z-index"
 
 interface PathEditDialogProps {
 	path: number[]
 	onApply: (newPath: number[]) => void
 	onClose: () => void
+	/** The path becomes a saved account instead of a look at one address. */
+	addsAccount?: boolean
 }
 
-export function PathEditDialog({ path, onApply, onClose }: PathEditDialogProps) {
+export function PathEditDialog({ path, onApply, onClose, addsAccount }: PathEditDialogProps) {
   const uiText = useUiTranslation()
 
 	const [value, setValue] = useState(pathToString(path))
@@ -22,13 +25,15 @@ export function PathEditDialog({ path, onApply, onClose }: PathEditDialogProps) 
 	}, [path])
 
 	const handleApply = useCallback(() => {
-		const parsed = stringToPath(value)
-		if (!parsed || parsed.length === 0) {
-			setError("Invalid path. Use m/44'/0'/0'/0/0 (max 10 levels)")
-			return
+		// Strict: "1x" must not become 1. The address shown belongs to the path typed.
+		try {
+			const parsed = parseBip32PathStrict(value)
+			if (parsed.length > MAX_PATH_DEPTH) throw new Error('too deep')
+			onApply(parsed)
+		} catch {
+			setError(uiText("Invalid path. Use m/44'/0'/0'/0/0 (max 10 levels)"))
 		}
-		onApply(parsed)
-	}, [value, onApply])
+	}, [value, onApply, uiText])
 
 	const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
 		if (e.key === "Enter") handleApply()
@@ -62,8 +67,8 @@ export function PathEditDialog({ path, onApply, onClose }: PathEditDialogProps) 
 				overflowY="auto"
 				onClick={(e) => e.stopPropagation()}
 			>
-				<Text id="path-dialog-title" fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="1">{uiText("Derivation Path")}</Text>
-				<Text fontSize="xs" color="kk.textMuted" mb="3">{uiText("Edit the BIP44 derivation path. Use ' for hardened indices.")}</Text>
+				<Text id="path-dialog-title" fontSize="sm" fontWeight="600" color="kk.textPrimary" mb="1">{addsAccount ? uiText("Custom path") : uiText("Derivation Path")}</Text>
+				<Text fontSize="xs" color="kk.textMuted" mb="3">{addsAccount ? uiText("The account at this path is saved, and its balance is checked with your other accounts.") : uiText("Edit the BIP44 derivation path. Use ' for hardened indices.")}</Text>
 				<Input
 					value={value}
 					onChange={(e) => { setValue(e.target.value); setError(null) }}
@@ -100,7 +105,7 @@ export function PathEditDialog({ path, onApply, onClose }: PathEditDialogProps) 
 						color="black"
 						_hover={{ bg: "kk.goldHover" }}
 						onClick={handleApply}
-					>{uiText("Apply & Re-derive")}</Button>
+					>{addsAccount ? uiText("Add account") : uiText("Apply & Re-derive")}</Button>
 				</Flex>
 			</Box>
 		</Box>

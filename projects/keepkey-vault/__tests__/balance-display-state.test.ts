@@ -161,6 +161,10 @@ test('quiet failures merge distinct holdings without duplicating aliases or cros
   const partial = { ...scope, tokens: [dai], balanceUsd: 15 }
   expect(keepLastKnownTokens(partial, previous)).toEqual({ tokens: [dai, usdc], balanceUsd: 40, tokensIncomplete: true })
   expect(keepLastKnownTokens(partial, { ...previous, address: '0xother' }).tokens).toEqual([dai])
+  // The coin had a second account until now: its tokens do not move to the one that is left.
+  const account = (address: string, tokens?: any[]) => ({ path: '', address, xpub: '', scriptType: '', balance: '0', balanceUsd: 0, tokens })
+  expect(keepLastKnownTokens(partial, { ...previous, breakdown: [account(previous.address), account('0xother', previous.tokens)] }).tokens).toEqual([dai])
+  expect(keepLastKnownTokens(partial, { ...previous, breakdown: [account(previous.address, previous.tokens)] }).tokens).toEqual([dai, usdc])
   expect(keepLastKnownTokens(partial, { ...previous, chainId: 'ethereum' }).tokens).toEqual([dai])
   const live = { caip: 'eip155:56/bep20:' + contract, balanceUsd: 7 }
   expect(keepLastKnownTokens({ ...scope, tokens: [live], balanceUsd: 8 }, previous)).toEqual({ tokens: [live], balanceUsd: 8, tokensIncomplete: true })

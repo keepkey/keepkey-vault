@@ -981,5 +981,8 @@
   "me9624ae": "Sende den Text an einen Freund; er fügt ihn unter Importieren ein und erhält dieses Dashboard. Standardmäßig nur Token, Links und Notizen. Um eine Kachel zu teilen, nutze die Kopieren-Schaltfläche auf der Kachel.",
   "mc03fc84c": "{{name}} auf Position {{position}} von {{count}} verschoben",
   "m66270ad6": "{{name}} ist jetzt {{w}} breit und {{h}} hoch",
-  "m99f3a081": "Größe ändern: Ecke ziehen oder Pfeiltasten verwenden"
+  "m99f3a081": "Größe ändern: Ecke ziehen oder Pfeiltasten verwenden",
+  "me8da9544": "Ungültiger Pfad. Verwenden Sie m/44'/0'/0'/0/0 (höchstens 10 Ebenen)",
+  "m7a584db5": "Das Konto auf diesem Pfad wird gespeichert, und sein Guthaben wird zusammen mit Ihren anderen Konten geprüft.",
+  "mc8bb5bf2": "Aus dieser Liste entfernen. Die Coins bleiben auf dieser Adresse."
 }

@@ -21,6 +21,7 @@ import { SecurityTips } from "./SecurityTips"
 import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, watch } from "../../shared/docs-links"
 import { caipToNetworkId, isTokenCaip } from "../../shared/chains"
+import { requestPath, rowAt } from "../../shared/chain-accounts"
 import type { ChainDef } from "../../shared/chains"
 import type { ChainBalance, TokenBalance, BuildTxResult, BroadcastResult, AddressBookEntry } from "../../shared/types"
 import { validateAddress, isBurnAddress, knownTokenContract, sameAddress as isSameAddress } from "../../shared/address-validation"
@@ -116,10 +117,10 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		if (!liveUnusable || (evmAddressIndex ?? 0) !== 0) { setStored(null); return }
 		let alive = true
 		rpcRequest<{ balances: ChainBalance[] } | null>("getCachedBalances", undefined, 10000)
-			.then(r => { if (alive) setStored(r?.balances.find(b => b.chainId === chain.id && b.updatedAt) ?? null) })
+			.then(r => { if (alive) setStored(rowAt(chain, r?.balances.find(b => b.chainId === chain.id && b.updatedAt)) ?? null) })
 			.catch(() => { if (alive) setStored(null) })
 		return () => { alive = false }
-	}, [liveUnusable, chain.id, evmAddressIndex])
+	}, [liveUnusable, chain, evmAddressIndex])
 	const balance = liveUnusable && stored ? { ...stored, syncState: 'stale' as const } : balanceProp
 	const [recipientState, setRecipientState] = useState({ value: initialRecipient, revision: 0 })
 	const recipient = recipientState.value
@@ -184,7 +185,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	const senderReady = chain.chainFamily !== 'evm' || !!address
 	const requestKey = JSON.stringify([chain.id, chain.signMethod, tokenCaip,
 		chain.chainFamily === 'evm' ? owner.toLowerCase() : owner,
-		scriptTypeOverride, evmAddressIndex, recipient, recipientState.revision, amount, usdAmount, inputMode,
+		scriptTypeOverride, evmAddressIndex, requestPath(chain), recipient, recipientState.revision, amount, usdAmount, inputMode,
 		memo, isMax, feeLevel, feeMode, customGasPrice, customGasLimit, customSatPerVByte, zcashSupport.sessionEpoch])
 	const requestKeyRef = useRef(requestKey)
 	const operationGeneration = useRef(0)
@@ -522,6 +523,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 				xpubOverride: xpubOverride || undefined,
 				scriptTypeOverride: scriptTypeOverride || undefined,
 				evmAddressIndex: evmAddressIndex,
+				fromPath: requestPath(chain),
 				gasPriceGwei: useCustom && chain.chainFamily === 'evm' && customGasPrice.trim() ? gasPrice! : undefined,
 				gasLimit: useCustom && chain.chainFamily === 'evm' && customGasLimit ? customGasLimit : undefined,
 				satPerVByte: useCustom && chain.chainFamily === 'utxo' ? Number(satRate) : undefined,

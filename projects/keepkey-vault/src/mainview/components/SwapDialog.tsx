@@ -55,6 +55,7 @@ import { isNearIntentsPlainDepositSource, isNearIntentsRoute } from '../../share
 import { namedProviderLine, swapReportNeedsAttention } from "../../shared/clearsign-report"
 import { versionCompare } from "../../shared/firmware-versions"
 import { scopeSwapBalances, swapAccountAmount } from "../../shared/swap-account-balances"
+import { accountNumber, chainAtPath, hasPathAccounts, parseAccountPath, requestPath, rowAt } from "../../shared/chain-accounts"
 import { applyNativeProof, DIRECT_TOKEN_PROOF_MAX_AGE_MS, type DirectNativeProof } from "../../shared/selected-token-balance"
 import { sameSwapAsset, swapNetworkIdentity } from "../../shared/swap-network-identity"
 import { AssetPickerDialog } from "./AssetPickerDialog"
@@ -778,6 +779,14 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   // Local EVM address selection — scoped to this dialog so switching here doesn't
   // mutate the global selected index in AssetPage. null = use global selectedIndex.
   const [evmAddressIndexOverride, setEvmAddressIndexOverride] = useState<number | null>(null)
+  // THORChain, XRP, Solana…: the paying account picked here. Until then the page's account pays, or the coin's own one.
+  const [sourceAccount, setSourceAccount] = useState<{ chainId: string; path: string } | null>(null)
+  const atSourceAccount = useCallback((chainId: string | undefined): ChainDef | undefined => {
+    const coin = CHAINS.find(c => c.id === chainId)
+    if (!coin || !hasPathAccounts(coin)) return coin
+    if (sourceAccount?.chainId === coin.id) return chainAtPath(coin, parseAccountPath(sourceAccount.path))
+    return chain?.id === coin.id ? chain : coin
+  }, [sourceAccount, chain])
 
   // ── State ─────────────────────────────────────────────────────────
   // A retained dialog can show another receipt while an older execution is
@@ -1206,13 +1215,14 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     }
   }, [txid, rechecking, applyInboundSnap, updateStatusCheck])
 
-  // When the user switches EVM address in the dialog while a quote is active,
+  // When the user switches the paying account in the dialog while a quote is active,
   // discard the stale quote and return to input so a fresh quote is fetched.
-  const prevEffectiveEvmIndexRef = useRef(effectiveEvmIndex)
+  const payer = fromAsset?.chainFamily === 'evm' ? String(effectiveEvmIndex) : sourceAccount?.chainId === fromAsset?.chainId ? sourceAccount?.path : undefined
+  const prevPayerRef = useRef(payer)
   useEffect(() => {
-    if (prevEffectiveEvmIndexRef.current === effectiveEvmIndex) return
-    prevEffectiveEvmIndexRef.current = effectiveEvmIndex
-    if (fromAsset?.chainFamily !== 'evm') return
+    if (prevPayerRef.current === payer) return
+    prevPayerRef.current = payer
+    if (payer === undefined) return
     if (phase === 'review' || phase === 'quoting') {
       executionUiGeneration.current++
       setRefreshingQuote(false)
@@ -1220,7 +1230,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       setQuote(null)
       setError(null)
     }
-  }, [effectiveEvmIndex, fromAsset?.chainFamily, phase])
+  }, [payer, phase])
 
   // Reset live tracking when phase changes away from submitted.
   // ALL live-* fields must clear here; otherwise values from a prior
@@ -1287,7 +1297,9 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       .then((result) => {
         if (generation !== executionUiGeneration.current) return
         if (!result || !fromAsset || !toAsset) return
-        const fromCb = result.find(b => b.chainId === fromAsset.chainId)
+        const at = atSourceAccount(fromAsset.chainId)
+        const fromRow = result.find(b => b.chainId === fromAsset.chainId)
+        const fromCb = at ? rowAt(at, fromRow) : fromRow
         const toCb = result.find(b => b.chainId === toAsset.chainId)
         if (fromCb) {
           if (fromAsset.contractAddress && fromCb.tokens) {
@@ -1695,9 +1707,14 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
   }, [fromAsset?.chainId, nativeChainCaip, nativeProofOwners, nativeProofEpoch])
   const withNativeProof = useCallback((row: ChainBalance | undefined) => row && nativeChainCaip
     ? applyNativeProof(row, nativeChainCaip, nativeProofs[`${row.chainId}|${row.address?.toLowerCase()}`]) : row, [nativeChainCaip, nativeProofs])
+  // A coin's row is the sum of its accounts. One account pays, so only its own amount and address count here.
+  const sourceRows = useMemo(() => balances.flatMap(row => {
+    const at = atSourceAccount(row.chainId)
+    return (at ? rowAt(at, row) : row) ?? []
+  }), [balances, atSourceAccount])
   // EVM amounts, picker tiles and confidence use one selected-owner snapshot.
-  const accountBalances = useMemo(() => scopeSwapBalances(balances, balance, evmAddresses, effectiveEvmIndex,
-    assets.filter(a => a.chainFamily === 'evm').map(a => a.chainId)).map(b => withNativeProof(b)!), [balances, balance, evmAddresses, effectiveEvmIndex, assets, withNativeProof])
+  const accountBalances = useMemo(() => scopeSwapBalances(sourceRows, sourceAccount && sourceAccount.chainId === balance?.chainId ? undefined : balance, evmAddresses, effectiveEvmIndex,
+    assets.filter(a => a.chainFamily === 'evm').map(a => a.chainId)).map(b => withNativeProof(b)!), [sourceRows, sourceAccount, balance, evmAddresses, effectiveEvmIndex, assets, withNativeProof])
   const fromBalanceEntry = useMemo(() => fromAsset ? accountBalances.find(b => b.chainId === fromAsset.chainId) : undefined,
     [fromAsset, accountBalances])
   const btcSourceIncomplete = fromAsset?.chainId === 'bitcoin' && btcRestoreIncomplete
@@ -1721,7 +1738,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
    * last refresh). Fetch live once per chain instead of waiting on another screen
    * to push it; after that settles, a still-missing chain is reported as such. */
   const sourceBalanceKey = fromAsset
-    ? `${fromAsset.chainId}:${fromAsset.caip || fromAsset.asset}:${fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : 'native'}`
+    ? `${fromAsset.chainId}:${fromAsset.caip || fromAsset.asset}:${fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : payer ?? 'native'}`
     : ''
   const sourceBalanceRead = sourceBalanceReads[sourceBalanceKey]
   // A new selection is pending on its FIRST paint, before its effect can start.
@@ -2074,10 +2091,28 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       return selectedAddr?.address || ''
     }
     // Non-EVM: prefer the prop address when chain matches (AssetPage already derived it)
-    if (address && chain && fromAsset.chainId === chain.id) return address
-    const cb = balances.find(b => b.chainId === fromAsset.chainId)
+    if (address && chain && fromAsset.chainId === chain.id && sourceAccount?.chainId !== chain.id) return address
+    const cb = sourceRows.find(b => b.chainId === fromAsset.chainId)
     return cb?.address || ''
-  }, [fromAsset, address, chain, balances, evmAddresses, effectiveEvmIndex])
+  }, [fromAsset, address, chain, sourceRows, sourceAccount, evmAddresses, effectiveEvmIndex])
+  // The path of that address. Both always travel together: the backend refuses a quote whose payer is not the key that signs.
+  const fromPath = useMemo(() => {
+    const at = atSourceAccount(fromAsset?.chainId)
+    return at && requestPath(at)
+  }, [atSourceAccount, fromAsset?.chainId])
+  const sourceAccounts = useMemo(() => {
+    const coin = CHAINS.find(c => c.id === fromAsset?.chainId)
+    const at = atSourceAccount(fromAsset?.chainId)
+    if (!fromAsset || !coin || !at || !hasPathAccounts(coin)) return []
+    const row = balances.find(b => b.chainId === coin.id)
+    const current = pathToString(at.defaultPath)
+    const paths = row?.breakdown?.filter(part => part.address).map(part => part.path) ?? []
+    return (paths.includes(current) ? paths : [...paths, current]).map(path => {
+      const own = chainAtPath(coin, parseAccountPath(path))
+      const number = accountNumber(coin, own.defaultPath)
+      return { path, current: path === current, number, amount: swapAccountAmount(rowAt(own, row), fromAsset) }
+    })
+  }, [fromAsset, balances, atSourceAccount])
 
   // EVM destinations use the selected owner. A portfolio address is only a
   // fallback on chains without a selectable receive script.
@@ -2195,7 +2230,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       isMax: quote.netFromAmount ? false : sendIsMax, feeLevel: 5,
       fromAddressOverride: fromAddress,
       toAddressOverride: toAddress, receiveAccount,
-      fromEvmAddressIndex: fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : undefined,
+      fromEvmAddressIndex: fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : undefined, fromPath,
       integration: quote.integration,
       swapper: quote.swapper,
       relayTx: quote.relayTx,
@@ -2214,7 +2249,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     })
       .catch((e: any) => { if (!cancelled) { setPreviewError(e?.message || 'Preview failed'); setPreviewLoading(false) } })
     return () => { cancelled = true }
-  }, [phase, quote, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, receiveAccount, receiveChanged, effectiveEvmIndex, refreshingQuote, solanaNonceMode])
+  }, [phase, quote, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, receiveAccount, receiveChanged, effectiveEvmIndex, fromPath, refreshingQuote, solanaNonceMode])
 
   const swapRisk = quote?.risk ?? assessSwapRisk({
     inputAmount: Number(quote?.netFromAmount ?? sendAmount), expectedAmount: Number(quote?.expectedOutput),
@@ -2364,7 +2399,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           toAddress, receiveAccount,
           slippageBps,
           isMax: sendIsMax,
-          fromEvmAddressIndex: fromAsset!.chainFamily === 'evm' ? effectiveEvmIndex : undefined,
+          fromEvmAddressIndex: fromAsset!.chainFamily === 'evm' ? effectiveEvmIndex : undefined, fromPath,
         }, 60000, () => generation === executionUiGeneration.current && version === quoteVersionRef.current)
         if (generation !== executionUiGeneration.current || version !== quoteVersionRef.current) return
         quotedReceiveKey.current = receiveKey
@@ -2410,7 +2445,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
       if (quoteTimerRef.current) clearTimeout(quoteTimerRef.current)
       quoteVersionRef.current++
     }
-  }, [fromAsset?.caip, toAsset?.caip, networkMismatch, sendAmount, sendIsMax, fromAddress, toAddress, exceedsBalance, fromBalance, slippageBps, requoteTick, receiveKey, toAddressIsXpub, effectiveEvmIndex, oneClickAvailable, orderAvailable])
+  }, [fromAsset?.caip, toAsset?.caip, networkMismatch, sendAmount, sendIsMax, fromAddress, toAddress, exceedsBalance, fromBalance, slippageBps, requoteTick, receiveKey, toAddressIsXpub, effectiveEvmIndex, fromPath, oneClickAvailable, orderAvailable])
 
   // ── Flip ──────────────────────────────────────────────────────────
   const handleFlip = useCallback(() => {
@@ -2500,7 +2535,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
           amount: sendAmount,
           fromAddress, toAddress, receiveAccount, slippageBps,
           isMax: sendIsMax,
-          fromEvmAddressIndex: fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : undefined,
+          fromEvmAddressIndex: fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : undefined, fromPath,
         }, 60000, () => generation === executionUiGeneration.current)
         if (generation !== executionUiGeneration.current) return
         // Call out a >1% output drop — quote degraded, user should re-review the numbers
@@ -2576,7 +2611,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
         feeLevel: 5,
         fromAddressOverride: fromAddress,
         toAddressOverride: toAddress, receiveAccount,
-        fromEvmAddressIndex: fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : undefined,
+        fromEvmAddressIndex: fromAsset.chainFamily === 'evm' ? effectiveEvmIndex : undefined, fromPath,
         integration: liveQuote.integration,
         swapper: liveQuote.swapper,
         relayTx: liveQuote.relayTx,
@@ -2726,7 +2761,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     } finally {
       if (activeExecution.current === execution) activeExecution.current = null
     }
-  }, [t, quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, receiveAccount, receiveKey, receiveChanged, slippageBps, balances, phase, refreshingQuote, previewLoading, previewError, previewBuild, nearDeposit, nearDepositBlocked, solanaNonceMode, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
+  }, [t, quote, quoteFetchedAt, fromAsset, toAsset, sendAmount, sendIsMax, fromBalance, fromAddress, toAddress, receiveAccount, receiveKey, receiveChanged, slippageBps, balances, phase, refreshingQuote, previewLoading, previewError, previewBuild, nearDeposit, nearDepositBlocked, solanaNonceMode, useCustomAddress, networkMismatch, outputAssetIdentified, uiText, riskLocked, riskAcknowledged, swapRisk.blocked, swapRisk.quoteMaxAgeMs, effectiveEvmIndex, fromPath, relayRecipientMismatch, slippageLocked, slippageNeedsConfirm, setSlippageBps])
 
   // ── Reset ─────────────────────────────────────────────────────────
   const reset = useCallback(() => {
@@ -2835,7 +2870,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setNonceSetupBusy(true)
     setNonceSetupError(null)
     try {
-      await rpcRequest('setupSolanaNonce', { rentLamports: nonceSetup.rentLamports }, 0)
+      await rpcRequest('setupSolanaNonce', { rentLamports: nonceSetup.rentLamports, fromPath }, 0)
     } catch (e: any) {
       if (generation !== executionUiGeneration.current) return
       const msg = e?.message || ''
@@ -2859,7 +2894,7 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
     setNonceSetupBusy(false)
     setNonceSetup(null)
     setPhase('review')
-  }, [t, nonceSetup])
+  }, [t, nonceSetup, fromPath])
 
   const handleSkipNonce = useCallback(() => {
     setSolanaNonceMode('off')
@@ -4783,6 +4818,16 @@ export function SwapDialog({ open, onClose, chain, balance, address, resumeSwap,
                       </label> : <span className="kk-pf-detail" style={{ margin: 0 }} title={signingAccount?.address}>{signingAccount ? `${uiText('Account')} #${signingAccount.addressIndex} · ${short(signingAccount.address)}` : uiText('Account unavailable')}</span>}
                       {!signingAccount && <span className="kk-pf-detail" style={{ margin: 0 }}>{uiText('Connect and verify the signing account')}</span>}
                     </div>
+                  )}
+                  {fromAsset && sourceAccounts.length > 1 && (
+                    <label aria-label={uiText('Swap source account')} style={{ display: 'grid', gap: 6 }}>
+                      <span className="kk-pf-dim" style={{ fontSize: 12 }}>{uiText('Signing account')}</span>
+                      <select className="kk-pf-field kk-pf-sm" data-swap-source-account aria-label={uiText('Swap signing account')} value={sourceAccounts.find(a => a.current)?.path} disabled={busy}
+                        onChange={e => setSourceAccount({ chainId: fromAsset.chainId, path: e.target.value })}
+                        style={{ fontFamily: 'var(--font-ui-sans)', background: 'var(--ink-0)' }}>
+                        {sourceAccounts.map(a => <option key={a.path} value={a.path}>{a.number === null ? a.path : `${uiText('Account')} #${a.number}`} · {a.amount === null ? uiText('Balance unverified') : `${formatBalance(a.amount)} ${fromAsset.symbol}`}</option>)}
+                      </select>
+                    </label>
                   )}
                   {fromRows.length > 0 && <PreflightList rows={fromRows} />}
                 </div>

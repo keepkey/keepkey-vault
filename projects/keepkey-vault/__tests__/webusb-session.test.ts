@@ -132,6 +132,20 @@ for (const result of ['true', 'false', 'throw']) {
   })
 }
 
+// A busy Mac: cancelling used up the three seconds, closing got 1 ms, and the app asked for a replug.
+test('a slow cancellation still leaves time to close the device', async () => {
+  const { raw, pending, events } = fixture()
+  const session = webUsbSession(raw)
+  const read = session.transferIn(1, 64).catch(() => {})
+  const close = raw.close.bind(raw)
+  raw.close = async () => { await Bun.sleep(40); await close() }
+  setTimeout(() => pending.get(129)!(Error('cancelled')), 90)
+  expect(await forceReleaseWebUsb(raw, 100, 5)).toBe(true)
+  await read
+  expect(events).toEqual(['submit 129', 'cancel 129', 'callback 129', 'close'])
+  expect(isUnreleasable(raw)).toBe(false)
+})
+
 test('missing completion quarantines the native handle, even through a new wrapper', async () => {
   const { raw, wrap, pending, events } = fixture()
   const old = webUsbSession(raw)

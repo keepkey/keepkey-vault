@@ -24,7 +24,7 @@ import { nameRuntimeProvider, resolveProviderTxMetadata } from './clearsign-prov
 import { evmCallRequiresAdvancedMode } from './evm-signing-policy'
 import { selectSwapRoute, isRelaySolverDeposit } from './swap-route-selection'
 import { resolveSwapEvmSchema } from './swap-evm-review'
-import { supportsOneClick, oneClickDirection, ONE_CLICK_TOKENS, ONE_CLICK_USDT } from '../shared/near-oneclick'
+import { supportsOneClick, oneClickDirection, ONE_CLICK_USDT } from '../shared/near-oneclick'
 import { bindOneClickQuote, quoteOneClick, requireOneClick, oneClickExpectation } from './near-oneclick'
 import { oneClickRoute, previewOneClickPayment, signOneClickSwap } from './near-oneclick-sign'
 import { assertPrebuiltSwapExecution, assertSwapExecutionService } from './swap-preflight'
@@ -59,6 +59,8 @@ import * as txb from './txbuilder'
 import { normalizeBchAddress } from './txbuilder'
 import { deriveUtxoKeys } from './audit-utxo'
 import { utxoAccountScriptPaths } from './chain-scan'
+import { assertXrpMemoSupported } from './xrp-memo'
+import { chainAtPath } from '../shared/chain-accounts'
 import type { XpubInfo } from './txbuilder/utxo'
 import { isBurnAddress, sameAddress, validateAddress } from '../shared/address-validation'
 import { thorMemoDestination } from '../shared/swap-risk'
@@ -477,6 +479,7 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
   // Pass the validated/clamped slippageBps so parseQuoteResponse's fallback
   // calc lines up with what was actually requested upstream.
   let result = parseQuoteResponse(quoteResp, { ...params, slippageBps })
+  if (sellCaip.startsWith('ripple:')) assertXrpMemoSupported(result.memo, device.firmwareVersion)
   if (sellCaip.startsWith('eip155:') && device.firmwareVersion) {
     const entries = Array.isArray(qDebug) ? qDebug : [qDebug]
     const candidates = entries.flatMap(entry => {
@@ -524,7 +527,9 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
       throw new Error('Expected payout after fees is below the transaction minimum. Refresh the quote or increase the amount.')
     }
     if (minimum + 1e-8 < expected * (1 - slippageBps / 10000)) {
-      throw new Error(`The transaction minimum allows more slippage than requested (${((1 - minimum / expected) * 100).toFixed(2)}% quoted, ${(slippageBps / 100).toFixed(2)}% requested). Refresh the quote.`)
+      // A new quote brings the same limit, so name the setting that does help. Rounded up: that setting must pass.
+      const quoted = (Math.ceil((1 - minimum / expected) * 10000 - 1e-3) / 100).toFixed(2)
+      throw new Error(`This route only quotes with ${quoted}% slippage, more than the ${(slippageBps / 100).toFixed(2)}% you allow. To use it, set the slippage to ${quoted}%.`)
     }
   } else if (feeBps >= slippageBps) {
     throw new Error(
@@ -555,6 +560,10 @@ export async function getSwapQuote(params: SwapQuoteParams, device: {
   //      returned its minimum (not the user's amount). Detect and throw early so the
   //      user sees "too small" at quote time instead of "insufficient balance" at build.
   if (isNearIntentsRoute(result)) {
+    // The order is for an exact amount. A full coin balance leaves nothing for the network fee.
+    if (params.isMax && !params.fromCaip.startsWith('bip122:') && !parseCaip(params.fromCaip).isToken) {
+      throw new Error('NEAR Intents needs an exact amount. Enter less than the balance, so that the network fee can be paid.')
+    }
     // Bind the selected order in place. Never create a second order or
     // downgrade a failed verification to a plain deposit.
     if (supportsOneClick(params.fromCaip, params.toCaip, device.capabilities)) {
@@ -909,8 +918,9 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
 
   // Resolve source chain
   const allChains = getAllChains()
-  const fromChain = allChains.find(c => c.id === params.fromChainId)
-  if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  const source = allChains.find(c => c.id === params.fromChainId)
+  if (!source) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  const fromChain = chainAtPath(source, params.fromPath)
   if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
     validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
   }
@@ -923,7 +933,9 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
   // Set only when the device derived it from the signing path. A quote's
   // override is not proof of which key signs.
   let derivedFromAddress: string | undefined
-  if (!fromAddress) {
+  // With an account path the address is always read again: the quote's payer must be the key that signs.
+  // XRP too: the KeepKey writes its own address into the payment and does not compare it.
+  if (!fromAddress || params.fromPath || fromChain.id === 'ripple') {
     const fromPath = fromChain.chainFamily === 'evm' && params.fromEvmAddressIndex != null
       ? evmAddressPath(params.fromEvmAddressIndex)
       : fromChain.defaultPath
@@ -933,10 +945,12 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       coin: fromChain.chainFamily === 'evm' ? 'Ethereum' : fromChain.coin,
     }
     if (fromChain.scriptType) addrParams.scriptType = fromChain.scriptType
+    if (params.fromPath && fromChain.chainFamily === 'ton') addrParams.bounceable = false // as the account list shows it
     const addrMethod = fromChain.id === 'ripple' ? 'rippleGetAddress' : fromChain.rpcMethod
     const addrResult = await wallet[addrMethod](addrParams)
-    fromAddress = typeof addrResult === 'string' ? addrResult : addrResult?.address
-    derivedFromAddress = fromAddress
+    derivedFromAddress = typeof addrResult === 'string' ? addrResult : addrResult?.address
+    if (fromAddress && fromAddress !== derivedFromAddress) throw new Error('This quote belongs to another account. Get a new quote.')
+    fromAddress = derivedFromAddress
   }
   if (!fromAddress) throw new Error('Could not derive sender address')
   const protectSign = (tx: any, kind: 'approval' | 'swap', sign: () => Promise<any>) =>
@@ -1123,6 +1137,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       const result = await buildRelaySwapTx(params, fromChain, fromAddress, getEvmRpcSource, isErc20Source, /* previewMode */ false, certifiedSupported, runtimeGate)
       if (oneClick || nearEth) requireOneClick(!result.runtimeSigner && !result.approveTx && !('resetApproveTx' in result && result.resetApproveTx),
         'A 1Click deposit cannot request an approval or signer')
+      if (isNearIntentsRoute(params) && result.approveTx) throw new Error('NEAR Intents: this payment asks for a token approval instead of paying the deposit address. Get a new quote.')
       unsignedTx = result.unsignedTx
       fromAmountBaseUnits = result.fromAmountBaseUnits
 
@@ -1278,7 +1293,7 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
       amount: params.amount,
       memo: params.memo,
       feeLevel: params.feeLevel,
-      isMax: params.isMax,
+      isMax: params.isMax && !isNearIntentsRoute(params), // a NEAR order is for exactly params.amount
       isSwapDeposit: true, // C1 fix: explicit flag for MsgDeposit (not inferred from memo)
       fromAddress,
       caip: sourceCaip,
@@ -1426,9 +1441,9 @@ async function executeSwapInner(params: ExecuteSwapParams, ctx: SwapContext, hol
         maxPriorityFeePerGas: unsignedTx.maxPriorityFeePerGas,
       })
     }
-    if (!oneClick && !nearEth && isNearIntentsRoute(params) && params.fromCaip === ONE_CLICK_TOKENS.eth) {
-      // Vault-only routes still verify the final ETH deposit independently of the UI.
-      await assertNearEthDeposit(unsignedTx, fromAddress, toAddress)
+    if (!oneClick && !nearEth && isNearIntentsRoute(params)) {
+      // Vault-only routes still verify the final deposit independently of the UI.
+      await assertNearEthDeposit(unsignedTx, fromAddress, toAddress, params)
     }
     assertEvmSignable(unsignedTx)
   }
@@ -1817,10 +1832,11 @@ export async function buildRelaySolanaSwapTx(
  * caller (UI) must have shown the rent and got explicit consent. Idempotent:
  * an existing valid account returns without signing anything.
  */
-export async function setupSolanaNonce(ctx: SwapContext, consentedRentLamports: string, rpc: NonceRpc | undefined = ctx.solanaNonceDeps?.rpc): Promise<SolanaNonceSetupResult> {
+export async function setupSolanaNonce(ctx: SwapContext, consentedRentLamports: string, rpc: NonceRpc | undefined = ctx.solanaNonceDeps?.rpc, fromPath?: number[]): Promise<SolanaNonceSetupResult> {
   if (!/^[0-9]{1,15}$/.test(String(consentedRentLamports))) throw new Error('Nonce setup needs the deposit the user agreed to')
-  const chain = ctx.getAllChains().find(c => c.chainFamily === 'solana')
-  if (!chain) throw new Error('Solana is not available on this wallet')
+  const solana = ctx.getAllChains().find(c => c.chainFamily === 'solana')
+  if (!solana) throw new Error('Solana is not available on this wallet')
+  const chain = chainAtPath(solana, fromPath)
   const derived = await ctx.wallet.solanaGetAddress({ addressNList: chain.defaultPath, showDisplay: false })
   const owner: string | undefined = typeof derived === 'string' ? derived : derived?.address
   if (!owner) throw new Error('Could not derive the Solana address')
@@ -1874,8 +1890,9 @@ export async function previewSwapBuild(
   const { wallet, getAllChains, getEvmRpcSource } = ctx
 
   const allChains = getAllChains()
-  const fromChain = allChains.find(c => c.id === params.fromChainId)
-  if (!fromChain) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  const source = allChains.find(c => c.id === params.fromChainId)
+  if (!source) throw new Error(`Unknown source chain: ${params.fromChainId}`)
+  const fromChain = chainAtPath(source, params.fromPath)
   if (fromChain.chainFamily === 'solana' && params.relayTx?.serializedTx) {
     validateSolanaV1SigningRequest(Buffer.from(params.relayTx.serializedTx, 'base64'))
   }
@@ -1973,7 +1990,7 @@ export async function previewSwapBuild(
   const buildResult = await txb.buildTx(pioneer, fromChain, {
     chainId: fromChain.id,
     to: params.inboundAddress || fromAddress,
-    amount: params.amount, memo: params.memo, feeLevel: params.feeLevel, isMax: params.isMax,
+    amount: params.amount, memo: params.memo, feeLevel: params.feeLevel, isMax: params.isMax && !isNearIntentsRoute(params),
     isSwapDeposit: true, fromAddress,
     // Prefer Pioneer's canonical CAIP (correct case for TRON tokens) but fall
     // back to the picker-supplied CAIP for synthesized selections. Same for
@@ -2272,7 +2289,7 @@ async function buildRelaySwapTx(
   if (nativeBalance === undefined) {
     throw new Error(`Unable to verify ${fromChain.symbol} balance for Relay transaction — refusing to sign. Try refreshing the quote.`)
   }
-  // sendMax trim for deposit-channel swaps (Chainflip / NEAR Intents):
+  // sendMax trim for deposit-channel swaps (Chainflip). NEAR Intents refunds a short deposit, so it is never trimmed:
   // For these the deposited value is fully under our control. Trim to fit when:
   //   (a) isMax=true — frontend sent full balance, no gas reserve subtracted yet
   //   (b) isMax=false + wouldExceed — balance changed since the quote was fetched
@@ -2280,7 +2297,7 @@ async function buildRelaySwapTx(
   // encodes the route and the value must match what was quoted. A large mismatch means
   // the quote was fetched from a different address; fail loudly so the user re-quotes.
   let effectiveRelayValue = relayValue
-  if (!signedDeposit && relay.isDepositChannel && !isErc20Source && nativeBalance > relayGasReserve) {
+  if (!signedDeposit && !isNearIntentsRoute(params) && relay.isDepositChannel && !isErc20Source && nativeBalance > relayGasReserve) {
     const wouldExceed = relayValue + relayGasReserve > nativeBalance
     if (params.isMax || wouldExceed) {
       effectiveRelayValue = nativeBalance - relayGasReserve
