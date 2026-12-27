@@ -3,7 +3,7 @@ import { Box } from "@chakra-ui/react"
 import { Z } from "../lib/z-index"
 
 /**
- * Right-click (or Shift+F10 / Menu key) menu for a sidebar chain row.
+ * Right-click (or Shift+F10 / Menu key) menu for a sidebar chain row, and for the dashboard's boards and tiles.
  *
  * Built like ViewPickerMenu, the vault's other hand-rolled menu: one dark
  * surface, a hairline, rows without boxes of their own, gold only for the
@@ -17,6 +17,12 @@ export interface ChainMenuItem {
 	disabled?: boolean
 	/** Shown after the label, e.g. why an item is disabled. */
 	hint?: string
+	/** One of a set, such as a size: the current one carries a tick. */
+	checked?: boolean
+	/** A hairline above this item starts a new group. */
+	divider?: boolean
+	/** Deletes something. */
+	danger?: boolean
 }
 
 const MENU_WIDTH = 224
@@ -53,7 +59,7 @@ export function ChainContextMenu({ x, y, label, items, onClose, returnFocusTo }:
 	}, [x, y])
 
 	useEffect(() => {
-		if (active >= 0) menuRef.current?.querySelectorAll<HTMLElement>("[role=menuitem]")[active]?.focus()
+		if (active >= 0) menuRef.current?.querySelectorAll<HTMLElement>("[role^=menuitem]")[active]?.focus()
 	}, [active])
 
 	// Outside press, window blur or scroll closes, without stealing focus back.
@@ -118,7 +124,8 @@ export function ChainContextMenu({ x, y, label, items, onClose, returnFocusTo }:
 				<Box
 					key={it.key}
 					as="button"
-					role="menuitem"
+					role={it.checked === undefined ? "menuitem" : "menuitemradio"}
+					aria-checked={it.checked}
 					data-item={it.key}
 					tabIndex={i === active ? 0 : -1}
 					aria-disabled={it.disabled || undefined}
@@ -132,15 +139,19 @@ export function ChainContextMenu({ x, y, label, items, onClose, returnFocusTo }:
 					fontSize="13px"
 					lineHeight="1.3"
 					bg={i === active ? "var(--ink-3)" : "transparent"}
-					color={it.disabled ? "var(--text-3)" : i === active ? "var(--gold)" : "var(--text-0)"}
+					color={it.disabled ? "var(--text-3)" : it.danger ? "var(--rose)" : i === active ? "var(--gold)" : "var(--text-0)"}
 					cursor={it.disabled ? "not-allowed" : "pointer"}
 					outline="none"
 					transition="background 0.12s, color 0.12s"
 					display="flex"
 					justifyContent="space-between"
 					gap="3"
+					position="relative"
+					mt={it.divider ? "9px" : undefined}
+					_before={it.divider ? { content: '""', position: "absolute", top: "-5px", left: "8px", right: "8px", height: "1px", background: "var(--line)" } : undefined}
 				>
-					<span>{it.label}</span>
+					<Box as="span" minW="0" truncate>{it.label}</Box>
+					{it.checked && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: "none", alignSelf: "center" }}><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}
 					{it.hint && <Box as="span" fontSize="11px" color="var(--text-3)">{it.hint}</Box>}
 				</Box>
 			))}

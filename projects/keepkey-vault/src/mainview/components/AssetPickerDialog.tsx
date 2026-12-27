@@ -45,7 +45,7 @@ import { formatBalance } from "../lib/formatting"
 
 const PAGE_SIZE = 40
 
-const PICKER_CSS = `
+export const PICKER_CSS = `
 .kk-ap-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: color-mix(in srgb, var(--ink-0) 72%, transparent); backdrop-filter: blur(20px) saturate(140%); }
 .kk-ap { position: relative; display: flex; flex-direction: column; width: min(720px, 100%); min-height: min(440px, calc(100vh - 32px)); max-height: min(680px, calc(100vh - 32px)); border-radius: 18px; overflow: hidden;
   color: var(--text-0); font-family: var(--font-ui-sans); background-color: var(--ink-0);
@@ -104,7 +104,7 @@ const SearchIcon = () => (
     <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>
   </svg>
 )
-const CloseIcon = () => (
+export const CloseIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M18 6L6 18M6 6l12 12"/>
   </svg>
@@ -140,7 +140,7 @@ function ProviderDots({ providers }: { providers: string[] }) {
 }
 
 /** A token wears its network's logo in the corner; a native coin is its network's own. */
-function chainBadgeCaip(entry: AssetEntry): string | undefined {
+export function chainBadgeCaip(entry: AssetEntry): string | undefined {
   if (entry.isNative) return undefined
   return chainMetaForCaip2(entry.chainId)?.nativeCaip
 }
@@ -148,7 +148,7 @@ function chainBadgeCaip(entry: AssetEntry): string | undefined {
 // ── list pieces ─────────────────────────────────────────────────────────────
 
 /** ↑/↓/Home/End move between the rows of the list this handler sits on. */
-function moveBetweenRows(event: ReactKeyboardEvent<HTMLElement>) {
+export function moveBetweenRows(event: ReactKeyboardEvent<HTMLElement>) {
   const keys = ["ArrowDown", "ArrowUp", "Home", "End"]
   if (!keys.includes(event.key)) return
   const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(".kk-ap-row")]
@@ -161,7 +161,7 @@ function moveBetweenRows(event: ReactKeyboardEvent<HTMLElement>) {
   rows[next]?.scrollIntoView?.({ block: "nearest" })
 }
 
-function SearchBar({ value, onChange, placeholder, autoFocus, listRef }: {
+export function SearchBar({ value, onChange, placeholder, autoFocus, listRef }: {
   value: string; onChange: (v: string) => void; placeholder: string; autoFocus?: boolean
   /** ↓ from the box focuses the first row of this list. */
   listRef?: React.RefObject<HTMLDivElement | null>
@@ -182,29 +182,31 @@ function SearchBar({ value, onChange, placeholder, autoFocus, listRef }: {
   )
 }
 
-function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+export function Section({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   return <>
     <div className="kk-ap-sec">{title}{count !== undefined && <span>{count}</span>}</div>
     <ul className="kk-ap-list">{children}</ul>
   </>
 }
 
-function PickRow({ icon, title, tags, sub, right, onClick, disabled, tooltip, attrs }: {
+export function PickRow({ icon, title, tags, sub, detail, right, onClick, disabled, tooltip, attrs }: {
   icon: ReactNode; title: ReactNode; tags?: ReactNode; sub?: ReactNode; right?: ReactNode
+  /** A line of its own that wraps instead of being cut, like a full address. */
+  detail?: ReactNode
   onClick: () => void; disabled?: boolean; tooltip?: string; attrs?: Record<string, string>
 }) {
   return (
     <li>
       <button type="button" className="kk-ap-row" aria-disabled={disabled || undefined} title={tooltip} onClick={onClick} data-picker-row {...attrs}>
         <span style={{ display: "grid", placeItems: "center" }}>{icon}</span>
-        <span className="kk-ap-main"><b>{title}</b>{tags}{sub && <small>{sub}</small>}</span>
+        <span className="kk-ap-main"><b>{title}</b>{tags}{sub && <small>{sub}</small>}{detail}</span>
         <span className="kk-ap-right">{right}</span>
       </button>
     </li>
   )
 }
 
-function Empty({ title, hint }: { title: string; hint?: string }) {
+export function Empty({ title, hint }: { title: string; hint?: string }) {
   return <div className="kk-ap-empty"><b>{title}</b>{hint}</div>
 }
 
