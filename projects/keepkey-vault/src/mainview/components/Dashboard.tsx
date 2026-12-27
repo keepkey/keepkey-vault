@@ -31,6 +31,7 @@ import { ReportDialog } from "./ReportDialog"
 import { AuditDialog } from "./AuditDialog"
 import { FILE_VAULT } from '../../shared/flags'
 import { VaultToolsButton } from "./VaultToolsButton"
+import { DashboardMenu } from "./DashboardMenu"
 import { PassphraseIntroDialog } from "./PassphraseIntroDialog"
 import { DogeEasterEgg } from "./DogeEasterEgg"
 import { HeatmapView, buildAllChainsTiles, buildChainDetailTiles } from "./HeatmapView"
@@ -129,6 +130,7 @@ class AssetPageErrorBoundary extends Component<
 }
 
 const DASHBOARD_ANIMATIONS = `
+	@keyframes kkValueWait { 50% { opacity: .4; } }
 	@keyframes pulseGold {
 		0%, 100% { box-shadow: 0 0 12px rgba(var(--gold-rgb),0.4); }
 		50% { box-shadow: 0 0 24px rgba(var(--gold-rgb),0.7); }
@@ -176,6 +178,11 @@ function amountIncreased(old: ChainBalance, next: ChainBalance): boolean {
 }
 
 /** Tiny shield glyph for the shielded-balance field. */
+/** Holds a figure's place until its first value arrives. Quieter than a spinner per row. */
+function ValuePlaceholder({ w, h }: { w: string; h: string }) {
+	return <Box aria-hidden="true" display="inline-block" w={w} h={h} my="2px" borderRadius="4px" bg="rgba(var(--tint),0.10)" css={{ animation: "kkValueWait 1.6s ease-in-out infinite", "@media (prefers-reduced-motion: reduce)": { animation: "none" } }} />
+}
+
 function ShieldGlyph({ size = 9 }: { size?: number }) {
 	return (
 		<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -2373,10 +2380,9 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								{anyChainPending && knownEmpty ? (
 									<Flex align="center" gap="1.5">
 										<Text fontSize="14px" color="var(--text-1)" fontWeight="500" lineHeight="1.3">{privateModeEnabled ? "••••••" : "$0"}</Text>
-										<Spinner size="xs" color="kk.gold" opacity={0.6} title={uiText("New wallet — confirming it is empty")} />
 									</Flex>
 								) : anyChainPending ? (
-									<Spinner size="xs" color="kk.gold" mt="1" />
+									<ValuePlaceholder w="72px" h="14px" />
 								) : (
 									<Flex align="center" gap="1.5">
 										<Text
@@ -2391,7 +2397,6 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 												? "••••••"
 												: `${anyChainUnknown ? '≥ ' : ''}$${(totalUsd + xmrUsd).toLocaleString(getNumberLocale(), { maximumFractionDigits: 2 })}`}
 										</Text>
-										{loadingBalances && <Spinner size="xs" color="kk.gold" aria-label={uiText("Refreshing balance")} title={uiText("Refreshing balance")} />}
 									</Flex>
 								)}
 							</Box>
@@ -2414,7 +2419,9 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						const unknown = displayState === 'unknown'
 						// Cached figures remain visible while the bulk request checks
 						// them again. Confidence and refresh activity are separate.
-						const refreshing = (loadingBalances || refreshingChainIds.has(chain.id)) && displayState === 'known'
+						// The bulk refresh is reported once, by the refresh button. A row only
+						// spins when that chain alone is being checked.
+						const refreshing = !loadingBalances && refreshingChainIds.has(chain.id) && displayState === 'known'
 						const clean = cleanBalanceUsd.get(chain.id)
 						const balNum = parseFloat(bal?.balance || '0')
 						const usdNum = clean?.usd || 0
@@ -2519,7 +2526,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 											{pending ? (
 												<Flex align="center" gap="1.5">
 													<Text fontSize="12px" color="var(--text-2)" lineHeight="1.3">{knownEmpty ? `0 ${chain.symbol}` : chain.symbol}</Text>
-													<Spinner size="xs" color="kk.gold" opacity={knownEmpty ? 0.6 : 1} title={knownEmpty ? "New wallet — confirming it is empty" : undefined} />
+													{!knownEmpty && <ValuePlaceholder w="44px" h="10px" />}
 												</Flex>
 											) : unknown ? (
 												<Text
@@ -2699,64 +2706,19 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 
 			<Flex flex="1" direction="column" minW="0" px={{ base: 2, md: 4 }} w="100%">
 
-			{/* Top-right utility row: Reports + Refresh (sits above all main content).
-			    Reports + Audit are signing/management actions gated to full mode;
-			    Refresh is read-only and stays available in watch-only mode. */}
-			<Flex justify="flex-end" align="center" gap="3" mb="2" pt="1">
-					{!watchOnly && !isHiddenWallet && <Box
-						as="button"
-						px="3"
-						py="1"
-						fontSize="11px"
-						fontWeight="600"
-						color="kk.gold"
-						bg="transparent"
-						borderRadius="full"
-						cursor="pointer"
-						transition="all 0.2s"
-						_hover={{ color: "var(--text-0)", bg: "rgba(var(--gold-rgb),0.12)" }}
-						onClick={() => setShowReports(true)}
-					>
-						<Flex align="center" gap="1.5">
-							<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-								<polyline points="14 2 14 8 20 8" />
-								<line x1="16" y1="13" x2="8" y2="13" />
-								<line x1="16" y1="17" x2="8" y2="17" />
-								<polyline points="10 9 9 9 8 9" />
-							</svg>
-							{t("reports")}
-						</Flex>
-					</Box>}
-					{!watchOnly && <Box
-						as="button"
-						px="3"
-						py="1"
-						fontSize="11px"
-						fontWeight="600"
-						color="kk.gold"
-						bg="transparent"
-						borderRadius="full"
-						cursor="pointer"
-						transition="all 0.2s"
-						_hover={{ color: "var(--text-0)", bg: "rgba(var(--gold-rgb),0.12)" }}
-						onClick={() => setShowAudit(true)}
-						title={uiText("Audit balances — find funds on alternate paths, higher accounts, or chains that didn't report")}
-					>
-						<Flex align="center" gap="1.5">
-							<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-								<circle cx="11" cy="11" r="7" />
-								<path d="M21 21l-4.35-4.35" />
-							</svg>{uiText("Audit")}</Flex>
-					</Box>}
+			{/* Top-right row: one status (live, last refresh, refresh now) and one menu.
+			    Reports, Audit and the vault tools are management actions gated to
+			    full mode; refresh is read-only and stays in watch-only mode. */}
+			<Flex justify="flex-end" align="center" gap="2" mb="2" pt="1">
 					<Box
 						as="button"
 						px="3"
 						py="1"
 						fontSize="11px"
 						fontWeight="600"
-						color={loadingBalances ? "kk.textMuted" : "kk.gold"}
+						color={loadingBalances ? "kk.textMuted" : "var(--text-1)"}
 						data-balance-refresh-due={refreshIsDue ? 'true' : 'false'}
+						title={streamStatus?.connected ? uiText("Live: watching {{count}} addresses", { count: streamStatus.watching }) : undefined}
 						bg="transparent"
 						borderRadius="full"
 						cursor={loadingBalances ? "default" : "pointer"}
@@ -2781,6 +2743,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								? t("refreshing")
 								: displayedUpdatedAt
 									? <>
+										{streamStatus?.connected && <Box as="span" display="inline-block" w="6px" h="6px" mr="1.5" borderRadius="full" bg="var(--teal)" verticalAlign="middle" aria-hidden="true" />}
 										<Text as="span" color={(() => {
 											const age = renderNow - displayedUpdatedAt
 											if (age < 3_600_000) return "var(--teal)"
@@ -2795,33 +2758,17 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						</Flex>
 					</Box>
 
-					{/* SSE stream status dot */}
-					{/* Only the live state is shown: polling is a normal fallback, not an alarm. */}
-					{streamStatus?.connected && (
-						<Flex
-							align="center"
-							gap="1"
-							px="2"
-							py="1"
-							borderRadius="full"
-							bg="rgba(80,200,120,0.08)"
-							border="1px solid"
-							borderColor="rgba(80,200,120,0.22)"
-							title={`Live: watching ${streamStatus.watching} address${streamStatus.watching !== 1 ? 'es' : ''}`}
-							cursor="default"
-							flexShrink={0}
-						>
-							<Box
-								w="6px" h="6px" borderRadius="full" flexShrink={0}
-								bg="rgb(80,200,120)"
-								style={{ animation: "pulseTeal 2s ease-in-out infinite" }}
-							/>
-							<Text fontSize="9px" fontWeight="700" letterSpacing="0.04em"
-								color="rgb(80,200,120)">
-								LIVE
-							</Text>
-						</Flex>
-					)}
+					<VaultToolsButton
+						isEmulator={isEmulator}
+						seedVaultAvailable={supportsSeedAndPasskeys}
+						passwordsAvailable={deviceToolsAvailable && !btcOnly}
+						passkeysAvailable={supportsSeedAndPasskeys}
+						filesAvailable={FILE_VAULT && deviceToolsAvailable && !btcOnly && !isEmulator}
+						trigger={tools => <DashboardMenu items={[
+							...(!watchOnly && !isHiddenWallet ? [{ id: 'reports', label: t("reports"), hint: uiText("Balances and history as PDF or CSV"), onSelect: () => setShowReports(true) }] : []),
+							...(!watchOnly ? [{ id: 'audit', label: uiText("Audit balances"), hint: uiText("Find funds on other paths, accounts or chains"), onSelect: () => setShowAudit(true) }] : []),
+							...(tools ? [{ id: 'vault', label: tools.label, hint: uiText("Protected by your KeepKey"), onSelect: tools.open }] : []),
+						]} />} />
 				</Flex>
 
 			{!watchOnly && <BalanceSyncProgress loading={loadingBalances} />}
@@ -3683,12 +3630,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 				/>
 			)}
 
-			<VaultToolsButton
-				isEmulator={isEmulator}
-				seedVaultAvailable={supportsSeedAndPasskeys}
-				passwordsAvailable={deviceToolsAvailable && !btcOnly}
-				passkeysAvailable={supportsSeedAndPasskeys}
-				filesAvailable={FILE_VAULT && deviceToolsAvailable && !btcOnly && !isEmulator} />
+			{/* Room at the end so the last rows scroll clear of the Activity pill. */}
+			<Box aria-hidden="true" flexShrink={0} h="72px" display={{ base: "block", xl: "none" }} />
 
 			</Flex>
 		</Flex>

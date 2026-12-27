@@ -228,7 +228,7 @@ export function SharedDashboard() {
 						: <Button {...tool} onClick={() => setConfirmDelete(true)} title={uiText("Delete this dashboard")} aria-label={uiText("Delete this dashboard")}><Icon name="close" size={14} aria-hidden="true" /></Button>)}
 				</Flex>
 				<Flex gap="8px">
-					<Button size="sm" variant="outline" onClick={() => setPanel(p => p === "export" ? null : "export")}>{uiText("Export")}</Button>
+					{tiles.length > 0 && <Button size="sm" variant="outline" onClick={() => setPanel(p => p === "export" ? null : "export")}>{uiText("Export")}</Button>}
 					<Button size="sm" variant="outline" onClick={() => setPanel(p => p === "import" ? null : "import")}>{uiText("Import")}</Button>
 					<Button size="sm" onClick={() => setAdding(a => a === false ? null : false)}>{adding === false ? uiText("+ Add tile") : uiText("Close")}</Button>
 				</Flex>
@@ -239,23 +239,23 @@ export function SharedDashboard() {
 			{adding !== false && active && <AddTile key={String(adding)} kind={adding} sources={sources} dashboardId={active.id} next={tiles.length} onSave={async t => { await save(t); setAdding(false) }} />}
 
 			{tiles.length === 0 && adding === false && (
-				<Flex direction="column" align="center" gap="14px" py="48px" {...card} style={{ borderStyle: "dashed" }}>
-					<LogoTile src={kkIcon} alt="" size={40} />
-					<Text fontFamily={SANS} fontSize="18px" fontWeight="600" letterSpacing="-0.01em" color="var(--text-0)">{active?.name ? uiText("Start your {{name}}", { name: active.name }) : uiText("Start your dashboard")}</Text>
-					<Text fontFamily={SANS} fontSize="13px" color="var(--text-2)" textAlign="center" maxW="420px">{uiText("One grid for every wallet. Pin the things you watch, with links to where you trade them.")}</Text>
-					<Flex gap="10px" wrap="wrap" justify="center">
+				<Box w="100%" maxW="1080px" mx="auto" pt={{ base: "20px", md: "48px" }}>
+					<Text as="h1" m="0" fontSize={{ base: "28px", md: "36px" }} fontWeight="500" letterSpacing="-0.01em" lineHeight="1.15" color="var(--text-0)">{active?.name ? uiText("Start your {{name}}", { name: active.name }) : uiText("Start your dashboard")}</Text>
+					<Text mt="12px" fontSize="15px" lineHeight="1.5" color="var(--text-2)" maxW="520px">{uiText("One grid for every wallet. Pin the things you watch, with links to where you trade them.")}</Text>
+					{/* Same cards as Explore. The kind's colour stays on its mark; the board's tiles use it later. */}
+					<Box mt="32px" display="grid" gap="16px" gridTemplateColumns="repeat(auto-fill, minmax(220px, 1fr))">
 						{KINDS.map(k => (
-							<Box key={k} as="button" onClick={() => setAdding(k)} p="12px 16px" borderRadius="12px" textAlign="left" display="flex" alignItems="center" gap="12px"
-								css={{ border: `1px solid color-mix(in srgb, ${ACCENT[k]} 35%, var(--line))`, background: `color-mix(in srgb, ${ACCENT[k]} 7%, var(--ink-1))`, transition: "border-color .15s", "&:hover": { borderColor: ACCENT[k] }, "&:focus-visible": { outline: `2px solid ${ACCENT[k]}`, outlineOffset: "2px" }, "@media (prefers-reduced-motion: reduce)": { transition: "none" } }}>
+							<Box key={k} as="button" onClick={() => setAdding(k)} p="20px" borderRadius="var(--r-lg)" textAlign="left" display="flex" flexDirection="column" alignItems="flex-start" gap="16px" cursor="pointer"
+								css={{ border: "1px solid var(--line)", background: "var(--glass)", transition: "background .15s, border-color .15s", "&:hover": { borderColor: "var(--line-2)", background: "rgba(var(--tint),.06)" }, "&:focus-visible": { outline: "2px solid var(--gold)", outlineOffset: "2px" } }}>
 								<KindMark kind={k} />
 								<Box>
-									<Text fontFamily={SANS} fontSize="13px" fontWeight="600" style={{ color: ACCENT[k] }}>{kindName(k, uiText)}</Text>
-									<Text fontFamily={SANS} fontSize="11px" color="var(--text-2)">{kindHint(k, uiText)}</Text>
+									<Text fontSize="15px" fontWeight="600" color="var(--text-0)">{kindName(k, uiText)}</Text>
+									<Text mt="2px" fontSize="13px" lineHeight="1.45" color="var(--text-2)">{kindHint(k, uiText)}</Text>
 								</Box>
 							</Box>
 						))}
-					</Flex>
-				</Flex>
+					</Box>
+				</Box>
 			)}
 
 			<Box ref={gridRef} display="grid" gap={`${GAP_PX}px`} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridAutoRows: `${ROW_PX}px` }}>

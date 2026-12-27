@@ -25,7 +25,7 @@ interface AppDef {
 	badge?: string
 	/** If true, this app is internal (switches tab) rather than opening a URL */
 	internal?: boolean
-	/** Brand accent — drives the soft blur tint in the card's top-right corner */
+	/** Colour of the letter shown when the app has no logo */
 	accent?: string
 	/** Opens in the system browser instead of as a dApp (docs, not an app) */
 	external?: boolean
@@ -244,34 +244,18 @@ export function AppStore({ onOpenApp, onOpenKeepKey }: AppStoreProps) {
 							minW="0"
 							textAlign="left"
 							p="6"
-							bg="linear-gradient(180deg, var(--ink-2), var(--ink-1))"
+							bg="var(--glass)"
 							border="1px solid var(--line)"
 							borderRadius="var(--r-lg)"
 							cursor={app.enabled ? "pointer" : "default"}
 							opacity={app.enabled ? 1 : 0.45}
-							_hover={app.enabled ? { borderColor: "var(--line-2)", transform: "translateY(-2px)" } : {}}
+							_hover={app.enabled ? { borderColor: "var(--line-2)", bg: "rgba(var(--tint),0.06)" } : {}}
 							_focusVisible={{ outline: "2px solid var(--gold)", outlineOffset: "2px" }}
-							transition="all 0.25s"
+							transition="background .15s, border-color .15s"
 							onClick={() => handleClick(app)}
 							position="relative"
 							overflow="hidden"
 						>
-							{/* soft accent glow in the corner */}
-							{app.enabled && app.accent && (
-								<Box
-									position="absolute"
-									top="-40px"
-									right="-40px"
-									w="120px"
-									h="120px"
-									borderRadius="full"
-									bg={app.accent}
-									opacity="0.06"
-									filter="blur(20px)"
-									pointerEvents="none"
-								/>
-							)}
-
 							<AppIcon app={app} />
 
 							<Flex align="center" gap="2" mb="1">
