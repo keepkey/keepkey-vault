@@ -416,16 +416,6 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
               {addressBookLabel(entry, t) || t("unlabeled", { defaultValue: "Unlabeled" })}
             </Text>
             {isVault && <VaultIdentityBadge vault={entry.vault!} />}
-            {!isOwn && !isVault && (
-              <Flex align="center" gap="0.5" px="1" py="0.5" borderRadius="sm" bg="rgba(var(--rose-rgb),0.12)" border="1px solid rgba(var(--rose-rgb),0.30)" flexShrink={0}>
-                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="var(--rose)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-                <Text fontSize="9px" fontWeight="700" color="var(--rose)" textTransform="uppercase" letterSpacing="0.04em">
-                  {t("external", { defaultValue: "External" })}
-                </Text>
-              </Flex>
-            )}
             {entry.isEns && <Text fontSize="9px" color="var(--teal)" px="1" borderRadius="sm" border="1px solid var(--teal)" title={entry.ensName}>ENS</Text>}
             {/* Older Vaults saved the ENS name itself. Never resolve it silently: the user re-adds it and confirms the address. */}
             {entry.networkId.startsWith("eip155:") && isEnsName(entry.address) && (
