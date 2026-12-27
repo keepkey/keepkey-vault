@@ -26,11 +26,11 @@ export function actionToneProps(tone: ActionTone): ButtonProps {
 	if (tone === "primary") {
 		return {
 			variant: "solid",
-			bg: "var(--gold)",
-			color: "var(--ink-0)",
+			bg: "var(--gold-fill)",
+			color: "var(--on-gold)",
 			borderColor: "transparent",
-			_hover: { bg: "var(--gold-2)" },
-			_expanded: { bg: "var(--gold-2)" },
+			_hover: { bg: "var(--gold-fill-2)" },
+			_expanded: { bg: "var(--gold-fill-2)" },
 		}
 	}
 	const { rgb, fg } = TINT[tone]

@@ -17,11 +17,11 @@ import { getDateLocale } from '../lib/date-locale'
 type ExportFormat = "pdf" | "csv" | "cointracker" | "zenledger"
 
 const EXPORT_OPTIONS: { key: ExportFormat; label: string; sub: string; logo: string; bg: string }[] = [
-	{ key: "pdf", label: "KeepKey PDF", sub: "Full portfolio report", logo: keepkeyLogo, bg: "rgba(233,196,106,0.10)" },
-	{ key: "csv", label: "KeepKey CSV", sub: "Full portfolio data", logo: keepkeyLogo, bg: "rgba(233,196,106,0.10)" },
+	{ key: "pdf", label: "KeepKey PDF", sub: "Full portfolio report", logo: keepkeyLogo, bg: "rgba(var(--gold-rgb),0.10)" },
+	{ key: "csv", label: "KeepKey CSV", sub: "Full portfolio data", logo: keepkeyLogo, bg: "rgba(var(--gold-rgb),0.10)" },
 	// TODO: Re-enable when tax report data is populated
-	// { key: "cointracker", label: "CoinTracker", sub: "Tax transactions", logo: coinTrackerLogo, bg: "rgba(255,255,255,0.05)" },
-	// { key: "zenledger", label: "ZenLedger", sub: "Tax transactions", logo: zenLedgerLogo, bg: "rgba(255,255,255,0.05)" },
+	// { key: "cointracker", label: "CoinTracker", sub: "Tax transactions", logo: coinTrackerLogo, bg: "rgba(var(--tint),0.05)" },
+	// { key: "zenledger", label: "ZenLedger", sub: "Tax transactions", logo: zenLedgerLogo, bg: "rgba(var(--tint),0.05)" },
 ]
 
 interface ReportDialogProps {
@@ -150,7 +150,7 @@ export function ReportDialog({ onClose }: ReportDialogProps) {
 							color="kk.textMuted"
 							fontSize="lg"
 							cursor="pointer"
-							_hover={{ color: "white" }}
+							_hover={{ color: "var(--text-0)" }}
 							onClick={onClose}
 						>{uiText("×")}</Box>
 					)}
@@ -162,9 +162,9 @@ export function ReportDialog({ onClose }: ReportDialogProps) {
 					<Box
 						p="3"
 						mb="4"
-						bg="rgba(233,196,106,0.06)"
+						bg="rgba(var(--gold-rgb),0.06)"
 						border="1px solid"
-						borderColor="rgba(233,196,106,0.15)"
+						borderColor="rgba(var(--gold-rgb),0.15)"
 						borderRadius="lg"
 					>
 						<Text fontSize="10px" color="kk.gold" lineHeight="1.5">{uiText("Generate a report then export as KeepKey branded PDF or CSV. Reports include device info, chain balances, BTC transaction history, and address flow analysis. Store securely and never share with untrusted parties.")}</Text>
@@ -176,7 +176,7 @@ export function ReportDialog({ onClose }: ReportDialogProps) {
 						w="100%"
 						py="2.5"
 						mb="4"
-						bg={generating ? "kk.border" : "kk.gold"}
+						bg={generating ? "kk.border" : "kk.goldFill"}
 						color={generating ? "kk.textMuted" : "black"}
 						fontSize="sm"
 						fontWeight="700"
@@ -204,7 +204,7 @@ export function ReportDialog({ onClose }: ReportDialogProps) {
 								<Box
 									h="100%"
 									w={`${progress.percent}%`}
-									bg="kk.gold"
+									bg="kk.goldFill"
 									borderRadius="full"
 									transition="width 0.3s"
 								/>
@@ -220,9 +220,9 @@ export function ReportDialog({ onClose }: ReportDialogProps) {
 						<Box
 							p="3"
 							mb="4"
-							bg="rgba(224,140,123,0.08)"
+							bg="rgba(var(--rose-rgb),0.08)"
 							border="1px solid"
-							borderColor="rgba(224,140,123,0.3)"
+							borderColor="rgba(var(--rose-rgb),0.3)"
 							borderRadius="lg"
 						>
 							<Text fontSize="xs" color="var(--rose)">{error}</Text>
@@ -248,7 +248,7 @@ export function ReportDialog({ onClose }: ReportDialogProps) {
 										borderRadius="lg"
 									>
 										<Flex justify="space-between" align="center" mb="1">
-											<Text fontSize="xs" fontWeight="600" color="white">{uiText("Full Detail Report")}</Text>
+											<Text fontSize="xs" fontWeight="600" color="var(--text-0)">{uiText("Full Detail Report")}</Text>
 											<Text fontSize="10px" color={r.status === "error" ? "var(--rose)" : "kk.textMuted"}>
 												{r.status === "error" ? uiText("Failed") : fmtCompact(r.totalUsd)}
 											</Text>
@@ -275,11 +275,11 @@ export function ReportDialog({ onClose }: ReportDialogProps) {
 															p="2"
 															bg={bg}
 															border="1px solid"
-															borderColor="rgba(233,196,106,0.2)"
+															borderColor="rgba(var(--gold-rgb),0.2)"
 															borderRadius="lg"
 															cursor={isSavingThis ? "default" : "pointer"}
 															opacity={isSavingThis ? 0.5 : 1}
-															_hover={isSavingThis ? {} : { borderColor: "kk.gold", bg: "rgba(233,196,106,0.15)" }}
+															_hover={isSavingThis ? {} : { borderColor: "kk.gold", bg: "rgba(var(--gold-rgb),0.15)" }}
 															transition="all 0.15s"
 															onClick={() => !isSavingThis && handleDownload(r.id, key)}
 														>
@@ -294,7 +294,7 @@ export function ReportDialog({ onClose }: ReportDialogProps) {
 																	borderRadius="3px"
 																/>
 																<Box textAlign="left">
-																	<Text fontSize="10px" fontWeight="700" color="white" lineHeight="1.2">
+																	<Text fontSize="10px" fontWeight="700" color="var(--text-0)" lineHeight="1.2">
 																		{isSavingThis ? uiText("Saving...") : label}
 																	</Text>
 																	<Text fontSize="8px" color="kk.textMuted" lineHeight="1.2">

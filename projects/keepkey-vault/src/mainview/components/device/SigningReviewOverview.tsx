@@ -37,7 +37,7 @@ export function SigningReviewOverview({ open, onClose }: { open: boolean; onClos
         <Button ref={close} variant="outline" onClick={onClose}>{uiText('Close')}</Button>
       </Flex>
       <Flex minH="0" overflowY="auto" direction={{ base: 'column', md: 'row' }}>
-        <VStack align="stretch" gap="2" p="4" w={{ base: '100%', md: '280px' }} flexShrink="0" bg="rgba(0,0,0,0.12)">
+        <VStack align="stretch" gap="2" p="4" w={{ base: '100%', md: '280px' }} flexShrink="0" bg="rgba(0,0,0,calc(0.12 * var(--shade)))">
           <Text fontSize="sm" fontWeight="700" color="kk.textPrimary">{uiText('Explore a flow')}</Text>
           {SIGNING_REVIEW_EXAMPLES.map(item => <Button key={item.id} variant={selected === item.id ? 'solid' : 'ghost'} justifyContent="flex-start" h="auto" py="3" whiteSpace="normal" textAlign="left" aria-pressed={selected === item.id} onClick={() => setSelected(item.id)}>{uiText(item.title)}</Button>)}
           <Text fontSize="sm" color="kk.textSecondary" lineHeight="1.65" mt="3">{uiText('These examples use sample data. Opening this guide does not request a signature or change a device policy.')}</Text>

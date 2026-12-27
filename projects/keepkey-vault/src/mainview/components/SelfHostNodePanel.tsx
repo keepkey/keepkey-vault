@@ -65,7 +65,7 @@ export function SelfHostNodePanel({ settings, onChange, onConnected }: { setting
     <Box border="1px solid" borderColor="kk.border" borderRadius="12px" p="3" bg="kk.bg">
       <Flex align="center" gap="2" mb="1">
         <Text fontSize="md" color="kk.textPrimary" fontWeight="500">{uiText("Self-host node")}</Text>
-        {enabled && <Text fontSize="9px" color="var(--teal)" bg="rgba(139,227,196,0.12)" px="1.5" py="0.5" borderRadius="sm" textTransform="uppercase" letterSpacing="0.05em">{uiText("Active")}</Text>}
+        {enabled && <Text fontSize="9px" color="var(--teal)" bg="rgba(var(--teal-rgb),0.12)" px="1.5" py="0.5" borderRadius="sm" textTransform="uppercase" letterSpacing="0.05em">{uiText("Active")}</Text>}
       </Flex>
       <Text fontSize="sm" color="kk.textSecondary" mb="3">{uiText("Point KeepKey Desktop at your own")}{" "}{type === "blockbook" ? uiText("Blockbook indexer") : uiText("Bitcoin Core node")}{" "}{uiText("instead of KeepKey servers. If your node fails, KeepKey Desktop shows the error — it never falls back to KeepKey servers.")}</Text>
 
@@ -74,8 +74,8 @@ export function SelfHostNodePanel({ settings, onChange, onConnected }: { setting
         {(["blockbook", "core"] as const).map((tp) => (
           <Box as="button" key={tp} flex="1" onClick={() => setType(tp)}
                py="1.5" borderRadius="8px" fontSize="12px" fontWeight="600"
-               border="1px solid" borderColor={type === tp ? `${ACCENT}88` : "kk.border"}
-               bg={type === tp ? `${ACCENT}18` : "transparent"} color={type === tp ? "kk.textPrimary" : "kk.textSecondary"}
+               border="1px solid" borderColor={type === tp ? `color-mix(in srgb, ${ACCENT} 53.3%, transparent)` : "kk.border"}
+               bg={type === tp ? `color-mix(in srgb, ${ACCENT} 9.4%, transparent)` : "transparent"} color={type === tp ? "kk.textPrimary" : "kk.textSecondary"}
                _hover={{ color: "kk.textPrimary" }}>
             {tp === "blockbook" ? uiText("Blockbook") : uiText("Bitcoin Core")}
           </Box>
@@ -105,8 +105,8 @@ export function SelfHostNodePanel({ settings, onChange, onConnected }: { setting
 
       {result && (
         <Box mb="3" p="2.5" borderRadius="8px" border="1px solid"
-             borderColor={result.ok ? "rgba(139,227,196,0.35)" : "rgba(224,140,123,0.35)"}
-             bg={result.ok ? "rgba(139,227,196,0.08)" : "rgba(224,140,123,0.08)"}>
+             borderColor={result.ok ? "rgba(var(--teal-rgb),0.35)" : "rgba(var(--rose-rgb),0.35)"}
+             bg={result.ok ? "rgba(var(--teal-rgb),0.08)" : "rgba(var(--rose-rgb),0.08)"}>
           {result.ok ? (
             <>
               <Text fontSize="xs" color="var(--teal)" fontWeight="600">{uiText("Connected as")}{" "}{result.detectedType === "core" ? uiText("Bitcoin Core") : uiText("Blockbook")} — {result.chain}{" "}{uiText("· height")}{" "}{result.blocks?.toLocaleString(getNumberLocale())}
@@ -130,7 +130,7 @@ export function SelfHostNodePanel({ settings, onChange, onConnected }: { setting
         {/* Always a save path — editing the URL/type/creds while already enabled
             must persist (otherwise the node keeps probing the stale config). */}
         <Button size="sm" flex="1" onClick={() => save(true)} disabled={saving || !url.trim()}
-                bg="var(--gold)" color="kk.bg" _hover={{ opacity: 0.9 }}>
+                bg="var(--gold-fill)" color="var(--on-gold)" _hover={{ opacity: 0.9 }}>
           {saving ? "…" : enabled ? uiText("Save changes") : uiText("Use my node")}
         </Button>
       </Flex>

@@ -108,7 +108,7 @@ export function ChainContextMenu({ x, y, label, items, onClose, returnFocusTo }:
 			bg="var(--ink-1)"
 			border="1px solid var(--line)"
 			borderRadius="lg"
-			boxShadow="0 24px 64px rgba(0,0,0,0.55)"
+			boxShadow="0 24px 64px rgba(0,0,0,calc(0.55 * var(--shade)))"
 			p="1"
 			zIndex={Z.nav + 2}
 			onKeyDown={onKeyDown}

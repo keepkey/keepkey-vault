@@ -76,7 +76,7 @@ export function MobilePairingDialog({ open, onClose }: MobilePairingDialogProps)
 			position="fixed"
 			inset="0"
 			zIndex={Z.overlay}
-			bg="rgba(0,0,0,0.85)"
+			bg="rgba(0,0,0,calc(0.85 * var(--veil)))"
 			backdropFilter="blur(8px)"
 			display="flex"
 			alignItems="center"
@@ -192,7 +192,7 @@ export function MobilePairingDialog({ open, onClose }: MobilePairingDialogProps)
 					{!loading && (error || result) && (
 						<Button
 							size="sm"
-							bg="kk.gold"
+							bg="kk.goldFill"
 							color="black"
 							fontWeight="600"
 							_hover={{ opacity: 0.9 }}

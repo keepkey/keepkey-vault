@@ -37,14 +37,14 @@ const POSITIONS = ALPHABET_ROWS.flat()
  *  cipher entry runs (no modal floating over another frame). */
 function Surface({ children, label }: { children: ReactNode; label?: string }) {
   return (
-    <Flex position="fixed" inset={0} bg="rgba(11,11,14,0.94)" align="center" justify="center" zIndex={2000}>
+    <Flex position="fixed" inset={0} bg="color-mix(in srgb, var(--ink-0) 94%, transparent)" align="center" justify="center" zIndex={2000}>
       <PreflightStyles />
       <Box role="dialog" aria-modal="true" aria-label={label}
         w={{ base: '100vw', md: 'min(1080px, 94vw)' }} maxH={{ base: '100vh', md: '92vh' }} overflowY="auto"
         bg="var(--ink-0)"
-        backgroundImage="radial-gradient(120% 80% at 0% 0%, rgba(233,196,106,.08), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.06), transparent 60%)"
+        backgroundImage="radial-gradient(120% 80% at 0% 0%, rgba(var(--gold-rgb),.08), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.06), transparent 60%)"
         borderRadius={{ base: 'none', md: '18px' }}
-        boxShadow={{ base: 'none', md: 'inset 0 0 0 1px rgba(255,255,255,.06), 0 30px 80px -30px rgba(0,0,0,.8)' }}
+        boxShadow={{ base: 'none', md: 'inset 0 0 0 1px rgba(var(--tint),.06), 0 30px 80px -30px rgba(0,0,0,calc(.8 * var(--shade)))' }}
         px={{ base: 4, md: 8 }} py={{ base: 5, md: 7 }} fontFamily="var(--font-ui-sans)">
         {children}
       </Box>
@@ -329,7 +329,7 @@ export function RecoveryWordEntry({
             <Flex mt={2} gap="3px" align="center" aria-hidden="true">
               {Array.from({ length: totalWords }, (_, i) => (
                 <Box key={i} flex="1" h={i === wordPos ? '3px' : '1px'}
-                  bg={i < wordPos ? 'var(--gold)' : i === wordPos ? 'var(--gold-2)' : 'rgba(255,255,255,0.12)'} borderRadius="full" />
+                  bg={i < wordPos ? 'var(--gold-fill)' : i === wordPos ? 'var(--gold-fill-2)' : 'rgba(var(--tint),0.12)'} borderRadius="full" />
               ))}
             </Flex>
           </Box>
@@ -341,7 +341,7 @@ export function RecoveryWordEntry({
               const active = i === currentChars.length
               return (
                 <Flex key={i} w="40px" h="40px" align="flex-end" justify="center" pb="6px"
-                  borderBottom="2px solid" borderColor={active ? 'var(--gold)' : filled ? 'var(--text-1)' : 'rgba(255,255,255,0.14)'} transition="border-color 0.15s">
+                  borderBottom="2px solid" borderColor={active ? 'var(--gold)' : filled ? 'var(--text-1)' : 'rgba(var(--tint),0.14)'} transition="border-color 0.15s">
                   {filled && <Text fontSize="22px" lineHeight="1" color="kk.textPrimary" style={{ animation: "kkCharPop 0.2s ease-out" }}>{"\u2022"}</Text>}
                 </Flex>
               )
@@ -350,7 +350,7 @@ export function RecoveryWordEntry({
 
           {/* Positions, mirroring the device's 2 x 13 cipher grid: no letters,
               no per-key borders — hairlines like the PIN pad. */}
-          <Box display="grid" gridTemplateColumns={`repeat(${CIPHER_COLS}, 1fr)`} borderTop="1px solid rgba(255,255,255,0.1)" borderLeft="1px solid rgba(255,255,255,0.1)">
+          <Box display="grid" gridTemplateColumns={`repeat(${CIPHER_COLS}, 1fr)`} borderTop="1px solid rgba(var(--tint),0.1)" borderLeft="1px solid rgba(var(--tint),0.1)">
             {POSITIONS.map((letter, i) => (
               <button key={letter} type="button" className="kk-pf-pos" onClick={() => handleChar(letter)}
                 aria-label={uiText("Position {{n}}", { n: i + 1 })}

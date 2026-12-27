@@ -237,7 +237,7 @@ export function WalletConnectPanel({ open, wcUri, onClose, nativeEnabled }: Wall
 		return (
 			<>
 				<Box position="fixed" inset="0" bg="blackAlpha.600" zIndex={Z.drawerBackdrop} onClick={onClose} />
-				<Flex position="fixed" top="0" right="0" bottom="0" w={{ base: "100vw", md: "480px" }} maxW="100vw" direction="column" bg="kk.bg" borderLeft="1px solid" borderColor="kk.border" zIndex={Z.drawerPanel} boxShadow="-4px 0 24px rgba(0,0,0,0.5)">
+				<Flex position="fixed" top="0" right="0" bottom="0" w={{ base: "100vw", md: "480px" }} maxW="100vw" direction="column" bg="kk.bg" borderLeft="1px solid" borderColor="kk.border" zIndex={Z.drawerPanel} boxShadow="-4px 0 24px rgba(0,0,0,calc(0.5 * var(--shade)))">
 					<PanelHeader onClose={onClose} title={t('walletConnect.title')} />
 					<Box flex="1" overflow="hidden">
 						<iframe ref={iframeRef} src={iframeSrc} style={{ width: "100%", height: "100%", border: "none" }} allow="clipboard-read; clipboard-write" title={t('walletConnect.iframeTitle')} />
@@ -251,7 +251,7 @@ export function WalletConnectPanel({ open, wcUri, onClose, nativeEnabled }: Wall
 	return (
 		<>
 			<Box position="fixed" inset="0" bg="blackAlpha.600" zIndex={Z.drawerBackdrop} onClick={handlePanelClose} />
-			<Flex position="fixed" top="0" right="0" bottom="0" w={{ base: "100vw", md: "480px" }} maxW="100vw" direction="column" bg="kk.bg" borderLeft="1px solid" borderColor="kk.border" zIndex={Z.drawerPanel} boxShadow="-4px 0 24px rgba(0,0,0,0.5)">
+			<Flex position="fixed" top="0" right="0" bottom="0" w={{ base: "100vw", md: "480px" }} maxW="100vw" direction="column" bg="kk.bg" borderLeft="1px solid" borderColor="kk.border" zIndex={Z.drawerPanel} boxShadow="-4px 0 24px rgba(0,0,0,calc(0.5 * var(--shade)))">
 				<PanelHeader onClose={handlePanelClose} title={t('walletConnect.title')} />
 
 				{/* Pair input + Scan QR + Upload */}
@@ -259,7 +259,7 @@ export function WalletConnectPanel({ open, wcUri, onClose, nativeEnabled }: Wall
 					px="4" py="3"
 					borderBottom="1px solid"
 					borderColor={dragOver ? "kk.gold" : "kk.border"}
-					bg={dragOver ? "rgba(233,196,106,0.04)" : "transparent"}
+					bg={dragOver ? "rgba(var(--gold-rgb),0.04)" : "transparent"}
 					transition="background 0.15s, border-color 0.15s"
 					onDragOver={(e) => { e.preventDefault(); setDragOver(true) }}
 					onDragLeave={() => setDragOver(false)}
@@ -272,7 +272,7 @@ export function WalletConnectPanel({ open, wcUri, onClose, nativeEnabled }: Wall
 							value={pairInput}
 							onChange={(e: any) => setPairInput(e.target.value)}
 							onKeyDown={(e: any) => e.key === 'Enter' && handlePair()}
-							bg="rgba(255,255,255,0.04)"
+							bg="rgba(var(--tint),0.04)"
 							border="1px solid"
 							borderColor="kk.border"
 							color="kk.textPrimary"
@@ -281,10 +281,10 @@ export function WalletConnectPanel({ open, wcUri, onClose, nativeEnabled }: Wall
 						/>
 						<Button
 							size="sm"
-							bg="kk.gold"
+							bg="kk.goldFill"
 							color="black"
 							fontWeight="600"
-							_hover={{ bg: "kk.goldHover" }}
+							_hover={{ bg: "kk.goldFillHover" }}
 							onClick={handlePair}
 							disabled={pairing || !pairInput.trim()}
 							px="4"
@@ -299,7 +299,7 @@ export function WalletConnectPanel({ open, wcUri, onClose, nativeEnabled }: Wall
 							variant="outline"
 							borderColor="kk.border"
 							color="kk.textPrimary"
-							_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(233,196,106,0.04)" }}
+							_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(var(--gold-rgb),0.04)" }}
 							onClick={() => { setPairError(""); setShowScanner(true) }}
 							disabled={pairing}
 						>
@@ -322,7 +322,7 @@ export function WalletConnectPanel({ open, wcUri, onClose, nativeEnabled }: Wall
 							variant="outline"
 							borderColor="kk.border"
 							color="kk.textPrimary"
-							_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(233,196,106,0.04)" }}
+							_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(var(--gold-rgb),0.04)" }}
 							onClick={() => fileInputRef.current?.click()}
 							disabled={pairing}
 						>
@@ -413,14 +413,14 @@ function EmptyState() {
 						<Flex
 							w="22px" h="22px"
 							borderRadius="full"
-							bg="rgba(233,196,106,0.1)"
+							bg="rgba(var(--gold-rgb),0.1)"
 							color="kk.gold"
 							align="center"
 							justify="center"
 							flexShrink={0}
 							fontSize="11px"
 							fontWeight="700"
-							border="1px solid rgba(233,196,106,0.25)"
+							border="1px solid rgba(var(--gold-rgb),0.25)"
 						>
 							{s.n}
 						</Flex>
@@ -450,7 +450,7 @@ function PairApprovalOverlay({ request, onApprove, onReject }: {
 		<Flex
 			position="absolute"
 			inset="0"
-			bg="rgba(0,0,0,0.6)"
+			bg="rgba(0,0,0,calc(0.6 * var(--veil)))"
 			align="center"
 			justify="center"
 			direction="column"
@@ -466,11 +466,11 @@ function PairApprovalOverlay({ request, onApprove, onReject }: {
 				border="1px solid"
 				borderColor="kk.border"
 				p="5"
-				boxShadow="0 12px 32px rgba(0,0,0,0.6)"
+				boxShadow="0 12px 32px rgba(0,0,0,calc(0.6 * var(--shade)))"
 			>
 				<Flex direction="column" align="center" gap="3">
 					{request.peerIcon ? (
-						<chakra.img src={request.peerIcon} w="56px" h="56px" borderRadius="lg" bg="rgba(255,255,255,0.04)" />
+						<chakra.img src={request.peerIcon} w="56px" h="56px" borderRadius="lg" bg="rgba(var(--tint),0.04)" />
 					) : (
 						<Flex w="56px" h="56px" borderRadius="lg" bg="rgba(59,153,252,0.1)" align="center" justify="center">
 							<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3B99FC" strokeWidth="2">
@@ -501,9 +501,9 @@ function PairApprovalOverlay({ request, onApprove, onReject }: {
 								fontSize="10px"
 								fontWeight="600"
 								borderRadius="full"
-								bg="rgba(233,196,106,0.08)"
+								bg="rgba(var(--gold-rgb),0.08)"
 								color="kk.gold"
-								border="1px solid rgba(233,196,106,0.2)"
+								border="1px solid rgba(var(--gold-rgb),0.2)"
 							>
 								{label}
 							</Box>
@@ -524,10 +524,10 @@ function PairApprovalOverlay({ request, onApprove, onReject }: {
 					<Button
 						flex="1"
 						size="md"
-						bg="kk.gold"
+						bg="kk.goldFill"
 						color="black"
 						fontWeight="600"
-						_hover={{ bg: "kk.goldHover" }}
+						_hover={{ bg: "kk.goldFillHover" }}
 						onClick={onApprove}
 					>{uiText("Approve")}</Button>
 				</Flex>
@@ -555,13 +555,13 @@ function SessionCard({ session, onDisconnect }: { session: WcSessionInfo; onDisc
 			borderRadius="lg"
 			border="1px solid"
 			borderColor="kk.border"
-			bg="rgba(255,255,255,0.02)"
-			_hover={{ borderColor: "rgba(233,196,106,0.3)" }}
+			bg="rgba(var(--tint),0.02)"
+			_hover={{ borderColor: "rgba(var(--gold-rgb),0.3)" }}
 			transition="border-color 0.15s"
 		>
 			<Flex align="flex-start" gap="3">
 				{session.peerIcon ? (
-					<chakra.img src={session.peerIcon} w="40px" h="40px" borderRadius="md" flexShrink={0} bg="rgba(255,255,255,0.04)" />
+					<chakra.img src={session.peerIcon} w="40px" h="40px" borderRadius="md" flexShrink={0} bg="rgba(var(--tint),0.04)" />
 				) : (
 					<Flex w="40px" h="40px" borderRadius="md" bg="rgba(59,153,252,0.1)" align="center" justify="center" flexShrink={0}>
 						<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3B99FC" strokeWidth="2">
@@ -604,9 +604,9 @@ function SessionCard({ session, onDisconnect }: { session: WcSessionInfo; onDisc
 						fontSize="10px"
 						fontWeight="600"
 						borderRadius="full"
-						bg="rgba(233,196,106,0.08)"
+						bg="rgba(var(--gold-rgb),0.08)"
 						color="kk.gold"
-						border="1px solid rgba(233,196,106,0.2)"
+						border="1px solid rgba(var(--gold-rgb),0.2)"
 					>
 						{label}
 					</Box>
@@ -637,7 +637,7 @@ function PanelHeader({ onClose, title }: { onClose: () => void; title: string })
 				<Text fontSize="sm" fontWeight="600" color="kk.textPrimary">{title}</Text>
 				<DocsLink href={watch('course-11-app-connections')} label={uiText("Watch video")} ml="1" />
 			</Flex>
-			<Box as="button" p="1" borderRadius="md" color="kk.textSecondary" _hover={{ color: "kk.textPrimary", bg: "rgba(255,255,255,0.06)" }} onClick={onClose}>
+			<Box as="button" p="1" borderRadius="md" color="kk.textSecondary" _hover={{ color: "kk.textPrimary", bg: "rgba(var(--tint),0.06)" }} onClick={onClose}>
 				<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 					<line x1="18" y1="6" x2="6" y2="18" />
 					<line x1="6" y1="6" x2="18" y2="18" />

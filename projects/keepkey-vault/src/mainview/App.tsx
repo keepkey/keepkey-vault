@@ -1032,7 +1032,7 @@ function App() {
 	const pinOverlay = lockPresentation === "overlay" && (
 		<Dialog.Root open placement="center" closeOnEscape={false} closeOnInteractOutside={false}>
 			<Portal>
-				<Dialog.Backdrop bg="rgba(11,11,14,0.28)" backdropFilter="blur(20px) saturate(140%)" zIndex={Z.overlay + 10} />
+				<Dialog.Backdrop bg="color-mix(in srgb, var(--ink-0) 28%, transparent)" backdropFilter="blur(20px) saturate(140%)" zIndex={Z.overlay + 10} />
 				<Dialog.Positioner zIndex={Z.overlay + 11} p="2" pt="calc(var(--kk-device-flow-top) + 8px)" overflowY="auto">
 					<Dialog.Content aria-label={t("pin.unlock", { ns: "device" })} maxW="var(--kk-device-flow-width)" w="100%" my="auto" flexShrink={0} bg="transparent" borderRadius="18px" boxShadow="none">
 						<DeviceLockCard {...lockCard} />
@@ -1221,7 +1221,7 @@ function App() {
 						disabled={startingEmulator}
 						bg="rgba(168,85,247,0.16)"
 						border="1px solid rgba(168,85,247,0.55)"
-						color="white"
+						color="var(--text-0)"
 						borderRadius="full"
 						px="5"
 						_hover={{ bg: "rgba(168,85,247,0.28)" }}
@@ -1277,7 +1277,7 @@ function App() {
 					pointerEvents="none"
 					zIndex={0}
 					style={{
-						background: 'radial-gradient(ellipse 70% 55% at 50% 42%, rgba(233,196,106,0.06) 0%, rgba(139,227,196,0.03) 35%, transparent 75%)',
+						background: 'radial-gradient(ellipse 70% 55% at 50% 42%, rgba(var(--gold-rgb),0.06) 0%, rgba(var(--teal-rgb),0.03) 35%, transparent 75%)',
 					}}
 				/>
 				<TopNav
@@ -1439,16 +1439,16 @@ function App() {
 							justify="flex-end"
 							borderTop="1px solid"
 							borderColor="kk.border"
-							bg="rgba(255,255,255,0.02)"
+							bg="rgba(var(--tint),0.02)"
 						>
 							<Button
 								size="sm"
 								px="4"
 								py="2"
-								bg="kk.gold"
+								bg="kk.goldFill"
 								color="black"
 								fontWeight="600"
-								_hover={{ bg: "kk.goldHover" }}
+								_hover={{ bg: "kk.goldFillHover" }}
 								onClick={() => setWcNotSupportedOpen(false)}
 							>
 								OK
@@ -1508,7 +1508,7 @@ function App() {
 							justify="flex-end"
 							borderTop="1px solid"
 							borderColor="kk.border"
-							bg="rgba(255,255,255,0.02)"
+							bg="rgba(var(--tint),0.02)"
 						>
 							<Button
 								size="sm"
@@ -1526,10 +1526,10 @@ function App() {
 								size="sm"
 								px="4"
 								py="2"
-								bg="kk.gold"
+								bg="kk.goldFill"
 								color="black"
 								fontWeight="600"
-								_hover={{ bg: "kk.goldHover" }}
+								_hover={{ bg: "kk.goldFillHover" }}
 								onClick={handleEnableApiAndLaunch}
 								disabled={enablingApi}
 							>

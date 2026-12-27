@@ -136,7 +136,7 @@ export function DogeEasterEgg() {
 					px="3"
 					py="1.5"
 					bg="var(--gold)"
-					color="var(--ink-0)"
+					color="var(--on-gold)"
 					borderRadius="999px"
 					fontWeight={600}
 					fontSize="13px"

@@ -15,9 +15,9 @@ export function ClearSignReportCard({ report, title = 'ClearSign Report', verdic
   const short = (value: string) => value.length > 18 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value
   const provider = runtimeProviderLine(report.descriptor.provider)
   const shown = report.protectionLevel === 'P4' || report.protectionLevel === 'P5'
-  return <Flex direction="column" gap="1.5" w="100%" bg="rgba(0,0,0,0.28)" border={`1px solid ${quiet ? 'var(--line)' : color}`} borderRadius="lg" px="3" py="2" data-clearsign-level={report.protectionLevel}>
+  return <Flex direction="column" gap="1.5" w="100%" bg="rgba(0,0,0,calc(0.28 * var(--shade)))" border={`1px solid ${quiet ? 'var(--line)' : color}`} borderRadius="lg" px="3" py="2" data-clearsign-level={report.protectionLevel}>
     <Text fontSize="xs" fontWeight="800" color={color}>{title}</Text>
-    {!quiet && <Text fontSize="xs" fontWeight="700" color="white">{report.headline}</Text>}
+    {!quiet && <Text fontSize="xs" fontWeight="700" color="var(--text-0)">{report.headline}</Text>}
     {provider && <Text fontSize="2xs" color="kk.textSecondary" data-clearsign-provider>{provider}</Text>}
     {predicted && <Text fontSize="2xs" color="kk.textMuted">{uiText("Predicted by simulation:")}</Text>}
     {report.simulation.assetChanges.map((change, index) => <Text key={`${change.asset.id}:${change.account}:${index}`} fontSize="xs" color={BigInt(change.delta) < 0n ? 'var(--rose)' : 'var(--teal)'}>{BigInt(change.delta) < 0n ? '−' : '+'}{BigInt(change.delta) < 0n ? change.delta.slice(1) : change.delta}{" "}{uiText("raw units ·")}{" "}{change.asset.symbol || short(change.asset.id)}</Text>)}
@@ -41,14 +41,14 @@ function ContractRatingView({ rating }: { rating: ContractRating }) {
   const uiText = useUiTranslation()
 
   const color = RISK_COLOR[rating.riskLevel]
-  return <Flex direction="column" gap="1" mt="1" pt="1.5" borderTop="1px solid rgba(255,255,255,0.12)" data-contract-risk={rating.riskLevel}>
+  return <Flex direction="column" gap="1" mt="1" pt="1.5" borderTop="1px solid rgba(var(--tint),0.12)" data-contract-risk={rating.riskLevel}>
     <Flex justify="space-between" align="center" gap="2">
-      <Text fontSize="xs" fontWeight="800" color="white">{uiText("Contract audit assessment")}</Text>
+      <Text fontSize="xs" fontWeight="800" color="var(--text-0)">{uiText("Contract audit assessment")}</Text>
       <Text fontSize="2xs" fontWeight="800" color={color} textTransform="uppercase">{rating.riskLevel}{" "}{uiText("risk")}</Text>
     </Flex>
     {rating.riskReasons.map((reason, index) => <Text key={`reason:${index}`} fontSize="2xs" color={color}>• {reason}</Text>)}
     {rating.findings.map((finding, index) => <Text key={`finding:${index}`} fontSize="2xs" color="kk.textSecondary">
-      <Text as="span" fontWeight="700" color={finding.severity === 'high' || finding.severity === 'critical' ? 'var(--rose)' : 'white'}>{finding.severity}: {finding.title}.</Text> {finding.detail}{finding.reference && <> {uiText("Reference:")} {finding.reference}</>}
+      <Text as="span" fontWeight="700" color={finding.severity === 'high' || finding.severity === 'critical' ? 'var(--rose)' : 'var(--text-0)'}>{finding.severity}: {finding.title}.</Text> {finding.detail}{finding.reference && <> {uiText("Reference:")} {finding.reference}</>}
     </Text>)}
     <Text fontSize="2xs" color="kk.textMuted">
       {uiText("Submitted by")} {rating.rater} · {new Date(rating.ratedAt).toISOString().slice(0, 10)}. {uiText("Author attribution is supplied by the publisher.")}{" "}

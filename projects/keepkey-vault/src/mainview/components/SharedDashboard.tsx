@@ -23,7 +23,7 @@ type Sources = { devices: Array<{ deviceId: string; label: string; totalUsd: num
 type UiText = ReturnType<typeof useUiTranslation>
 type Drag = { id: string; order: string[]; x: number; y: number; ox: number; oy: number; w: number; h: number }
 const ROW_PX = 138, GAP_PX = 14, DRAG_START_PX = 5, ACTIVE_KEY = "kk.dashboard.active", KINDS: TileKind[] = ["token", "address", "keepkey", "vault"]
-const ACCENT: Record<TileKind, string> = { token: "#e8b84a", address: "#6aa9ff", keepkey: "#46d39a", vault: "#b58cff" }
+const ACCENT: Record<TileKind, string> = { token: "var(--tile-token)", address: "var(--tile-address)", keepkey: "var(--tile-keepkey)", vault: "var(--tile-vault)" }
 const SANS = "var(--font-ui-sans)", MONO = "var(--font-mono)"
 const kindName = (k: TileKind, uiText: UiText) => k === "token" ? uiText("Token") : k === "address" ? uiText("Address") : k === "vault" ? uiText("Vault") : "KeepKey"
 const kindHint = (k: TileKind, uiText: UiText) => k === "token" ? uiText("Price, links and notes") : k === "address" ? uiText("Bookmark any address") : k === "vault" ? uiText("A saved vault") : uiText("Total value of a KeepKey")
@@ -324,7 +324,7 @@ export function SharedDashboard() {
 					<Box aria-hidden="true" position="fixed" left="0" top="0" zIndex={Z.dialog} pointerEvents="none" p="16px" borderRadius="14px" overflow="hidden" display="flex" flexDirection="column" gap="8px"
 						css={{
 							containerType: "inline-size", background: "var(--ink-1)", border: `1px solid ${ACCENT[dragged.config.kind]}`,
-							boxShadow: `inset 3px 0 0 ${ACCENT[dragged.config.kind]}, 0 18px 40px rgba(0,0,0,.55)`, transform: "rotate(-1deg)",
+							boxShadow: `inset 3px 0 0 ${ACCENT[dragged.config.kind]}, 0 18px 40px rgba(0,0,0,calc(.55 * var(--shade)))`, transform: "rotate(-1deg)",
 							"@container (max-width: 259px)": { "& .kk-device": { display: "none" } },
 							"@media (prefers-reduced-motion: reduce)": { transform: "none" },
 						}}
@@ -578,7 +578,7 @@ function EditTile({ tile, name, returnFocus, onSave, onCancel }: { tile: Dashboa
 			<Portal>
 				<Dialog.Backdrop bg="blackAlpha.700" zIndex={Z.dialog} />
 				<Dialog.Positioner zIndex={Z.dialog + 1} p="4">
-					<Dialog.Content w="560px" maxW="100%" maxH="85dvh" borderRadius="14px" color="var(--text-0)" css={{ background: "var(--ink-1)", border: `1px solid color-mix(in srgb, ${ACCENT[tile.config.kind]} 45%, var(--line))`, boxShadow: `inset 3px 0 0 ${ACCENT[tile.config.kind]}, 0 24px 60px rgba(0,0,0,.6)` }}>
+					<Dialog.Content w="560px" maxW="100%" maxH="85dvh" borderRadius="14px" color="var(--text-0)" css={{ background: "var(--ink-1)", border: `1px solid color-mix(in srgb, ${ACCENT[tile.config.kind]} 45%, var(--line))`, boxShadow: `inset 3px 0 0 ${ACCENT[tile.config.kind]}, 0 24px 60px rgba(0,0,0,calc(.6 * var(--shade)))` }}>
 						<Dialog.Header pb="2" flexDirection="column" alignItems="flex-start" gap="2px">
 							<Dialog.Title fontFamily={SANS} fontSize="15px" fontWeight="600">{uiText("Edit tile")}</Dialog.Title>
 							<Dialog.Description fontFamily={SANS} fontSize="12px" color="var(--text-2)">{name}</Dialog.Description>

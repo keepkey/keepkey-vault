@@ -8,7 +8,7 @@ import "./styles/fonts.css"
 import "./styles/tokens.css"
 import App from "./App"
 import { AppBackground } from "./components/AppBackground"
-import { applyAppearance } from "./lib/appearance"
+import { applyAppearance, watchSystemMode } from "./lib/appearance"
 import { FiatProvider } from "./lib/fiat-context"
 import { DashboardViewProvider } from "./lib/dashboardViewContext"
 import i18n from './i18n'
@@ -21,6 +21,7 @@ window.addEventListener('unhandledrejection', (e) => {
 
 // Before the first render, so the saved style never flashes in late.
 applyAppearance()
+watchSystemMode()
 
 // Last-resort boundary: without it, any render throw blanks the whole window
 // with only a minified console error to go on.
@@ -33,11 +34,11 @@ class RootBoundary extends Component<{ children: ReactNode }, { error: Error | n
 	render() {
 		if (!this.state.error) return this.props.children
 		return (
-			<div style={{ color: '#eee', fontFamily: 'monospace', padding: 24, maxWidth: 640, margin: '10vh auto' }}>
-				<h2 style={{ color: '#e66464' }}>{i18n.t('somethingWentWrong')}</h2>
+			<div style={{ color: 'var(--text-0)', fontFamily: 'monospace', padding: 24, maxWidth: 640, margin: '10vh auto' }}>
+				<h2 style={{ color: 'var(--red-5)' }}>{i18n.t('somethingWentWrong')}</h2>
 				<p style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{String(this.state.error?.message ?? this.state.error)}</p>
 				<button
-					style={{ marginTop: 16, padding: '8px 16px', background: '#E9C46A', color: '#000', border: 0, borderRadius: 8, cursor: 'pointer' }}
+					style={{ marginTop: 16, padding: '8px 16px', background: 'var(--gold-fill)', color: 'var(--on-gold)', border: 0, borderRadius: 8, cursor: 'pointer' }}
 					onClick={() => location.reload()}
 				>
 					{i18n.t('reload')}

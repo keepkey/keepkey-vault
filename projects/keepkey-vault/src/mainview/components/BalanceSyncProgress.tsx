@@ -38,7 +38,7 @@ export function BalanceSyncProgress({ loading, overlay = false }: { loading: boo
     </Flex>
     {progress.total > 0 && <Box mt="2" h="3px" bg="whiteAlpha.100" borderRadius="full" overflow="hidden"
       role="progressbar" aria-label={stage} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.completed}>
-      <Box h="full" bg="kk.gold" width={`${progress.percent ?? 0}%`} transition="width 0.2s" />
+      <Box h="full" bg="kk.goldFill" width={`${progress.percent ?? 0}%`} transition="width 0.2s" />
     </Box>}
     {progress.failed > 0 && <Text mt="1" fontSize="xs" color="orange.300">{t('syncFailedChecks', { failed: progress.failed })}</Text>}
   </Box>

@@ -17,7 +17,7 @@ export const BTC_ONLY_FEATURE: FirmwareFeature = {
   title: 'Bitcoin-only',
   description: 'Holds and signs Bitcoin exclusively — reduced attack surface.',
   chains: ['bitcoin'],
-  color: '#F7931A',
+  color: 'var(--bitcoin)',
   icon: 'chain',
 }
 
@@ -175,7 +175,7 @@ export function FirmwareUpgradePreview({ currentVersion, targetVersion, isBitcoi
             <Text
               fontSize="md"
               fontWeight="bold"
-              color="white"
+              color="var(--text-0)"
               lineHeight="1.3"
               style={{
                 animation: visible ? 'fw-fade-up 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both' : undefined,
@@ -336,7 +336,7 @@ function FeatureCard({ feature, index, visible }: { feature: FirmwareFeature; in
               w="36px"
               h="36px"
               borderRadius="lg"
-              bg={`${color}15`}
+              bg={`color-mix(in srgb, ${color} 8.2%, transparent)`}
               display="flex"
               alignItems="center"
               justifyContent="center"
@@ -355,25 +355,25 @@ function FeatureCard({ feature, index, visible }: { feature: FirmwareFeature; in
             </Box>
           ) : feature.icon === 'security' ? (
             <Box w="36px" h="36px" borderRadius="lg" bg="green.900" display="flex" alignItems="center" justifyContent="center">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#48BB78" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--green-5)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
             </Box>
           ) : feature.icon === 'performance' ? (
             <Box w="36px" h="36px" borderRadius="lg" bg="yellow.900" display="flex" alignItems="center" justifyContent="center">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ECC94B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
               </svg>
             </Box>
           ) : feature.icon === 'feature' ? (
-            <Box w="36px" h="36px" borderRadius="lg" bg={`${color}15`} display="flex" alignItems="center" justifyContent="center">
+            <Box w="36px" h="36px" borderRadius="lg" bg={`color-mix(in srgb, ${color} 8.2%, transparent)`} display="flex" alignItems="center" justifyContent="center">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                 <circle cx="12" cy="12" r="3" />
               </svg>
             </Box>
           ) : (
-            <Box w="36px" h="36px" borderRadius="lg" bg={`${color}15`} display="flex" alignItems="center" justifyContent="center">
+            <Box w="36px" h="36px" borderRadius="lg" bg={`color-mix(in srgb, ${color} 8.2%, transparent)`} display="flex" alignItems="center" justifyContent="center">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="8" x2="12" y2="12" />
@@ -386,7 +386,7 @@ function FeatureCard({ feature, index, visible }: { feature: FirmwareFeature; in
         {/* Text */}
         <VStack gap={0.5} align="start" flex={1}>
           <HStack gap={2}>
-            <Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2">
+            <Text fontSize="sm" fontWeight="600" color="var(--text-0)" lineHeight="1.2">
               {feature.title}
             </Text>
             {feature.comingSoon && (

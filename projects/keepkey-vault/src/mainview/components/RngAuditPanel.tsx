@@ -53,7 +53,7 @@ function Row({ label, value, muted }: { label: string; value: string; muted?: bo
 /** Animated pass/fail mark: circle draws, then the check (or cross) draws.
  *  Pure SVG + CSS — no animation library, honours prefers-reduced-motion. */
 function VerdictMark({ ok }: { ok: boolean }) {
-	const color = ok ? "#23DCC8" : "#e66464"
+	const color = ok ? "var(--cyan)" : "var(--red-5)"
 	return (
 		<Flex justify="center" mb="3">
 			<svg
@@ -61,7 +61,7 @@ function VerdictMark({ ok }: { ok: boolean }) {
 				height="72"
 				viewBox="0 0 64 64"
 				aria-hidden="true"
-				style={ok ? { filter: "drop-shadow(0 0 14px rgba(35,220,200,0.35))" } : undefined}
+				style={ok ? { filter: "drop-shadow(0 0 14px rgba(var(--cyan-rgb),0.35))" } : undefined}
 			>
 				<style>{`
 					@keyframes rngDraw { to { stroke-dashoffset: 0; } }
@@ -139,7 +139,7 @@ export function RngAuditPanel({
 
 	return (
 		<>
-			<Box position="fixed" inset="0" bg="rgba(0,0,0,0.6)" zIndex={Z.dialog} onClick={running ? undefined : onClose} />
+			<Box position="fixed" inset="0" bg="rgba(0,0,0,calc(0.6 * var(--veil)))" zIndex={Z.dialog} onClick={running ? undefined : onClose} />
 			<Flex position="fixed" inset="0" align="center" justify="center" zIndex={Z.dialog + 1} pointerEvents="none">
 				<Box
 					role="dialog"
@@ -150,15 +150,15 @@ export function RngAuditPanel({
 					maxH="86vh"
 					overflowY="auto"
 					bg="kk.cardBg"
-					border="1px solid rgba(255,255,255,0.10)"
-					boxShadow="0 24px 64px rgba(0,0,0,0.6)"
+					border="1px solid rgba(var(--tint),0.10)"
+					boxShadow="0 24px 64px rgba(0,0,0,calc(0.6 * var(--shade)))"
 					borderRadius="16px"
 					p="5"
 				>
 					<Text fontSize="md" fontWeight="700" color="kk.textPrimary">{uiText("RNG health test")}</Text>
 					<Text fontSize="xs" color="kk.textSecondary" mt="1">{uiText("Pulls entropy from the device's random number generator and checks it for stuck, repeated, or grossly biased output.")}</Text>
 
-					<Box mt="3" px="3" py="2" borderRadius="10px" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.18)">
+					<Box mt="3" px="3" py="2" borderRadius="10px" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.18)">
 						<Text fontSize="xs" color="kk.textSecondary">{uiText("This is a health test, not an entropy measurement. A strong generator seeded with very little secret state passes every check here, so a pass cannot prove the device's randomness is unpredictable — only that it is not obviously broken.")}</Text>
 					</Box>
 
@@ -183,7 +183,7 @@ export function RngAuditPanel({
 								value={sizeIdx}
 								onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSizeIdx(Number(e.target.value))}
 								w="100%"
-								style={{ accentColor: "#e9c46a" }}
+								style={{ accentColor: "var(--gold)" }}
 							/>
 
 							<Flex justify="space-between" mt="0.5">
@@ -216,8 +216,8 @@ export function RngAuditPanel({
 						<Box mt="4">
 							<Text fontSize="xs" color="kk.textSecondary" mb="1">{uiText("Collecting…")}{" "}{(progress * 100).toFixed(0)}%
 							</Text>
-							<Box h="6px" bg="rgba(255,255,255,0.08)" borderRadius="3px" overflow="hidden">
-								<Box h="100%" w={`${progress * 100}%`} bg="kk.gold" transition="width 120ms linear" />
+							<Box h="6px" bg="rgba(var(--tint),0.08)" borderRadius="3px" overflow="hidden">
+								<Box h="100%" w={`${progress * 100}%`} bg="kk.goldFill" transition="width 120ms linear" />
 							</Box>
 						</Box>
 					)}
@@ -237,7 +237,7 @@ export function RngAuditPanel({
 								const failed = report.checks.filter((c) => c.status === "fail").length
 								return (
 									<>
-										<Text fontSize="md" fontWeight="800" textAlign="center" color={failed ? "#e66464" : "kk.success"}>
+										<Text fontSize="md" fontWeight="800" textAlign="center" color={failed ? "var(--red-5)" : "kk.success"}>
 											{failed ? uiText("Health test failed") : uiText("Health test passed")}
 										</Text>
 										<Text fontSize="xs" fontWeight="500" textAlign="center" color="kk.textSecondary" mt="0.5">
@@ -261,7 +261,7 @@ export function RngAuditPanel({
 														w="14px"
 														flexShrink={0}
 														textAlign="center"
-														color={c.status === "pass" ? "kk.success" : c.status === "fail" ? "#e66464" : "kk.textMuted"}
+														color={c.status === "pass" ? "kk.success" : c.status === "fail" ? "var(--red-5)" : "kk.textMuted"}
 													>
 														{c.status === "pass" ? "\u2713" : c.status === "fail" ? "\u2717" : "\u2013"}
 													</Text>
@@ -280,7 +280,7 @@ export function RngAuditPanel({
 								)
 							})()}
 
-							<Box as="details" mt="3" pt="2" borderTop="1px solid rgba(255,255,255,0.06)">
+							<Box as="details" mt="3" pt="2" borderTop="1px solid rgba(var(--tint),0.06)">
 								<Box as="summary" cursor="pointer" mb="1">
 									<Text as="span" fontSize="xs" color="kk.textSecondary">{uiText("Advanced details")}</Text>
 								</Box>
@@ -318,7 +318,7 @@ export function RngAuditPanel({
 								<Button size="sm" variant="ghost" onClick={run}>{uiText("Run again")}</Button>
 								<Button
 									size="sm"
-									bg="var(--gold)"
+									bg="var(--gold-fill)"
 									color="black"
 									fontWeight="600"
 									_hover={{ bg: "#D4BC6A" }}
@@ -331,7 +331,7 @@ export function RngAuditPanel({
 								<Button
 									size="sm"
 									variant="outline"
-									borderColor="rgba(233,196,106,0.45)"
+									borderColor="rgba(var(--gold-rgb),0.45)"
 									color="kk.gold"
 									onClick={run}
 									disabled={running}

@@ -1039,7 +1039,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 		// hairline pattern (matches the design study).
 		const edgeColor = isUserHidden ? "rgba(220,72,72,0.55)"
 			: spamResult?.isSpam ? "rgba(232,154,67,0.55)"
-			: tok.balanceUsd > 0 ? `${chain.color}80`
+			: tok.balanceUsd > 0 ? `color-mix(in srgb, ${chain.color} 50.2%, transparent)`
 			: "transparent"
 		return (
 			<Box
@@ -1084,7 +1084,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									/>
 								) : (
 									<>
-										<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2">
+										<Text fontSize="sm" fontWeight="600" color="var(--text-0)" lineHeight="1.2">
 											{displayTokenSymbol(tok, tokenNames[tok.caip?.toLowerCase()])}
 										</Text>
 										{/* Only a token the providers can't name (e.g. a mint shown as "2kma6V"),
@@ -1092,7 +1092,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 										{canRenameToken(tok, tokenNames[tok.caip?.toLowerCase()]) && <IconButton
 											aria-label={t("renameToken")} title={t("renameToken")}
 											size="2xs" variant="ghost" color="kk.textMuted" minW="auto" h="auto" p="0.5"
-											_hover={{ color: "white" }}
+											_hover={{ color: "var(--text-0)" }}
 											onClick={(e) => { e.stopPropagation(); setRenaming({ caip: tok.caip, value: displayTokenSymbol(tok, tokenNames[tok.caip?.toLowerCase()]) }) }}
 										>
 											<FaPen size={8} />
@@ -1141,7 +1141,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 					</HStack>
 					<Flex align="center" gap="1.5">
 						<Box textAlign="right">
-							<Text fontSize="xs" fontFamily="mono" fontWeight="500" color="white" lineHeight="1.2">
+							<Text fontSize="xs" fontFamily="mono" fontWeight="500" color="var(--text-0)" lineHeight="1.2">
 								{formatBalance(tok.balance)}
 							</Text>
 							{tok.balanceUsd > 0 && (
@@ -1325,7 +1325,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 							display="grid"
 							placeItems="center"
 							cursor="pointer"
-							_hover={{ color: "var(--text-0)", borderColor: "rgba(255,255,255,0.16)", bg: "rgba(255,255,255,0.06)" }}
+							_hover={{ color: "var(--text-0)", borderColor: "rgba(var(--tint),0.16)", bg: "rgba(var(--tint),0.06)" }}
 							transition="all 0.18s"
 							flexShrink={0}
 							className="electrobun-webkit-app-region-no-drag v3-glass-pill"
@@ -1406,7 +1406,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									borderRadius="full"
 									flexShrink={0}
 									bg="transparent"
-									boxShadow="0 0 0 1px rgba(255,255,255,0.06)"
+									boxShadow="0 0 0 1px rgba(var(--tint),0.06)"
 								/>
 								<Box flex="1" minW="0">
 									<Flex align="center" gap="2.5" flexWrap="wrap">
@@ -1435,7 +1435,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 											// Say it is cached and how old it is (audit v4 H3).
 											<Flex align="center" gap="1" color="var(--gold)" className="v3-glass-chip" px="2" py="0.5"
 												title={displayed?.updatedAt ? `${t("cached", { defaultValue: "Cached" })} · ${new Date(displayed.updatedAt).toLocaleString(getDateLocale())}` : undefined}>
-												<Box w="6px" h="6px" borderRadius="full" bg="var(--gold)" />
+												<Box w="6px" h="6px" borderRadius="full" bg="var(--gold-fill)" />
 												<Text fontSize="10px" fontFamily="mono" fontWeight="500" letterSpacing="0.02em">
 													{t("cached", { defaultValue: "Cached" })}{displayed?.updatedAt ? ` · ${new Date(displayed.updatedAt).toLocaleString(getDateLocale(), { dateStyle: "medium", timeStyle: "short" })}` : ""}
 												</Text>
@@ -1728,10 +1728,10 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									fontWeight="600"
 									letterSpacing="-0.01em"
 									color={isActive ? "var(--text-0)" : "var(--text-2)"}
-									bg={isActive ? "rgba(255,255,255,0.06)" : "transparent"}
+									bg={isActive ? "rgba(var(--tint),0.06)" : "transparent"}
 									border="1px solid"
-									borderColor={isActive ? "rgba(255,255,255,0.14)" : "transparent"}
-									_hover={{ bg: "rgba(255,255,255,0.04)", color: "var(--text-0)" }}
+									borderColor={isActive ? "rgba(var(--tint),0.14)" : "transparent"}
+									_hover={{ bg: "rgba(var(--tint),0.04)", color: "var(--text-0)" }}
 									transition="all 0.15s"
 									cursor="pointer"
 									minW={{ base: "0", sm: "100px" }}
@@ -1954,7 +1954,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 									size="xs"
 									variant="ghost"
 									color={showHidden ? "kk.gold" : "kk.textMuted"}
-									_hover={{ color: "kk.gold", bg: "rgba(255,255,255,0.04)" }}
+									_hover={{ color: "kk.gold", bg: "rgba(var(--tint),0.04)" }}
 									onClick={() => setShowHidden(!showHidden)}
 									w="100%"
 									justifyContent="center"
@@ -2159,9 +2159,9 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 					w="40px"
 					h="40px"
 					borderRadius="full"
-					bg="rgba(139,227,196,0.08)"
+					bg="rgba(var(--teal-rgb),0.08)"
 					border="1px solid"
-					borderColor="rgba(139,227,196,0.18)"
+					borderColor="rgba(var(--teal-rgb),0.18)"
 					display="flex"
 					alignItems="center"
 					justifyContent="center"
@@ -2170,8 +2170,8 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 					opacity={0.6}
 					_hover={{
 						opacity: 1,
-						bg: "rgba(139,227,196,0.18)",
-						borderColor: "rgba(139,227,196,0.4)",
+						bg: "rgba(var(--teal-rgb),0.18)",
+						borderColor: "rgba(var(--teal-rgb),0.4)",
 						transform: "scale(1.08)",
 					}}
 					_active={{ transform: "scale(0.95)" }}

@@ -74,7 +74,7 @@ export function WindowsUsbTroubleshooter() {
 		>
 			<VStack gap={4} align="stretch">
 				<Flex align="center" gap={2}>
-					<Box w="6px" h="6px" borderRadius="full" bg="var(--gold)" />
+					<Box w="6px" h="6px" borderRadius="full" bg="var(--gold-fill)" />
 					<Text fontSize="lg" fontWeight="600" color="var(--text-0)" letterSpacing="-0.01em">{uiText("USB diagnostics")}</Text>
 				</Flex>
 
@@ -84,8 +84,8 @@ export function WindowsUsbTroubleshooter() {
 
 				{phase === "error" && (
 					<Box
-						bg="rgba(224,140,123,0.08)"
-						border="1px solid rgba(224,140,123,0.25)"
+						bg="rgba(var(--rose-rgb),0.08)"
+						border="1px solid rgba(var(--rose-rgb),0.25)"
 						borderRadius="var(--r-md)"
 						px={4}
 						py={3}
@@ -126,10 +126,10 @@ export function WindowsUsbTroubleshooter() {
 					{phase === "done" && (
 						<Button
 							onClick={copyReport}
-							bg="var(--gold)"
-							color="var(--ink-0)"
+							bg="var(--gold-fill)"
+							color="var(--on-gold)"
 							fontWeight="600"
-							_hover={{ bg: "var(--gold-2)" }}
+							_hover={{ bg: "var(--gold-fill-2)" }}
 							className="electrobun-webkit-app-region-no-drag"
 						>
 							{copied ? uiText("Copied") : uiText("Copy report")}

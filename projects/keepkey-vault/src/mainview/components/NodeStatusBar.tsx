@@ -17,7 +17,7 @@ export function NodeStatusBar({ status }: { status: BtcNodeStatus }) {
   const scanPct = Math.max(1, Math.floor((status.scanProgress ?? 0) * 100))
   // Scan (gold, active work) takes visual priority over the steady synced state.
   const accent = failing ? "var(--rose)" : (scanning || syncing) ? "var(--gold)" : "var(--teal)"
-  const bg = failing ? "rgba(224,140,123,0.14)" : (scanning || syncing) ? "rgba(233,196,106,0.12)" : "rgba(139,227,196,0.10)"
+  const bg = failing ? "rgba(var(--rose-rgb),0.14)" : (scanning || syncing) ? "rgba(var(--gold-rgb),0.12)" : "rgba(var(--teal-rgb),0.10)"
 
   const label = failing
     ? `Self-host node error — ${status.error || "unreachable"}. Fix your node; KeepKey Desktop won't fall back to KeepKey servers.`
@@ -32,7 +32,7 @@ export function NodeStatusBar({ status }: { status: BtcNodeStatus }) {
           bg={bg} borderTop={`1px solid ${accent}`} backdropFilter="blur(12px)" zIndex={Z.nav} color={accent}>
       {scanning && (
         <Box position="absolute" bottom={0} left={0} top={0} w={`${scanPct}%`}
-             bg="rgba(233,196,106,0.18)" transition="width 0.5s ease" pointerEvents="none" />
+             bg="rgba(var(--gold-rgb),0.18)" transition="width 0.5s ease" pointerEvents="none" />
       )}
       <Box w="6px" h="6px" borderRadius="full" bg={accent} flexShrink={0}
            css={(scanning || syncing) ? { animation: "kkpulse 1.4s ease-in-out infinite" } : undefined} />

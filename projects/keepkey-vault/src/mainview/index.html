@@ -1,10 +1,8 @@
 <!DOCTYPE html>
-<!-- The app is dark-only.
-     class="dark": Chakra's _dark condition (".dark &"), so its semantic tokens
-     (gray palette, bg.panel, fg, borders) use their dark values.
-     color-scheme: dark: native controls (select dropdowns on WebView2,
-     scrollbars, date inputs) render dark. -->
-<html lang="en" class="dark" style="color-scheme: dark">
+<!-- Dark until main.tsx applies the saved choice (lib/appearance.ts), before the first render.
+     class: Chakra's _dark/_light conditions, for its own semantic tokens.
+     color-scheme: native controls (select dropdowns on WebView2, scrollbars, date inputs). -->
+<html lang="en" class="dark" data-mode="dark" style="color-scheme: dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />

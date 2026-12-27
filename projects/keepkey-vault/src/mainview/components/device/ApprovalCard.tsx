@@ -2,7 +2,7 @@ import { useUiTranslation } from '../../i18n/ui'
 import type { ApprovalBadge, ApprovalLine, ApprovalRow, ApprovalSummary } from '../../../shared/approval-summary'
 
 const BADGE: Record<ApprovalBadge, { text: string; color: string }> = {
-	device: { text: 'KeepKey verified', color: 'var(--green, #4ade80)' },
+	device: { text: 'KeepKey verified', color: 'var(--green-4)' },
 	desktop: { text: 'Desktop checked', color: 'var(--gold)' },
 	none: { text: 'Not verified', color: 'var(--text-2)' },
 }
@@ -14,7 +14,7 @@ export function ApprovalCard({ summary }: { summary: ApprovalSummary }) {
 	const row = (id: string, label: string, r: ApprovalRow) => {
 		const badge = BADGE[r.badge]
 		return (
-			<div data-approval-row={id} style={{ display: 'grid', gridTemplateColumns: '84px minmax(0,1fr)', gap: 10, padding: '10px 0', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+			<div data-approval-row={id} style={{ display: 'grid', gridTemplateColumns: '84px minmax(0,1fr)', gap: 10, padding: '10px 0', borderTop: '1px solid rgba(var(--tint),0.08)' }}>
 				<div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--text-2)', paddingTop: 3 }}>{label}</div>
 				<div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
 					<div style={{ float: 'right', marginLeft: 8, fontSize: 11, color: badge.color, border: `1px solid ${badge.color}`, borderRadius: 99, padding: '0 8px' }}>{uiText(badge.text)}</div>
@@ -52,7 +52,7 @@ export function ApprovalCard({ summary }: { summary: ApprovalSummary }) {
 						: <div role="alert">{uiText("OP_RETURN data is present but cannot be shown as readable text. Review the raw payload and device.")}</div>}
 				</div>
 			))}
-			{summary.notice && <div data-approval-notice style={box('rgba(233,196,106,0.7)', 'rgba(233,196,106,0.12)')}>{line(summary.notice)}</div>}
+			{summary.notice && <div data-approval-notice style={box('rgba(var(--gold-rgb),0.7)', 'rgba(var(--gold-rgb),0.12)')}>{line(summary.notice)}</div>}
 		</div>
 	)
 }

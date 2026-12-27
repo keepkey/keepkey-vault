@@ -102,7 +102,7 @@ export function SwapNearDeposit({ review, networkName, device, pairSupported, re
   return (
     <section data-near-review style={{
       padding: '12px 14px', borderRadius: 12, marginBottom: 12, overflowWrap: 'anywhere',
-      background: verified ? 'rgba(106,224,184,.06)' : 'rgba(233,196,106,.05)',
+      background: verified ? 'rgba(106,224,184,.06)' : 'rgba(var(--gold-rgb),.05)',
       border: '1px solid ' + (verified ? 'rgba(106,224,184,.36)' : 'var(--line-2)'),
     }}>
       <DepositLabel swap verdict={checking ? 'checking' : review.verdict} address={review.address} networkName={networkName} />

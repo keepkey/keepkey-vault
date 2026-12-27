@@ -11,7 +11,7 @@ export function SecurityTips({ kind }: { kind: 'send' | 'receive' }) {
 		: ["For a large amount, press Show on device and confirm the address on your KeepKey screen before sharing it.",
 			"Share this address only with the person or service that is paying you."]
 	return (
-		<Box as="details" bg="rgba(255,255,255,0.03)" border="1px solid var(--line, rgba(255,255,255,0.08))" borderRadius="12px" px="3" py="2">
+		<Box as="details" bg="rgba(var(--tint),0.03)" border="1px solid var(--line, rgba(var(--tint),0.08))" borderRadius="12px" px="3" py="2">
 			<Text as="summary" fontSize="13px" fontWeight="600" color="var(--text-2)" cursor="pointer">
 				{uiText(kind === 'send' ? "How to send securely" : "Receiving a large amount?")}
 			</Text>

@@ -89,6 +89,7 @@ function Section({ title, category, color, docsHref, videoHref, children }: {
 function AppearanceSections() {
   const uiText = useUiTranslation()
   return <>
+    <Section title={uiText('Light or dark')} category="appearance"><AppearancePanel part="mode" /></Section>
     <Section title={uiText('Style')} category="appearance"><AppearancePanel part="style" /></Section>
     <Section title={uiText('Background')} category="appearance"><AppearancePanel part="background" /></Section>
     <Section title={uiText('Font')} category="appearance"><AppearancePanel part="font" /></Section>
@@ -96,7 +97,7 @@ function AppearanceSections() {
 }
 
 function FeatureIcon({ kind }: { kind: 'firmware' | 'monero' | 'passwords' | 'offline' | 'multisig' | 'emulator' }) {
-  const colors = { firmware: '#EC4899', monero: '#F5841F', passwords: '#E9C46A', offline: '#E08C7B', multisig: '#4FB7A5', emulator: '#A855F7' }
+  const colors = { firmware: '#EC4899', monero: '#F5841F', passwords: 'var(--gold)', offline: 'var(--rose)', multisig: '#4FB7A5', emulator: '#A855F7' }
   const icons = {
     firmware: <><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></>,
     monero: <><circle cx="12" cy="12" r="10" /><path d="M5 16V9l7 7 7-7v7" /></>,
@@ -105,7 +106,7 @@ function FeatureIcon({ kind }: { kind: 'firmware' | 'monero' | 'passwords' | 'of
     multisig: <><circle cx="9" cy="7" r="3" /><path d="M3 21v-3a6 6 0 0 1 12 0v3M17 4a3 3 0 0 1 0 6M18 13a5 5 0 0 1 3 5v3" /></>,
     emulator: <><rect x="4" y="2" width="16" height="20" rx="2" /><path d="M8 6h8M12 18h.01" /></>,
   }
-  return <Flex data-feature-icon={kind} aria-hidden="true" align="center" justify="center" w="32px" h="32px" flexShrink="0" borderRadius="lg" bg={`${colors[kind]}1a`} color={colors[kind]}>
+  return <Flex data-feature-icon={kind} aria-hidden="true" align="center" justify="center" w="32px" h="32px" flexShrink="0" borderRadius="lg" bg={`color-mix(in srgb, ${colors[kind]} 10.2%, transparent)`} color={colors[kind]}>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{icons[kind]}</svg>
   </Flex>
 }
@@ -127,7 +128,7 @@ function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onCh
 			w="40px"
 			h="22px"
 			borderRadius="full"
-			bg={checked ? "kk.gold" : "kk.border"}
+			bg={checked ? "kk.goldFill" : "kk.border"}
 			position="relative"
 			transition="background 0.2s"
 			cursor={disabled ? "not-allowed" : "pointer"}
@@ -143,7 +144,7 @@ function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onCh
 				borderRadius="full"
 				bg="white"
 				transition="left 0.2s"
-				boxShadow="0 1px 3px rgba(0,0,0,0.3)"
+				boxShadow="0 1px 3px rgba(0,0,0,calc(0.3 * var(--shade)))"
 			/>
 		</Button>
 	)
@@ -167,10 +168,10 @@ function VerificationBadge({ verified, t }: { verified?: boolean; t: TFunction<'
 	return (
 		<Flex align="center" gap="1">
 			<svg width="12" height="12" viewBox="0 0 24 24" fill="none">
-				<path d="M12 2L1 21h22L12 2z" fill="#FB923C" />
+				<path d="M12 2L1 21h22L12 2z" fill="var(--orange)" />
 				<path d="M12 9v4M12 17h.01" stroke="white" strokeWidth="2" strokeLinecap="round" />
 			</svg>
-			<Text fontSize="11px" color="#FB923C" fontWeight="600">{t("unknown")}</Text>
+			<Text fontSize="11px" color="var(--orange)" fontWeight="600">{t("unknown")}</Text>
 		</Flex>
 	)
 }
@@ -901,7 +902,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 									size="sm"
 									flex="1"
 								/>
-								<Button size="sm" bg="kk.gold" color="black" px="4" py="2" _hover={{ bg: "kk.goldHover" }} onClick={saveLabel} disabled={saving || !label.trim()}>
+								<Button size="sm" bg="kk.goldFill" color="black" px="4" py="2" _hover={{ bg: "kk.goldFillHover" }} onClick={saveLabel} disabled={saving || !label.trim()}>
 									{saving ? "..." : t("save", { ns: "common" })}
 								</Button>
 							</Flex>
@@ -985,7 +986,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 									<chakra.select aria-label={uiText("Emulator build")} value={selectedEmuBuild || ""}
 										disabled={installingEmu || emuBusy}
 										onChange={(e: React.ChangeEvent<HTMLSelectElement>) => activateEmuBuild(e.target.value || null)}
-										fontSize="xs" color="kk.textPrimary" bg="kk.bgSecondary" border="1px solid" borderColor="kk.border" borderRadius="md" p="2">
+										fontSize="xs" color="kk.textPrimary" bg="kk.cardBg" border="1px solid" borderColor="kk.border" borderRadius="md" p="2">
 										{/* Bundled and unavailable-selected builds are listed too: the select never shows a build that isn't selected. */}
 										<EmulatorBuildOptions builds={emuBuilds} next={emuNextBuild} showId />
 									</chakra.select>
@@ -1019,7 +1020,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 									{showSeedTools ? uiText("- Hide seed tools") : uiText("+ Seed tools (generate / import / reveal)")}
 								</Box>
 								{showSeedTools && (
-									<VStack align="stretch" gap="3" mt="2" p="3" bg="rgba(255,255,255,0.03)" borderRadius="md">
+									<VStack align="stretch" gap="3" mt="2" p="3" bg="rgba(var(--tint),0.03)" borderRadius="md">
 										<Box bg="rgba(229,62,62,0.08)" border="1px solid" borderColor="rgba(229,62,62,0.3)" borderRadius="md" px="3" py="2">
 											<Text fontSize="xs" color="red.300" fontWeight="600">{uiText("Emulator-only. These actions wipe the active flash and never touch real hardware.")}</Text>
 										</Box>
@@ -1030,7 +1031,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 												{([12, 18, 24] as const).map((wc) => (
 													<Box
 														key={wc} as="button" px="2" py="1" borderRadius="md" fontSize="xs" fontWeight="500" cursor="pointer"
-														bg={newSeedWordCount === wc ? "kk.gold" : "rgba(255,255,255,0.06)"}
+														bg={newSeedWordCount === wc ? "kk.goldFill" : "rgba(var(--tint),0.06)"}
 														color={newSeedWordCount === wc ? "black" : "kk.textSecondary"}
 														onClick={() => setNewSeedWordCount(wc)}
 													>
@@ -1049,7 +1050,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 												value={importMnemonic}
 												onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setImportMnemonic(e.target.value)}
 												placeholder={uiText("Paste a 12/18/24-word mnemonic to load onto the active wallet")}
-												w="100%" rows={2} p={2} bg="var(--ink-1)" color="white" borderWidth="1px" borderColor="gray.700"
+												w="100%" rows={2} p={2} bg="var(--ink-1)" color="var(--text-0)" borderWidth="1px" borderColor="gray.700"
 												borderRadius="md" fontSize="xs" fontFamily="mono" resize="none"
 											/>
 											<Button size="xs" variant="outline" alignSelf="flex-start" onClick={importCustomSeed} disabled={emuBusy || !importMnemonic.trim()}>
@@ -1083,10 +1084,10 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							justify="space-between"
 							py="3"
 							borderBottom="1px solid"
-							borderColor="rgba(255,255,255,0.06)"
+							borderColor="rgba(var(--tint),0.06)"
 						>
 							<Flex align="center" gap="3">
-								<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(233,196,106,0.1)">
+								<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(var(--gold-rgb),0.1)">
 									<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 										<rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
 										<path d="M7 11V7a5 5 0 0 1 10 0v4" />
@@ -1106,13 +1107,13 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										px="3"
 										py="1.5"
 										borderRadius="full"
-										bg="rgba(233,196,106,0.12)"
+										bg="rgba(var(--gold-rgb),0.12)"
 										color="kk.gold"
 										fontSize="xs"
 										fontWeight="500"
 										cursor={changingPin ? "not-allowed" : "pointer"}
 										opacity={changingPin ? 0.5 : 1}
-										_hover={{ bg: "rgba(233,196,106,0.22)" }}
+										_hover={{ bg: "rgba(var(--gold-rgb),0.22)" }}
 										transition="all 0.15s"
 										onClick={handleChangePin}
 									>
@@ -1125,7 +1126,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 											py="1.5"
 											borderRadius="full"
 											bg="rgba(255,23,68,0.08)"
-											color="#FF6B6B"
+											color="var(--red-4)"
 											fontSize="xs"
 											fontWeight="500"
 											cursor="pointer"
@@ -1175,13 +1176,13 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 									px="3"
 									py="1.5"
 									borderRadius="full"
-									bg="rgba(233,196,106,0.12)"
+									bg="rgba(var(--gold-rgb),0.12)"
 									color="kk.gold"
 									fontSize="xs"
 									fontWeight="500"
 									cursor={changingPin ? "not-allowed" : "pointer"}
 									opacity={changingPin ? 0.5 : 1}
-									_hover={{ bg: "rgba(233,196,106,0.22)" }}
+									_hover={{ bg: "rgba(var(--gold-rgb),0.22)" }}
 									transition="all 0.15s"
 									onClick={handleChangePin}
 								>
@@ -1196,10 +1197,10 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							justify="space-between"
 							py="3"
 							borderBottom="1px solid"
-							borderColor="rgba(255,255,255,0.06)"
+							borderColor="rgba(var(--tint),0.06)"
 						>
 							<Flex align="center" gap="3">
-								<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(233,196,106,0.1)">
+								<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(var(--gold-rgb),0.1)">
 									<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 										<circle cx="12" cy="12" r="10" />
 										<polyline points="12 6 12 12 16 14" />
@@ -1219,7 +1220,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 								style={{
 									padding: "6px 12px",
 									borderRadius: "999px",
-									background: "rgba(233,196,106,0.12)",
+									background: "rgba(var(--gold-rgb),0.12)",
 									color: "var(--gold)",
 									fontSize: "12px",
 									fontWeight: 500,
@@ -1247,10 +1248,10 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							justify="space-between"
 							py="3"
 							borderBottom="1px solid"
-							borderColor="rgba(255,255,255,0.06)"
+							borderColor="rgba(var(--tint),0.06)"
 						>
 							<Flex align="center" gap="3">
-								<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(233,196,106,0.1)">
+								<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(var(--gold-rgb),0.1)">
 									<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 										<path d="M12 2a5 5 0 0 1 5 5v3H7V7a5 5 0 0 1 5-5z" />
 										<rect x="3" y="10" width="18" height="12" rx="2" />
@@ -1277,10 +1278,10 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 						</Flex>
 
 						{/* ── Verify Seed row ────────────────────── */}
-						<Box py="3" borderBottom="1px solid" borderColor="rgba(255,255,255,0.06)">
+						<Box py="3" borderBottom="1px solid" borderColor="rgba(var(--tint),0.06)">
 							<Flex align="center" justify="space-between">
 								<Flex align="center" gap="3">
-									<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(233,196,106,0.1)">
+									<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(var(--gold-rgb),0.1)">
 										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 											<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
 											<path d="M9 12l2 2 4-4" />
@@ -1301,13 +1302,13 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 									px="3"
 									py="1.5"
 									borderRadius="full"
-									bg="rgba(233,196,106,0.12)"
+									bg="rgba(var(--gold-rgb),0.12)"
 									color="kk.gold"
 									fontSize="xs"
 									fontWeight="500"
 									cursor={verifying ? "not-allowed" : "pointer"}
 									opacity={verifying ? 0.5 : 1}
-									_hover={{ bg: "rgba(233,196,106,0.22)" }}
+									_hover={{ bg: "rgba(var(--gold-rgb),0.22)" }}
 									transition="all 0.15s"
 									onClick={verifySeed}
 								>
@@ -1326,9 +1327,9 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										fontSize="xs"
 										fontWeight="500"
 										cursor="pointer"
-										bg={verifyWordCount === wc ? "kk.gold" : "rgba(255,255,255,0.06)"}
+										bg={verifyWordCount === wc ? "kk.goldFill" : "rgba(var(--tint),0.06)"}
 										color={verifyWordCount === wc ? "black" : "kk.textSecondary"}
-										_hover={{ bg: verifyWordCount === wc ? "kk.goldHover" : "rgba(255,255,255,0.1)" }}
+										_hover={{ bg: verifyWordCount === wc ? "kk.goldFillHover" : "rgba(var(--tint),0.1)" }}
 										transition="all 0.15s"
 										onClick={() => setVerifyWordCount(wc)}
 									>
@@ -1374,11 +1375,11 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 								justify="space-between"
 								py="3"
 								borderBottom="1px solid"
-								borderColor="rgba(255,255,255,0.06)"
+								borderColor="rgba(var(--tint),0.06)"
 							>
 								<Flex align="center" gap="3">
 									<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(245,163,59,0.1)">
-										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#F5A33B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 											<path d="M12 9v4M12 17h.01" />
 											<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
 										</svg>
@@ -1398,13 +1399,13 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							</Flex>
 
 							{isPolicyEnabled("AdvancedMode") && (
-								<Box px="3" py="3" borderRadius="12px" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.18)">
+								<Box px="3" py="3" borderRadius="12px" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.18)">
 									<Flex align="center" justify="space-between" gap="3">
 										<Box>
 											<Text fontSize="sm" color="kk.textPrimary" fontWeight="600">{uiText("ClearSign Studio")}</Text>
 											<Text fontSize="xs" color="kk.textSecondary" mt="0.5">{uiText("Attest schemas, load a RAM-only signer, and export test evidence.")}</Text>
 										</Box>
-										<Button size="sm" variant="outline" borderColor="rgba(233,196,106,0.45)" color="kk.gold" onClick={() => setClearSignStudioOpen(true)}>{uiText("Open Studio")}</Button>
+										<Button size="sm" variant="outline" borderColor="rgba(var(--gold-rgb),0.45)" color="kk.gold" onClick={() => setClearSignStudioOpen(true)}>{uiText("Open Studio")}</Button>
 									</Flex>
 								</Box>
 							)}
@@ -1412,13 +1413,13 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							{isPolicyEnabled("AdvancedMode") && <ClearSignProvidersPanel />}
 
 							{isPolicyEnabled("AdvancedMode") && (
-								<Box px="3" py="3" borderRadius="12px" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.18)">
+								<Box px="3" py="3" borderRadius="12px" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.18)">
 									<Flex align="center" justify="space-between" gap="3">
 										<Box>
 											<Text fontSize="sm" color="kk.textPrimary" fontWeight="600">{uiText("RNG health test")}</Text>
 											<Text fontSize="xs" color="kk.textSecondary" mt="0.5">{uiText("Pull 64 KB from the device RNG and check it for stuck, repeated, or biased output.")}</Text>
 										</Box>
-										<Button size="sm" variant="outline" borderColor="rgba(233,196,106,0.45)" color="kk.gold" onClick={() => setRngAuditOpen(true)}>{uiText("Run test")}</Button>
+										<Button size="sm" variant="outline" borderColor="rgba(var(--gold-rgb),0.45)" color="kk.gold" onClick={() => setRngAuditOpen(true)}>{uiText("Run test")}</Button>
 									</Flex>
 								</Box>
 							)}
@@ -1431,7 +1432,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							{/* REST API server toggle */}
 							<Flex justify="space-between" align="center">
 								<Flex align="center" gap="3">
-									<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(233,196,106,0.1)">
+									<Flex align="center" justify="center" w="32px" h="32px" flexShrink={0} borderRadius="lg" bg="rgba(var(--gold-rgb),0.1)">
 										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 											<path d="M4 11a9 9 0 0 1 9 9" />
 											<path d="M4 4a16 16 0 0 1 16 16" />
@@ -1453,14 +1454,14 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							</Flex>
 
 							{/* API Bridge status */}
-							<Box bg="rgba(233,196,106,0.08)" borderRadius="lg" px="3" py="3">
+							<Box bg="rgba(var(--gold-rgb),0.08)" borderRadius="lg" px="3" py="3">
 								<Flex align="center" justify="space-between">
 									<Flex align="center" gap="2">
 										<Box
 											w="8px"
 											h="8px"
 											borderRadius="full"
-											bg={appSettings.restApiEnabled ? "var(--teal)" : "var(--rose)"}
+											bg={appSettings.restApiEnabled ? "var(--teal-fill)" : "var(--rose)"}
 											boxShadow={appSettings.restApiEnabled ? "0 0 6px rgba(34,197,94,0.5)" : "0 0 6px rgba(239,68,68,0.4)"}
 										/>
 										<Text fontSize="sm" fontWeight="500" color={appSettings.restApiEnabled ? "var(--teal)" : "var(--rose)"}>
@@ -1514,7 +1515,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 							</Box>
 
 							{/* ── Mobile Pairing ────── */}
-							<Box pt="3" borderTop="1px solid" borderColor="rgba(255,255,255,0.06)">
+							<Box pt="3" borderTop="1px solid" borderColor="rgba(var(--tint),0.06)">
 								<Flex justify="space-between" align="center" gap="4">
 									<Box flex="1" minW="0">
 										<Text fontSize="md" color="kk.textPrimary" fontWeight="500">
@@ -1529,7 +1530,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										px="3"
 										py="1.5"
 										borderRadius="full"
-										bg="rgba(233,196,106,0.12)"
+										bg="rgba(var(--gold-rgb),0.12)"
 										color="kk.gold"
 										fontSize="xs"
 										fontWeight="500"
@@ -1538,7 +1539,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										flexShrink={0}
 										cursor={deviceState.state !== "ready" ? "not-allowed" : "pointer"}
 										opacity={deviceState.state !== "ready" ? 0.4 : 1}
-										_hover={deviceState.state === "ready" ? { bg: "rgba(233,196,106,0.22)" } : {}}
+										_hover={deviceState.state === "ready" ? { bg: "rgba(var(--gold-rgb),0.22)" } : {}}
 										transition="all 0.15s"
 										onClick={() => { if (deviceState.state === "ready") onOpenMobilePairing?.() }}
 									>
@@ -1551,7 +1552,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
                     </Section>
                     <Section title={t("application")} category="general"><VStack gap="4" align="stretch">
 {/* ── App Version + Update Check ────── */}
-							<Box pt="3" borderTop="1px solid" borderColor="rgba(255,255,255,0.06)">
+							<Box pt="3" borderTop="1px solid" borderColor="rgba(var(--tint),0.06)">
 								<Flex justify="space-between" align="center">
 									<Box>
 										<Text fontSize="md" color="kk.textPrimary" fontWeight="500">{t("appVersion")}</Text>
@@ -1565,13 +1566,13 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										px="3"
 										py="1.5"
 										borderRadius="full"
-										bg="rgba(233,196,106,0.12)"
+										bg="rgba(var(--gold-rgb),0.12)"
 										color="kk.gold"
 										fontSize="xs"
 										fontWeight="500"
 										cursor={checkingUpdate ? "not-allowed" : "pointer"}
 										opacity={checkingUpdate ? 0.5 : 1}
-										_hover={{ bg: "rgba(233,196,106,0.22)" }}
+										_hover={{ bg: "rgba(var(--gold-rgb),0.22)" }}
 										transition="all 0.15s"
 										onClick={handleCheckForUpdate}
 									>
@@ -1590,7 +1591,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 								{updatePhase === "available" && onDownloadUpdate && (
 									<Box
 										as="button" mt="2" px="3" py="1.5" borderRadius="full"
-										bg="kk.gold" color="black" fontSize="xs" fontWeight="600"
+										bg="kk.goldFill" color="black" fontSize="xs" fontWeight="600"
 										cursor="pointer" _hover={{ opacity: 0.9 }}
 										onClick={onDownloadUpdate}
 									>
@@ -1601,8 +1602,8 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 								{updatePhase === "ready" && onApplyUpdate && (
 									<Box
 										as="button" mt="2" px="3" py="1.5" borderRadius="full"
-										bg="var(--teal)" color="white" fontSize="xs" fontWeight="600"
-										cursor="pointer" _hover={{ bg: "var(--teal)" }}
+										bg="var(--teal-fill)" color="white" fontSize="xs" fontWeight="600"
+										cursor="pointer" _hover={{ bg: "var(--teal-fill)" }}
 										onClick={onApplyUpdate}
 									>
 										{t("restartToUpdate", { defaultValue: "Restart & Install" })}
@@ -1612,8 +1613,8 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 								{updatePhase === "error" && onDownloadUpdate && (
 									<Box
 										as="button" mt="2" px="3" py="1.5" borderRadius="full"
-										bg="rgba(255,255,255,0.06)" color="kk.gold" fontSize="xs" fontWeight="500"
-										cursor="pointer" _hover={{ bg: "rgba(255,255,255,0.1)" }}
+										bg="rgba(var(--tint),0.06)" color="kk.gold" fontSize="xs" fontWeight="500"
+										cursor="pointer" _hover={{ bg: "rgba(var(--tint),0.1)" }}
 										onClick={onDownloadUpdate}
 									>
 										{t("downloadManually", { defaultValue: "How to Update" })}
@@ -1681,7 +1682,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 						<Box>
 							<Text fontSize="sm" color="kk.textSecondary">{uiText("Use your existing Chrome profile with an agent. Install and pair the extension, enable its Agent Mode, then paste this prompt into your local agent. The prompt contains no credentials.")}</Text>
 							<Flex gap="2" mt="3" flexWrap="wrap">
-								<Button size="sm" variant="outline" borderColor="rgba(233,196,106,0.45)" color="kk.gold" onClick={async () => {
+								<Button size="sm" variant="outline" borderColor="rgba(var(--gold-rgb),0.45)" color="kk.gold" onClick={async () => {
 									try {
 										await navigator.clipboard.writeText(BROWSER_AGENT_PROMPT)
 										setBrowserPromptStatus("Copied. Paste into your local agent and describe your task.")
@@ -1871,7 +1872,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 												display="flex" alignItems="center" justifyContent="center"
 												flexShrink={0}
 											>
-												{isActive && <Box w="7px" h="7px" borderRadius="full" bg="kk.gold" />}
+												{isActive && <Box w="7px" h="7px" borderRadius="full" bg="kk.goldFill" />}
 											</Box>
 
 											<Box flex="1" minW="0">
@@ -1942,9 +1943,9 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 											size="sm"
 											px="4"
 											py="2"
-											bg="kk.gold"
+											bg="kk.goldFill"
 											color="black"
-											_hover={{ bg: "kk.goldHover" }}
+											_hover={{ bg: "kk.goldFillHover" }}
 											onClick={addServer}
 											disabled={addingServer || !newServerUrl.trim() || !newServerLabel.trim()}
 										>

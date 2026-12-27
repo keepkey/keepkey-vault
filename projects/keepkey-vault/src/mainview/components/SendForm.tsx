@@ -59,7 +59,7 @@ interface SigningContext {
 
 
 // ── Confetti ────────────────────────────────────────────────────────────────
-const CONFETTI_COLORS = ['#8be3c4', '#e9c46a', '#a8efd2', '#9f8ce0', '#e08c7b', '#f2d27e']
+const CONFETTI_COLORS = ['var(--teal)', 'var(--gold)', 'var(--teal-2)', 'var(--violet)', 'var(--rose)', 'var(--gold-2)']
 const confettiPieces = Array.from({ length: 40 }, (_, i) => ({
   id: i,
   color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
@@ -719,7 +719,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 			<SecurityTips kind="send" />
 			{/* Token badge — shown when sending a token */}
 			{isTokenSend && (
-				<Flex align="center" justify="space-between" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" px="3" py="2" borderRadius="999px">
+				<Flex align="center" justify="space-between" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" px="3" py="2" borderRadius="999px">
 					<Flex align="center" gap="2">
 						<Text fontSize="xs" color="kk.gold" fontWeight="600">{t("sendingToken")}</Text>
 						<Text fontSize="xs" fontWeight="600" color="kk.textPrimary">{token!.symbol}</Text>
@@ -792,7 +792,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 				const isLow = !nativeBalanceUnverified && !(nativeBal > 0)
 				if (isLow) {
 					return (
-						<Box bg="rgba(224,140,123,0.10)" border="1px solid rgba(224,140,123,0.28)" borderRadius="14px" px="3.5" py="3">
+						<Box bg="rgba(var(--rose-rgb),0.10)" border="1px solid rgba(var(--rose-rgb),0.28)" borderRadius="14px" px="3.5" py="3">
 							<Flex align="center" gap="2" mb="1">
 								<svg width="20" height="20" viewBox="0 0 24 24" fill="var(--rose)" xmlns="http://www.w3.org/2000/svg">
 									<path d="M3 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v9h1a3 3 0 0 1 3 3v3a1 1 0 0 0 2 0v-7.5l-2.4-2.4a1 1 0 0 1 1.4-1.4l3.3 3.3c.2.2.3.4.3.7V19a3 3 0 0 1-6 0v-3a1 1 0 0 0-1-1h-1v7H3zM7 6h4v5H7V6z"/>
@@ -840,15 +840,15 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 								fontFamily="mono"
 								px="3"
 								flex="1"
-								_hover={{ borderColor: "rgba(255,255,255,0.18)" }}
-								_focus={{ borderColor: "var(--gold)", bg: "rgba(255,255,255,0.02)" }}
+								_hover={{ borderColor: "rgba(var(--tint),0.18)" }}
+								_focus={{ borderColor: "var(--gold)", bg: "rgba(var(--tint),0.02)" }}
 							/>
 							<Button
 								size="sm"
 								variant="outline"
 								borderColor="kk.border"
 								color="kk.textSecondary"
-								_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(233,196,106,0.06)" }}
+								_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(var(--gold-rgb),0.06)" }}
 								onClick={() => setShowAddressBook(true)}
 								px="2"
 								minW="36px"
@@ -862,7 +862,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 								variant="outline"
 								borderColor="kk.border"
 								color="kk.textSecondary"
-								_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(233,196,106,0.06)" }}
+								_hover={{ borderColor: "kk.gold", color: "kk.gold", bg: "rgba(var(--gold-rgb),0.06)" }}
 								onClick={() => setShowScanner(true)}
 								px="2"
 								minW="36px"
@@ -883,7 +883,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						)}
 						{/* R5: known contact/own wallet — show its identicon + label. */}
 						{matchedContact && (
-							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="999px">
+							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" borderRadius="999px">
 								<AddressIdenticon seed={matchedContact.kind === "own" ? (matchedContact.deviceId || matchedContact.address) : matchedContact.address} size={16} />
 								<Text fontSize="11px" color="kk.gold" fontWeight="600" truncate maxW="220px">
 									{addressBookLabel(matchedContact, t) || (matchedContact.kind === "own" ? (matchedContact.deviceLabel || t("ownWallet", { ns: "addressbook" })) : t("unlabeled", { ns: "addressbook" }))}
@@ -892,7 +892,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							</Flex>
 						)}
 						{isSelfSend && (
-							<Box mt="2" p="3" borderRadius="10px" bg="rgba(233,196,106,0.08)" border="1px solid rgba(233,196,106,0.35)" role="alert">
+							<Box mt="2" p="3" borderRadius="10px" bg="rgba(var(--gold-rgb),0.08)" border="1px solid rgba(var(--gold-rgb),0.35)" role="alert">
 								<Text fontSize="12px" fontWeight="700" color="kk.gold">{t("selfSendTitle", { defaultValue: "This is your own address" })}</Text>
 								<Text fontSize="11px" color="kk.textSecondary" mt="1" lineHeight="1.5">
 									{t("selfSendBody", { symbol: displaySymbol, defaultValue: "This sends {{symbol}} from this account back to the same address. Nothing arrives anywhere new, and you still pay the network fee." })}
@@ -907,7 +907,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							<Text fontSize="11px" color="kk.error" mt="1" role="alert">{t("recipientIsSentToken", { symbol: displaySymbol })}</Text>
 						)}
 						{recipientNeedsAck && (
-							<Box mt="2" p="3" borderRadius="10px" bg="rgba(224,140,123,0.10)" border="1px solid rgba(224,140,123,0.35)" role="alert">
+							<Box mt="2" p="3" borderRadius="10px" bg="rgba(var(--rose-rgb),0.10)" border="1px solid rgba(var(--rose-rgb),0.35)" role="alert">
 								<Text fontSize="12px" fontWeight="700" color="kk.error">
 									{recipientRisk?.kind === 'burn' ? t("recipientBurnTitle") : t("recipientTokenContractTitle", { token: recipientRisk?.kind === 'tokenContract' ? recipientRisk.token : '' })}
 								</Text>
@@ -930,7 +930,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						)}
 						{/* R5: new external address — flag it + offer to save (opens dialog). */}
 						{addressIsNew && !matchedContact && (
-							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(224,140,123,0.08)" border="1px solid rgba(224,140,123,0.28)" borderRadius="999px">
+							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(var(--rose-rgb),0.08)" border="1px solid rgba(var(--rose-rgb),0.28)" borderRadius="999px">
 								<AddressIdenticon seed={recipient.trim()} size={16} />
 								<Text fontSize="11px" color="var(--rose)" fontWeight="600">
 									{t("newAddressBadge", { ns: "addressbook", defaultValue: "New address" })}
@@ -968,8 +968,8 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							fontFamily="mono"
 							onFocus={e => { if (isMax) e.currentTarget.select() }}
 							px="3"
-							_hover={{ borderColor: "rgba(255,255,255,0.18)" }}
-							_focus={{ borderColor: "var(--gold)", bg: "rgba(255,255,255,0.02)" }}
+							_hover={{ borderColor: "rgba(var(--tint),0.18)" }}
+							_focus={{ borderColor: "var(--gold)", bg: "rgba(var(--tint),0.02)" }}
 						/>
 						{invalidAmountInput && <Text fontSize="xs" color="kk.error" mt="1">{t('invalidAmount', { defaultValue: 'Enter an ungrouped decimal amount, for example 1.5. Thousands separators are not accepted.' })}</Text>}
 
@@ -988,11 +988,11 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 										px="2.5"
 										py="1"
 										borderRadius="999px"
-										bg="rgba(233,196,106,0.10)"
-										border="1px solid rgba(233,196,106,0.30)"
+										bg="rgba(var(--gold-rgb),0.10)"
+										border="1px solid rgba(var(--gold-rgb),0.30)"
 										color="kk.gold"
 										transition="all 0.15s"
-										_hover={{ bg: "rgba(233,196,106,0.18)", borderColor: "rgba(233,196,106,0.55)" }}
+										_hover={{ bg: "rgba(var(--gold-rgb),0.18)", borderColor: "rgba(var(--gold-rgb),0.55)" }}
 										title={t("switchAmountUnit", { defaultValue: "Tap to switch between USD and native amount" })}
 									>
 										<Text fontSize="12px" fontWeight="600" fontFamily="mono" letterSpacing="0.01em">
@@ -1050,13 +1050,13 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 												size="xs"
 												flex="1"
 												variant="outline"
-												bg={active ? "rgba(233,196,106,0.12)" : "transparent"}
+												bg={active ? "rgba(var(--gold-rgb),0.12)" : "transparent"}
 												color={active ? "var(--gold)" : "kk.textMuted"}
 												border="1px solid"
-												borderColor={active ? "rgba(233,196,106,0.45)" : "var(--line)"}
+												borderColor={active ? "rgba(var(--gold-rgb),0.45)" : "var(--line)"}
 												borderRadius="10px"
 												fontWeight={active ? "600" : "400"}
-												_hover={{ bg: active ? "rgba(233,196,106,0.18)" : "var(--ink-3)", color: active ? "var(--gold)" : "var(--text-1)" }}
+												_hover={{ bg: active ? "rgba(var(--gold-rgb),0.18)" : "var(--ink-3)", color: active ? "var(--gold)" : "var(--text-1)" }}
 												onClick={() => setFeeLevel(opt.val)}
 											>
 												{opt.label}
@@ -1124,17 +1124,17 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 					)}
 					{/* Self-send and burn/contract recipients: Build waits for the explicit confirmation above. */}
 					{(isSelfSend && !selfSendConfirmed) || (recipientNeedsAck && !riskConfirmed) ? (
-						<Button w="full" px="4" py="2" borderRadius="12px" bg="var(--gold)" color="var(--ink-0)" fontWeight="600" onClick={handleBuild} disabled>
+						<Button w="full" px="4" py="2" borderRadius="12px" bg="var(--gold-fill)" color="var(--on-gold)" fontWeight="600" onClick={handleBuild} disabled>
 							{t("buildTransaction")}
 						</Button>
 					) : (
 					<Button
 						size="sm"
-						bg="var(--gold)"
-						color="var(--ink-0)"
+						bg="var(--gold-fill)"
+						color="var(--on-gold)"
 						fontWeight="600"
 						borderRadius="12px"
-						_hover={{ bg: "var(--gold-2)" }}
+						_hover={{ bg: "var(--gold-fill-2)" }}
 						onClick={handleBuild}
 						disabled={loading || !senderReady || !zcashSupport.available || (isMax && balanceLoading && activeAssetUnverified) || invalidAmountInput || checkingVaultDestination || !destinationReady || !!vaultDestinationError || !recipient || (!amount && !isMax) || (addressValidation != null && !addressValidation.valid) || recipientRisk?.kind === 'sentToken'}
 						px="4" py="2"
@@ -1149,7 +1149,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 			{/* Phase: Built — show fee, sign button */}
 			{visiblePhase === 'built' && buildResult && currentSigningContext && (
 				<>
-					<Box bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="14px" p="4">
+					<Box bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" borderRadius="14px" p="4">
 						<Text fontSize="xs" color="kk.textMuted" mb="2">{t("transactionReady")}</Text>
 						<Flex justify="space-between" mb="1">
 							<Text fontSize="xs" color="kk.textSecondary">{t("to")}</Text>
@@ -1204,7 +1204,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 							{showPayload ? t("hidePayload") : t("showPayload")}
 						</Button>
 						{showPayload && buildResult.unsignedTx && (
-							<Box bg="rgba(0,0,0,0.3)" borderRadius="md" p="2" mt="1" maxH="300px" overflow="auto">
+							<Box bg="rgba(0,0,0,calc(0.3 * var(--shade)))" borderRadius="md" p="2" mt="1" maxH="300px" overflow="auto">
 								<Text fontSize="10px" fontFamily="mono" color="kk.textSecondary" whiteSpace="pre-wrap" wordBreak="break-all">
 									{JSON.stringify(buildResult.unsignedTx, null, 2)}
 								</Text>
@@ -1213,7 +1213,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 					</Box>
 
 					{loading && (
-						<Flex align="center" justify="space-between" gap="3" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="14px" p="3" role="status">
+						<Flex align="center" justify="space-between" gap="3" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" borderRadius="14px" p="3" role="status">
 							<Box>
 								<Text fontSize="xs" color="kk.textPrimary" fontWeight="600">{t("waitingForKeepKey")}</Text>
 								<Text fontSize="xs" color="kk.textMuted">{t("waitingForKeepKeyHint")}</Text>
@@ -1239,9 +1239,9 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						<Button
 							size="sm"
 							flex="2"
-							bg="kk.gold"
+							bg="kk.goldFill"
 							color="black"
-							_hover={{ bg: "kk.goldHover" }}
+							_hover={{ bg: "kk.goldFillHover" }}
 							onClick={handleSign}
 							disabled={loading || !senderReady || !zcashSupport.available}
 							px="4" py="2"
@@ -1255,7 +1255,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 			{/* Phase: Signed — show broadcast button */}
 			{visiblePhase === 'signed' && signedTx && (
 				<>
-					<Box bg="rgba(139,227,196,0.06)" border="1px solid rgba(139,227,196,0.22)" borderRadius="14px" p="4">
+					<Box bg="rgba(var(--teal-rgb),0.06)" border="1px solid rgba(var(--teal-rgb),0.22)" borderRadius="14px" p="4">
 						<Text fontSize="xs" color="var(--teal)" mb="1">{t("transactionSigned")}</Text>
 						<Text fontSize="xs" fontFamily="mono" color="kk.textSecondary" maxH="80px" overflow="auto" wordBreak="break-all">
 							{typeof signedTx === 'string' ? signedTx : (signedTx?.value?.signatures?.[0]?.serializedTx || signedTx?.serializedTx || signedTx?.serialized || JSON.stringify(signedTx))}
@@ -1279,7 +1279,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						<Button
 							size="sm"
 							flex="2"
-							bg="var(--teal)"
+							bg="var(--teal-fill)"
 							color="black"
 							_hover={{ opacity: 0.9 }}
 							onClick={handleBroadcast}
@@ -1305,7 +1305,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 					))}
 
 					<VStack gap="3" position="relative" zIndex={1}>
-						<Box bg="rgba(139,227,196,0.08)" border="1px solid rgba(139,227,196,0.25)" borderRadius="14px" p="3.5" w="full">
+						<Box bg="rgba(var(--teal-rgb),0.08)" border="1px solid rgba(var(--teal-rgb),0.25)" borderRadius="14px" p="3.5" w="full">
 							<Text fontSize="xs" color="var(--teal)" fontWeight="600" mb="2">{t("sent")}</Text>
 							<Flex justify="space-between" align="center" gap="2">
 								<Flex align="center" gap="1" minW="0" flex="1">
@@ -1323,7 +1323,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						<Flex gap="2" w="full">
 							{explorerUrl && (
 								<Button
-									size="sm" flex="1" bg="var(--teal)" color="black"
+									size="sm" flex="1" bg="var(--teal-fill)" color="black"
 									_hover={{ opacity: 0.9 }}
 									onClick={() => rpcRequest('openUrl', { url: explorerUrl! }).catch(() => {})}
 								>
@@ -1331,8 +1331,8 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 								</Button>
 							)}
 							<Button
-								size="sm" flex="1" bg="var(--gold)" color="var(--ink-0)" fontWeight="600" borderRadius="12px"
-								_hover={{ bg: "var(--gold-2)" }}
+								size="sm" flex="1" bg="var(--gold-fill)" color="var(--on-gold)" fontWeight="600" borderRadius="12px"
+								_hover={{ bg: "var(--gold-fill-2)" }}
 								onClick={reset}
 							>
 								{t("sendAnother")}
@@ -1344,7 +1344,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 
 			{/* Error display */}
 			{error && (
-				<Box bg="rgba(224,140,123,0.08)" border="1px solid rgba(224,140,123,0.25)" borderRadius="14px" p="3">
+				<Box bg="rgba(var(--rose-rgb),0.08)" border="1px solid rgba(var(--rose-rgb),0.25)" borderRadius="14px" p="3">
 					<Text fontSize="xs" color="kk.error">{error}</Text>
 				</Box>
 			)}
@@ -1434,8 +1434,8 @@ function Field({ label, value, onChange, placeholder, disabled }: {
 				fontFamily="mono"
 				disabled={disabled}
 				px="3"
-				_hover={{ borderColor: "rgba(255,255,255,0.18)" }}
-				_focus={{ borderColor: "var(--gold)", bg: "rgba(255,255,255,0.02)" }}
+				_hover={{ borderColor: "rgba(var(--tint),0.18)" }}
+				_focus={{ borderColor: "var(--gold)", bg: "rgba(var(--tint),0.02)" }}
 			/>
 		</Box>
 	)

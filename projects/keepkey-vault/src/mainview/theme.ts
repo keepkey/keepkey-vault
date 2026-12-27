@@ -53,33 +53,33 @@ const buttonRecipe = defineRecipe({
 				_expanded: { bg: "var(--ink-4)" },
 			},
 			subtle: {
-				bg: "rgba(255,255,255,0.04)",
+				bg: "rgba(var(--tint),0.04)",
 				color: "var(--text-1)",
 				borderColor: "transparent",
-				_hover: { bg: "rgba(255,255,255,0.08)" },
-				_expanded: { bg: "rgba(255,255,255,0.08)" },
+				_hover: { bg: "rgba(var(--tint),0.08)" },
+				_expanded: { bg: "rgba(var(--tint),0.08)" },
 			},
 			surface: {
-				bg: "rgba(255,255,255,0.04)",
+				bg: "rgba(var(--tint),0.04)",
 				color: "var(--text-1)",
 				borderColor: "var(--line)",
 				shadow: "none",
-				_hover: { bg: "rgba(255,255,255,0.08)" },
-				_expanded: { bg: "rgba(255,255,255,0.08)" },
+				_hover: { bg: "rgba(var(--tint),0.08)" },
+				_expanded: { bg: "rgba(var(--tint),0.08)" },
 			},
 			outline: {
 				bg: "transparent",
 				color: "var(--text-1)",
 				borderColor: "var(--line-2)",
-				_hover: { bg: "rgba(255,255,255,0.05)", borderColor: "rgba(255,255,255,0.18)" },
-				_expanded: { bg: "rgba(255,255,255,0.05)" },
+				_hover: { bg: "rgba(var(--tint),0.05)", borderColor: "rgba(var(--tint),0.18)" },
+				_expanded: { bg: "rgba(var(--tint),0.05)" },
 			},
 			ghost: {
 				bg: "transparent",
 				color: "var(--text-1)",
 				borderColor: "transparent",
-				_hover: { bg: "rgba(255,255,255,0.06)" },
-				_expanded: { bg: "rgba(255,255,255,0.06)" },
+				_hover: { bg: "rgba(var(--tint),0.06)" },
+				_expanded: { bg: "rgba(var(--tint),0.06)" },
 			},
 			plain: {
 				color: "var(--text-1)",
@@ -140,6 +140,10 @@ const config = defineConfig({
 					/* Brand */
 					gold:      { value: "var(--gold)" },
 					goldHover: { value: "var(--gold-2)" },
+					/* Behind dark text (buttons, chosen options): stays bright in light mode. */
+					goldFill:      { value: "var(--gold-fill)" },
+					goldFillHover: { value: "var(--gold-fill-2)" },
+					tealFill:      { value: "var(--teal-fill)" },
 
 					/* Status accents — softened, no alarm-bell red */
 					highlight: { value: "var(--rose)" },

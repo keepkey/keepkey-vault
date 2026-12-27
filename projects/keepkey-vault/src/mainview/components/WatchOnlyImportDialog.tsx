@@ -15,7 +15,7 @@ const MAX_FILE_BYTES = 10 * 1024 * 1024
 type Phase = "idle" | "input" | "checking" | "preview" | "saving" | "error"
 type Source = { data: string } | { fileBytes: string }
 
-const card = { bg: "rgba(255,255,255,0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
+const card = { bg: "rgba(var(--tint),0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
 const SCRIPT_LABEL: Record<string, string> = { p2wpkh: "Native SegWit (bc1q)", "p2sh-p2wpkh": "Nested SegWit (3...)", p2pkh: "Legacy (1...)", p2tr: "Taproot (bc1p)" }
 
 /**
@@ -123,7 +123,7 @@ export function WatchOnlyImportDialog({ onImported }: { onImported: (deviceId: s
 
 	return (
 		<>
-			<Box position="fixed" inset="0" bg="rgba(0,0,0,0.85)" zIndex={Z.dialog} onClick={phase === "checking" || phase === "saving" ? undefined : close} />
+			<Box position="fixed" inset="0" bg="rgba(0,0,0,calc(0.85 * var(--veil)))" zIndex={Z.dialog} onClick={phase === "checking" || phase === "saving" ? undefined : close} />
 			<Box
 				position="fixed" top="50%" left="50%" transform="translate(-50%, -50%)"
 				w="520px" maxW="92vw" maxH="88vh" overflowY="auto"
@@ -158,7 +158,7 @@ export function WatchOnlyImportDialog({ onImported }: { onImported: (deviceId: s
 
 					{phase === "preview" && preview && (
 						<Flex direction="column" gap="3">
-							<Box {...card} borderColor="rgba(233,196,106,0.4)" bg="rgba(233,196,106,0.06)">
+							<Box {...card} borderColor="rgba(var(--gold-rgb),0.4)" bg="rgba(var(--gold-rgb),0.06)">
 								<Text fontSize="xs" color="var(--gold)">{uiText("Not verified on a KeepKey. Until a KeepKey that holds this key is connected, Desktop cannot prove these addresses are yours. Balances are looked up by the balance server (or your own Bitcoin node, when set), which learns this key.")}</Text>
 							</Box>
 							<Box {...card}>
@@ -173,13 +173,13 @@ export function WatchOnlyImportDialog({ onImported }: { onImported: (deviceId: s
 									<Text fontSize="xs" color="kk.textSecondary" mb="2">{uiText("A bare key does not say where it came from. Confirm it:")}</Text>
 									<Box as="label" display="flex" alignItems="flex-start" gap={2} cursor="pointer">
 										<input type="radio" name="wo-path" checked={pathOk && !taproot}
-											onChange={() => { setPathOk(true); setTaproot(false) }} style={{ marginTop: 2, accentColor: "#E9C46A", flexShrink: 0 }} />
+											onChange={() => { setPathOk(true); setTaproot(false) }} style={{ marginTop: 2, accentColor: "var(--gold)", flexShrink: 0 }} />
 										<Text fontSize="xs" color="kk.textPrimary">{uiText("This is the")}{" "}{SCRIPT_LABEL[preview.scriptType]}{" "}{uiText("account")}{" "}<Text as="span" fontFamily="mono">{preview.path}</Text></Text>
 									</Box>
 									{preview.scriptType === "p2pkh" && (
 										<Box as="label" display="flex" alignItems="flex-start" gap={2} cursor="pointer" mt="1">
 											<input type="radio" name="wo-path" checked={taproot}
-												onChange={() => { setTaproot(true); setPathOk(false) }} style={{ marginTop: 2, accentColor: "#E9C46A", flexShrink: 0 }} />
+												onChange={() => { setTaproot(true); setPathOk(false) }} style={{ marginTop: 2, accentColor: "var(--gold)", flexShrink: 0 }} />
 											<Text fontSize="xs" color="kk.textPrimary">{uiText("It is a Taproot (BIP86) key")}</Text>
 										</Box>
 									)}

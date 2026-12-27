@@ -26,13 +26,13 @@
   color: var(--text-0, #f6f5ef);
   max-width: 100%;
 }
-.kk-alpha button { font-weight: 600; color: var(--gold, #e9c46a); }
-.kk-alpha button:hover:enabled { border-color: var(--gold, #e9c46a); }
+.kk-alpha button { font-weight: 600; color: var(--gold, var(--gold)); }
+.kk-alpha button:hover:enabled { border-color: var(--gold, var(--gold)); }
 .kk-alpha button:disabled { cursor: default; opacity: 0.45; }
-.kk-alpha :focus-visible { outline: 2px solid var(--gold, #e9c46a); outline-offset: 2px; }
+.kk-alpha :focus-visible { outline: 2px solid var(--gold, var(--gold)); outline-offset: 2px; }
 .kk-alpha select { min-width: 0; text-overflow: ellipsis; }
-.kk-alpha progress { width: 100%; height: 5px; accent-color: var(--gold, #e9c46a); }
-.kk-alpha summary { color: var(--gold, #e9c46a); padding: 7px 0; cursor: pointer; }
+.kk-alpha progress { width: 100%; height: 5px; accent-color: var(--gold, var(--gold)); }
+.kk-alpha summary { color: var(--gold, var(--gold)); padding: 7px 0; cursor: pointer; }
 .kk-alpha details { border-top: 1px solid var(--line, #393838); margin-top: 6px; }
 .kk-alpha details details { padding-left: 12px; }
 .kk-alpha pre, .kk-alpha code { font: 11px/1.6 var(--font-mono, monospace); white-space: pre-wrap; }
@@ -40,7 +40,7 @@
 .kk-alpha-line > :first-child { min-width: 0; }
 .kk-alpha-line b { color: var(--text-0, #f6f5ef); }
 .kk-alpha-actions { flex-wrap: wrap; justify-content: flex-start; }
-.kk-alpha-actions button { background: var(--gold, #e9c46a); color: #18140a; border: 0; }
+.kk-alpha-actions button { background: var(--gold, var(--gold-fill)); color: #18140a; border: 0; }
 .kk-alpha-screens, .kk-alpha-history { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line, #393838); }
 .kk-alpha-screens select { margin-top: 4px; width: 100%; }
 .kk-alpha-screens canvas {

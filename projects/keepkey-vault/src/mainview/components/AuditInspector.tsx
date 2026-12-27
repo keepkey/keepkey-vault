@@ -81,7 +81,7 @@ export function AuditInspector({ chainId, family, defaultPath, scriptType, onOpe
       <Text fontSize="11px" color="kk.textMuted" textTransform="uppercase" letterSpacing="0.08em" mb="2">{uiText("Path inspector")}</Text>
       <Flex gap="2">
         <Input size="sm" value={raw} onChange={e => setRaw(e.target.value)} bg="whiteAlpha.50" border="1px solid" borderColor="kk.border" fontFamily="mono" fontSize="xs" />
-        <Button size="sm" bg="var(--teal)" color="black" fontWeight="600" _hover={{ bg: "#22c55e" }} loading={busy} onClick={inspect}>{uiText("Derive")}</Button>
+        <Button size="sm" bg="var(--teal-fill)" color="black" fontWeight="600" _hover={{ bg: "var(--green-3)" }} loading={busy} onClick={inspect}>{uiText("Derive")}</Button>
       </Flex>
       {err && <Text fontSize="xs" color="red.400" mt="1">{err}</Text>}
       {result && (

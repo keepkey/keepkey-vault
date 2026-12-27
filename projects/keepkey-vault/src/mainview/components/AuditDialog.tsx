@@ -69,10 +69,10 @@ function dedupXpubs(xpubs: Array<{ scriptType: string; xpub: string; pathStr: st
 }
 
 const ANIM = `
-  @keyframes auditPulse { 0%,100% { box-shadow: 0 0 0 2px rgba(233,196,106,0.55); } 50% { box-shadow: 0 0 0 6px rgba(233,196,106,0.10); } }
-  @keyframes auditGlow { 0%,100% { box-shadow: 0 0 14px rgba(233,196,106,0.18); } 50% { box-shadow: 0 0 34px rgba(233,196,106,0.45); } }
+  @keyframes auditPulse { 0%,100% { box-shadow: 0 0 0 2px rgba(var(--gold-rgb),0.55); } 50% { box-shadow: 0 0 0 6px rgba(var(--gold-rgb),0.10); } }
+  @keyframes auditGlow { 0%,100% { box-shadow: 0 0 14px rgba(var(--gold-rgb),0.18); } 50% { box-shadow: 0 0 34px rgba(var(--gold-rgb),0.45); } }
   @keyframes auditSonar { 0% { transform: scale(0.5); opacity: 0.7; } 100% { transform: scale(2.7); opacity: 0; } }
-  @keyframes auditGold { 0%,100% { box-shadow: 0 0 24px rgba(233,196,106,0.24); } 50% { box-shadow: 0 0 50px rgba(233,196,106,0.5); } }
+  @keyframes auditGold { 0%,100% { box-shadow: 0 0 24px rgba(var(--gold-rgb),0.24); } 50% { box-shadow: 0 0 50px rgba(var(--gold-rgb),0.5); } }
   @keyframes auditPop { 0% { opacity: 0; transform: scale(0.96) translateY(8px); } 60% { transform: scale(1.012) translateY(0); } 100% { opacity: 1; transform: scale(1); } }
   @keyframes auditRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 `
@@ -89,10 +89,10 @@ function scriptLabel(st: string): string {
 }
 
 const COVERAGE_PILL: Record<AuditChainFinding['coverage'], { label: string; color: string; bg: string; border: string }> = {
-  'funded': { label: 'funded', color: 'var(--teal)', bg: 'rgba(139,227,196,0.12)', border: 'rgba(139,227,196,0.28)' },
-  'empty-confirmed': { label: 'empty', color: 'var(--text-2)', bg: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.10)' },
-  'checked-shallow': { label: 'primary address only', color: 'var(--gold)', bg: 'rgba(233,196,106,0.12)', border: 'rgba(233,196,106,0.28)' },
-  'unverified': { label: 'couldn’t verify', color: 'var(--rose)', bg: 'rgba(224,140,123,0.12)', border: 'rgba(224,140,123,0.28)' },
+  'funded': { label: 'funded', color: 'var(--teal)', bg: 'rgba(var(--teal-rgb),0.12)', border: 'rgba(var(--teal-rgb),0.28)' },
+  'empty-confirmed': { label: 'empty', color: 'var(--text-2)', bg: 'rgba(var(--tint),0.05)', border: 'rgba(var(--tint),0.10)' },
+  'checked-shallow': { label: 'primary address only', color: 'var(--gold)', bg: 'rgba(var(--gold-rgb),0.12)', border: 'rgba(var(--gold-rgb),0.28)' },
+  'unverified': { label: 'couldn’t verify', color: 'var(--rose)', bg: 'rgba(var(--rose-rgb),0.12)', border: 'rgba(var(--rose-rgb),0.28)' },
 }
 
 // Walk the chains people actually hold first — Bitcoin, then Ethereum, then the
@@ -141,8 +141,8 @@ function CaipBadge({ caip }: { caip: string }) {
         <>
           <Box position="fixed" inset="0" zIndex={1} onClick={() => setOpen(false)} />
           <Box position="absolute" bottom="calc(100% + 9px)" left="50%" transform="translateX(-50%)" zIndex={2} w="320px"
-            bg="var(--ink-4)" border="1px solid" borderColor="rgba(233,196,106,0.35)" borderRadius="14px" p="4" textAlign="left"
-            boxShadow="0 16px 44px rgba(0,0,0,0.55)">
+            bg="var(--ink-4)" border="1px solid" borderColor="rgba(var(--gold-rgb),0.35)" borderRadius="14px" p="4" textAlign="left"
+            boxShadow="0 16px 44px rgba(0,0,0,calc(0.55 * var(--shade)))">
             <Text fontSize="13px" fontWeight="700" color="var(--gold)" mb="1.5">{uiText("What’s a CAIP?")}</Text>
             <Text fontSize="12px" color="var(--text-1)" lineHeight="1.55" mb="3">{uiText("A Chain-Agnostic identifier — it names this asset the same way everywhere, so ETH on Ethereum is never confused with ETH on Arbitrum.")}</Text>
             <VStack gap="1.5" align="stretch" mb="3">
@@ -595,7 +595,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
 
   // UTXO per-account xpubs (one per script type) — shown as derivation proof.
   const XpubRows = ({ xpubs, gold, symbol }: { symbol: string; xpubs: NonNullable<AuditDerivedAddress['xpubs']>; gold?: boolean }) => (
-    <VStack gap="1.5" align="stretch" mt="2" pt="2" borderTop="1px solid" borderColor={gold ? 'rgba(233,196,106,0.2)' : 'var(--line)'}>
+    <VStack gap="1.5" align="stretch" mt="2" pt="2" borderTop="1px solid" borderColor={gold ? 'rgba(var(--gold-rgb),0.2)' : 'var(--line)'}>
       {xpubs.map((x, i) => (
         <Box key={i} minW="0">
           <Flex justify="space-between" gap="2" wrap="wrap">
@@ -620,7 +620,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
     const fundedNoTrack = a.hasBalance && !canTrack
     const hasXpubs = !!a.xpubs?.length
     return (
-      <Box bg={gold ? 'var(--ink-1)' : 'var(--ink-3)'} border="1px solid" borderColor={gold ? 'rgba(233,196,106,0.22)' : 'var(--line)'} borderRadius="12px" px="3.5" py="3">
+      <Box bg={gold ? 'var(--ink-1)' : 'var(--ink-3)'} border="1px solid" borderColor={gold ? 'rgba(var(--gold-rgb),0.22)' : 'var(--line)'} borderRadius="12px" px="3.5" py="3">
         <Flex justify="space-between" align="center" gap="3">
           <Text fontSize="sm" color="var(--text-0)" whiteSpace="nowrap">{displayLevel != null ? (chain.family === 'evm' ? `Address #${displayLevel}` : `Account #${displayLevel}${hasXpubs ? ' · Combined total' : ''}`) : uiText("Custom path")}</Text>
           {a.balanceError
@@ -645,7 +645,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
           <AuditSweepButton chainId={chain.chainId} addressNList={a.addressNList} scriptType={a.scriptType} address={a.address} onOpenUrl={openUrl} />
         )}
         {a.tokens && a.tokens.length > 0 && (
-          <VStack gap="1.5" align="stretch" mt="2.5" pt="2.5" borderTop="1px solid" borderColor={gold ? 'rgba(233,196,106,0.2)' : 'var(--line)'}>
+          <VStack gap="1.5" align="stretch" mt="2.5" pt="2.5" borderTop="1px solid" borderColor={gold ? 'rgba(var(--gold-rgb),0.2)' : 'var(--line)'}>
             {a.tokens.map((t, i) => (
               <Flex key={i} align="center" justify="space-between" gap="3">
                 <Flex align="center" gap="2" minW="0">
@@ -668,14 +668,14 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
       <Box position="absolute" inset="0" bg="blackAlpha.700" backdropFilter="blur(3px)" onClick={handleClose} />
 
       <Flex position="relative" direction="column" w="1040px" maxW="96vw" h="min(880px, 94vh)" overflow="hidden"
-        style={{ background: 'linear-gradient(180deg, var(--ink-4), var(--ink-3))' }}
-        border="1px solid" borderColor="rgba(233,196,106,0.4)" borderRadius="24px" boxShadow="0 30px 90px rgba(0,0,0,0.66)">
+        style={{ background: 'var(--panel-raised)' }}
+        border="1px solid" borderColor="rgba(var(--gold-rgb),0.4)" borderRadius="24px" boxShadow="0 30px 90px rgba(0,0,0,calc(0.66 * var(--shade)))">
 
         {/* Header */}
         <Flex flexShrink={0} px="7" py="4.5" align="center" justify="space-between" borderBottom="1px solid" borderColor="var(--line)">
           <Flex align="center" gap="3">
             <Box w="36px" h="36px" borderRadius="11px" display="flex" alignItems="center" justifyContent="center"
-              style={{ background: 'linear-gradient(145deg, var(--ink-4), var(--ink-3))' }} border="1px solid" borderColor="rgba(233,196,106,0.42)">
+              style={{ background: 'linear-gradient(145deg, var(--ink-4), var(--ink-3))' }} border="1px solid" borderColor="rgba(var(--gold-rgb),0.42)">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2.5" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
             </Box>
             <Box>
@@ -707,7 +707,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             <Button size="sm" alignSelf="flex-start" {...goldBtn} onClick={() => start('light')}>{uiText("Re-run audit")}</Button>
           </VStack></Box>
         )}
-        {!stale && error && <Box mx="7" mt="4" px="3.5" py="2.5" bg="rgba(224,140,123,0.08)" border="1px solid" borderColor="rgba(224,140,123,0.3)" borderRadius="md"><Text fontSize="sm" color="var(--rose)">{error}</Text></Box>}
+        {!stale && error && <Box mx="7" mt="4" px="3.5" py="2.5" bg="rgba(var(--rose-rgb),0.08)" border="1px solid" borderColor="rgba(var(--rose-rgb),0.3)" borderRadius="md"><Text fontSize="sm" color="var(--rose)">{error}</Text></Box>}
 
         {/* ============ SCAN PHASE ============ */}
         {!stale && phase === 'scanning' && (
@@ -715,11 +715,11 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             <Box position="relative" w="300px" h="300px" flexShrink={0} mb="2">
               {/* sonar rings */}
               {running && [0, 0.85, 1.7].map((d, i) => (
-                <Box key={i} position="absolute" inset="0" m="auto" w="120px" h="120px" borderRadius="full" border="1px solid" borderColor="rgba(233,196,106,0.4)" css={{ animation: `auditSonar 2.6s ${d}s ease-out infinite` }} />
+                <Box key={i} position="absolute" inset="0" m="auto" w="120px" h="120px" borderRadius="full" border="1px solid" borderColor="rgba(var(--gold-rgb),0.4)" css={{ animation: `auditSonar 2.6s ${d}s ease-out infinite` }} />
               ))}
               {/* center lock */}
               <Box position="absolute" inset="0" m="auto" w="84px" h="84px" borderRadius="22px" display="flex" alignItems="center" justifyContent="center"
-                style={{ background: 'linear-gradient(145deg, var(--ink-4), var(--ink-3))' }} border="1px solid" borderColor="rgba(233,196,106,0.5)" css={{ animation: "auditGold 2s ease-in-out infinite" }}>
+                style={{ background: 'linear-gradient(145deg, var(--ink-4), var(--ink-3))' }} border="1px solid" borderColor="rgba(var(--gold-rgb),0.5)" css={{ animation: "auditGold 2s ease-in-out infinite" }}>
                 <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2.5" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
               </Box>
               {/* constellation */}
@@ -729,7 +729,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                 const x = Math.round(CX + Math.cos(ang) * R - 17), y = Math.round(CY + Math.sin(ang) * R - 17)
                 return (
                   <Box key={c.chainId} position="absolute" left={`${x}px`} top={`${y}px`} css={scanReady ? { animation: "auditPop 0.5s cubic-bezier(0.16,1,0.3,1) both" } : undefined}>
-                    <ChainLogo caip={c.caip} symbol={c.symbol} size={34} dim={!scanReady} ring={scanReady ? 'rgba(233,196,106,0.6)' : null} />
+                    <ChainLogo caip={c.caip} symbol={c.symbol} size={34} dim={!scanReady} ring={scanReady ? 'rgba(var(--gold-rgb),0.6)' : null} />
                   </Box>
                 )
               })}
@@ -748,7 +748,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
               {report && report.status !== 'running' && report.status !== 'complete'
                 ? <Text fontSize="sm" color="var(--gold)">{uiText("Scan stopped early (")}{report.error || uiText("device interrupted")}). <Box as="button" textDecoration="underline" onClick={() => start('light')}>{uiText("Retry")}</Box></Text>
                 : scanReady
-                  ? <Button size="lg" px="9" py="6" borderRadius="full" {...goldBtn} boxShadow="0 8px 26px -8px rgba(233,196,106,0.6)" onClick={goWalk}>{uiText("Walk me through it")}<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: 8 }}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                  ? <Button size="lg" px="9" py="6" borderRadius="full" {...goldBtn} boxShadow="0 8px 26px -8px rgba(var(--gold-rgb),0.6)" onClick={goWalk}>{uiText("Walk me through it")}<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: 8 }}><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                     </Button>
                   : <Spinner size="md" color="var(--gold)" />}
             </Box>
@@ -762,7 +762,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             {/* pinned: progress + coin roll + identity */}
             <Box flexShrink={0} px="7" pt="4.5" pb="5" borderBottom="1px solid" borderColor="var(--line)">
               <Box h="3px" bg="var(--ink-2)" borderRadius="full" overflow="hidden" mb="5">
-                <Box h="100%" borderRadius="full" transition="width 0.45s cubic-bezier(0.16,1,0.3,1)" w={`${Math.round(((chainIdx + 1) / walk.length) * 100)}%`} style={{ background: 'linear-gradient(90deg, var(--gold), var(--gold-2))' }} />
+                <Box h="100%" borderRadius="full" transition="width 0.45s cubic-bezier(0.16,1,0.3,1)" w={`${Math.round(((chainIdx + 1) / walk.length) * 100)}%`} style={{ background: 'linear-gradient(90deg, var(--gold-fill), var(--gold-fill-2))' }} />
               </Box>
 
               {/* coin roll (windowed around current) */}
@@ -776,7 +776,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                     const def = catalog.current.get(c.chainId)
                     const cur0 = off === 0
                     const size = cur0 ? 66 : Math.abs(off) === 1 ? 44 : 32
-                    const ring = cur0 ? 'var(--gold)' : i < chainIdx ? 'rgba(139,227,196,0.5)' : null
+                    const ring = cur0 ? 'var(--gold)' : i < chainIdx ? 'rgba(var(--teal-rgb),0.5)' : null
                     out.push(
                       <Box key={c.chainId} onClick={() => goChain(i)} cursor="pointer" opacity={cur0 ? 1 : Math.abs(off) === 1 ? 0.6 : 0.32} transition="all 0.4s cubic-bezier(0.16,1,0.3,1)" css={cur0 ? { animation: "auditGlow 2.4s ease-in-out infinite" } : undefined} borderRadius="full">
                         <ChainLogo caip={def?.caip} symbol={c.symbol} size={size} ring={ring} scanning={cur0 && scanningNow} />
@@ -818,7 +818,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
 
                 {/* Account 0 = the main wallet, verified directly from its xpub(s). */}
                 {primaryFind && (
-                  <Box bg="rgba(139,227,196,0.07)" border="1px solid" borderColor="rgba(139,227,196,0.24)" borderRadius="13px" px="4" py="3" mb="4" css={{ animation: "auditRise 0.5s cubic-bezier(0.16,1,0.3,1) both" }}>
+                  <Box bg="rgba(var(--teal-rgb),0.07)" border="1px solid" borderColor="rgba(var(--teal-rgb),0.24)" borderRadius="13px" px="4" py="3" mb="4" css={{ animation: "auditRise 0.5s cubic-bezier(0.16,1,0.3,1) both" }}>
                     <Flex justify="space-between" align="center" gap="3">
                       <Flex align="center" gap="2" minW="0">
                         <Text fontSize="sm" color="var(--text-1)" truncate>{uiText("Account #0 · Combined total")}</Text>
@@ -841,7 +841,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                     address (derive + native balance), bypassing the degraded
                     portfolio fetch. Only where a level scan is meaningful. */}
                 {current.coverage === 'unverified' && accountScannable && !ladder.scanning && !checkedPrimary && (
-                  <Box bg="rgba(224,140,123,0.09)" border="1px solid" borderColor="rgba(224,140,123,0.28)" borderRadius="16px" p="4.5" mb="4">
+                  <Box bg="rgba(var(--rose-rgb),0.09)" border="1px solid" borderColor="rgba(var(--rose-rgb),0.28)" borderRadius="16px" p="4.5" mb="4">
                     <Text fontSize="13px" color="var(--rose)" mb="3.5" lineHeight="1.55">{uiText("We couldn’t reach")}{" "}{current.symbol}{uiText("’s node just now — so we won’t pretend it’s empty. Let’s read your primary address straight from the device.")}</Text>
                     <Button size="sm" variant="outline" borderColor="var(--line-2)" color="var(--text-0)" _hover={{ borderColor: "var(--teal)", color: "var(--teal)" }} onClick={() => runScan(current, 0, 1, false)}>{uiText("Check it directly")}</Button>
                   </Box>
@@ -849,9 +849,9 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
 
                 {/* funded finds — the "found money" reveal */}
                 {fundedFinds.length > 0 && (
-                  <Box style={{ background: 'linear-gradient(135deg, rgba(233,196,106,0.15), rgba(233,196,106,0.05))' }} border="1px solid" borderColor="rgba(233,196,106,0.42)" borderRadius="16px" p="4.5" mb="4" css={{ animation: "auditPop 0.55s cubic-bezier(0.16,1,0.3,1)" }}>
+                  <Box style={{ background: 'linear-gradient(135deg, rgba(var(--gold-rgb),0.15), rgba(var(--gold-rgb),0.05))' }} border="1px solid" borderColor="rgba(var(--gold-rgb),0.42)" borderRadius="16px" p="4.5" mb="4" css={{ animation: "auditPop 0.55s cubic-bezier(0.16,1,0.3,1)" }}>
                     <Flex align="center" gap="2.5" mb="2.5">
-                      <Box w="26px" h="26px" borderRadius="full" bg="var(--gold)" display="flex" alignItems="center" justifyContent="center" flexShrink={0}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-0)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg></Box>
+                      <Box w="26px" h="26px" borderRadius="full" bg="var(--gold-fill)" display="flex" alignItems="center" justifyContent="center" flexShrink={0}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-0)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg></Box>
                       <Text fontSize="15px" fontWeight="700" color="var(--gold)">{uiText("Funded accounts and addresses")}</Text>
                     </Flex>
                     <Text fontSize="12.5px" color="var(--text-1)" lineHeight="1.55" mb="3.5">{uiText("Address balances may already be included in the account totals above.")}</Text>
@@ -859,7 +859,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                   </Box>
                 )}
 
-                {ladder.recovered && <Box bg="rgba(139,227,196,0.09)" border="1px solid" borderColor="rgba(139,227,196,0.26)" borderRadius="13px" p="3.5" mb="4" css={{ animation: "auditPop 0.5s cubic-bezier(0.16,1,0.3,1)" }}><Flex align="center" gap="2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg><Text fontSize="sm" color="var(--teal)">{ladder.recovered}</Text></Flex></Box>}
+                {ladder.recovered && <Box bg="rgba(var(--teal-rgb),0.09)" border="1px solid" borderColor="rgba(var(--teal-rgb),0.26)" borderRadius="13px" p="3.5" mb="4" css={{ animation: "auditPop 0.5s cubic-bezier(0.16,1,0.3,1)" }}><Flex align="center" gap="2"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg><Text fontSize="sm" color="var(--teal)">{ladder.recovered}</Text></Flex></Box>}
                 {ladder.recoverErr && <Text fontSize="sm" color="var(--rose)" mb="3">{ladder.recoverErr}</Text>}
                 {Object.entries(ladder.coverageNotes).map(([key, note]) => <Text key={key} fontSize="sm" color="var(--rose)" mb="3">{key} · {note === 'outside'
                   ? uiText("This address is outside the range the portfolio scans, so its coins aren’t counted or spendable from Send. Send the report to support.")
@@ -923,7 +923,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             </Box>
 
             {/* persistent action bar */}
-            <Flex flexShrink={0} align="center" gap="3" wrap="wrap" px="7" py="3.5" borderTop="1px solid" borderColor="var(--line)" bg="rgba(255,255,255,0.022)">
+            <Flex flexShrink={0} align="center" gap="3" wrap="wrap" px="7" py="3.5" borderTop="1px solid" borderColor="var(--line)" bg="rgba(var(--tint),0.022)">
               <Text fontSize="12px" color="var(--text-2)" whiteSpace="nowrap">{uiText("Expected more?")}</Text>
               {accountScannable && (
                 <Box as="button" style={chip} onClick={() => { runScan(current, ladder.nextLevel, 3, false); scrollDown() }}>
@@ -941,7 +941,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
             {/* footer nav */}
             <Flex flexShrink={0} px="7" py="4" gap="3" align="center" justify="space-between" borderTop="1px solid" borderColor="var(--line)">
               <Box as="button" fontSize="13.5px" color={chainIdx === 0 ? 'var(--text-3)' : 'var(--text-2)'} cursor={chainIdx === 0 ? 'default' : 'pointer'} onClick={() => { if (chainIdx > 0) goChain(chainIdx - 1) }}>{uiText("← Back")}</Box>
-              <Button size="lg" px="9" borderRadius="full" {...goldBtn} boxShadow="0 8px 24px -8px rgba(233,196,106,0.6)" _hover={{ bg: "var(--gold-2)", transform: "translateY(-1px)" }} _active={{ transform: "scale(0.98)" }} onClick={advance}>
+              <Button size="lg" px="9" borderRadius="full" {...goldBtn} boxShadow="0 8px 24px -8px rgba(var(--gold-rgb),0.6)" _hover={{ bg: "var(--gold-fill-2)", transform: "translateY(-1px)" }} _active={{ transform: "scale(0.98)" }} onClick={advance}>
                 {chainIdx + 1 < walk.length ? uiText("Looks right") : uiText("Finish")}
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" style={{ marginLeft: 8 }}><polyline points="20 6 9 17 4 12" /></svg>
               </Button>
@@ -955,7 +955,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
           <Box flex="1" overflow="auto" px="8" py="9" css={{ animation: "auditRise 0.5s cubic-bezier(0.16,1,0.3,1)" }}>
             <Box textAlign="center" mb="7">
               <Box w="80px" h="80px" borderRadius="full" mx="auto" mb="4.5" display="flex" alignItems="center" justifyContent="center"
-                style={{ background: 'linear-gradient(145deg, var(--ink-4), var(--ink-3))' }} border="1px solid" borderColor="rgba(233,196,106,0.5)" css={{ animation: "auditGold 2.4s ease-in-out infinite" }}>
+                style={{ background: 'linear-gradient(145deg, var(--ink-4), var(--ink-3))' }} border="1px solid" borderColor="rgba(var(--gold-rgb),0.5)" css={{ animation: "auditGold 2.4s ease-in-out infinite" }}>
                 <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="9" /></svg>
               </Box>
               <Text fontSize="2xl" fontWeight="700" color="var(--text-0)" letterSpacing="-0.02em">{anyUnverified ? uiText("Audit complete — some balances need a second look.") : report?.anyShallow ? uiText("Audit complete — your tracked balances are accounted for.") : uiText("Everything’s accounted for.")}</Text>
@@ -967,7 +967,7 @@ export function AuditDialog({ onClose, snapshot, isHidden, chainCatalog, chainAd
                 <Text fontSize="11px" color="var(--text-3)" textTransform="uppercase" letterSpacing="0.06em">{anyUnverified || report?.anyShallow ? uiText("Total balance") : uiText("Total verified")}</Text>
                 <Text fontSize="26px" fontWeight="700" color="var(--text-0)" mt="1.5">{usd(totalBalance)}</Text>
               </Box>
-              <Box flex="1" style={{ background: 'linear-gradient(135deg, rgba(233,196,106,0.14), rgba(233,196,106,0.04))' }} border="1px solid" borderColor="rgba(233,196,106,0.32)" borderRadius="16px" p="4.5" textAlign="center">
+              <Box flex="1" style={{ background: 'linear-gradient(135deg, rgba(var(--gold-rgb),0.14), rgba(var(--gold-rgb),0.04))' }} border="1px solid" borderColor="rgba(var(--gold-rgb),0.32)" borderRadius="16px" p="4.5" textAlign="center">
                 <Text fontSize="11px" color="var(--gold)" textTransform="uppercase" letterSpacing="0.06em">{uiText("Recovered")}</Text>
                 <Text fontSize="26px" fontWeight="700" color="var(--gold)" mt="1.5">{recoveredCount > 0 ? `${recoveredCount} ${recoveredCount === 1 ? 'account' : 'accounts'}` : uiText("none")}</Text>
               </Box>

@@ -127,13 +127,13 @@ function CardToggle({ checked, onChange, disabled }: { checked: boolean; onChang
       aria-checked={checked}
       onClick={() => !disabled && onChange(!checked)}
       w="44px" h="24px" borderRadius="full" flexShrink={0} position="relative"
-      bg={checked ? 'var(--gold)' : 'rgba(255,255,255,0.18)'}
+      bg={checked ? 'var(--gold-fill)' : 'rgba(var(--tint),0.18)'}
       transition="background 0.2s"
       cursor={disabled ? 'not-allowed' : 'pointer'}
       opacity={disabled ? 0.5 : 1}
     >
       <Box position="absolute" top="2px" left={checked ? '22px' : '2px'} w="20px" h="20px"
-        borderRadius="full" bg="white" transition="left 0.2s" boxShadow="0 1px 3px rgba(0,0,0,0.4)" />
+        borderRadius="full" bg="white" transition="left 0.2s" boxShadow="0 1px 3px rgba(0,0,0,calc(0.4 * var(--shade)))" />
     </chakra.button>
   )
 }
@@ -184,8 +184,8 @@ export function TutorialPage({ type, cardIndex, onNext, onSkip, passphraseEnable
             <Text fontFamily="var(--font-mono)" fontSize="11px" letterSpacing="0.2em" color="kk.textMuted">
               {cardIndex + 1} / {cards.length}
             </Text>
-            <Box mt={2} h="1px" bg="rgba(255,255,255,0.08)" position="relative">
-              <Box position="absolute" left={0} top={0} h="1px" bg="var(--gold)" w={`${((cardIndex + 1) / cards.length) * 100}%`} transition="width 0.3s" />
+            <Box mt={2} h="1px" bg="rgba(var(--tint),0.08)" position="relative">
+              <Box position="absolute" left={0} top={0} h="1px" bg="var(--gold-fill)" w={`${((cardIndex + 1) / cards.length) * 100}%`} transition="width 0.3s" />
             </Box>
           </Box>
           <Box>
@@ -197,7 +197,7 @@ export function TutorialPage({ type, cardIndex, onNext, onSkip, passphraseEnable
           {/* Inline passphrase opt-in (interactive card only) */}
           {isPassphrase && (
             <Box>
-              <Flex align="center" justify="space-between" gap={3} py={3} borderTop="1px solid rgba(255,255,255,0.06)" borderBottom="1px solid rgba(255,255,255,0.06)">
+              <Flex align="center" justify="space-between" gap={3} py={3} borderTop="1px solid rgba(var(--tint),0.06)" borderBottom="1px solid rgba(var(--tint),0.06)">
                 <Text fontSize="14px" fontWeight="600" color="kk.textPrimary">
                   {t('tutorial.cards.hiddenWallets.toggleLabel', { defaultValue: 'Enable passphrase protection' })}
                 </Text>

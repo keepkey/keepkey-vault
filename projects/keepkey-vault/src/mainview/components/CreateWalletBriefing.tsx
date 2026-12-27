@@ -18,7 +18,7 @@ import { CARD_CSS } from "./TutorialCards"
  * device: the words are the wallet. Back is the wizard footer's Previous.
  */
 
-const GOLD = "#E9C46A"
+const GOLD = "var(--gold)"
 
 function WordGrid() {
 	// A recovery sentence as a motif: two rows of word-length bars.
@@ -53,9 +53,9 @@ export function CreateWalletBriefing({
 
 			<Box
 				w="100%"
-				bg="rgba(255,255,255,0.03)"
+				bg="rgba(var(--tint),0.03)"
 				border="1px solid"
-				borderColor={`${GOLD}33`}
+				borderColor={`color-mix(in srgb, ${GOLD} 20%, transparent)`}
 				borderRadius="2xl"
 				p={6}
 				position="relative"
@@ -68,14 +68,14 @@ export function CreateWalletBriefing({
 					w="150px"
 					h="150px"
 					borderRadius="full"
-					bg={`${GOLD}08`}
+					bg={`color-mix(in srgb, ${GOLD} 3.1%, transparent)`}
 					filter="blur(40px)"
 				/>
 
 				<VStack gap={4}>
 					<HStack gap={6} justify="center" align="center">
 						<Box opacity={0.7}>
-							<FaLock size={22} color="rgba(233,196,106,0.6)" />
+							<FaLock size={22} color="rgba(var(--gold-rgb),0.6)" />
 						</Box>
 						<Box css={{ animation: "tutorialPulse 2s ease-in-out infinite" }}>
 							<FaKey size={28} color={GOLD} />
@@ -85,7 +85,7 @@ export function CreateWalletBriefing({
 						</Box>
 					</HStack>
 
-					<Text fontSize="xl" fontWeight="800" color="white" textAlign="center" letterSpacing="-0.02em">{uiText("Before you create a wallet")}</Text>
+					<Text fontSize="xl" fontWeight="800" color="var(--text-0)" textAlign="center" letterSpacing="-0.02em">{uiText("Before you create a wallet")}</Text>
 
 					<Text fontSize="sm" color="gray.400" textAlign="center" lineHeight="1.6" maxW="340px">{uiText("The device generates the seed and shows the")}{" "}{wordCount}{" "}{uiText("recovery words only on its own screen — this computer never sees them. The words are the wallet: write them on paper and never type them anywhere. A PIN protects the device, not the words.")}</Text>
 
@@ -102,7 +102,7 @@ export function CreateWalletBriefing({
 									fontSize="xs"
 									fontWeight="600"
 									cursor="pointer"
-									bg={wordCount === wc ? GOLD : "rgba(255,255,255,0.06)"}
+									bg={wordCount === wc ? GOLD : "rgba(var(--tint),0.06)"}
 									color={wordCount === wc ? "black" : "gray.400"}
 									borderWidth="1px"
 									borderColor={wordCount === wc ? GOLD : "transparent"}
@@ -137,7 +137,7 @@ export function CreateWalletBriefing({
 				bg={GOLD}
 				color="black"
 				fontWeight="700"
-				_hover={{ opacity: 0.9, transform: "translateY(-1px)", boxShadow: `0 4px 16px ${GOLD}40` }}
+				_hover={{ opacity: 0.9, transform: "translateY(-1px)", boxShadow: `0 4px 16px color-mix(in srgb, ${GOLD} 25.1%, transparent)` }}
 				_active={{ transform: "scale(0.98)" }}
 				transition="all 0.15s ease"
 				onClick={onConfirm}

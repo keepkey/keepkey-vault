@@ -140,7 +140,7 @@ export function AuditKnownPaths({ chainId, defaultAddress, onFound, onOpenUrl, t
   if (!opened) {
     return (
       <Button size="sm" w="100%" variant="outline" borderColor="var(--line-2)" color="var(--text-1)" fontWeight="600"
-        _hover={{ borderColor: "var(--teal)", color: "var(--teal)", bg: "rgba(139,227,196,0.06)" }} onClick={() => scanRange(0, 0)}>
+        _hover={{ borderColor: "var(--teal)", color: "var(--teal)", bg: "rgba(var(--teal-rgb),0.06)" }} onClick={() => scanRange(0, 0)}>
         {isLtc ? uiText("Scan uncommon paths (older KeepKey Desktop versions)") : uiText("Check common wallet paths (Ledger, MEW, …)")}
       </Button>
     )
@@ -160,7 +160,7 @@ export function AuditKnownPaths({ chainId, defaultAddress, onFound, onOpenUrl, t
                 <Box minW="0">
                   <Flex align="center" gap="2" wrap="wrap">
                     <Text fontSize="12px" fontFamily="mono" color="var(--text-1)">{r.pathStr}{r.scriptType ? ` · ${r.scriptType}` : ''}</Text>
-                    {r.isDefault && <Text fontSize="10px" color="var(--teal)" bg="rgba(139,227,196,0.1)" px="1.5" borderRadius="sm">{uiText("your main address")}</Text>}
+                    {r.isDefault && <Text fontSize="10px" color="var(--teal)" bg="rgba(var(--teal-rgb),0.1)" px="1.5" borderRadius="sm">{uiText("your main address")}</Text>}
                   </Flex>
                   <Text fontSize="11px" color="var(--text-3)" truncate>{r.labels.join(' · ')}</Text>
                   <Text fontSize="10px" fontFamily="mono" color="var(--text-3)" truncate maxW="320px" title={r.address}>{r.address}</Text>

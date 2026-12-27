@@ -104,7 +104,7 @@ export function PassphraseEntry({ device, onSubmit, onCancel }: PassphraseEntryP
 						<DocsLink href={DOCS_LINKS.passphrase} />
 						<DocsLink href={watch('course-09-passphrase')} label={uiText("Watch video")} />
 					</div>
-					<div style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid rgba(255,255,255,.14)" }}>
+					<div style={{ display: "flex", alignItems: "center", gap: 8, borderBottom: "1px solid rgba(var(--tint),.14)" }}>
 						<input
 							ref={inputRef}
 							className="kk-pf-field"

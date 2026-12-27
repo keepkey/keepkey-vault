@@ -58,8 +58,8 @@ export function UpdateBanner({ phase, progress, message, error, onDownload, onAp
 
     const isError = phase === "error"
     const accent = isError ? "var(--rose)" : "var(--gold)"
-    const bg     = isError ? "rgba(224,140,123,0.10)" : "rgba(233,196,106,0.08)"
-    const border = isError ? "rgba(224,140,123,0.25)" : "rgba(233,196,106,0.22)"
+    const bg     = isError ? "rgba(var(--rose-rgb),0.10)" : "rgba(var(--gold-rgb),0.08)"
+    const border = isError ? "rgba(var(--rose-rgb),0.25)" : "rgba(var(--gold-rgb),0.22)"
 
     return (
       <Box
@@ -138,7 +138,7 @@ export function UpdateBanner({ phase, progress, message, error, onDownload, onAp
         border="1px solid var(--line-2)"
         borderLeft={`3px solid ${accentColor}`}
         borderRadius="14px"
-        boxShadow="0 8px 24px rgba(0,0,0,0.35)"
+        boxShadow="0 8px 24px rgba(0,0,0,calc(0.35 * var(--shade)))"
         backdropFilter="blur(10px)"
       >
         <Flex
@@ -209,9 +209,9 @@ export function UpdateBanner({ phase, progress, message, error, onDownload, onAp
               whiteSpace="normal"
               overflowWrap="anywhere"
               bg={accentColor}
-              color="var(--ink-0)"
+              color="var(--on-gold)"
               fontWeight="600"
-              _hover={{ bg: isReady ? "var(--teal-2)" : "var(--gold-2)" }}
+              _hover={{ bg: isReady ? "var(--teal-fill-2)" : "var(--gold-fill-2)" }}
               onClick={isReady ? onApply : onDownload}
             >
               {isReady ? t("restartToUpdate") : t("download")}

@@ -66,7 +66,7 @@ export function AuditSweepButton({ chainId, addressNList, scriptType, address, o
 
   if (phase === 'done' && quote?.txid) {
     return (
-      <Flex mt="2" pt="2" borderTop="1px solid" borderColor="rgba(233,196,106,0.2)" align="center" gap="2" wrap="wrap">
+      <Flex mt="2" pt="2" borderTop="1px solid" borderColor="rgba(var(--gold-rgb),0.2)" align="center" gap="2" wrap="wrap">
         <Text fontSize="12px" color="var(--teal)" fontWeight="700">{uiText("Swept ✓")}</Text>
         <Text fontSize="11px" color="var(--text-2)">{fmtSats(quote.outputSats)} {quote.symbol}{" "}{uiText("→ your main wallet")}</Text>
         <Text fontSize="10px" fontFamily="mono" color="var(--text-3)" truncate maxW="200px" title={quote.txid}>{quote.txid}</Text>
@@ -76,7 +76,7 @@ export function AuditSweepButton({ chainId, addressNList, scriptType, address, o
   }
 
   return (
-    <Box mt="2" pt="2" borderTop="1px solid" borderColor="rgba(233,196,106,0.2)">
+    <Box mt="2" pt="2" borderTop="1px solid" borderColor="rgba(var(--gold-rgb),0.2)">
       {phase === 'idle' || phase === 'quoting' ? (
         <Flex align="center" gap="3" wrap="wrap">
           <Button {...actionToneProps("primary")} size="2xs"

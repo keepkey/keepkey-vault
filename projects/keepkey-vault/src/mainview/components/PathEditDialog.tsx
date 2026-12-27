@@ -101,9 +101,9 @@ export function PathEditDialog({ path, onApply, onClose, addsAccount }: PathEdit
 						size="sm"
 						px="4"
 						py="2"
-						bg="kk.gold"
+						bg="kk.goldFill"
 						color="black"
-						_hover={{ bg: "kk.goldHover" }}
+						_hover={{ bg: "kk.goldFillHover" }}
 						onClick={handleApply}
 					>{addsAccount ? uiText("Add account") : uiText("Apply & Re-derive")}</Button>
 				</Flex>

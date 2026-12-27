@@ -43,9 +43,9 @@ const UNKNOWN: ProviderInfo = {
   icon:
     "data:image/svg+xml;utf8," +
     encodeURIComponent(
-      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#3a3a44"/><text x="32" y="42" font-family="-apple-system,system-ui,sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="#9ca3af">?</text></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#3a3a44"/><text x="32" y="42" font-family="-apple-system,system-ui,sans-serif" font-size="32" font-weight="700" text-anchor="middle" fill="var(--slate)">?</text></svg>',
     ),
-  color: "#6b7280",
+  color: "var(--slate-2)",
 }
 
 // Match the same normalization rules used in lib/trackers.ts so behavior stays

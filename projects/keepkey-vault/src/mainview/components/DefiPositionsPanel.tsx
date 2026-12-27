@@ -95,7 +95,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 			aria-haspopup="dialog"
 			textAlign="left"
 			cursor="pointer"
-			_hover={{ bg: "rgba(255,255,255,0.04)" }}
+			_hover={{ bg: "rgba(var(--tint),0.04)" }}
 			_focusVisible={{ outline: "2px solid", outlineColor: "kk.gold", outlineOffset: "2px" }}
 			className="v3-glass-row"
 			w="100%"
@@ -103,7 +103,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 			px="3"
 			bg="transparent"
 			borderLeft="2px solid"
-			borderLeftColor={pos.balanceUsd > 0 ? `${color}80` : "transparent"}
+			borderLeftColor={pos.balanceUsd > 0 ? `color-mix(in srgb, ${color} 50.2%, transparent)` : "transparent"}
 			borderRadius="md"
 			opacity={pos.balanceUsd > 0 || safe || pos.illiquid ? 1 : 0.6}
 			transition="all 0.15s"
@@ -115,11 +115,11 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 					)}
 					<Box minW="0">
 						<HStack gap="1.5">
-							<Text fontSize="sm" fontWeight="600" color="white" lineHeight="1.2" truncate>
+							<Text fontSize="sm" fontWeight="600" color="var(--text-0)" lineHeight="1.2" truncate>
 								{defiPositionName(pos)}
 							</Text>
 							{pos.metaType && (
-								<Text fontSize="9px" bg="rgba(96,165,250,0.15)" color="#60a5fa" px="1" py="0.5" borderRadius="sm" lineHeight="1" textTransform="capitalize">
+								<Text fontSize="9px" bg="rgba(96,165,250,0.15)" color="var(--blue)" px="1" py="0.5" borderRadius="sm" lineHeight="1" textTransform="capitalize">
 									{pos.metaType}
 								</Text>
 							)}
@@ -169,7 +169,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 									fontSize="13px"
 									fontFamily="mono"
 									fontWeight="600"
-									color="white"
+									color="var(--text-0)"
 									lineHeight="1.2"
 									title={titleFull}
 									cursor={titleFull ? "help" : undefined}
@@ -234,7 +234,7 @@ export function DefiPositionsPanel({ address, color, positions: positionsFromPro
 						size="xs"
 						variant="ghost"
 						color={showHidden ? "kk.gold" : "kk.textMuted"}
-						_hover={{ color: "kk.gold", bg: "rgba(255,255,255,0.04)" }}
+						_hover={{ color: "kk.gold", bg: "rgba(var(--tint),0.04)" }}
 						onClick={() => setShowHidden(!showHidden)}
 						w="100%"
 						justifyContent="center"

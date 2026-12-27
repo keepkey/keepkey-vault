@@ -13,9 +13,9 @@ interface LogoTileProps {
  *  current device state — gold during signing, teal while active, none idle. */
 export function LogoTile({ src, alt = 'KeepKey', state = 'idle', size = 36, style }: LogoTileProps) {
 	const glow =
-		state === 'signing' ? '0 0 14px rgba(233,196,106,0.5)' :
-		state === 'active'  ? '0 0 12px rgba(139,227,196,0.35)' :
-		state === 'success' ? '0 0 14px rgba(168,239,210,0.45)' :
+		state === 'signing' ? '0 0 14px rgba(var(--gold-rgb),0.5)' :
+		state === 'active'  ? '0 0 12px rgba(var(--teal-rgb),0.35)' :
+		state === 'success' ? '0 0 14px rgba(var(--teal-rgb-2),0.45)' :
 		'none';
 
 	return (

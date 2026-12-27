@@ -16,8 +16,8 @@ import type { PendingSwap, SwapStatusUpdate, DeviceStateInfo } from "../../share
 
 const TRACKER_CSS = `
   @keyframes kkActivityPulse {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(35,220,200,0.5); }
-    50% { box-shadow: 0 0 0 8px rgba(35,220,200,0); }
+    0%, 100% { box-shadow: 0 0 0 0 rgba(var(--cyan-rgb),0.5); }
+    50% { box-shadow: 0 0 0 8px rgba(var(--cyan-rgb),0); }
   }
   @keyframes kkBounceUp {
     0% { transform: scale(1) translateY(0); }
@@ -173,28 +173,28 @@ export function ActivityTracker() {
           display="flex"
           alignItems="center"
           gap="2"
-          bg={displayCount > 0 ? "rgba(35,220,200,0.15)" : "rgba(255,255,255,0.05)"}
+          bg={displayCount > 0 ? "rgba(var(--cyan-rgb),0.15)" : "rgba(var(--tint),0.05)"}
           border="1px solid"
-          borderColor={displayCount > 0 ? "rgba(35,220,200,0.4)" : "rgba(255,255,255,0.1)"}
+          borderColor={displayCount > 0 ? "rgba(var(--cyan-rgb),0.4)" : "rgba(var(--tint),0.1)"}
           borderRadius="full"
           px="3"
           py="1.5"
           cursor="pointer"
           transformOrigin="bottom right"
-          _hover={{ bg: displayCount > 0 ? "rgba(35,220,200,0.25)" : "rgba(255,255,255,0.1)", transform: "scale(1.05)" }}
+          _hover={{ bg: displayCount > 0 ? "rgba(var(--cyan-rgb),0.25)" : "rgba(var(--tint),0.1)", transform: "scale(1.05)" }}
           transition="all 0.2s"
           onClick={handleOpen}
           style={{ animation: bubbleAnimation, transformOrigin: "bottom right" }}
         >
           {activeSwapCount > 0 ? (
-            <Box w="8px" h="8px" borderRadius="full" bg="#23DCC8" style={{ animation: 'kkActivityPulse 1.5s ease-in-out infinite' }} />
+            <Box w="8px" h="8px" borderRadius="full" bg="var(--cyan)" style={{ animation: 'kkActivityPulse 1.5s ease-in-out infinite' }} />
           ) : (
             <Text fontSize="xs" opacity={displayCount > 0 ? 1 : 0.5}>&#9889;</Text>
           )}
           <Text
             fontSize="xs"
             fontWeight="600"
-            color={displayCount > 0 ? "#23DCC8" : "whiteAlpha.500"}
+            color={displayCount > 0 ? "var(--cyan)" : "whiteAlpha.500"}
             style={bouncing ? {
               display: 'inline-block',
               animation: 'kkCountSlideUp 0.5s cubic-bezier(0.34, 1.56, 0.64, 1)',

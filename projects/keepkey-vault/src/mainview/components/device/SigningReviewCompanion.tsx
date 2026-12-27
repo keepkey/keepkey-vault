@@ -248,7 +248,7 @@ export function SigningReviewCompanion({ request, phase = 'preview', devicePromp
         <Text fontSize="12px" fontFamily="var(--font-mono)" color="var(--text-1)">{request.method}</Text>
         <Box>
           <Text fontSize="12px" fontWeight="600" mb="1" color="var(--text-1)">{uiText('Raw signing reference')}</Text>
-          {guide.raw ? <Box as="pre" fontFamily="var(--font-mono)" fontSize={preferences.largeText ? '15px' : '12px'} lineHeight="1.6" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,0.28)" p="3" borderRadius="md" maxH="320px" overflowY="auto" color="var(--text-0)">{guide.raw}</Box>
+          {guide.raw ? <Box as="pre" fontFamily="var(--font-mono)" fontSize={preferences.largeText ? '15px' : '12px'} lineHeight="1.6" whiteSpace="pre-wrap" overflowWrap="anywhere" bg="rgba(0,0,0,calc(0.28 * var(--veil)))" p="3" borderRadius="md" maxH="320px" overflowY="auto" color="var(--text-0)">{guide.raw}</Box>
             : <Text fontSize="12px" lineHeight="1.6" color="var(--text-1)">{uiText('A public byte reference is not supplied for this request. Compare the signed fields and the device review.')}</Text>}
         </Box>
         {technical}

@@ -10,7 +10,7 @@
   overflow: auto;
 }
 .kk-support-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.65);
+  background: rgba(0,0,0,calc(0.65 * var(--veil)));
 }
 .kk-support-dialog h2 {
   font-size: 1.25rem;

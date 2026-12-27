@@ -33,7 +33,7 @@ export function DonutChart({ data, size = 210, activeIndex, onHoverSlice, onClic
 		return (
 			<Box position="relative" w={`${size}px`} h={`${size}px`}>
 				<svg viewBox={`0 0 ${size} ${size}`} width={size} height={size}>
-					<circle cx={cx} cy={cy} r={ringR} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth={ringW} />
+					<circle cx={cx} cy={cy} r={ringR} fill="none" stroke="rgba(var(--tint),0.07)" strokeWidth={ringW} />
 				</svg>
 				<Flex position="absolute" top="0" left="0" right="0" bottom="0" align="center" justify="center" direction="column" pointerEvents="none" gap="1">
 					<Text fontSize="10px" color="var(--text-3)" letterSpacing="0.20em" textTransform="uppercase" fontWeight="500" lineHeight="1">{uiText("Total")}</Text>
@@ -86,7 +86,7 @@ export function DonutChart({ data, size = 210, activeIndex, onHoverSlice, onClic
 							<path
 								d={arcPath(sa, ea, r, innerR)}
 								fill={item.color}
-								stroke="rgba(255,255,255,0.13)"
+								stroke="rgba(var(--tint),0.13)"
 								strokeWidth={1.5}
 								opacity={activeIndex !== null && !isActive ? 0.6 : 1}
 								style={{ transition: "all 0.15s ease-in-out", cursor: onClickSlice ? "pointer" : "default" }}

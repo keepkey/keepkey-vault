@@ -55,9 +55,9 @@ export function VaultToolsButton({ isEmulator, seedVaultAvailable, passwordsAvai
         on narrower windows. */}
     <Box aria-hidden="true" flexShrink={0} h="112px" display={{ base: "block", xl: "none" }} />
     <Button ref={trigger} position="fixed" bottom="76px" right="28px" w="52px" h="52px" minW="52px" p="0"
-      borderRadius="full" bg="rgba(233,196,106,0.22)" border="1.5px solid rgba(233,196,106,0.7)"
-      boxShadow="0 0 16px rgba(233,196,106,0.25)" zIndex={10}
-      _hover={{ bg: 'rgba(233,196,106,0.32)', borderColor: 'kk.gold' }}
+      borderRadius="full" bg="rgba(var(--gold-rgb),0.22)" border="1.5px solid rgba(var(--gold-rgb),0.7)"
+      boxShadow="0 0 16px rgba(var(--gold-rgb),0.25)" zIndex={10}
+      _hover={{ bg: 'rgba(var(--gold-rgb),0.32)', borderColor: 'kk.gold' }}
       aria-label={label} title={label}
       onClick={() => { setSection(firstSection); setOpen(true) }}>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

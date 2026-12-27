@@ -84,12 +84,12 @@ export function UtxoAccountSelector({ accounts, selected, onSelect, onAddAccount
         minW="150px"
         cursor="pointer"
         transition="all 0.15s"
-        _hover={{ bg: "rgba(255,255,255,0.06)" }}
+        _hover={{ bg: "rgba(var(--tint),0.06)" }}
         aria-haspopup="menu"
         aria-expanded={open}
       >
         <Box
-          w="22px" h="22px" borderRadius="full" bg="rgba(255,255,255,0.06)"
+          w="22px" h="22px" borderRadius="full" bg="rgba(var(--tint),0.06)"
           display="flex" alignItems="center" justifyContent="center" flexShrink={0}
         >
           <Text fontSize="9px" fontFamily="mono" color="var(--text-2)" fontWeight="600">
@@ -125,7 +125,7 @@ export function UtxoAccountSelector({ accounts, selected, onSelect, onAddAccount
                 as="button"
                 w="100%" px="3" py="2"
                 bg="transparent"
-                _hover={{ bg: "rgba(255,255,255,0.08)" }}
+                _hover={{ bg: "rgba(var(--tint),0.08)" }}
                 cursor="pointer"
                 textAlign="left"
                 onClick={() => { onSelect(acct); setOpen(false) }}
@@ -135,7 +135,7 @@ export function UtxoAccountSelector({ accounts, selected, onSelect, onAddAccount
                 <Flex align="center" gap="2.5">
                   <Box
                     w="22px" h="22px" borderRadius="full"
-                    bg={isSel ? "rgba(139,227,196,0.15)" : "rgba(255,255,255,0.06)"}
+                    bg={isSel ? "rgba(var(--teal-rgb),0.15)" : "rgba(var(--tint),0.06)"}
                     display="flex" alignItems="center" justifyContent="center" flexShrink={0}
                   >
                     <Text fontSize="9px" fontFamily="mono" color={isSel ? "var(--teal)" : "var(--text-2)"} fontWeight="600">
@@ -150,12 +150,12 @@ export function UtxoAccountSelector({ accounts, selected, onSelect, onAddAccount
               </Box>
             )
           })}
-          <Box borderTop="1px solid rgba(255,255,255,0.06)" mt="1" pt="1">
+          <Box borderTop="1px solid rgba(var(--tint),0.06)" mt="1" pt="1">
             <Box
               as="button"
               w="100%" px="3" py="2"
               bg="transparent"
-              _hover={{ bg: "rgba(255,255,255,0.08)" }}
+              _hover={{ bg: "rgba(var(--tint),0.08)" }}
               cursor={adding ? "wait" : "pointer"}
               opacity={adding ? 0.5 : 1}
               textAlign="left"
@@ -164,7 +164,7 @@ export function UtxoAccountSelector({ accounts, selected, onSelect, onAddAccount
             >
               <Flex align="center" gap="2.5">
                 <Box
-                  w="22px" h="22px" borderRadius="full" bg="rgba(139,227,196,0.10)"
+                  w="22px" h="22px" borderRadius="full" bg="rgba(var(--teal-rgb),0.10)"
                   display="flex" alignItems="center" justifyContent="center" flexShrink={0}
                 >
                   <Box as={FaPlus} fontSize="9px" color="var(--teal)" />
@@ -192,7 +192,7 @@ export function UtxoAccountSelector({ accounts, selected, onSelect, onAddAccount
           minW="150px"
           cursor="pointer"
           transition="all 0.15s"
-          _hover={{ bg: "rgba(255,255,255,0.06)" }}
+          _hover={{ bg: "rgba(var(--tint),0.06)" }}
           aria-haspopup="menu"
           aria-expanded={scriptOpen}
         >
@@ -225,7 +225,7 @@ export function UtxoAccountSelector({ accounts, selected, onSelect, onAddAccount
                   as="button"
                   w="100%" px="3" py="2"
                   bg="transparent"
-                  _hover={{ bg: "rgba(255,255,255,0.08)" }}
+                  _hover={{ bg: "rgba(var(--tint),0.08)" }}
                   cursor="pointer"
                   textAlign="left"
                   onClick={() => { onSelectScript(st.scriptType); setScriptOpen(false) }}
@@ -250,7 +250,7 @@ export function UtxoAccountSelector({ accounts, selected, onSelect, onAddAccount
               )
             })}
             {extraRows.map(r => (
-              <Flex key={r.path + r.scriptType} align="center" gap="2.5" px="3" py="2" borderTop="1px solid rgba(255,255,255,0.06)" title={uiText("Tracked for balance; not selectable for receive")}>
+              <Flex key={r.path + r.scriptType} align="center" gap="2.5" px="3" py="2" borderTop="1px solid rgba(var(--tint),0.06)" title={uiText("Tracked for balance; not selectable for receive")}>
                 <Box flex="1" minW="0">
                   <Text fontSize="12px" fontWeight="600" color="var(--text-0)" lineHeight="1.1">
                     {scripts.find(s => s.scriptType === r.scriptType)?.label || r.scriptType}{" "}{uiText("(old path)")}</Text>

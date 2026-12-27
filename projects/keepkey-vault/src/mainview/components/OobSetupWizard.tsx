@@ -69,9 +69,9 @@ const ANIMATIONS_CSS = `
     100% { background-position: 40px 0; }
   }
   @keyframes kkGlow {
-    0%   { box-shadow: 0 0 8px rgba(139,227,196,0.4); }
-    50%  { box-shadow: 0 0 20px rgba(139,227,196,0.7); }
-    100% { box-shadow: 0 0 8px rgba(139,227,196,0.4); }
+    0%   { box-shadow: 0 0 8px rgba(var(--teal-rgb),0.4); }
+    50%  { box-shadow: 0 0 20px rgba(var(--teal-rgb),0.7); }
+    100% { box-shadow: 0 0 8px rgba(var(--teal-rgb),0.4); }
   }
 `
 
@@ -153,7 +153,7 @@ interface OobSetupWizardProps {
 }
 
 // ── Confetti pieces ─────────────────────────────────────────────────────────
-const CONFETTI_COLORS = ['#10b981', '#f59e0b', '#ef4444', '#3b82f6', '#8b5cf6', '#ec4899']
+const CONFETTI_COLORS = ['#10b981', 'var(--amber-2)', 'var(--red-2)', 'var(--blue-3)', '#8b5cf6', '#ec4899']
 const confettiPieces = Array.from({ length: 50 }, (_, i) => ({
   id: i,
   color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
@@ -388,7 +388,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
       <Box
         w="16px" h="16px" borderRadius="sm" border="2px solid"
         borderColor={backupConfirmed ? 'var(--gold)' : 'kk.textSecondary'}
-        bg={backupConfirmed ? 'var(--gold)' : 'transparent'}
+        bg={backupConfirmed ? 'var(--gold-fill)' : 'transparent'}
         display="flex" alignItems="center" justifyContent="center" flexShrink={0}
       >
         {backupConfirmed && (
@@ -406,10 +406,10 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
   const coinSummary = (
     <HStack w="100%" p={3} bg="kk.cardBg" borderRadius="lg" justify="space-between">
       <HStack gap={2}>
-        {coinMode === 'bitcoin-only' ? <FaBitcoin color="#F7931A" size={16} />
+        {coinMode === 'bitcoin-only' ? <FaBitcoin color="var(--bitcoin)" size={16} />
           : coinMode === 'multi' ? <FaWallet color="var(--teal)" size={16} />
           : <FaExclamationTriangle color="var(--gold)" size={16} />}
-        <Text fontSize="sm" color="white" fontWeight="600">
+        <Text fontSize="sm" color="var(--text-0)" fontWeight="600">
           {coinMode === 'bitcoin-only'
             ? t('coinMode.installingBtc', { defaultValue: 'Bitcoin-only firmware' })
             : coinMode === 'multi'
@@ -431,7 +431,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
     : deviceStatus.firmwareVersion
   const installVariantLabel = coinMode === 'bitcoin-only' ? 'Bitcoin-only' : 'multi-chain'
   const installWipeCard = installWipeReason ? (
-    <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="2px" borderColor="var(--rose)">
+    <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="2px" borderColor="var(--rose)">
       <HStack gap={2} mb={2}>
         <FaExclamationTriangle color="var(--rose)" size={16} />
         <Text fontSize="sm" fontWeight="bold" color="var(--rose)" textTransform="uppercase" letterSpacing="0.03em">
@@ -462,7 +462,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
           bg={installWipeAcknowledged ? 'kk.error' : 'transparent'}
           display="flex" alignItems="center" justifyContent="center" flexShrink={0}
         >
-          {installWipeAcknowledged && <Text fontSize="2xs" color="white" lineHeight="1">&#10003;</Text>}
+          {installWipeAcknowledged && <Text fontSize="2xs" color="var(--text-0)" lineHeight="1">&#10003;</Text>}
         </Box>
         <Text fontSize="2xs" fontWeight="600" color="var(--rose)">
           {installWipeReason === 'bitcoin-only-lock'
@@ -1243,9 +1243,9 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
         w={{ base: '100vw', md: 'min(1080px, 94vw)' }}
         maxH="100%"
         bg="var(--ink-0)"
-        backgroundImage="radial-gradient(120% 80% at 0% 0%, rgba(233,196,106,.08), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.06), transparent 60%)"
+        backgroundImage="radial-gradient(120% 80% at 0% 0%, rgba(var(--gold-rgb),.08), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.06), transparent 60%)"
         borderRadius={{ base: 'none', md: '18px' }}
-        boxShadow={{ base: 'none', md: 'inset 0 0 0 1px rgba(255,255,255,.06), 0 30px 80px -30px rgba(0,0,0,.8)' }}
+        boxShadow={{ base: 'none', md: 'inset 0 0 0 1px rgba(var(--tint),.06), 0 30px 80px -30px rgba(0,0,0,calc(.8 * var(--shade)))' }}
         overflow="auto"
         display="flex"
         flexDirection="column"
@@ -1279,7 +1279,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
               )
             })}
           </Flex>
-          <Box mt={2} h="1px" bg="rgba(255,255,255,0.08)" position="relative">
+          <Box mt={2} h="1px" bg="rgba(var(--tint),0.08)" position="relative">
             <Box position="absolute" left={0} top={0} h="1px" bg={HIGHLIGHT} transition="width 0.3s" w={`${progressPercent}%`} />
           </Box>
           {/* Step context, except where the step's own title already says it. */}
@@ -1466,10 +1466,10 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       <Button
                         w="100%"
                         size="md"
-                        bg="var(--gold)"
+                        bg="var(--gold-fill)"
                         color="black"
                         fontWeight="600"
-                        _hover={{ bg: 'kk.goldHover', transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(233,196,106, 0.3)' }}
+                        _hover={{ bg: 'kk.goldFillHover', transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(var(--gold-rgb),0.3)' }}
                         _active={{ transform: 'scale(0.98)' }}
                         transition="all 0.15s ease"
                         onClick={() => startBootloaderUpdate()}
@@ -1485,7 +1485,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                         variant="ghost"
                         color="kk.textMuted"
                         fontWeight="500"
-                        _hover={{ color: 'kk.textPrimary', bg: 'rgba(255,255,255,0.04)' }}
+                        _hover={{ color: 'kk.textPrimary', bg: 'rgba(var(--tint),0.04)' }}
                         transition="all 0.15s ease"
                         onClick={() => {
                           if (needsFirmware) setStep('firmware')
@@ -1501,7 +1501,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {!inBootloader && updateState !== 'updating' && updateState !== 'error' && !isRebooting && (
                   <>
                     <VStack gap={1.5}>
-                      <Text fontSize="xl" fontWeight="700" color="white" textAlign="center">
+                      <Text fontSize="xl" fontWeight="700" color="var(--text-0)" textAlign="center">
                         {t('bootloader.putDeviceInBootloader')}
                       </Text>
                       <Text fontSize="md" color="kk.textSecondary" textAlign="center">
@@ -1544,31 +1544,31 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
 
                     <Box w="100%" p={4} bg="kk.cardBg" borderRadius="lg" borderWidth="1px" borderColor="kk.cardBgHover">
                       <VStack align="start" gap={3}>
-                        <Text fontSize="md" fontWeight="700" color="white">
+                        <Text fontSize="md" fontWeight="700" color="var(--text-0)">
                           {t('bootloader.stepsTitle')}
                         </Text>
                         <VStack align="start" gap={2} w="100%">
                           <HStack gap={3} align="start">
-                            <Box w={7} h={7} borderRadius="full" bg="var(--teal)" flexShrink={0} display="flex" alignItems="center" justifyContent="center">
-                              <Text fontSize="sm" fontWeight="bold" color="white">1</Text>
+                            <Box w={7} h={7} borderRadius="full" bg="var(--teal-fill)" flexShrink={0} display="flex" alignItems="center" justifyContent="center">
+                              <Text fontSize="sm" fontWeight="bold" color="var(--text-0)">1</Text>
                             </Box>
                             <Text fontSize="md" color="kk.textPrimary" pt="2px">{t('bootloader.step1Unplug')}</Text>
                           </HStack>
                           <HStack gap={3} align="start">
-                            <Box w={7} h={7} borderRadius="full" bg="var(--teal)" flexShrink={0} display="flex" alignItems="center" justifyContent="center">
-                              <Text fontSize="sm" fontWeight="bold" color="white">2</Text>
+                            <Box w={7} h={7} borderRadius="full" bg="var(--teal-fill)" flexShrink={0} display="flex" alignItems="center" justifyContent="center">
+                              <Text fontSize="sm" fontWeight="bold" color="var(--text-0)">2</Text>
                             </Box>
                             <Text fontSize="md" color="kk.textPrimary" pt="2px">{t('bootloader.step2Hold')}</Text>
                           </HStack>
                           <HStack gap={3} align="start">
-                            <Box w={7} h={7} borderRadius="full" bg="var(--teal)" flexShrink={0} display="flex" alignItems="center" justifyContent="center">
-                              <Text fontSize="sm" fontWeight="bold" color="white">3</Text>
+                            <Box w={7} h={7} borderRadius="full" bg="var(--teal-fill)" flexShrink={0} display="flex" alignItems="center" justifyContent="center">
+                              <Text fontSize="sm" fontWeight="bold" color="var(--text-0)">3</Text>
                             </Box>
                             <Text fontSize="md" color="kk.textPrimary" pt="2px">{t('bootloader.step3Plugin')}</Text>
                           </HStack>
                           <HStack gap={3} align="start">
-                            <Box w={7} h={7} borderRadius="full" bg="var(--teal)" flexShrink={0} display="flex" alignItems="center" justifyContent="center">
-                              <Text fontSize="sm" fontWeight="bold" color="white">4</Text>
+                            <Box w={7} h={7} borderRadius="full" bg="var(--teal-fill)" flexShrink={0} display="flex" alignItems="center" justifyContent="center">
+                              <Text fontSize="sm" fontWeight="bold" color="var(--text-0)">4</Text>
                             </Box>
                             <Text fontSize="md" color="kk.textPrimary" pt="2px">{t('bootloader.step4Release')}</Text>
                           </HStack>
@@ -1576,7 +1576,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       </VStack>
                     </Box>
 
-                    <Box w="100%" p={3} bg="rgba(139,227,196,0.10)" borderRadius="lg" borderWidth="1px" borderColor="kk.success">
+                    <Box w="100%" p={3} bg="rgba(var(--teal-rgb),0.10)" borderRadius="lg" borderWidth="1px" borderColor="kk.success">
                       <HStack gap={2} justify="center">
                         <Spinner size="sm" color="kk.success" />
                         <Text fontSize="md" color="kk.success" fontWeight="600">
@@ -1592,7 +1592,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                         variant="ghost"
                         color="kk.textMuted"
                         fontWeight="500"
-                        _hover={{ color: 'kk.textPrimary', bg: 'rgba(255,255,255,0.04)' }}
+                        _hover={{ color: 'kk.textPrimary', bg: 'rgba(var(--tint),0.04)' }}
                         transition="all 0.15s ease"
                         onClick={() => {
                           if (needsFirmware) setStep('firmware')
@@ -1610,7 +1610,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {updateState === 'updating' && (
                   <VStack gap={2} w="100%">
                     <FaDownload color="var(--teal)" size={32} />
-                    <Text fontSize="lg" fontWeight="bold" color="white" textAlign="center">
+                    <Text fontSize="lg" fontWeight="bold" color="var(--text-0)" textAlign="center">
                       {t('bootloader.title')}
                     </Text>
                     <Spinner size="md" color="kk.gold" />
@@ -1638,7 +1638,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       </Box>
                     )}
 
-                    <Box w="100%" p={2} bg="rgba(233,196,106,0.12)" borderRadius="md" borderWidth="1px" borderColor="kk.gold">
+                    <Box w="100%" p={2} bg="rgba(var(--gold-rgb),0.12)" borderRadius="md" borderWidth="1px" borderColor="kk.gold">
                       <HStack gap={2} align="flex-start">
                         <Box mt="2px" flexShrink={0}>
                           <FaExclamationTriangle color="var(--teal-2)" size={12} />
@@ -1648,7 +1648,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                         </Text>
                       </HStack>
                     </Box>
-                    <Box w="100%" p={2} bg="rgba(233,196,106,0.12)" borderRadius="md" borderWidth="1px" borderColor="kk.gold">
+                    <Box w="100%" p={2} bg="rgba(var(--gold-rgb),0.12)" borderRadius="md" borderWidth="1px" borderColor="kk.gold">
                       <HStack gap={2}>
                         <FaExclamationTriangle color="var(--teal-2)" size={12} />
                         <Text fontSize="2xs" color="kk.gold">
@@ -1661,7 +1661,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 )}
 
                 {updateState === 'error' && (
-                  <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
+                  <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
                     <VStack gap={1} align="start">
                       <Text fontSize="sm" color="var(--rose)" fontWeight="bold">{t('bootloader.updateFailed')}</Text>
                       <Text fontSize="xs" color="kk.error">{updateError}</Text>
@@ -1673,7 +1673,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       borderColor="var(--rose)"
                       color="var(--rose)"
                       fontWeight="500"
-                      _hover={{ bg: 'rgba(224,140,123,0.1)', borderColor: 'kk.error' }}
+                      _hover={{ bg: 'rgba(var(--rose-rgb),0.1)', borderColor: 'kk.error' }}
                       transition="all 0.15s ease"
                       onClick={() => { resetUpdate(); setWaitingForBootloader(false) }}
                     >
@@ -1692,7 +1692,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   <>
                     <FaDownload color="var(--teal)" size={36} />
                     <VStack gap={1.5}>
-                      <Text fontSize="xl" fontWeight="700" color="white" textAlign="center">
+                      <Text fontSize="xl" fontWeight="700" color="var(--text-0)" textAlign="center">
                         {t('firmware.title')}
                       </Text>
                       <Text fontSize="sm" color="kk.textSecondary" textAlign="center">
@@ -1708,7 +1708,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                           <Text fontSize="xs" color="kk.textSecondary" textTransform="uppercase" fontWeight="600">
                             {inBootloader ? t('firmware.firmwareLabel') : t('bootloader.current')}
                           </Text>
-                          <Text fontSize="md" color={isOobDevice ? 'kk.error' : 'white'} fontWeight="bold">
+                          <Text fontSize="md" color={isOobDevice ? 'kk.error' : 'var(--text-0)'} fontWeight="bold">
                             {inBootloader
                               ? deviceStatus.resolvedFwVersion
                                 ? deviceStatus.resolvedFwVersion
@@ -1722,7 +1722,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                           {!inBootloader && deviceStatus.firmwareVerified !== undefined && (
                             <Box
                               px={2} py={0.5} borderRadius="md" fontSize="2xs" fontWeight="bold"
-                              bg={deviceStatus.firmwareVerified ? 'rgba(139,227,196,0.15)' : 'rgba(233,196,106,0.15)'}
+                              bg={deviceStatus.firmwareVerified ? 'rgba(var(--teal-rgb),0.15)' : 'rgba(var(--gold-rgb),0.15)'}
                               color={deviceStatus.firmwareVerified ? 'kk.success' : 'yellow.400'}
                             >
                               {deviceStatus.firmwareVerified ? t('firmware.signed') : t('firmware.unsigned')}
@@ -1757,7 +1757,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                         indicator above is the one "done/current" signal. */}
                     <Flex role="status" align="center" gap={2} alignSelf="center" maxW="100%"
                       px={3} py={1.5} borderRadius="full" bg="var(--ink-2)" border="1px solid var(--line-2)">
-                      <Box w="7px" h="7px" borderRadius="full" bg="var(--teal)" flexShrink={0} />
+                      <Box w="7px" h="7px" borderRadius="full" bg="var(--teal-fill)" flexShrink={0} />
                       <Text fontSize="xs" color="kk.textSecondary">
                         {t('firmware.bootloaderReadyForFirmware')}
                       </Text>
@@ -1796,10 +1796,10 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     <Button
                       w="100%"
                       size="md"
-                      bg={installWipeReason ? 'kk.error' : 'var(--gold)'}
+                      bg={installWipeReason ? 'kk.error' : 'var(--gold-fill)'}
                       color={installWipeReason ? 'white' : 'black'}
                       fontWeight="600"
-                      _hover={{ bg: installWipeReason ? 'kk.error' : 'kk.goldHover', transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(233,196,106, 0.3)' }}
+                      _hover={{ bg: installWipeReason ? 'kk.error' : 'kk.goldFillHover', transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(var(--gold-rgb),0.3)' }}
                       _active={{ transform: 'scale(0.98)' }}
                       transition="all 0.15s ease"
                       onClick={() => {
@@ -1849,7 +1849,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                           borderRadius="lg"
                           border="2px dashed"
                           borderColor={fwDragOver ? 'kk.success' : 'var(--text-3)'}
-                          bg={fwDragOver ? 'rgba(139,227,196,0.05)' : 'transparent'}
+                          bg={fwDragOver ? 'rgba(var(--teal-rgb),0.05)' : 'transparent'}
                           transition="all 0.2s"
                           textAlign="center"
                           cursor="pointer"
@@ -1866,10 +1866,10 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                             <Button
                               size="xs"
                               variant="outline"
-                              borderColor="rgba(233,196,106, 0.3)"
+                              borderColor="rgba(var(--gold-rgb),0.3)"
                               color="kk.textSecondary"
                               fontWeight="500"
-                              _hover={{ borderColor: 'var(--gold)', color: 'white', bg: 'rgba(233,196,106, 0.08)' }}
+                              _hover={{ borderColor: 'var(--gold)', color: 'var(--text-0)', bg: 'rgba(var(--gold-rgb),0.08)' }}
                               transition="all 0.15s ease"
                               onClick={(e: React.MouseEvent) => {
                                 e.stopPropagation()
@@ -1899,7 +1899,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {customFwPhase === 'analyzing' && (
                   <VStack gap={2} w="100%">
                     <Spinner size="md" color={HIGHLIGHT} />
-                    <Text fontSize="sm" fontWeight="bold" color="white">
+                    <Text fontSize="sm" fontWeight="bold" color="var(--text-0)">
                       {t('firmware.analyzingFirmware')}
                     </Text>
                     <Text fontSize="xs" color="kk.textSecondary">{customFwFileName}</Text>
@@ -1909,7 +1909,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {/* Custom firmware confirmation */}
                 {customFwPhase === 'confirm' && customFwAnalysis && (
                   <VStack gap={3} w="100%">
-                    <Text fontSize="sm" fontWeight="bold" color="white">
+                    <Text fontSize="sm" fontWeight="bold" color="var(--text-0)">
                       {t('firmware.customFirmwareReady')}
                     </Text>
                     {customFwAnalysis.imageKind !== 'firmware' && (
@@ -1924,24 +1924,24 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       <VStack gap={2} align="stretch">
                         <HStack justify="space-between">
                           <Text fontSize="xs" color="kk.textSecondary">{uiText("File")}</Text>
-                          <Text fontSize="xs" color="white" fontFamily="mono">{customFwFileName}</Text>
+                          <Text fontSize="xs" color="var(--text-0)" fontFamily="mono">{customFwFileName}</Text>
                         </HStack>
                         <HStack justify="space-between">
                           <Text fontSize="xs" color="kk.textSecondary">{t('firmware.version')}</Text>
-                          <Text fontSize="xs" color="white" fontFamily="mono">
+                          <Text fontSize="xs" color="var(--text-0)" fontFamily="mono">
                             {customFwAnalysis.detectedVersion || '?.?.?'}
                           </Text>
                         </HStack>
                         <HStack justify="space-between">
                           <Text fontSize="xs" color="kk.textSecondary">{t('firmware.size')}</Text>
-                          <Text fontSize="xs" color="white" fontFamily="mono">
+                          <Text fontSize="xs" color="var(--text-0)" fontFamily="mono">
                             {(customFwAnalysis.fileSize / 1024).toFixed(1)} KB
                           </Text>
                         </HStack>
                         <HStack>
                           <Box
                             px={2} py={0.5} borderRadius="md" fontSize="2xs" fontWeight="bold"
-                            bg={customFwAnalysis.isSigned ? 'rgba(139,227,196,0.15)' : 'rgba(233,196,106,0.15)'}
+                            bg={customFwAnalysis.isSigned ? 'rgba(var(--teal-rgb),0.15)' : 'rgba(var(--gold-rgb),0.15)'}
                             color={customFwAnalysis.isSigned ? 'kk.success' : 'yellow.400'}
                           >
                             {customFwAnalysis.isSigned ? t('firmware.signed') : t('firmware.unsigned')}
@@ -1960,7 +1960,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
 
                     {/* Known wipe: signed/unsigned boundary crossing (non-bootloader mode) */}
                     {customFwAnalysis.willWipeDevice && (
-                      <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="2px" borderColor="var(--rose)">
+                      <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="2px" borderColor="var(--rose)">
                         <HStack gap={2} mb={2}>
                           <FaExclamationTriangle color="var(--rose)" size={16} />
                           <Text fontSize="sm" fontWeight="bold" color="var(--rose)" textTransform="uppercase" letterSpacing="0.03em">{uiText("THIS WILL WIPE THE DEVICE")}</Text>
@@ -1983,7 +1983,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                             display="flex" alignItems="center" justifyContent="center" flexShrink={0}
                           >
                             {customFwAcknowledged && (
-                              <Text fontSize="2xs" color="white" lineHeight="1">&#10003;</Text>
+                              <Text fontSize="2xs" color="var(--text-0)" lineHeight="1">&#10003;</Text>
                             )}
                           </Box>
                           <Text fontSize="2xs" fontWeight="600" color="var(--rose)">
@@ -1995,7 +1995,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
 
                     {/* Bootloader mode + unsigned firmware: warn about potential wipe */}
                     {!customFwAnalysis.isSigned && !customFwAnalysis.willWipeDevice && customFwAnalysis.isBootloaderMode && (
-                      <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="2px" borderColor="kk.warning">
+                      <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="2px" borderColor="kk.warning">
                         <HStack gap={2} mb={2}>
                           <FaExclamationTriangle color="var(--gold)" size={14} />
                           <Text fontSize="xs" fontWeight="bold" color="kk.warning">{uiText("Developer Firmware — Potential Device Wipe")}</Text>
@@ -2018,7 +2018,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                             display="flex" alignItems="center" justifyContent="center" flexShrink={0}
                           >
                             {customFwAcknowledged && (
-                              <Text fontSize="2xs" color="white" lineHeight="1">&#10003;</Text>
+                              <Text fontSize="2xs" color="var(--text-0)" lineHeight="1">&#10003;</Text>
                             )}
                           </Box>
                           <Text fontSize="2xs" fontWeight="600" color="kk.warning">
@@ -2030,7 +2030,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
 
                     {/* Non-bootloader unsigned, no known wipe (e.g. unsigned→unsigned) */}
                     {!customFwAnalysis.isSigned && !customFwAnalysis.willWipeDevice && !customFwAnalysis.isBootloaderMode && (
-                      <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
+                      <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
                         <HStack gap={2}>
                           <FaExclamationTriangle color="var(--rose)" size={12} />
                           <Text fontSize="xs" color="kk.error">
@@ -2048,10 +2048,10 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                         flex={1}
                         size="sm"
                         variant="outline"
-                        borderColor="rgba(233,196,106, 0.3)"
+                        borderColor="rgba(var(--gold-rgb),0.3)"
                         color="kk.textSecondary"
                         fontWeight="500"
-                        _hover={{ borderColor: 'var(--gold)', color: 'white', bg: 'rgba(233,196,106, 0.08)' }}
+                        _hover={{ borderColor: 'var(--gold)', color: 'var(--text-0)', bg: 'rgba(var(--gold-rgb),0.08)' }}
                         transition="all 0.15s ease"
                         onClick={handleCustomFwReset}
                       >{uiText("Cancel")}</Button>
@@ -2090,7 +2090,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {customFwPhase === 'flashing' && (
                   <VStack gap={2} w="100%">
                     <Spinner size="md" color={HIGHLIGHT} />
-                    <Text fontSize="sm" fontWeight="bold" color="white">
+                    <Text fontSize="sm" fontWeight="bold" color="var(--text-0)">
                       {firmwareProgressText(customFwProgress) || t('firmware.uploadingFirmware')}
                     </Text>
                     <Box w="100%" h="8px" bg="kk.cardBg" borderRadius="full" overflow="hidden">
@@ -2109,7 +2109,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
 
                 {/* Custom firmware error */}
                 {customFwPhase === 'error' && (
-                  <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
+                  <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
                     <VStack gap={1} align="start">
                       <Text fontSize="sm" color="var(--rose)" fontWeight="bold">{t('firmware.customFlashFailed')}</Text>
                       <Text fontSize="xs" color="kk.error">{customFwError}</Text>
@@ -2121,7 +2121,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       borderColor="var(--rose)"
                       color="var(--rose)"
                       fontWeight="500"
-                      _hover={{ bg: 'rgba(224,140,123,0.1)', borderColor: 'kk.error' }}
+                      _hover={{ bg: 'rgba(var(--rose-rgb),0.1)', borderColor: 'kk.error' }}
                       transition="all 0.15s ease"
                       onClick={handleCustomFwReset}
                     >
@@ -2132,7 +2132,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
 
                 {/* Post-flash: just show "Waiting for your device..." — no bootloader instructions */}
                 {updateState === 'idle' && !inBootloader && !isRebooting && customFwPhase === 'idle' && firmwareJustFlashed && (
-                  <Box w="100%" p={3} bg="rgba(139,227,196,0.10)" borderRadius="md" borderWidth="1px" borderColor="kk.success">
+                  <Box w="100%" p={3} bg="rgba(var(--teal-rgb),0.10)" borderRadius="md" borderWidth="1px" borderColor="kk.success">
                     <HStack gap={2} justify="center">
                       <Spinner size="sm" color="kk.success" />
                       <Text fontSize="xs" color="kk.success">
@@ -2149,7 +2149,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     <Box maxW="100px" mx="auto" opacity={0.85} dangerouslySetInnerHTML={{ __html: holdAndConnectRaw }} css={{ '& svg': { width: '100%', height: '100%' } }} />
                     <Box w="100%" p={3} bg="kk.cardBg" borderRadius="lg" borderWidth="1px" borderColor="kk.cardBgHover">
                       <VStack align="start" gap={1}>
-                        <Text fontSize="xs" fontWeight="bold" color="white">
+                        <Text fontSize="xs" fontWeight="bold" color="var(--text-0)">
                           {t('bootloader.stepsTitle')}
                         </Text>
                         <VStack align="start" gap={0} pl={1}>
@@ -2160,7 +2160,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                         </VStack>
                       </VStack>
                     </Box>
-                    <Box w="100%" p={2} bg="rgba(139,227,196,0.10)" borderRadius="md" borderWidth="1px" borderColor="kk.success">
+                    <Box w="100%" p={2} bg="rgba(var(--teal-rgb),0.10)" borderRadius="md" borderWidth="1px" borderColor="kk.success">
                       <HStack gap={2} justify="center">
                         <Spinner size="sm" color="kk.success" />
                         <Text fontSize="xs" color="kk.success">
@@ -2176,7 +2176,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     <Box
                       w="100%"
                       p={3}
-                      bg="rgba(139,227,196,0.10)"
+                      bg="rgba(var(--teal-rgb),0.10)"
                       borderRadius="lg"
                       borderWidth="2px"
                       borderColor={HIGHLIGHT}
@@ -2203,7 +2203,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                           w={updateProgress?.percent != null ? `${updateProgress.percent}%` : '100%'}
                           transition="width 0.3s"
                           bg={HIGHLIGHT}
-                          backgroundImage="linear-gradient(45deg, rgba(255,255,255,0.15) 25%, transparent 25%, transparent 50%, rgba(255,255,255,0.15) 50%, rgba(255,255,255,0.15) 75%, transparent 75%, transparent)"
+                          backgroundImage="linear-gradient(45deg, rgba(var(--tint),0.15) 25%, transparent 25%, transparent 50%, rgba(var(--tint),0.15) 50%, rgba(var(--tint),0.15) 75%, transparent 75%, transparent)"
                           backgroundSize="40px 40px"
                           style={{ animation: 'kkStripe 1s linear infinite' }}
                         />
@@ -2222,12 +2222,12 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {rebootPhase === 'firmware-rebooting' && postFlashInstructions}
 
                 {updateState === 'error' && (
-                  <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
+                  <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
                     <VStack gap={1} align="start">
                       <Text fontSize="sm" color="var(--rose)" fontWeight="bold">{t('bootloader.updateFailed')}</Text>
                       <Text fontSize="xs" color="kk.error">{updateError}</Text>
                     </VStack>
-                    <Button mt={2} size="sm" variant="outline" borderColor="var(--rose)" color="var(--rose)" fontWeight="500" _hover={{ bg: 'rgba(224,140,123,0.1)', borderColor: 'kk.error' }} transition="all 0.15s ease" onClick={resetUpdate}>
+                    <Button mt={2} size="sm" variant="outline" borderColor="var(--rose)" color="var(--rose)" fontWeight="500" _hover={{ bg: 'rgba(var(--rose-rgb),0.1)', borderColor: 'kk.error' }} transition="all 0.15s ease" onClick={resetUpdate}>
                       {t('bootloader.tryAgain')}
                     </Button>
                   </Box>
@@ -2250,7 +2250,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       color="kk.textMuted"
                       size="sm"
                       fontWeight="500"
-                      _hover={{ color: 'kk.textPrimary', bg: 'rgba(255,255,255,0.04)' }}
+                      _hover={{ color: 'kk.textPrimary', bg: 'rgba(var(--tint),0.04)' }}
                       transition="all 0.15s ease"
                       onClick={handleSkipFirmware}
                     >
@@ -2294,9 +2294,9 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
               <VStack gap={4} w="100%" maxW="400px" mx="auto">
                 <Box
                   w="100%"
-                  bg="rgba(224,140,123,0.06)"
+                  bg="rgba(var(--rose-rgb),0.06)"
                   border="1px solid"
-                  borderColor="rgba(224,140,123,0.4)"
+                  borderColor="rgba(var(--rose-rgb),0.4)"
                   borderRadius="2xl"
                   p={6}
                 >
@@ -2362,13 +2362,13 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 </Box>
 
                 {setupError && !btcOnlyLocked && (
-                  <Box w="100%" p={2} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
+                  <Box w="100%" p={2} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)">
                     <Text fontSize="xs" color="var(--rose)">{setupError}</Text>
                   </Box>
                 )}
 
                 {showCreateWipeConfirm && (
-                  <Box w="100%" p={4} bg="rgba(224,140,123,0.10)" borderRadius="14px" borderWidth="1px" borderColor="var(--rose)">
+                  <Box w="100%" p={4} bg="rgba(var(--rose-rgb),0.10)" borderRadius="14px" borderWidth="1px" borderColor="var(--rose)">
                     <VStack gap={3} align="stretch">
                       <Text fontSize="sm" fontWeight="700" color="var(--rose)">
                         {t('initChoose.wipeConfirmTitle', { defaultValue: 'This device already has a wallet' })}
@@ -2383,7 +2383,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                         <Button
                           flex={1}
                           size="sm"
-                          bg="var(--gold)"
+                          bg="var(--gold-fill)"
                           color="black"
                           fontWeight="700"
                           _hover={{ opacity: 0.9 }}
@@ -2398,7 +2398,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                           borderColor="var(--rose)"
                           color="var(--rose)"
                           fontWeight="600"
-                          _hover={{ bg: 'rgba(224,140,123,0.12)' }}
+                          _hover={{ bg: 'rgba(var(--rose-rgb),0.12)' }}
                           onClick={() => { setShowCreateWipeConfirm(false); setStep('create-briefing') }}
                         >
                           {t('initChoose.wipeConfirmProceed', { defaultValue: 'Replace wallet' })}
@@ -2458,7 +2458,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       {t('initChoose.createWallet')}
                     </button>
                   </Flex>
-                  <Box display={{ base: 'none', md: 'block' }} bg="linear-gradient(transparent, rgba(255,255,255,.09) 15%, rgba(255,255,255,.09) 85%, transparent)" />
+                  <Box display={{ base: 'none', md: 'block' }} bg="linear-gradient(transparent, rgba(var(--tint),.09) 15%, rgba(var(--tint),.09) 85%, transparent)" />
                   <Flex direction="column" gap={4} align="flex-start">
                     <SpinningDevice motion="still" scale={0.72} screen={<OledCipher />} />
                     <Box>
@@ -2477,7 +2477,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 {/* Developer path: available on every device by owner decision
                     (2026-10-06, some users load an existing seed this way) — kept
                     legible and labelled as a developer tool, on its own line. */}
-                <Flex w="100%" pt={3} mt={1} borderTop="1px solid rgba(255,255,255,0.06)" justify="flex-start">
+                <Flex w="100%" pt={3} mt={1} borderTop="1px solid rgba(var(--tint),0.06)" justify="flex-start">
                   <button type="button" className="kk-pf-link" style={{ color: 'var(--text-2)', fontSize: 12 }} onClick={() => setDevLoadOpen(true)}>
                     {uiText("Developer: load seed")}
                   </button>
@@ -2493,15 +2493,15 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   <VStack gap={4} w="100%" maxW="400px" mx="auto">
                     <Box
                       w="100%"
-                      bg="rgba(255,255,255,0.03)"
+                      bg="rgba(var(--tint),0.03)"
                       border="1px solid"
-                      borderColor="rgba(233,196,106,0.33)"
+                      borderColor="rgba(var(--gold-rgb),0.33)"
                       borderRadius="2xl"
                       p={6}
                     >
                       <VStack gap={3}>
                         <FaExclamationTriangle color="var(--gold)" size={26} />
-                        <Text fontSize="xl" fontWeight="800" color="white" textAlign="center" letterSpacing="-0.02em">
+                        <Text fontSize="xl" fontWeight="800" color="var(--text-0)" textAlign="center" letterSpacing="-0.02em">
                           {createError.errorType === 'pin-mismatch'
                             ? t('initProgress.pinMismatchTitle', { defaultValue: "The two PINs didn't match" })
                             : t('initProgress.createCancelledTitle', { defaultValue: 'Setup stopped on the device' })}
@@ -2523,7 +2523,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       <Button
                         w="100%"
                         size="md"
-                        bg="var(--gold)"
+                        bg="var(--gold-fill)"
                         color="black"
                         fontWeight="700"
                         _hover={{ opacity: 0.9 }}
@@ -2547,14 +2547,14 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
 
                 {devPinError && (
                   <VStack gap={4} w="100%" maxW="400px" mx="auto">
-                    <Box w="100%" bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="rgba(233,196,106,0.33)" borderRadius="2xl" p={6}>
+                    <Box w="100%" bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="rgba(var(--gold-rgb),0.33)" borderRadius="2xl" p={6}>
                       <VStack gap={3}>
                         <FaExclamationTriangle color="var(--gold)" size={26} />
-                        <Text fontSize="xl" fontWeight="800" color="white" textAlign="center">{uiText("Set a PIN to finish setup")}</Text>
+                        <Text fontSize="xl" fontWeight="800" color="var(--text-0)" textAlign="center">{uiText("Set a PIN to finish setup")}</Text>
                         <Text fontSize="sm" color="kk.textMuted" textAlign="center" lineHeight="1.6">{uiText("The seed is loaded, but the device has no PIN yet (")}{devPinError}{uiText("). Anyone holding it could use the wallet, so setup does not finish until a PIN is set.")}</Text>
                       </VStack>
                     </Box>
-                    <Button w="100%" size="md" bg="var(--gold)" color="black" fontWeight="700" _hover={{ opacity: 0.9 }}
+                    <Button w="100%" size="md" bg="var(--gold-fill)" color="black" fontWeight="700" _hover={{ opacity: 0.9 }}
                       onClick={() => void handleDevSetPin()}>{uiText("Set PIN")}</Button>
                   </VStack>
                 )}
@@ -2564,7 +2564,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 <>
                   <Spinner size="lg" color={HIGHLIGHT} borderWidth="3px" />
                     <VStack gap={1}>
-                      <Text fontSize="md" fontWeight="bold" color="white">
+                      <Text fontSize="md" fontWeight="bold" color="var(--text-0)">
                         {setupType === 'create' ? t('initProgress.creatingWallet') : t('initProgress.recoveringWallet')}
                       </Text>
                       <Text fontSize="xs" color="kk.textSecondary" maxW="320px">
@@ -2582,8 +2582,8 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     </VStack>
 
                     {setupType === 'create' && (
-                      <Box w="100%" p={4} bg="rgba(224,140,123,0.10)" borderRadius="lg" borderWidth="2px" borderColor="var(--rose)"
-                        css={{ animation: 'kkGlow 2s ease-in-out infinite', boxShadow: '0 0 12px rgba(224,140,123,0.4)' }}>
+                      <Box w="100%" p={4} bg="rgba(var(--rose-rgb),0.10)" borderRadius="lg" borderWidth="2px" borderColor="var(--rose)"
+                        css={{ animation: 'kkGlow 2s ease-in-out infinite', boxShadow: '0 0 12px rgba(var(--rose-rgb),0.4)' }}>
                         <VStack gap={2}>
                           <HStack gap={2} justify="center">
                             <FaExclamationTriangle color="var(--rose)" size={20} />
@@ -2600,7 +2600,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     )}
 
                     {isEmulator && (
-                      <Box w="100%" p={3} bg="rgba(233,196,106,0.12)" borderRadius="lg" borderWidth="2px" borderColor="kk.warning">
+                      <Box w="100%" p={3} bg="rgba(var(--gold-rgb),0.12)" borderRadius="lg" borderWidth="2px" borderColor="kk.warning">
                         <HStack gap={2} justify="center">
                           <Spinner size="xs" color="kk.warning" />
                           <Text fontSize="xs" color="kk.warning" fontWeight="bold">{uiText("Check the Emulator window for prompts")}</Text>
@@ -2609,7 +2609,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     )}
 
                     {!isEmulator && (
-                      <Box w="100%" p={3} bg="rgba(139,227,196,0.10)" borderRadius="lg" borderWidth="2px" borderColor="rgba(139,227,196,0.45)">
+                      <Box w="100%" p={3} bg="rgba(var(--teal-rgb),0.10)" borderRadius="lg" borderWidth="2px" borderColor="rgba(var(--teal-rgb),0.45)">
                         <HStack gap={2} justify="center">
                           <FaExclamationTriangle color="var(--teal)" size={14} />
                           <Text fontSize="xs" color="kk.success" fontWeight="bold">
@@ -2622,7 +2622,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 )}
 
                 {setupError && (
-                  <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="lg" borderWidth="1px" borderColor="kk.error">
+                  <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="lg" borderWidth="1px" borderColor="kk.error">
                     <Text fontSize="xs" color="var(--rose)" textAlign="center">{setupError}</Text>
                   </Box>
                 )}
@@ -2637,7 +2637,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     </Box>
                     <Button
                       w="100%" size="sm" variant="ghost" color="kk.textSecondary"
-                      _hover={{ color: 'white', bg: 'rgba(255,255,255,0.06)' }}
+                      _hover={{ color: 'var(--text-0)', bg: 'rgba(var(--tint),0.06)' }}
                       onClick={() => { setSetupError(null); setStep('init-choose') }}
                     >
                       {t('initProgress.goBack', { defaultValue: 'Go Back' })}
@@ -2652,7 +2652,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
               <VStack gap={4} w="100%" maxW="360px" mx="auto">
                 <VStack gap={1}>
                   <FaCheckCircle color="var(--teal)" size={32} />
-                  <Text fontSize="lg" fontWeight="bold" color="white" textAlign="center">
+                  <Text fontSize="lg" fontWeight="bold" color="var(--text-0)" textAlign="center">
                     {setupType === 'create' ? t('initLabel.walletCreated') : t('initLabel.walletRecovered')}
                   </Text>
                   <Text fontSize="xs" color="kk.textSecondary" textAlign="center">
@@ -2664,7 +2664,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     have left automatically after a replug. Repeat it here so no
                     path through creation ends without this having been said. */}
                 {setupType === 'create' && (
-                  <Box w="100%" p={3} bg="rgba(224,140,123,0.10)" borderRadius="lg" borderWidth="1px" borderColor="var(--rose)">
+                  <Box w="100%" p={3} bg="rgba(var(--rose-rgb),0.10)" borderRadius="lg" borderWidth="1px" borderColor="var(--rose)">
                     <HStack gap={2} justify="center">
                       <FaExclamationTriangle color="var(--rose)" size={14} />
                       <Text fontSize="xs" color="var(--rose)" fontWeight="600" textAlign="center">
@@ -2680,7 +2680,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setDeviceLabel(e.target.value)}
                   bg="kk.cardBg"
                   borderColor="kk.cardBgHover"
-                  color="white"
+                  color="var(--text-0)"
                   size="md"
                   px="3"
                   disabled={applyingLabel}
@@ -2698,10 +2698,10 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   <Button
                     w="100%"
                     size="md"
-                    bg="var(--gold)"
+                    bg="var(--gold-fill)"
                     color="black"
                     fontWeight="600"
-                    _hover={{ bg: 'kk.goldHover', transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(233,196,106, 0.3)' }}
+                    _hover={{ bg: 'kk.goldFillHover', transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(var(--gold-rgb),0.3)' }}
                     _active={{ transform: 'scale(0.98)' }}
                     transition="all 0.15s ease"
                     onClick={handleApplyLabel}
@@ -2722,7 +2722,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     variant="ghost"
                     color="kk.textMuted"
                     fontWeight="500"
-                    _hover={{ color: 'kk.textPrimary', bg: 'rgba(255,255,255,0.04)' }}
+                    _hover={{ color: 'kk.textPrimary', bg: 'rgba(var(--tint),0.04)' }}
                     transition="all 0.15s ease"
                     onClick={handleApplyLabel}
                     disabled={applyingLabel}
@@ -2740,7 +2740,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   <>
                     <FaKey color="var(--gold)" size={36} />
                     <VStack gap={1}>
-                      <Text fontSize="lg" fontWeight="bold" color="white">
+                      <Text fontSize="lg" fontWeight="bold" color="var(--text-0)">
                         {t('verifySeed.title', { defaultValue: 'Verify Your Recovery Phrase' })}
                       </Text>
                       <Text fontSize="xs" color="kk.textSecondary" maxW="320px">
@@ -2750,8 +2750,8 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       </Text>
                     </VStack>
                     <Button
-                      w="100%" size="md" bg="var(--gold)" color="black" fontWeight="600"
-                      _hover={{ bg: 'kk.goldHover', transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(233,196,106, 0.3)' }}
+                      w="100%" size="md" bg="var(--gold-fill)" color="black" fontWeight="600"
+                      _hover={{ bg: 'kk.goldFillHover', transform: 'translateY(-1px)', boxShadow: '0 4px 12px rgba(var(--gold-rgb),0.3)' }}
                       _active={{ transform: 'scale(0.98)' }}
                       transition="all 0.15s ease"
                       onClick={async () => {
@@ -2784,7 +2784,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     </Button>
                     <Button
                       w="100%" size="sm" variant="ghost" color="kk.textMuted" fontWeight="500"
-                      _hover={{ color: 'kk.textPrimary', bg: 'rgba(255,255,255,0.04)' }}
+                      _hover={{ color: 'kk.textPrimary', bg: 'rgba(var(--tint),0.04)' }}
                       transition="all 0.15s ease"
                       onClick={() => setStep('security-tips')}
                     >
@@ -2796,7 +2796,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   <>
                     <FaKey color="var(--gold)" size={36} />
                     <VStack gap={1}>
-                      <Text fontSize="lg" fontWeight="bold" color="white">
+                      <Text fontSize="lg" fontWeight="bold" color="var(--text-0)">
                         {t('verifySeed.enterWords', { defaultValue: 'Enter the requested words' })}
                       </Text>
                       <Text fontSize="xs" color="kk.textSecondary" maxW="320px">
@@ -2829,9 +2829,9 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                               width: '100%',
                               padding: '10px 12px',
                               borderRadius: '8px',
-                              border: '1px solid rgba(233,196,106, 0.3)',
-                              background: 'rgba(0,0,0,0.3)',
-                              color: 'white',
+                              border: '1px solid rgba(var(--gold-rgb),0.3)',
+                              background: 'rgba(0,0,0,calc(0.3 * var(--shade)))',
+                              color: 'var(--text-0)',
                               fontSize: '14px',
                               outline: 'none',
                             }}
@@ -2840,8 +2840,8 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       ))}
                     </VStack>
                     <Button
-                      w="100%" size="md" bg="var(--gold)" color="black" fontWeight="600"
-                      _hover={{ bg: 'kk.goldHover' }} transition="all 0.15s ease"
+                      w="100%" size="md" bg="var(--gold-fill)" color="black" fontWeight="600"
+                      _hover={{ bg: 'kk.goldFillHover' }} transition="all 0.15s ease"
                       disabled={quizPositions.some(p => !quizAnswers[p]?.trim())}
                       onClick={async () => {
                         setVerifyingPhase('verifying')
@@ -2860,7 +2860,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     </Button>
                     <Button
                       w="100%" size="sm" variant="ghost" color="kk.textMuted" fontWeight="500"
-                      _hover={{ color: 'kk.textPrimary', bg: 'rgba(255,255,255,0.04)' }}
+                      _hover={{ color: 'kk.textPrimary', bg: 'rgba(var(--tint),0.04)' }}
                       transition="all 0.15s ease"
                       onClick={() => setVerifyingPhase('idle')}
                     >
@@ -2872,7 +2872,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   <>
                     <Spinner size="lg" color="var(--gold)" borderWidth="3px" />
                     <VStack gap={1}>
-                      <Text fontSize="md" fontWeight="bold" color="white">
+                      <Text fontSize="md" fontWeight="bold" color="var(--text-0)">
                         {t('verifySeed.verifying', { defaultValue: 'Verifying...' })}
                       </Text>
                       <Text fontSize="xs" color="kk.textSecondary">
@@ -2895,8 +2895,8 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       </Text>
                     </VStack>
                     <Button
-                      w="100%" size="md" bg="var(--gold)" color="black" fontWeight="600"
-                      _hover={{ bg: 'kk.goldHover' }} transition="all 0.15s ease"
+                      w="100%" size="md" bg="var(--gold-fill)" color="black" fontWeight="600"
+                      _hover={{ bg: 'kk.goldFillHover' }} transition="all 0.15s ease"
                       onClick={() => setStep('security-tips')}
                     >
                       {t('verifySeed.continue', { defaultValue: 'Continue' })}
@@ -2915,15 +2915,15 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                       </Text>
                     </VStack>
                     <Button
-                      w="100%" size="md" bg="var(--gold)" color="black" fontWeight="600"
-                      _hover={{ bg: 'kk.goldHover' }} transition="all 0.15s ease"
+                      w="100%" size="md" bg="var(--gold-fill)" color="black" fontWeight="600"
+                      _hover={{ bg: 'kk.goldFillHover' }} transition="all 0.15s ease"
                       onClick={() => setVerifyingPhase('idle')}
                     >
                       {t('verifySeed.tryAgain', { defaultValue: 'Try Again' })}
                     </Button>
                     <Button
                       w="100%" size="sm" variant="ghost" color="kk.textMuted" fontWeight="500"
-                      _hover={{ color: 'kk.textPrimary', bg: 'rgba(255,255,255,0.04)' }}
+                      _hover={{ color: 'kk.textPrimary', bg: 'rgba(var(--tint),0.04)' }}
                       transition="all 0.15s ease"
                       onClick={() => setStep('security-tips')}
                     >
@@ -2982,15 +2982,15 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
             {step === 'update-done' && (
               <VStack gap={5} w="100%" py={4}>
                 <Box
-                  bg="rgba(139,227,196,0.08)"
-                  border="1px solid rgba(139,227,196,0.28)"
+                  bg="rgba(var(--teal-rgb),0.08)"
+                  border="1px solid rgba(var(--teal-rgb),0.28)"
                   borderRadius="16px"
                   px={5}
                   py={5}
                   w="100%"
                 >
                   <VStack gap={3}>
-                    <Text fontSize="lg" fontWeight="700" color="white" textAlign="center">
+                    <Text fontSize="lg" fontWeight="700" color="var(--text-0)" textAlign="center">
                       {t('updateDone.title', { defaultValue: 'Firmware updated' })}
                     </Text>
                     {/* Say plainly whether the wallet survived, before the user can
@@ -3018,7 +3018,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 <Button
                   w="100%"
                   size="md"
-                  bg="var(--gold)"
+                  bg="var(--gold-fill)"
                   color="black"
                   fontWeight="700"
                   _hover={{ opacity: 0.9 }}
@@ -3056,7 +3056,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                     style={{ animation: 'kkPulse 2s ease-in-out infinite' }}
                   />
                   <VStack gap={1}>
-                    <Text fontSize="xl" fontWeight="bold" color="white">
+                    <Text fontSize="xl" fontWeight="bold" color="var(--text-0)">
                       {setupType === 'recover' ? t('complete.walletRecovered') : t('complete.walletCreated')}
                     </Text>
                     <Text fontSize="sm" color="kk.textSecondary">
@@ -3070,11 +3070,11 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   </VStack>
                   <Button
                     size="lg"
-                    bg="var(--gold)"
+                    bg="var(--gold-fill)"
                     color="black"
                     fontWeight="700"
                     px={10}
-                    _hover={{ bg: 'kk.goldHover', transform: 'translateY(-1px)', boxShadow: '0 4px 16px rgba(233,196,106, 0.35)' }}
+                    _hover={{ bg: 'kk.goldFillHover', transform: 'translateY(-1px)', boxShadow: '0 4px 16px rgba(var(--gold-rgb),0.35)' }}
                     _active={{ transform: 'scale(0.98)' }}
                     transition="all 0.2s"
                     onClick={onComplete}
@@ -3106,7 +3106,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   setStep('coin-choice')
                 }}
               >
-                <FaBitcoin size={14} color="#F7931A" />
+                <FaBitcoin size={14} color="var(--bitcoin)" />
                 <Text fontSize="12px" fontWeight="500">
                   {t('coinMode.goBitcoinOnly', { defaultValue: 'Go Bitcoin-only' })}
                 </Text>
@@ -3132,11 +3132,11 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   variant="outline"
                   onClick={handlePrevious}
                   borderRadius="full"
-                  borderColor="rgba(233,196,106, 0.3)"
+                  borderColor="rgba(var(--gold-rgb),0.3)"
                   color="kk.textSecondary"
                   px={5}
                   fontWeight="500"
-                  _hover={{ borderColor: 'var(--gold)', color: 'white', bg: 'rgba(233,196,106, 0.08)' }}
+                  _hover={{ borderColor: 'var(--gold)', color: 'var(--text-0)', bg: 'rgba(var(--gold-rgb),0.08)' }}
                   transition="all 0.15s ease"
                 >
                   {t('footer.previous')}
@@ -3145,12 +3145,12 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
               {showNext && (
                 <Button
                   size="sm"
-                  bg="var(--gold)"
+                  bg="var(--gold-fill)"
                   color="black"
                   px={6}
                   borderRadius="full"
                   fontWeight="600"
-                  _hover={{ bg: 'kk.goldHover', transform: 'translateY(-1px)' }}
+                  _hover={{ bg: 'kk.goldFillHover', transform: 'translateY(-1px)' }}
                   _active={{ transform: 'scale(0.98)' }}
                   transition="all 0.15s ease"
                   onClick={handleNext}
@@ -3173,12 +3173,12 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
           <Box
             w="100%" maxW="480px" mx={4} maxH="calc(100vh - 32px)" overflowY="auto"
             bg="var(--ink-0)" borderRadius="xl" borderWidth="1px" borderColor="var(--gold)"
-            boxShadow="0 8px 32px rgba(0,0,0,0.6)"
+            boxShadow="0 8px 32px rgba(0,0,0,calc(0.6 * var(--shade)))"
           >
             <Box px={5} py={4} borderBottomWidth="1px" borderColor="kk.cardBg">
               <HStack gap={2}>
-                <FaBitcoin color="#F7931A" size={18} />
-                <Text fontSize="md" fontWeight="bold" color="white">
+                <FaBitcoin color="var(--bitcoin)" size={18} />
+                <Text fontSize="md" fontWeight="bold" color="var(--text-0)">
                   {t('btcOnlyLock.title', { defaultValue: 'A Bitcoin-only wallet is still on this KeepKey' })}
                 </Text>
               </HStack>
@@ -3203,7 +3203,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 <Box
                   w="16px" h="16px" mt="2px" borderRadius="sm" border="2px solid" flexShrink={0}
                   borderColor={lockWipeAcknowledged ? 'var(--gold)' : 'kk.textSecondary'}
-                  bg={lockWipeAcknowledged ? 'var(--gold)' : 'transparent'}
+                  bg={lockWipeAcknowledged ? 'var(--gold-fill)' : 'transparent'}
                   display="flex" alignItems="center" justifyContent="center"
                 >
                   {lockWipeAcknowledged && <Text fontSize="2xs" color="black" lineHeight="1">&#10003;</Text>}
@@ -3215,7 +3215,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
 
               <HStack gap={2} pt={1}>
                 <Button
-                  flex={1} size="sm" bg="var(--gold)" color="black" fontWeight="700"
+                  flex={1} size="sm" bg="var(--gold-fill)" color="black" fontWeight="700"
                   _hover={{ opacity: 0.9 }}
                   disabled={lockWiping}
                   onClick={handleReinstallBitcoinOnly}
@@ -3223,8 +3223,8 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   {t('btcOnlyLock.reinstall', { defaultValue: 'Reinstall Bitcoin-only firmware' })}
                 </Button>
                 <Button
-                  flex={1} size="sm" variant="outline" borderColor="kk.textSecondary" color="white" fontWeight="600"
-                  _hover={{ bg: 'rgba(255,255,255,0.06)' }}
+                  flex={1} size="sm" variant="outline" borderColor="kk.textSecondary" color="var(--text-0)" fontWeight="600"
+                  _hover={{ bg: 'rgba(var(--tint),0.06)' }}
                   disabled={!lockWipeAcknowledged || lockWiping}
                   onClick={handleWipeLockedWallet}
                 >
@@ -3263,7 +3263,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
             borderRadius="xl"
             borderWidth="1px"
             borderColor="var(--rose)"
-            boxShadow="0 8px 32px rgba(0,0,0,0.6)"
+            boxShadow="0 8px 32px rgba(0,0,0,calc(0.6 * var(--shade)))"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
           >
             <Box px={4} py={3} borderBottomWidth="1px" borderColor="kk.cardBg">
@@ -3274,7 +3274,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
             </Box>
 
             <Box px={4} py={3}>
-              <Box p={4} bg="rgba(224,140,123,0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)" mb={4}>
+              <Box p={4} bg="rgba(var(--rose-rgb),0.10)" borderRadius="md" borderWidth="1px" borderColor="var(--rose)" mb={4}>
                 <VStack gap={3} align="start">
                   <Text fontSize="sm" color="kk.error" fontWeight="bold">{uiText("This defeats the purpose of a hardware wallet.")}</Text>
                   <Text fontSize="xs" color="var(--rose)" lineHeight="tall">{uiText("Loading a seed phrase via software transmits it over USB in plaintext. Any malware on this computer can intercept it. The entire security model of your KeepKey relies on the seed never leaving the device — this bypasses that protection entirely.")}</Text>
@@ -3316,7 +3316,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                   rows={3}
                   p={3}
                   bg="var(--ink-1)"
-                  color="white"
+                  color="var(--text-0)"
                   borderWidth="1px"
                   borderColor={devAcknowledged ? 'var(--text-3)' : 'kk.borderAlt'}
                   borderRadius="md"
@@ -3339,7 +3339,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 <Button
                   variant="ghost"
                   color="kk.textSecondary"
-                  _hover={{ color: 'white', bg: 'kk.borderAlt' }}
+                  _hover={{ color: 'var(--text-0)', bg: 'kk.borderAlt' }}
                   onClick={handleDevLoadCancel}
                 >{uiText("Cancel")}</Button>
                 <Button
@@ -3380,7 +3380,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
             borderRadius="xl"
             borderWidth="1px"
             borderColor="kk.cardBgHover"
-            boxShadow="0 12px 40px rgba(0,0,0,0.6)"
+            boxShadow="0 12px 40px rgba(0,0,0,calc(0.6 * var(--shade)))"
             onClick={(e: React.MouseEvent) => e.stopPropagation()}
           >
             {/* Dialog header */}
@@ -3406,7 +3406,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
             {/* Dialog body */}
             <VStack gap={4} px={5} py={4} align="start">
               <VStack gap={1} align="start">
-                <Text fontSize="sm" fontWeight="600" color="white">
+                <Text fontSize="sm" fontWeight="600" color="var(--text-0)">
                   {t('welcome.readMoreBootloaderTitle')}
                 </Text>
                 <Text fontSize="sm" color="kk.textSecondary" lineHeight="tall">
@@ -3415,7 +3415,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
               </VStack>
 
               <VStack gap={1} align="start">
-                <Text fontSize="sm" fontWeight="600" color="white">
+                <Text fontSize="sm" fontWeight="600" color="var(--text-0)">
                   {t('welcome.readMoreFirmwareTitle')}
                 </Text>
                 <Text fontSize="sm" color="kk.textSecondary" lineHeight="tall">
@@ -3424,7 +3424,7 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
               </VStack>
 
               <VStack gap={1} align="start">
-                <Text fontSize="sm" fontWeight="600" color="white">
+                <Text fontSize="sm" fontWeight="600" color="var(--text-0)">
                   {t('welcome.readMoreWhyTitle')}
                 </Text>
                 <Text fontSize="sm" color="kk.textSecondary" lineHeight="tall">
@@ -3439,8 +3439,8 @@ export function OobSetupWizard({ statusCard, onComplete: onCompleteProp, onWalle
                 w="100%"
                 size="sm"
                 bg={HIGHLIGHT}
-                color="var(--ink-0)"
-                _hover={{ bg: 'var(--gold-2)' }}
+                color="var(--on-gold)"
+                _hover={{ bg: 'var(--gold-fill-2)' }}
                 onClick={() => setShowReadMore(false)}
               >
                 {t('welcome.gotIt')}

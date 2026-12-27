@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useUiTranslation } from '../i18n/ui'
-import { BACKGROUNDS, FONTS, STYLES, setAppearance, useAppearance, type Appearance } from '../lib/appearance'
+import { BACKGROUNDS, FONTS, MODES, STYLES, setAppearance, useAppearance, type Appearance } from '../lib/appearance'
 import { BackgroundArt } from './AppBackground'
 import './AppearancePanel.css'
 
@@ -36,9 +36,23 @@ function StylePreview({ style }: { style: Appearance['style'] }) {
   </span>
 }
 
-export function AppearancePanel({ part }: { part: 'style' | 'background' | 'font' }) {
+/** The same tiny wallet, light or dark. "System" shows half of each. */
+function ModePreview({ mode }: { mode: Appearance['mode'] }) {
+  const halves = mode === 'system' ? ['dark', 'light'] : [mode]
+  return <span className="kk-look-art" aria-hidden="true">{halves.map(half => <span key={half} className="kk-look-style kk-look-half" data-mode={half}>
+    <span className="kk-look-side"><b /><b /><b /></span>
+    <span className="kk-look-main"><em /><b /><u /></span>
+  </span>)}</span>
+}
+
+export function AppearancePanel({ part }: { part: 'mode' | 'style' | 'background' | 'font' }) {
   const uiText = useUiTranslation()
   const look = useAppearance()
+  if (part === 'mode') {
+    const names = { dark: uiText('Dark'), light: uiText('Light'), system: uiText('Same as computer') }
+    return <Choices label={uiText('Light or dark')} value={look.mode} onChange={mode => setAppearance({ mode })}
+      options={MODES.map(id => ({ id, name: names[id], preview: <ModePreview mode={id} /> }))} />
+  }
   if (part === 'style') {
     const names = { graphite: uiText('Graphite'), midnight: uiText('Midnight'), forest: uiText('Forest'), plum: uiText('Plum'), contrast: uiText('High contrast') }
     return <Choices label={uiText('Style')} value={look.style} onChange={style => setAppearance({ style })}

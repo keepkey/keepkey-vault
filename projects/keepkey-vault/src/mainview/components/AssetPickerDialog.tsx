@@ -46,17 +46,17 @@ import { formatBalance } from "../lib/formatting"
 const PAGE_SIZE = 40
 
 const PICKER_CSS = `
-.kk-ap-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(11,11,14,.72); backdrop-filter: blur(20px) saturate(140%); }
+.kk-ap-overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; background: color-mix(in srgb, var(--ink-0) 72%, transparent); backdrop-filter: blur(20px) saturate(140%); }
 .kk-ap { position: relative; display: flex; flex-direction: column; width: min(720px, 100%); min-height: min(440px, calc(100vh - 32px)); max-height: min(680px, calc(100vh - 32px)); border-radius: 18px; overflow: hidden;
-  color: var(--text-0); font-family: var(--font-ui-sans); background-color: #0b0b0e;
-  background-image: radial-gradient(120% 80% at 0% 0%, rgba(233,196,106,.10), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.07), transparent 60%);
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), 0 30px 80px -30px rgba(0,0,0,.8); }
+  color: var(--text-0); font-family: var(--font-ui-sans); background-color: var(--ink-0);
+  background-image: radial-gradient(120% 80% at 0% 0%, rgba(var(--gold-rgb),.10), transparent 55%), radial-gradient(90% 70% at 100% 100%, rgba(98,126,234,.07), transparent 60%);
+  box-shadow: inset 0 0 0 1px rgba(var(--tint),.06), 0 30px 80px -30px rgba(0,0,0,calc(.8 * var(--shade))); }
 .kk-ap-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 24px 12px; flex: none; }
 .kk-ap-head h2 { margin: 6px 0 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: 1.2; }
 .kk-ap-x { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--text-2); cursor: pointer; display: grid; place-items: center; flex: none; }
-.kk-ap-x:hover { color: var(--text-0); background: rgba(255,255,255,.05); }
+.kk-ap-x:hover { color: var(--text-0); background: rgba(var(--tint),.05); }
 .kk-ap-x:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-.kk-ap-bar { display: flex; align-items: center; gap: 10px; margin: 0 24px 6px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.12); flex: none; color: var(--text-2); }
+.kk-ap-bar { display: flex; align-items: center; gap: 10px; margin: 0 24px 6px; padding: 8px 0; border-bottom: 1px solid rgba(var(--tint),.12); flex: none; color: var(--text-2); }
 .kk-ap-bar:focus-within { border-bottom-color: var(--gold); }
 .kk-ap-bar input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text-0); font-size: 14px; font-family: inherit; padding: 0; }
 .kk-ap-bar button { background: none; border: 0; color: var(--text-2); cursor: pointer; padding: 0; line-height: 0; }
@@ -72,9 +72,9 @@ const PICKER_CSS = `
 .kk-ap-sec span { letter-spacing: 0; color: var(--text-3); }
 .kk-ap-list { list-style: none; margin: 0; padding: 0; }
 .kk-ap-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 14px; align-items: center; width: calc(100% + 16px); margin: 0 -8px; padding: 10px 8px;
-  background: transparent; border: 0; border-top: 1px solid rgba(255,255,255,.06); border-radius: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  background: transparent; border: 0; border-top: 1px solid rgba(var(--tint),.06); border-radius: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .kk-ap-list > li:first-child > .kk-ap-row { border-top: 0; }
-.kk-ap-row:hover, .kk-ap-row:focus-visible { background: rgba(255,255,255,.04); outline: none; }
+.kk-ap-row:hover, .kk-ap-row:focus-visible { background: rgba(var(--tint),.04); outline: none; }
 .kk-ap-row:focus-visible { box-shadow: inset 2px 0 0 var(--gold); }
 .kk-ap-row[aria-disabled="true"] { opacity: .5; }
 .kk-ap-main { min-width: 0; }
@@ -86,7 +86,7 @@ const PICKER_CSS = `
 .kk-ap-right small { display: block; font-size: 11px; color: var(--text-2); margin-top: 2px; }
 .kk-ap-dots { display: inline-flex; gap: 4px; align-items: center; vertical-align: middle; }
 .kk-ap-dots i { width: 6px; height: 6px; border-radius: 50%; }
-.kk-ap-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px 18px; box-shadow: 0 -1px 0 rgba(255,255,255,.06); font-size: 11px; color: var(--text-2); }
+.kk-ap-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px 18px; box-shadow: 0 -1px 0 rgba(var(--tint),.06); font-size: 11px; color: var(--text-2); }
 .kk-ap-foot .kk-pf-actions { flex: 1; margin-top: 0; }
 .kk-ap-foot .kk-pf-link { font-size: 11px; }
 .kk-ap-empty { margin: auto 0; padding: 32px 0; text-align: center; color: var(--text-2); font-size: 13px; }
@@ -121,9 +121,9 @@ function isRowSelectable(entry: AssetEntry): boolean {
 // ── provider dots — the only colours besides logos ─────────────────────────
 
 const PROVIDER_COLORS: Record<string, string> = {
-  thorchain:  "#23DCC8",
-  mayachain:  "#3B82F6",
-  relay:      "#9F8CE0",
+  thorchain:  "var(--cyan)",
+  mayachain:  "var(--blue-3)",
+  relay:      "var(--violet)",
   zeroex:     "#5C6BC0",
   chainflip:  "#E84142",
   shapeshift: "#00C3FF",
@@ -134,7 +134,7 @@ function ProviderDots({ providers }: { providers: string[] }) {
   return (
     <span className="kk-ap-dots" title={providers.join(", ")} aria-label={providers.join(", ")}>
       {providers.slice(0, 4).map(p => <i key={p} style={{ background: PROVIDER_COLORS[p] ?? "#888" }} />)}
-      {providers.length > 4 && <i style={{ background: "rgba(255,255,255,0.2)" }} />}
+      {providers.length > 4 && <i style={{ background: "rgba(var(--tint),0.2)" }} />}
     </span>
   )
 }

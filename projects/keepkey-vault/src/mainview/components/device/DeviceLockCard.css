@@ -11,7 +11,7 @@
   align-items: center;
   overflow-y: auto;
   padding: 14px 16px;
-  background: rgba(0,0,0,.72);
+  background: rgba(0,0,0,calc(.72 * var(--veil)));
 }
 
 .kk-pin-stage-content {

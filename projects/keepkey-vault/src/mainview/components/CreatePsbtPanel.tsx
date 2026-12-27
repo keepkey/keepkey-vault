@@ -22,7 +22,7 @@ function sats(v: string): string {
 	return `${n.toLocaleString(getNumberLocale())} sats (${n / 100000000n}.${(n % 100000000n).toString().padStart(8, "0")} BTC)`
 }
 
-const card = { bg: "rgba(255,255,255,0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
+const card = { bg: "rgba(var(--tint),0.03)", borderRadius: "lg", border: "1px solid", borderColor: "kk.border", p: "3" } as const
 
 /**
  * CreatePsbtPanel — watch-only Bitcoin "Send": builds an unsigned PSBT with no
@@ -102,7 +102,7 @@ export function CreatePsbtPanel({ deviceId, balance }: { deviceId?: string; bala
 		<Flex direction="column" gap="3">
 			{showQr && result && <BitcoinQrDialog bytes={base64.decode(result.psbtBase64)} title={uiText("Unsigned PSBT QR")} onClose={() => setShowQr(false)} />}
 			<Text fontSize="md" fontWeight="700" color="kk.textPrimary">{uiText("Create PSBT")}</Text>
-			<Box {...card} borderColor="rgba(233,196,106,0.4)" bg="rgba(233,196,106,0.06)">
+			<Box {...card} borderColor="rgba(var(--gold-rgb),0.4)" bg="rgba(var(--gold-rgb),0.06)">
 				<Text fontSize="xs" color="var(--gold)">{uiText("This builds an unsigned transaction without a KeepKey. Only a KeepKey can sign it: drop the file on KeepKey Desktop with the device connected (offline mode works), or open it in Electrum with your KeepKey.")}</Text>
 			</Box>
 

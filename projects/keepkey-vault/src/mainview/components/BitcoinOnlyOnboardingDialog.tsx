@@ -38,17 +38,17 @@ export function BitcoinOnlyOnboardingDialog({ onClose }: { onClose: () => void }
   }
 
   return (
-    <Flex position="fixed" top={0} left={0} w="100vw" h="100vh" bg="rgba(0,0,0,0.5)"
+    <Flex position="fixed" top={0} left={0} w="100vw" h="100vh" bg="rgba(0,0,0,calc(0.5 * var(--veil)))"
           align="center" justify="center" zIndex={Z.dialog} backdropFilter="blur(3px)">
-      <Box bg="kk.cardBg" borderRadius="2xl" border="1px solid" borderColor={`${ACCENT}55`}
+      <Box bg="kk.cardBg" borderRadius="2xl" border="1px solid" borderColor={`color-mix(in srgb, ${ACCENT} 33.3%, transparent)`}
            p="7" maxW="480px" w="92%" position="relative" overflow="hidden"
-           boxShadow={`0 4px 24px ${ACCENT}33, 0 8px 32px rgba(0,0,0,0.6)`} maxH="88vh" overflowY="auto">
-        <Box position="absolute" top="-50px" right="-50px" w="160px" h="160px" borderRadius="full" bg={`${ACCENT}18`} filter="blur(40px)" pointerEvents="none" />
+           boxShadow={`0 4px 24px color-mix(in srgb, ${ACCENT} 20%, transparent), 0 8px 32px rgba(0,0,0,calc(0.6 * var(--shade)))`} maxH="88vh" overflowY="auto">
+        <Box position="absolute" top="-50px" right="-50px" w="160px" h="160px" borderRadius="full" bg={`color-mix(in srgb, ${ACCENT} 9.4%, transparent)`} filter="blur(40px)" pointerEvents="none" />
 
         {view === "intro" ? (
           <Flex direction="column" gap="4">
             <Flex align="center" gap="3">
-              <Flex align="center" justify="center" w="44px" h="44px" borderRadius="full" bg={`${ACCENT}1A`} flexShrink={0}>
+              <Flex align="center" justify="center" w="44px" h="44px" borderRadius="full" bg={`color-mix(in srgb, ${ACCENT} 10.2%, transparent)`} flexShrink={0}>
                 <Text fontSize="24px" fontWeight="800" color={ACCENT} lineHeight="1">₿</Text>
               </Flex>
               <Box>
@@ -93,7 +93,7 @@ export function BitcoinOnlyOnboardingDialog({ onClose }: { onClose: () => void }
             {settings
               ? <SelfHostNodePanel settings={settings} onChange={setSettings} />
               : <Text fontSize="sm" color="kk.textSecondary">{uiText("Loading…")}</Text>}
-            <Button size="sm" onClick={onClose} bg={ACCENT} color="kk.bg" _hover={{ opacity: 0.9 }}>{uiText("Done")}</Button>
+            <Button size="sm" onClick={onClose} bg={ACCENT} color="var(--on-gold)" _hover={{ opacity: 0.9 }}>{uiText("Done")}</Button>
           </Flex>
         )}
       </Box>
@@ -105,15 +105,15 @@ function OptionCard({ title, badge, body, action, onClick, primary, disabled }: 
   title: string; badge?: string; body: string; action: string; onClick: () => void; primary?: boolean; disabled?: boolean
 }) {
   return (
-    <Box border="1px solid" borderColor={primary ? `${ACCENT}55` : "kk.border"} borderRadius="12px" p="3.5" bg={primary ? `${ACCENT}0D` : "kk.bg"}>
+    <Box border="1px solid" borderColor={primary ? `color-mix(in srgb, ${ACCENT} 33.3%, transparent)` : "kk.border"} borderRadius="12px" p="3.5" bg={primary ? `color-mix(in srgb, ${ACCENT} 5.1%, transparent)` : "kk.bg"}>
       <Flex align="center" gap="2" mb="1">
         <Text fontSize="sm" fontWeight="700" color="kk.textPrimary">{title}</Text>
-        {badge && <Text fontSize="9px" color={ACCENT} bg={`${ACCENT}22`} px="1.5" py="0.5" borderRadius="sm" textTransform="uppercase" letterSpacing="0.05em">{badge}</Text>}
+        {badge && <Text fontSize="9px" color={ACCENT} bg={`color-mix(in srgb, ${ACCENT} 13.3%, transparent)`} px="1.5" py="0.5" borderRadius="sm" textTransform="uppercase" letterSpacing="0.05em">{badge}</Text>}
       </Flex>
       <Text fontSize="12px" color="kk.textSecondary" lineHeight="1.5" mb="2.5">{body}</Text>
       <Button size="xs" onClick={onClick} disabled={disabled}
               variant={primary ? "solid" : "outline"}
-              bg={primary ? ACCENT : "transparent"} color={primary ? "kk.bg" : "kk.textPrimary"}
+              bg={primary ? ACCENT : "transparent"} color={primary ? "var(--on-gold)" : "kk.textPrimary"}
               borderColor="kk.border" _hover={primary ? { opacity: 0.9 } : { bg: "var(--ink-2)" }}>
         {action}
       </Button>

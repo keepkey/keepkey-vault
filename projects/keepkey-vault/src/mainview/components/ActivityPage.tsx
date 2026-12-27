@@ -111,9 +111,9 @@ function ChainFilterDropdown({
         gap="1.5"
         px="3"
         py="1.5"
-        bg={selected ? 'rgba(139,227,196,0.12)' : 'var(--ink-1)'}
+        bg={selected ? 'rgba(var(--teal-rgb),0.12)' : 'var(--ink-1)'}
         border="1px solid"
-        borderColor={selected ? 'rgba(139,227,196,0.3)' : 'var(--line)'}
+        borderColor={selected ? 'rgba(var(--teal-rgb),0.3)' : 'var(--line)'}
         borderRadius="var(--r-sm)"
         cursor="pointer"
         fontSize="11px"
@@ -157,12 +157,12 @@ function ChainFilterDropdown({
             minW="200px"
             maxH="280px"
             overflowY="auto"
-            boxShadow="0 8px 24px rgba(0,0,0,0.5)"
+            boxShadow="0 8px 24px rgba(0,0,0,calc(0.5 * var(--shade)))"
           >
             <Flex
               align="center" gap="2" px="3" py="1.5" cursor="pointer"
-              bg={!selected ? 'rgba(139,227,196,0.08)' : 'transparent'}
-              _hover={{ bg: 'rgba(255,255,255,0.05)' }}
+              bg={!selected ? 'rgba(var(--teal-rgb),0.08)' : 'transparent'}
+              _hover={{ bg: 'rgba(var(--tint),0.05)' }}
               onClick={() => { onSelect(''); setOpen(false) }}
             >
               <Box w="14px" h="14px" borderRadius="full" bg="var(--ink-4)" display="flex" alignItems="center" justifyContent="center">
@@ -174,8 +174,8 @@ function ChainFilterDropdown({
               <Flex
                 key={c.id}
                 align="center" gap="2" px="3" py="1.5" cursor="pointer"
-                bg={selected === c.id ? 'rgba(139,227,196,0.08)' : 'transparent'}
-                _hover={{ bg: 'rgba(255,255,255,0.05)' }}
+                bg={selected === c.id ? 'rgba(var(--teal-rgb),0.08)' : 'transparent'}
+                _hover={{ bg: 'rgba(var(--tint),0.05)' }}
                 onClick={() => { onSelect(c.id); setOpen(false) }}
               >
                 <ChainImage src={caipToIcon(c.caip)} w="14px" h="14px" borderRadius="full"
@@ -460,10 +460,10 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
         {pending.length > 0 && (
           <Flex
             align="center" gap="3" px="4" py="3" mb="5"
-            bg="linear-gradient(180deg, rgba(233,196,106,0.10), rgba(233,196,106,0.04))"
-            border="1px solid rgba(233,196,106,0.25)" borderRadius="var(--r-md)"
+            bg="linear-gradient(180deg, rgba(var(--gold-rgb),0.10), rgba(var(--gold-rgb),0.04))"
+            border="1px solid rgba(var(--gold-rgb),0.25)" borderRadius="var(--r-md)"
           >
-            <Box w="8px" h="8px" borderRadius="full" bg="var(--gold)" flexShrink={0}
+            <Box w="8px" h="8px" borderRadius="full" bg="var(--gold-fill)" flexShrink={0}
               style={{ animation: 'kkActivityPulse 1.6s ease-in-out infinite' }} />
             <Text fontSize="12px" color="var(--text-0)" fontWeight="600">
               {uiText("Transactions broadcasting: {{count}}", { count: pending.length })}</Text>
@@ -476,9 +476,9 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
         {/* Scan result message */}
         {scanResult && (
           <Flex mb="3" px="4" py="2" borderRadius="var(--r-sm)"
-            bg={scanResult.tone === 'new' ? 'rgba(139,227,196,0.08)' : 'rgba(255,255,255,0.04)'}
+            bg={scanResult.tone === 'new' ? 'rgba(var(--teal-rgb),0.08)' : 'rgba(var(--tint),0.04)'}
             border="1px solid"
-            borderColor={scanResult.tone === 'new' ? 'rgba(139,227,196,0.2)' : 'var(--line)'}
+            borderColor={scanResult.tone === 'new' ? 'rgba(var(--teal-rgb),0.2)' : 'var(--line)'}
             align="center" gap="2"
           >
             <Text data-rescan-result={scanResult.tone} fontSize="11px" color={scanResult.tone === 'new' ? 'var(--teal)' : 'var(--text-2)'}>{scanResult.text}</Text>
@@ -533,9 +533,9 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
               key={p.id}
               as="button"
               px="3" py="1.5"
-              bg={typeFilters.has(p.id) ? `${TYPE_COLORS[p.id]}18` : 'var(--ink-1)'}
+              bg={typeFilters.has(p.id) ? `color-mix(in srgb, ${TYPE_COLORS[p.id]} 9.4%, transparent)` : 'var(--ink-1)'}
               border="1px solid"
-              borderColor={typeFilters.has(p.id) ? `${TYPE_COLORS[p.id]}40` : 'var(--line)'}
+              borderColor={typeFilters.has(p.id) ? `color-mix(in srgb, ${TYPE_COLORS[p.id]} 25.1%, transparent)` : 'var(--line)'}
               borderRadius="999px"
               fontSize="11px" fontWeight="500"
               color={typeFilters.has(p.id) ? TYPE_COLORS[p.id] : 'var(--text-2)'}
@@ -601,10 +601,10 @@ export function ActivityPage({ defaultChainId, onBack, onResumeSwap, watchOnly =
               <Box
                 as="button"
                 px="4" py="2" borderRadius="8px"
-                bg="rgba(139,227,196,0.08)" border="1px solid rgba(139,227,196,0.2)"
+                bg="rgba(var(--teal-rgb),0.08)" border="1px solid rgba(var(--teal-rgb),0.2)"
                 fontSize="12px" fontWeight="500" color="var(--teal)"
                 cursor="pointer"
-                _hover={{ bg: 'rgba(139,227,196,0.14)' }}
+                _hover={{ bg: 'rgba(var(--teal-rgb),0.14)' }}
                 transition="all 0.15s"
                 onClick={handleRescan}
                 className="electrobun-webkit-app-region-no-drag"

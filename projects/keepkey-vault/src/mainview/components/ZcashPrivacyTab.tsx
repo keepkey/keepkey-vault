@@ -65,7 +65,7 @@ function ZcashKindBadge({ kind }: { kind: ZcashAddrKind | null }) {
 		<span style={{
 			fontSize: 9, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.04em",
 			padding: "1px 5px", borderRadius: 4, flexShrink: 0,
-			color: isPrivate ? "#6ee787" : "#d97757",
+			color: isPrivate ? "var(--green)" : "var(--zk-copper)",
 			background: isPrivate ? "rgba(110,231,135,0.12)" : "rgba(217,119,87,0.12)",
 			border: `1px solid ${isPrivate ? "rgba(110,231,135,0.30)" : "rgba(217,119,87,0.30)"}`,
 		}}>
@@ -878,17 +878,17 @@ export function ZcashPrivacyTab({ initialPage, initialSection, priceUsd, embedde
 						<Flex direction="column" align="center" gap="2">
 							<Button
 								size="md"
-								bg="var(--gold)"
-								color="var(--ink-0)"
+								bg="var(--gold-fill)"
+								color="var(--on-gold)"
 								fontWeight="600"
 								px="6"
-								_hover={{ bg: "var(--gold)", opacity: 0.9, transform: "translateY(-1px)" }}
+								_hover={{ bg: "var(--gold-fill)", opacity: 0.9, transform: "translateY(-1px)" }}
 								_active={{ transform: "translateY(0px)" }}
 								onClick={handleStartEngine}
 							>
 								{t("startEngine")}
 							</Button>
-							<Text fontSize="10px" color="var(--text-4)">
+							<Text fontSize="10px" color="var(--text-3)">
 								{t("engineSetupOneTime")}
 							</Text>
 						</Flex>
@@ -1019,7 +1019,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, priceUsd, embedde
 									</div>
 									{/* Known contact — identicon + label, same pill as the main Send form. */}
 									{matchedContact && (
-										<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="999px">
+										<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.22)" borderRadius="999px">
 											<AddressIdenticon seed={matchedContact.kind === "own" ? (matchedContact.deviceId || matchedContact.address) : matchedContact.address} size={16} />
 											<Text fontSize="11px" color="var(--gold)" fontWeight="600" truncate maxW="220px">
 												{addressBookLabel(matchedContact, t) || (matchedContact.kind === "own" ? (matchedContact.deviceLabel || t("ownWallet", { ns: "addressbook" })) : t("unlabeled", { ns: "addressbook" }))}
@@ -1029,7 +1029,7 @@ export function ZcashPrivacyTab({ initialPage, initialSection, priceUsd, embedde
 									)}
 									{/* New external address — flag it + offer to save (same UI as Send form). */}
 									{addressIsNew && !matchedContact && (
-										<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(224,140,123,0.08)" border="1px solid rgba(224,140,123,0.28)" borderRadius="999px">
+										<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(var(--rose-rgb),0.08)" border="1px solid rgba(var(--rose-rgb),0.28)" borderRadius="999px">
 											<AddressIdenticon seed={recipient.trim()} size={16} />
 											<Text fontSize="11px" color="var(--rose)" fontWeight="600">
 												{t("newAddressBadge", { ns: "addressbook", defaultValue: "New address" })}

@@ -140,8 +140,8 @@ function HeatmapTileBox({
 			overflow="hidden"
 			cursor="pointer"
 			border="1px solid"
-			borderColor={`${tile.color}55`}
-			bg={`linear-gradient(135deg, ${tile.color}3a 0%, ${tile.color}14 100%)`}
+			borderColor={`color-mix(in srgb, ${tile.color} 33.3%, transparent)`}
+			bg={`linear-gradient(135deg, color-mix(in srgb, ${tile.color} 22.7%, transparent) 0%, color-mix(in srgb, ${tile.color} 7.8%, transparent) 100%)`}
 			transition="transform 0.18s cubic-bezier(0.2,0.8,0.2,1), border-color 0.18s, box-shadow 0.18s"
 			_hover={{
 				transform: "translate(-1px, -1px)",
@@ -163,9 +163,9 @@ function HeatmapTileBox({
 								h={`${iconSize}px`}
 								borderRadius="full"
 								flexShrink={0}
-								bg={`${tile.color}33`}
+								bg={`color-mix(in srgb, ${tile.color} 20%, transparent)`}
 								border="1px solid"
-								borderColor={`${tile.color}66`}
+								borderColor={`color-mix(in srgb, ${tile.color} 40%, transparent)`}
 								display="grid"
 								gridTemplateColumns="repeat(2, 1fr)"
 								gap={`${Math.max(1, Math.floor(iconSize / 14))}px`}
@@ -307,7 +307,7 @@ export function buildAllChainsTiles(
 			label: 'Others',
 			subLabel: `${restTiles.length} smaller`,
 			icon: '',
-			color: '#6b7280',
+			color: 'var(--slate-2)',
 			value: restValue,
 			onSelect: () => { /* no-op: cumulative tile is not drillable */ },
 		})
@@ -315,7 +315,7 @@ export function buildAllChainsTiles(
 	return significant
 }
 
-const TOKEN_PALETTE = ["#e9c46a", "#8be3c4", "#6c7be8", "#e08c7b", "#9f8ce0", "#f0a85c", "#4eb591", "#4f7fc8"]
+const TOKEN_PALETTE = ["var(--gold)", "var(--teal)", "#6c7be8", "var(--rose)", "var(--violet)", "#f0a85c", "#4eb591", "#4f7fc8"]
 
 export function buildChainDetailTiles(
 	chain: ChainDef,
@@ -360,7 +360,7 @@ export function buildChainDetailTiles(
 			label: 'Others',
 			subLabel: `${restTokens.length} smaller`,
 			icon: '',
-			color: '#6b7280',
+			color: 'var(--slate-2)',
 			value: restValue,
 			onSelect: () => { /* no-op */ },
 		})

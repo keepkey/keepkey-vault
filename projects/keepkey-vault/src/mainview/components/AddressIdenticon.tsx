@@ -44,7 +44,7 @@ export function AddressIdenticon({ seed: rawSeed, size = 28 }: Props) {
 
   return (
     <Box w={`${size}px`} h={`${size}px`} borderRadius="6px" overflow="hidden" flexShrink={0}
-         bg="rgba(255,255,255,0.05)" border="1px solid rgba(255,255,255,0.08)">
+         bg="rgba(var(--tint),0.05)" border="1px solid rgba(var(--tint),0.08)">
       <svg width={size} height={size} viewBox="0 0 25 25" shapeRendering="crispEdges">
         {rects}
       </svg>

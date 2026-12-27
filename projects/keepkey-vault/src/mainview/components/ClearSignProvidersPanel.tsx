@@ -53,7 +53,7 @@ export function ClearSignProvidersPanel() {
 	}, [])
 
 	return (
-		<Box px="3" py="3" borderRadius="12px" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.18)">
+		<Box px="3" py="3" borderRadius="12px" bg="rgba(var(--gold-rgb),0.06)" border="1px solid rgba(var(--gold-rgb),0.18)">
 			<Text fontSize="sm" color="kk.textPrimary" fontWeight="600">{uiText("ClearSign providers")}</Text>
 			<Text fontSize="xs" color="kk.textSecondary" mt="0.5">{uiText("Services that describe transactions with their own key. Your KeepKey asks you to trust each one for the session and shows \"NOT verified by KeepKey\". Leave contracts empty to ask a provider about any contract.")}</Text>
 
@@ -77,7 +77,7 @@ export function ClearSignProvidersPanel() {
 				<Input size="sm" value={contracts} onChange={(e) => setContracts(e.target.value)} placeholder={uiText("Contracts (optional): 1:0xabc…, 8453:0xdef…")} fontFamily="mono" />
 				<Flex align="center" justify="space-between" gap="3">
 					<Text fontSize="xs" color={msg?.ok === false ? "kk.error" : "kk.textSecondary"}>{msg?.text}</Text>
-					<Button size="sm" variant="outline" borderColor="rgba(233,196,106,0.45)" color="kk.gold"
+					<Button size="sm" variant="outline" borderColor="rgba(var(--gold-rgb),0.45)" color="kk.gold"
 						disabled={busy || !name.trim() || !url.trim() || !publicKey.trim()} onClick={add}>{uiText("Add provider")}</Button>
 				</Flex>
 			</VStack>

@@ -25,7 +25,7 @@ export function PillTabs<T extends string = string>({
 	style,
 }: PillTabsProps<T>) {
 	const activeBg     = variant === 'action' ? 'var(--gold)'  : 'var(--ink-4)';
-	const activeColor  = variant === 'action' ? 'var(--ink-0)' : 'var(--text-0)';
+	const activeColor  = variant === 'action' ? 'var(--on-gold)' : 'var(--text-0)';
 	const padX         = variant === 'action' ? 22 : 18;
 	const padY         = variant === 'action' ? 10 : 8;
 	const fontSize     = variant === 'action' ? 14 : 13;

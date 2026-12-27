@@ -174,7 +174,7 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 				{!embedded && (
 				<Flex px="5" py="4" align="center" justify="space-between" borderBottom="1px solid" borderColor="kk.border" flexShrink={0}>
 					<Flex align="center" gap="2.5">
-						<Box w="32px" h="32px" borderRadius="lg" bg="rgba(233,196,106,0.15)" display="flex" alignItems="center" justifyContent="center">
+						<Box w="32px" h="32px" borderRadius="lg" bg="rgba(var(--gold-rgb),0.15)" display="flex" alignItems="center" justifyContent="center">
 							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 								<rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
 								<path d="M7 11V7a5 5 0 0 1 10 0v4" />
@@ -185,7 +185,7 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 							<DocsLink href={DOCS_LINKS.bip85} />
 						</Box>
 					</Flex>
-					<Box as="button" p="1" borderRadius="md" cursor="pointer" color="kk.textMuted" _hover={{ color: "kk.textPrimary", bg: "rgba(255,255,255,0.06)" }} onClick={onClose}>
+					<Box as="button" p="1" borderRadius="md" cursor="pointer" color="kk.textMuted" _hover={{ color: "kk.textPrimary", bg: "rgba(var(--tint),0.06)" }} onClick={onClose}>
 						<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 							<line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
 						</svg>
@@ -204,13 +204,13 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 
 					{/* On-device display confirmation — shown after successful derivation */}
 					{displayedSeed && (
-						<Box bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="kk.gold" borderRadius="lg" p="4" mb="4">
+						<Box bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="kk.gold" borderRadius="lg" p="4" mb="4">
 							<Text fontSize="xs" color="kk.textMuted" fontFamily="mono" mb="2">{displayedSeed.derivationPath}</Text>
 							<Flex
 								direction="column" align="center" justify="center"
-								p="4" bg="rgba(0,0,0,0.3)" borderRadius="md" gap="3"
+								p="4" bg="rgba(0,0,0,calc(0.3 * var(--shade)))" borderRadius="md" gap="3"
 							>
-								<Box w="40px" h="40px" borderRadius="full" bg="rgba(233,196,106,0.15)" display="flex" alignItems="center" justifyContent="center">
+								<Box w="40px" h="40px" borderRadius="full" bg="rgba(var(--gold-rgb),0.15)" display="flex" alignItems="center" justifyContent="center">
 									<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
 										<rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
 										<line x1="8" y1="21" x2="16" y2="21" />
@@ -222,7 +222,7 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 									{uiText("{{words}} words · Keep your written copy private.", { words: displayedSeed.wordCount })}</Text>
 							</Flex>
 							<Flex gap="2" mt="3" justify="center">
-								<Button size="xs" variant="outline" borderColor="kk.border" color="kk.textSecondary" _hover={{ bg: "rgba(255,255,255,0.06)" }} onClick={clearDisplay}>
+								<Button size="xs" variant="outline" borderColor="kk.border" color="kk.textSecondary" _hover={{ bg: "rgba(var(--tint),0.06)" }} onClick={clearDisplay}>
 									{t("bip85.dismiss")}
 								</Button>
 							</Flex>
@@ -248,8 +248,8 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 					{/* Create new seed — collapsed to single button, expands inline */}
 					{!creating ? (
 						<Button
-							w="100%" size="sm" bg="kk.gold" color="black" fontWeight="600"
-							borderRadius="lg" _hover={{ bg: "kk.goldHover" }} mb="4"
+							w="100%" size="sm" bg="kk.goldFill" color="black" fontWeight="600"
+							borderRadius="lg" _hover={{ bg: "kk.goldFillHover" }} mb="4"
 							disabled={deriving}
 							onClick={() => { setCreating(true); clearDisplay() }}
 						>
@@ -259,7 +259,7 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 								</svg>{uiText("New Derived Seed")}</Flex>
 						</Button>
 					) : (
-						<Box bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="kk.border" borderRadius="lg" p="4" mb="4">
+						<Box bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="kk.border" borderRadius="lg" p="4" mb="4">
 							<Flex align="center" justify="space-between" mb="3">
 								<Text fontSize="sm" fontWeight="600" color="kk.textPrimary">{uiText("New Derived Seed")}</Text>
 								<Box as="button" fontSize="xs" color="kk.textMuted" cursor="pointer" _hover={{ color: "kk.textPrimary" }} onClick={() => setCreating(false)}>{uiText("Cancel")}</Box>
@@ -273,7 +273,7 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 									placeholder={`e.g. Hot wallet, Trading, Savings...`}
 									value={label}
 									onChange={(e) => setLabel(e.target.value)}
-									bg="rgba(255,255,255,0.04)" border="1px solid" borderColor="kk.border"
+									bg="rgba(var(--tint),0.04)" border="1px solid" borderColor="kk.border"
 									borderRadius="lg" color="kk.textPrimary"
 									_hover={{ borderColor: "kk.gold" }}
 									_focus={{ borderColor: "kk.gold", boxShadow: "none" }}
@@ -294,9 +294,9 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 											<Box
 												key={wc} as="button" flex="1" py="1.5" borderRadius="lg"
 												fontSize="sm" fontWeight="500" cursor="pointer"
-												bg={wordCount === wc ? "kk.gold" : "rgba(255,255,255,0.06)"}
+												bg={wordCount === wc ? "kk.goldFill" : "rgba(var(--tint),0.06)"}
 												color={wordCount === wc ? "black" : "kk.textSecondary"}
-												_hover={{ bg: wordCount === wc ? "kk.goldHover" : "rgba(255,255,255,0.1)" }}
+												_hover={{ bg: wordCount === wc ? "kk.goldFillHover" : "rgba(var(--tint),0.1)" }}
 												transition="all 0.15s"
 												onClick={() => setWordCount(wc)}
 											>
@@ -308,8 +308,8 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 										<Input
 											size="sm" type="number" min={0} placeholder={`auto (${nextIndex(wordCount)})`}
 											value={customIndex} onChange={(e) => setCustomIndex(e.target.value)}
-											bg="rgba(255,255,255,0.06)" border="1px solid" borderColor="kk.border"
-											borderRadius="lg" fontSize="xs" color="white" w="120px"
+											bg="rgba(var(--tint),0.06)" border="1px solid" borderColor="kk.border"
+											borderRadius="lg" fontSize="xs" color="var(--text-0)" w="120px"
 											_placeholder={{ color: "kk.textMuted" }}
 										/>
 									</Flex>
@@ -318,8 +318,8 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 							</Box>
 
 							<Button
-								w="100%" size="sm" bg="kk.gold" color="black" fontWeight="600"
-								borderRadius="lg" _hover={{ bg: "kk.goldHover" }}
+								w="100%" size="sm" bg="kk.goldFill" color="black" fontWeight="600"
+								borderRadius="lg" _hover={{ bg: "kk.goldFillHover" }}
 								disabled={deriving || loadingSeeds}
 								onClick={handleCreate}
 							>
@@ -347,8 +347,8 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 											key={key} align="center" justify="space-between"
 											bg={
 												isJustCreated ? "rgba(74,222,128,0.12)"
-												: isActive ? "rgba(233,196,106,0.08)"
-												: "rgba(255,255,255,0.03)"
+												: isActive ? "rgba(var(--gold-rgb),0.08)"
+												: "rgba(var(--tint),0.03)"
 											}
 											border="1px solid"
 											borderColor={
@@ -358,7 +358,7 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 											}
 											borderRadius="lg" px="3" py="2.5"
 											cursor="pointer"
-											_hover={{ borderColor: "kk.gold", bg: "rgba(233,196,106,0.05)" }}
+											_hover={{ borderColor: "kk.gold", bg: "rgba(var(--gold-rgb),0.05)" }}
 											transition="all 0.8s ease-out"
 											boxShadow={isJustCreated ? "0 0 12px rgba(74,222,128,0.25)" : "none"}
 											onClick={() => { if (!deriving) void handleView(seed) }}
@@ -370,7 +370,7 @@ export function Bip85VaultDialog({ onClose, embedded = false, isEmulator = false
 														{seed.label || `Seed #${seed.index}`}
 													</Text>
 													{isJustCreated && (
-														<Text fontSize="9px" fontWeight="700" color="var(--teal)" bg="rgba(139,227,196,0.15)"
+														<Text fontSize="9px" fontWeight="700" color="var(--teal)" bg="rgba(var(--teal-rgb),0.15)"
 															px="1.5" py="0.5" borderRadius="sm" letterSpacing="0.5px"
 															style={{ animation: "fadeInScale 0.3s ease-out" }}>
 															SAVED

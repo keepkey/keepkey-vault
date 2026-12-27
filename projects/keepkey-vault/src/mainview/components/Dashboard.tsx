@@ -1,3 +1,4 @@
+import { readableTint } from "../lib/appearance"
 import type { TFunction } from 'i18next'
 import { BalanceSyncProgress } from './BalanceSyncProgress'
 import { paidProviderRefreshOptions, type ProviderRefreshReason } from '../../shared/provider-refresh'
@@ -114,7 +115,7 @@ class AssetPageErrorBoundary extends Component<
 							size="sm"
 							variant="ghost"
 							color="kk.textSecondary"
-							_hover={{ color: "white" }}
+							_hover={{ color: "var(--text-0)" }}
 							onClick={this.props.onBack}
 						>
 							&larr; Back to Dashboard
@@ -129,17 +130,17 @@ class AssetPageErrorBoundary extends Component<
 
 const DASHBOARD_ANIMATIONS = `
 	@keyframes pulseGold {
-		0%, 100% { box-shadow: 0 0 12px rgba(233,196,106,0.4); }
-		50% { box-shadow: 0 0 24px rgba(233,196,106,0.7); }
+		0%, 100% { box-shadow: 0 0 12px rgba(var(--gold-rgb),0.4); }
+		50% { box-shadow: 0 0 24px rgba(var(--gold-rgb),0.7); }
 	}
 	@keyframes pulseTeal {
 		0%, 100% { opacity: 1; box-shadow: 0 0 4px rgba(80,200,120,0.6); }
 		50% { opacity: 0.5; box-shadow: 0 0 8px rgba(80,200,120,0.9); }
 	}
 	@keyframes glowCta {
-		0% { box-shadow: 0 0 8px rgba(233,196,106,0.3), 0 0 20px rgba(233,196,106,0.1); }
-		50% { box-shadow: 0 0 16px rgba(233,196,106,0.5), 0 0 40px rgba(233,196,106,0.2); }
-		100% { box-shadow: 0 0 8px rgba(233,196,106,0.3), 0 0 20px rgba(233,196,106,0.1); }
+		0% { box-shadow: 0 0 8px rgba(var(--gold-rgb),0.3), 0 0 20px rgba(var(--gold-rgb),0.1); }
+		50% { box-shadow: 0 0 16px rgba(var(--gold-rgb),0.5), 0 0 40px rgba(var(--gold-rgb),0.2); }
+		100% { box-shadow: 0 0 8px rgba(var(--gold-rgb),0.3), 0 0 20px rgba(var(--gold-rgb),0.1); }
 	}
 	@keyframes v3-spin {
 		from { transform: rotate(0deg); }
@@ -258,7 +259,7 @@ function OrbitalView({
 					cy={cy}
 					r={ringR}
 					fill="none"
-					stroke="rgba(255,255,255,0.10)"
+					stroke="rgba(var(--tint),0.10)"
 					strokeWidth="1"
 					strokeDasharray="2 6"
 					style={{
@@ -365,7 +366,7 @@ function OrbitalView({
 						placeItems="center"
 						transition="all 0.3s cubic-bezier(0.2,0.8,0.2,1)"
 						transform={isHover ? 'scale(1.12)' : 'scale(1)'}
-						filter="drop-shadow(0 4px 14px rgba(0,0,0,0.55))"
+						filter="drop-shadow(0 4px 14px rgba(0,0,0,calc(0.55 * var(--shade))))"
 						zIndex={isHover ? 10 : 1}
 						cursor="pointer"
 						aria-label={chain.coin}
@@ -403,12 +404,12 @@ function OrbitalView({
 								left="50%"
 								transform="translateX(-50%)"
 								bg="var(--ink-3)"
-								border="1px solid rgba(255,255,255,0.10)"
+								border="1px solid rgba(var(--tint),0.10)"
 								px="3"
 								py="1.5"
 								borderRadius="10px"
 								whiteSpace="nowrap"
-								boxShadow="0 8px 24px -8px rgba(0,0,0,0.6)"
+								boxShadow="0 8px 24px -8px rgba(0,0,0,calc(0.6 * var(--shade)))"
 								pointerEvents="none"
 								zIndex={20}
 							>
@@ -506,7 +507,7 @@ function TokenSatellite({
 				inset={`${-sat * 0.5}px`}
 				borderRadius="full"
 				pointerEvents="none"
-				bg={`radial-gradient(circle, ${glow}66 0%, ${glow}26 38%, ${glow}00 70%)`}
+				bg={`radial-gradient(circle, color-mix(in srgb, ${glow} 40%, transparent) 0%, color-mix(in srgb, ${glow} 14.9%, transparent) 38%, color-mix(in srgb, ${glow} 0%, transparent) 70%)`}
 				opacity={isHover ? 1 : 0.6}
 				transition="opacity 0.3s ease"
 			/>
@@ -517,7 +518,7 @@ function TokenSatellite({
 				borderRadius="full"
 				display="grid"
 				placeItems="center"
-				boxShadow="0 4px 14px rgba(0,0,0,0.55)"
+				boxShadow="0 4px 14px rgba(0,0,0,calc(0.55 * var(--shade)))"
 				transition="transform 0.3s cubic-bezier(0.2,0.8,0.2,1)"
 				transform={isHover ? 'scale(1.08)' : 'scale(1)'}
 			>
@@ -538,7 +539,7 @@ function TokenSatellite({
 					py="1.5"
 					borderRadius="10px"
 					whiteSpace="nowrap"
-					boxShadow={`inset 0 0 0 1px ${glow}40, 0 8px 24px -8px ${glow}66, 0 8px 24px -8px rgba(0,0,0,0.6)`}
+					boxShadow={`inset 0 0 0 1px color-mix(in srgb, ${glow} 25.1%, transparent), 0 8px 24px -8px color-mix(in srgb, ${glow} 40%, transparent), 0 8px 24px -8px rgba(0,0,0,calc(0.6 * var(--shade)))`}
 					pointerEvents="none"
 					zIndex={20}
 				>
@@ -587,7 +588,7 @@ function ChainTokenRow({ tok, chain, privateMode, onOpen }: {
 			py="1.5"
 			borderRadius="md"
 			bg="transparent"
-			_hover={{ bg: "rgba(255,255,255,0.05)" }}
+			_hover={{ bg: "rgba(var(--tint),0.05)" }}
 			cursor="pointer"
 			transition="background 0.15s"
 			border="0"
@@ -768,7 +769,7 @@ function ChainDetailOrbital({
 			<Box position="relative" w={`${g.width}px`} h={`${g.height}px`} flexShrink={0}>
 				{arcPath && (
 					<svg width={g.width} height={g.height} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }} aria-hidden="true">
-						<path d={arcPath} fill="none" stroke="rgba(255,255,255,0.10)" strokeWidth="1" strokeDasharray="2 6" />
+						<path d={arcPath} fill="none" stroke="rgba(var(--tint),0.10)" strokeWidth="1" strokeDasharray="2 6" />
 					</svg>
 				)}
 
@@ -797,7 +798,7 @@ function ChainDetailOrbital({
 						objectFit="contain"
 						// No disc behind the mark: the official logo stands on the
 						// page with only a soft neutral shadow, no colour glow.
-						filter="drop-shadow(0 8px 18px rgba(0,0,0,0.55))"
+						filter="drop-shadow(0 8px 18px rgba(0,0,0,calc(0.55 * var(--shade))))"
 					/>
 				</Box>
 
@@ -1023,8 +1024,8 @@ function VaultPortfolioDashboard({ vault, onLoaded, watchOnly, firmwareVersion }
 				: <ChainDetailOrbital chain={chain} balance={privateModeEnabled ? undefined : balance} nativeBalanceUsd={privateModeEnabled ? 0 : balance?.nativeBalanceUsd ?? 0}
 					cleanTokens={privateModeEnabled ? [] : tokens} onSelectChain={() => openAsset()} onSelectToken={token => openAsset(token)} />}
 			<Flex justify="center" mb="5" gap="1" p="1" w="fit-content" mx="auto" borderRadius="full" bg="var(--ink-2)" border="1px solid var(--line)">
-				<Button borderRadius="full" bg="rgba(74,222,128,0.12)" color="#4ade80" onClick={() => openAsset(undefined, 'receive')}>↓ {uiText('Receive')}</Button>
-				{!watchOnly && <Button borderRadius="full" bg="rgba(251,146,60,0.12)" color="#fb923c" disabled={!balance || !!validationError}
+				<Button borderRadius="full" bg="rgba(74,222,128,0.12)" color="var(--green-4)" onClick={() => openAsset(undefined, 'receive')}>↓ {uiText('Receive')}</Button>
+				{!watchOnly && <Button borderRadius="full" bg="rgba(251,146,60,0.12)" color="var(--orange)" disabled={!balance || !!validationError}
 					onClick={() => openAsset(undefined, 'send')}>↑ {uiText('Send')}</Button>}
 			</Flex>
 			<Box id={CHAIN_TOKEN_LIST_ID}>
@@ -1980,12 +1981,12 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 
 	// Token palette used for the drilled-chain donut so each slice reads as a
 	// distinct color even though tokens don't carry a brand color of their own.
-	const TOKEN_PALETTE = ['#e9c46a', '#8be3c4', '#6c7be8', '#e08c7b', '#9f8ce0', '#f0a85c', '#4eb591', '#4f7fc8']
+	const TOKEN_PALETTE = ['var(--gold)', 'var(--teal)', '#6c7be8', 'var(--rose)', 'var(--violet)', '#f0a85c', '#4eb591', '#4f7fc8']
 	// DeFi positions are folded into the chain's balanceUsd, so the drilled
 	// breakdowns must include them too or the slice sum won't reconcile with the
 	// chain total. Distinct (cooler/purple) palette so protocol slices read apart
 	// from native + wallet tokens.
-	const DEFI_PALETTE = ['#7c5cff', '#a78bfa', '#5b8def', '#43c1c9', '#b06ad6', '#6f86ff']
+	const DEFI_PALETTE = ['#7c5cff', 'var(--purple)', '#5b8def', '#43c1c9', '#b06ad6', '#6f86ff']
 
 	const drilledChainTokensChartData = useMemo<DonutChartItem[]>(() => {
 		if (!drilledChainId) return []
@@ -2313,7 +2314,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					maxH="calc(100vh - 110px - var(--kk-update-banner-h, 0px))"
 					overflowY="auto"
 					pr="1"
-					style={{ colorScheme: "dark" }}
+					style={{ colorScheme: "inherit" }}
 					css={{
 						"&::-webkit-scrollbar": {
 							width: "6px",
@@ -2332,15 +2333,15 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						},
 						"&::-webkit-scrollbar-corner": { background: "transparent" },
 						"&:hover::-webkit-scrollbar-thumb": {
-							background: "rgba(255,255,255,0.08)",
+							background: "rgba(var(--tint),0.08)",
 						},
 						"&::-webkit-scrollbar-thumb:hover": {
-							background: "rgba(255,255,255,0.18)",
+							background: "rgba(var(--tint),0.18)",
 						},
 						"@supports (-moz-appearance: none)": {
 							scrollbarWidth: "thin",
 							scrollbarColor: "transparent transparent",
-							"&:hover": { scrollbarColor: "rgba(255,255,255,0.10) transparent" },
+							"&:hover": { scrollbarColor: "rgba(var(--tint),0.10) transparent" },
 						},
 					}}
 				>
@@ -2494,8 +2495,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								borderRadius="lg"
 								bg={isActive ? "kk.cardBgHover" : "transparent"}
 								border="1px solid"
-								borderColor={isActive ? `${chain.color}80` : "transparent"}
-								_hover={{ bg: "kk.cardBg", borderColor: `${chain.color}50` }}
+								borderColor={isActive ? `color-mix(in srgb, ${chain.color} 50.2%, transparent)` : "transparent"}
+								_hover={{ bg: "kk.cardBg", borderColor: `color-mix(in srgb, ${chain.color} 31.4%, transparent)` }}
 								cursor="pointer"
 								transition="all 0.15s"
 								opacity={hasBalance || pending || unknown || refreshing ? 1 : 0.55}
@@ -2546,14 +2547,14 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 													cursor="help"
 													title={`Low ${chain.symbol} for gas — deposit ${chain.symbol} to move tokens on ${chain.coin}`}
 												>
-													<svg width="10" height="10" viewBox="0 0 24 24" fill="#E53E3E" xmlns="http://www.w3.org/2000/svg">
+													<svg width="10" height="10" viewBox="0 0 24 24" fill="var(--red-3)" xmlns="http://www.w3.org/2000/svg">
 														<path d="M3 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v9h1a3 3 0 0 1 3 3v3a1 1 0 0 0 2 0v-7.5l-2.4-2.4a1 1 0 0 1 1.4-1.4l3.3 3.3c.2.2.3.4.3.7V19a3 3 0 0 1-6 0v-3a1 1 0 0 0-1-1h-1v7H3zM7 6h4v5H7V6z"/>
 													</svg>
-													<Text as="span" fontSize="8px" fontWeight="700" color="#E53E3E" lineHeight="1">{uiText("LOW GAS")}</Text>
+													<Text as="span" fontSize="8px" fontWeight="700" color="var(--red-3)" lineHeight="1">{uiText("LOW GAS")}</Text>
 												</Flex>
 											)}
 											{tokenCount > 0 && (
-												<Text fontSize="10px" color={chain.color} fontWeight="600" lineHeight="1.3" flexShrink={0}>
+												<Text fontSize="10px" color={readableTint(chain.color)} fontWeight="600" lineHeight="1.3" flexShrink={0}>
 													+{tokenCount}
 												</Text>
 											)}
@@ -2590,12 +2591,12 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 												pr="2"
 												mb="0.5"
 												borderRadius="md"
-												bg={acc.isSelected ? `${chain.color}15` : "transparent"}
+												bg={acc.isSelected ? `color-mix(in srgb, ${chain.color} 8.2%, transparent)` : "transparent"}
 												borderLeft="2px solid"
-												borderLeftColor={acc.isSelected ? chain.color : `${chain.color}25`}
+												borderLeftColor={acc.isSelected ? chain.color : `color-mix(in srgb, ${chain.color} 14.5%, transparent)`}
 												cursor="pointer"
 												transition="all 0.15s"
-												_hover={{ bg: acc.isSelected ? `${chain.color}22` : "kk.cardBg", borderLeftColor: chain.color }}
+												_hover={{ bg: acc.isSelected ? `color-mix(in srgb, ${chain.color} 13.3%, transparent)` : "kk.cardBg", borderLeftColor: chain.color }}
 												textAlign="left"
 											>
 												<Box minW="0" flex="1">
@@ -2681,8 +2682,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 							p="2.5"
 							borderRadius="lg"
 							bg="transparent"
-							border="1px dashed rgba(255,255,255,0.10)"
-							_hover={{ borderColor: "rgba(255,255,255,0.20)", bg: "rgba(255,255,255,0.04)" }}
+							border="1px dashed rgba(var(--tint),0.10)"
+							_hover={{ borderColor: "rgba(var(--tint),0.20)", bg: "rgba(var(--tint),0.04)" }}
 							cursor="pointer"
 							transition="all 0.15s"
 						>
@@ -2713,7 +2714,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						borderRadius="full"
 						cursor="pointer"
 						transition="all 0.2s"
-						_hover={{ color: "white", bg: "rgba(233,196,106,0.12)" }}
+						_hover={{ color: "var(--text-0)", bg: "rgba(var(--gold-rgb),0.12)" }}
 						onClick={() => setShowReports(true)}
 					>
 						<Flex align="center" gap="1.5">
@@ -2738,7 +2739,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						borderRadius="full"
 						cursor="pointer"
 						transition="all 0.2s"
-						_hover={{ color: "white", bg: "rgba(233,196,106,0.12)" }}
+						_hover={{ color: "var(--text-0)", bg: "rgba(var(--gold-rgb),0.12)" }}
 						onClick={() => setShowAudit(true)}
 						title={uiText("Audit balances — find funds on alternate paths, higher accounts, or chains that didn't report")}
 					>
@@ -2761,8 +2762,8 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						cursor={loadingBalances ? "default" : "pointer"}
 						transition="all 0.2s"
 						_hover={loadingBalances ? {} : {
-							color: "white",
-							bg: "rgba(233,196,106,0.12)",
+							color: "var(--text-0)",
+							bg: "rgba(var(--gold-rgb),0.12)",
 						}}
 						onClick={loadingBalances ? undefined : () => refreshBalances(true, [], true)}
 						css={refreshIsDue ? { animation: "pulseGold 2s ease-in-out infinite" } : undefined}
@@ -2839,9 +2840,9 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					mb="3"
 					px="3"
 					py="2"
-					bg="rgba(233,196,106,0.08)"
+					bg="rgba(var(--gold-rgb),0.08)"
 					border="1px solid"
-					borderColor="rgba(233,196,106,0.2)"
+					borderColor="rgba(var(--gold-rgb),0.2)"
 					borderRadius="lg"
 				>
 					<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -2864,9 +2865,9 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						mb="2"
 						px="3"
 						py="2.5"
-						bg="rgba(233,196,106,0.07)"
+						bg="rgba(var(--gold-rgb),0.07)"
 						border="1px solid"
-						borderColor="rgba(233,196,106,0.28)"
+						borderColor="rgba(var(--gold-rgb),0.28)"
 						borderRadius="lg"
 					>
 						<Flex align="center" gap="2">
@@ -2899,9 +2900,9 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						mb="2"
 						px="3"
 						py="2.5"
-						bg="rgba(233,196,106,0.07)"
+						bg="rgba(var(--gold-rgb),0.07)"
 						border="1px solid"
-						borderColor="rgba(233,196,106,0.28)"
+						borderColor="rgba(var(--gold-rgb),0.28)"
 						borderRadius="lg"
 					>
 						<Flex align="center" gap="2">
@@ -2942,12 +2943,12 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					mb="2"
 					px="3"
 					py="2.5"
-					bg="rgba(139,227,196,0.06)"
+					bg="rgba(var(--teal-rgb),0.06)"
 					border="1px solid"
-					borderColor="rgba(139,227,196,0.22)"
+					borderColor="rgba(var(--teal-rgb),0.22)"
 					borderRadius="lg"
 					cursor="pointer"
-					_hover={{ bg: "rgba(139,227,196,0.10)", borderColor: "rgba(139,227,196,0.40)" }}
+					_hover={{ bg: "rgba(var(--teal-rgb),0.10)", borderColor: "rgba(var(--teal-rgb),0.40)" }}
 					onClick={() => setActivityResumeSwap(swap)}
 				>
 					<Flex align="center" gap="2">
@@ -2987,9 +2988,9 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					mb="3"
 					px="4"
 					py="3"
-					bg="rgba(224,140,123,0.08)"
+					bg="rgba(var(--rose-rgb),0.08)"
 					border="1px solid"
-					borderColor="rgba(224,140,123,0.3)"
+					borderColor="rgba(var(--rose-rgb),0.3)"
 					borderRadius="lg"
 				>
 					<Flex direction="column" gap="2">
@@ -3019,13 +3020,13 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 									py="1.5"
 									fontSize="xs"
 									fontWeight="600"
-									color="white"
-									bg="rgba(233,196,106,0.2)"
+									color="var(--text-0)"
+									bg="rgba(var(--gold-rgb),0.2)"
 									border="1px solid"
 									borderColor="kk.gold"
 									borderRadius="md"
 									cursor="pointer"
-									_hover={{ bg: "rgba(233,196,106,0.35)" }}
+									_hover={{ bg: "rgba(var(--gold-rgb),0.35)" }}
 									onClick={() => {
 										clearPioneerError()
 										onOpenSettings()
@@ -3046,7 +3047,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								borderColor="kk.border"
 								borderRadius="md"
 								cursor="pointer"
-								_hover={{ borderColor: "kk.textMuted", color: "white" }}
+								_hover={{ borderColor: "kk.textMuted", color: "var(--text-0)" }}
 								onClick={openSupportDialog}
 							>
 								{t("getSupport")}
@@ -3060,7 +3061,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 								color="kk.textMuted"
 								bg="transparent"
 								cursor="pointer"
-								_hover={{ color: "white" }}
+								_hover={{ color: "var(--text-0)" }}
 								onClick={() => {
 									clearPioneerError()
 									refreshBalances(true, [], true)
@@ -3085,7 +3086,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						pointerEvents="none"
 						zIndex={0}
 						aria-hidden="true"
-						style={{ background: 'radial-gradient(ellipse 420px 44% at 50% 40%, rgba(11,11,14,0.6) 0%, rgba(11,11,14,0.32) 55%, rgba(11,11,14,0) 100%)' }}
+						style={{ background: 'radial-gradient(ellipse 420px 44% at 50% 40%, color-mix(in srgb, var(--ink-0) 60%, transparent) 0%, color-mix(in srgb, var(--ink-0) 32%, transparent) 55%, color-mix(in srgb, var(--ink-0) 0%, transparent) 100%)' }}
 					/>
 				)}
 				{/* View picker — top center of the hero area */}
@@ -3163,7 +3164,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 											w="56px" h="56px"
 											borderRadius="full"
 											bg="transparent"
-											boxShadow="0 0 0 1px rgba(255,255,255,0.06)"
+											boxShadow="0 0 0 1px rgba(var(--tint),0.06)"
 											opacity={hasAggregate ? 1 : 0.85}
 										/>
 										<Box>
@@ -3191,7 +3192,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 																	px="3"
 																	py="1"
 																	cursor="pointer"
-																	_hover={{ bg: "rgba(255,255,255,0.06)" }}
+																	_hover={{ bg: "rgba(var(--tint),0.06)" }}
 																	transition="all 0.15s"
 																>
 																	<Text fontSize="10px" fontFamily="mono" color="var(--text-2)" fontWeight="600">
@@ -3378,7 +3379,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						<Flex direction="column" align="center" gap="3" textAlign="center" maxW="400px" mx="auto" py="4">
 							<Box
 								w="48px" h="48px" borderRadius="full"
-								bg="rgba(233,196,106,0.1)"
+								bg="rgba(var(--gold-rgb),0.1)"
 								display="flex" alignItems="center" justifyContent="center"
 							>
 								<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--gold)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -3397,11 +3398,11 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 									as="button"
 									onClick={() => openChainPage(visibleChains[0]!)}
 									px="5" py="2.5"
-									bg="var(--gold)" color="var(--ink-0)"
+									bg="var(--gold-fill)" color="var(--on-gold)"
 									borderRadius="999px"
 									fontSize="13px" fontWeight="600"
 									cursor="pointer"
-									_hover={{ bg: 'var(--gold-2)' }}
+									_hover={{ bg: 'var(--gold-fill-2)' }}
 									transition="all 0.15s"
 									className="electrobun-webkit-app-region-no-drag"
 								>{uiText("Get")}{" "}{visibleChains[0]!.symbol}{" "}{uiText("address →")}</Box>
@@ -3509,19 +3510,19 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 									borderRadius="999px"
 								>
 									{([
-										{ id: 'receive' as const, label: uiText('Receive'), color: '#4ade80', bg: 'rgba(74,222,128,0.12)', icon: (
-											<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4ade80" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><polyline points="5 12 12 19 19 12" /></svg>
+										{ id: 'receive' as const, label: uiText('Receive'), color: 'var(--green-4)', bg: 'rgba(74,222,128,0.12)', icon: (
+											<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green-4)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><polyline points="5 12 12 19 19 12" /></svg>
 										) },
 										...(!watchOnly ? [
-											{ id: 'send' as const, label: uiText('Send'), color: '#fb923c', bg: 'rgba(251,146,60,0.12)', icon: (
-												<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fb923c" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>
+											{ id: 'send' as const, label: uiText('Send'), color: 'var(--orange)', bg: 'rgba(251,146,60,0.12)', icon: (
+												<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--orange)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>
 											) },
-											{ id: 'swap' as const, label: uiText('Swap'), color: '#60a5fa', bg: 'rgba(96,165,250,0.12)', icon: (
-												<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60a5fa" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg>
+											{ id: 'swap' as const, label: uiText('Swap'), color: 'var(--blue)', bg: 'rgba(96,165,250,0.12)', icon: (
+												<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--blue)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></svg>
 											) },
 											...(dchain.id === 'zcash' && zcashEnabled ? [
-												{ id: 'privacy' as const, label: uiText('Shield'), color: '#f5c542', bg: 'rgba(245,197,66,0.12)', icon: (
-													<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f5c542" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
+												{ id: 'privacy' as const, label: uiText('Shield'), color: 'var(--yellow)', bg: 'rgba(245,197,66,0.12)', icon: (
+													<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--yellow)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
 												) },
 											] : []),
 										] : []),
@@ -3575,7 +3576,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 										<Suspense fallback={null}>
 											<LazyDefiPositionsPanel
 												address={bal?.address || null}
-												color={dchain.color}
+												color={readableTint(dchain.color)}
 												positions={bal?.defiPositions}
 											/>
 										</Suspense>

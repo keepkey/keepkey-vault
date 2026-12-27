@@ -12,7 +12,7 @@ export function SettingsLayout({ category, onChange, children }: {
   const uiText = useUiTranslation()
   const pages: Array<{ id: SettingsCategory; label: string; description: string }> = [
     { id: 'general', label: uiText('General'), description: uiText('Language, display preferences and app updates.') },
-    { id: 'appearance', label: uiText('Appearance'), description: uiText('Style, background and font. Saved on this computer.') },
+    { id: 'appearance', label: uiText('Appearance'), description: uiText('Light or dark, style, background and font. Saved on this computer.') },
     { id: 'device', label: uiText('Device'), description: uiText('Your KeepKey and its firmware.') },
     { id: 'security', label: uiText('Security'), description: uiText('PIN, wallet privacy and signing permissions.') },
     { id: 'networks', label: uiText('Networks'), description: uiText('Choose your networks and manage node connections.') },
@@ -29,8 +29,8 @@ export function SettingsLayout({ category, onChange, children }: {
           {pages.map(item => <Button key={item.id} type="button" variant="ghost" size="sm" justifyContent="flex-start"
             aria-current={category === item.id ? 'page' : undefined} onClick={() => onChange(item.id)}
             color={category === item.id ? 'kk.textPrimary' : 'kk.textSecondary'} fontWeight={category === item.id ? '600' : '400'}
-            bg={category === item.id ? 'rgba(233,196,106,0.10)' : 'transparent'} borderRadius="md" px="3" minH="38px"
-            _hover={{ bg: 'rgba(255,255,255,0.05)', color: 'kk.textPrimary' }}>
+            bg={category === item.id ? 'rgba(var(--gold-rgb),0.10)' : 'transparent'} borderRadius="md" px="3" minH="38px"
+            _hover={{ bg: 'rgba(var(--tint),0.05)', color: 'kk.textPrimary' }}>
             {item.label}
           </Button>)}
         </Flex>

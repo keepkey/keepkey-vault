@@ -20,6 +20,7 @@
 .kk-look-main { flex: 1; display: grid; gap: 6px; align-content: center; justify-items: center; }
 .kk-look-main em { width: 14px; height: 14px; border-radius: 50%; background: var(--art-warm); }
 .kk-look-main b { width: 70%; height: 7px; background: var(--text-0); }
-.kk-look-main u { width: 46%; height: 9px; border-radius: 99px; background: var(--gold); }
+.kk-look-main u { width: 46%; height: 9px; border-radius: 99px; background: var(--gold-fill); }
 .kk-look-font { padding: 10px 8px 4px; font-family: var(--font-app); font-size: 26px; line-height: 1; color: var(--text-0); white-space: nowrap; }
 .kk-look-font small { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); }
+.kk-look-half { flex: 1; min-width: 0; display: flex; }

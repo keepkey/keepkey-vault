@@ -18,10 +18,10 @@ export function OneClickSummary({ review, input, output, expires }: {
     return () => clearInterval(timer)
   }, [until])
   const left = Math.max(0, Math.ceil((until - now) / 1000))
-  return <div style={{ borderLeft: '2px solid #e9c46a', padding: '2px 12px', margin: '10px 0',
+  return <div style={{ borderLeft: '2px solid var(--gold)', padding: '2px 12px', margin: '10px 0',
     fontSize: 13, lineHeight: 1.55, overflowWrap: 'anywhere' }}>
     <strong>{'NEAR 1Click'} · {uiText("Signed quote")}</strong>
-    <span role="timer" style={{ color: '#e9c46a', marginLeft: 8, fontVariantNumeric: 'tabular-nums' }}>
+    <span role="timer" style={{ color: 'var(--gold)', marginLeft: 8, fontVariantNumeric: 'tabular-nums' }}>
       {left ? uiText("{{seconds}}s left", { seconds: left }) : uiText("Expired · refresh quote")}
     </span>
     <div>{uiText("Minimum {{amount}} {{asset}}", { amount: review.minimum, asset: output })} · {uiText("Payout and refund to Ethereum account 1")}</div>

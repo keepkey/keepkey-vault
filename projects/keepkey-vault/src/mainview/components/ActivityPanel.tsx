@@ -39,27 +39,27 @@ const CHAIN_COLORS: Record<string, string> = {}
 CHAINS.forEach(c => { CHAIN_COLORS[c.symbol] = c.color; CHAIN_COLORS[c.id] = c.color })
 
 // Colors are spec-palette hex (not CSS vars) because they're alpha-appended as
-// `${color}22` for badge backgrounds — `var(--x)22` is invalid CSS. Hex maps:
+// `color-mix(in srgb, ${color} 13.3%, transparent)` for badge backgrounds — `var(--x)22` is invalid CSS. Hex maps:
 // rose #e08c7b, teal #8be3c4, gold #e9c46a (see theme.ts).
 const TYPE_CONFIG: Record<string, { color: string }> = {
-  send: { color: '#e08c7b' },
-  receive: { color: '#8be3c4' },
-  swap: { color: '#e9c46a' },
-  sign: { color: '#627EEA' },
+  send: { color: 'var(--rose)' },
+  receive: { color: 'var(--teal)' },
+  swap: { color: 'var(--gold)' },
+  sign: { color: 'var(--indigo)' },
   message: { color: '#8247E5' },
-  approve: { color: '#e08c7b' },
-  shield: { color: '#6ee787' },
-  unshield: { color: '#e9c46a' },
-  contract: { color: '#9aa3b2' },
+  approve: { color: 'var(--rose)' },
+  shield: { color: 'var(--green)' },
+  unshield: { color: 'var(--gold)' },
+  contract: { color: 'var(--slate)' },
 }
 
 const STATUS_CONFIG: Record<string, { color: string }> = {
-  broadcast: { color: '#8be3c4' },
-  signed: { color: '#e9c46a' },
-  not_sent: { color: '#e08c7b' },
-  completed: { color: '#8be3c4' },
-  refunded: { color: '#e9c46a' },
-  failed: { color: '#e08c7b' },
+  broadcast: { color: 'var(--teal)' },
+  signed: { color: 'var(--gold)' },
+  not_sent: { color: 'var(--rose)' },
+  completed: { color: 'var(--teal)' },
+  refunded: { color: 'var(--gold)' },
+  failed: { color: 'var(--rose)' },
 }
 
 // Labels, translated. Each is a literal uiText("…") call so the i18n extractor and check see it;
@@ -112,23 +112,23 @@ function swapStatusLabel(status: string, uiText: UiText): string {
 }
 
 const SWAP_STATUS_CONFIG: Record<string, { color: string; dot?: boolean }> = {
-  signing:             { color: '#627EEA', dot: true },
-  pending:             { color: '#F7931A', dot: true },
-  confirming:          { color: '#627EEA', dot: true },
-  output_detected:     { color: '#23DCC8', dot: true },
-  output_confirming:   { color: '#23DCC8', dot: true },
+  signing:             { color: 'var(--indigo)', dot: true },
+  pending:             { color: 'var(--bitcoin)', dot: true },
+  confirming:          { color: 'var(--indigo)', dot: true },
+  output_detected:     { color: 'var(--cyan)', dot: true },
+  output_confirming:   { color: 'var(--cyan)', dot: true },
   output_confirmed:    { color: 'var(--teal)' },
   completed:           { color: 'var(--teal)' },
-  failed:              { color: '#E53E3E' },
-  refunded:            { color: '#FB923C' },
+  failed:              { color: 'var(--red-3)' },
+  refunded:            { color: 'var(--orange)' },
 }
 
 function SwapStatusBadge({ status }: { status?: SwapTrackingStatus | string }) {
   const uiText = useUiTranslation()
   if (!status) return null
-  const conf = SWAP_STATUS_CONFIG[status] || { color: '#627EEA' }
+  const conf = SWAP_STATUS_CONFIG[status] || { color: 'var(--indigo)' }
   return (
-    <HStack gap="1" px="1.5" py="0.5" borderRadius="md" bg={`${conf.color}18`}>
+    <HStack gap="1" px="1.5" py="0.5" borderRadius="md" bg={`color-mix(in srgb, ${conf.color} 9.4%, transparent)`}>
       {conf.dot && <Box w="6px" h="6px" borderRadius="full" bg={conf.color} flexShrink={0} style={{ animation: 'kkActivityPulse 2s ease-in-out infinite' }} />}
       <Text fontSize="2xs" fontWeight="700" color={conf.color}>{swapStatusLabel(status, uiText)}</Text>
     </HStack>
@@ -149,7 +149,7 @@ function ConfBadge({ confirmations, chain }: { confirmations?: number; chain: st
   const required = getRequiredConfs(chain)
   const isConfirmed = confirmations >= required
   const isUnconfirmed = confirmations === 0
-  const color = isUnconfirmed ? '#E53E3E' : isConfirmed ? '#23DCC8' : '#F7931A'
+  const color = isUnconfirmed ? 'var(--red-3)' : isConfirmed ? 'var(--cyan)' : 'var(--bitcoin)'
   const label = isUnconfirmed ? uiText("Unconfirmed") : isConfirmed ? uiText("Confirmed") : `${confirmations}/${required}`
   return (
     <HStack gap="1">
@@ -407,18 +407,18 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
           position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border"
           borderRadius="xl" w="620px" maxW="95vw" maxH="88vh" overflow="auto"
           onClick={e => e.stopPropagation()}
-          boxShadow="0 12px 40px rgba(0,0,0,0.6)"
+          boxShadow="0 12px 40px rgba(0,0,0,calc(0.6 * var(--shade)))"
           style={{ animation: 'kkTxDetailFadeIn 0.15s ease-out' }}
         >
           {/* Header */}
           <Flex px="5" py="3" borderBottom="1px solid" borderColor="kk.border" align="center" justify="space-between">
             <HStack gap="2" flexWrap="wrap">
 			  <Text fontSize="sm" fontWeight="700" color="kk.textPrimary" mr="1">{uiText("Transaction details")}</Text>
-              <Box px="2" py="0.5" borderRadius="md" fontSize="xs" fontWeight="700" bg={`${typeConf.color}22`} color={typeConf.color}>{typeLabel(a.type, uiText)}</Box>
+              <Box px="2" py="0.5" borderRadius="md" fontSize="xs" fontWeight="700" bg={`color-mix(in srgb, ${typeConf.color} 13.3%, transparent)`} color={typeConf.color}>{typeLabel(a.type, uiText)}</Box>
               {a.type === 'swap' && a.swapStatus ? (
                 <SwapStatusBadge status={a.swapStatus} />
               ) : (
-                <Box px="2" py="0.5" borderRadius="md" fontSize="xs" fontWeight="600" bg={`${statusConf.color}22`} color={statusConf.color}>{statusLabel(a.status, uiText)}</Box>
+                <Box px="2" py="0.5" borderRadius="md" fontSize="xs" fontWeight="600" bg={`color-mix(in srgb, ${statusConf.color} 13.3%, transparent)`} color={statusConf.color}>{statusLabel(a.status, uiText)}</Box>
               )}
               {a.source === 'api' && <Box px="2" py="0.5" borderRadius="md" fontSize="xs" fontWeight="600" bg="rgba(130,71,229,0.15)" color="#8247E5">API</Box>}
             </HStack>
@@ -493,9 +493,9 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
                   {verificationLinks.map(link => (
                     <Flex
                       key={link.url} as="button" flex="1" minW="150px" justify="center" align="center" gap="2"
-                      bg="rgba(139,227,196,0.10)" border="1px solid" borderColor="rgba(139,227,196,0.30)"
+                      bg="rgba(var(--teal-rgb),0.10)" border="1px solid" borderColor="rgba(var(--teal-rgb),0.30)"
                       borderRadius="lg" py="2" cursor="pointer"
-                      _hover={{ bg: 'rgba(139,227,196,0.18)' }} transition="all 0.15s"
+                      _hover={{ bg: 'rgba(var(--teal-rgb),0.18)' }} transition="all 0.15s"
                       onClick={() => rpcRequest('openUrl', { url: link.url }).catch(() => {})}
                     >
                       <Text fontSize="xs" fontWeight="600" color="var(--teal)">{link.label}</Text>
@@ -545,13 +545,13 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
         position="relative" bg="kk.cardBg" border="1px solid" borderColor="kk.border"
         borderRadius="xl" w="440px" maxW="95vw" maxH="85vh" overflow="auto"
         onClick={e => e.stopPropagation()}
-        boxShadow="0 12px 40px rgba(0,0,0,0.6)"
+        boxShadow="0 12px 40px rgba(0,0,0,calc(0.6 * var(--shade)))"
         style={{ animation: 'kkTxDetailFadeIn 0.15s ease-out' }}
       >
         {/* Header */}
         <Flex px="5" py="3" borderBottom="1px solid" borderColor="kk.border" align="center" justify="space-between">
           <HStack gap="2">
-            <Box px="2" py="0.5" borderRadius="md" fontSize="xs" fontWeight="700" bg="rgba(233,196,106,0.15)" color="var(--gold)">{uiText("Swap")}</Box>
+            <Box px="2" py="0.5" borderRadius="md" fontSize="xs" fontWeight="700" bg="rgba(var(--gold-rgb),0.15)" color="var(--gold)">{uiText("Swap")}</Box>
             <Text fontSize="sm" fontWeight="600" color="kk.textPrimary">{s.fromSymbol}{" "}{uiText("→")}{" "}{s.toSymbol}</Text>
             <SwapStatusBadge status={displayStatus} />
           </HStack>
@@ -593,9 +593,9 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
             {inboundUrl && (
               <Flex
                 as="button" flex="1" justify="center" align="center" gap="2"
-                bg="rgba(139,227,196,0.10)" border="1px solid" borderColor="rgba(139,227,196,0.30)"
+                bg="rgba(var(--teal-rgb),0.10)" border="1px solid" borderColor="rgba(var(--teal-rgb),0.30)"
                 borderRadius="lg" py="2" cursor="pointer"
-                _hover={{ bg: 'rgba(139,227,196,0.18)' }} transition="all 0.15s"
+                _hover={{ bg: 'rgba(var(--teal-rgb),0.18)' }} transition="all 0.15s"
                 onClick={() => rpcRequest('openUrl', { url: inboundUrl }).catch(() => {})}
               >
                 <Text fontSize="xs" fontWeight="600" color="var(--teal)">{uiText("Inbound Explorer")}</Text>
@@ -604,9 +604,9 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
             {outboundUrl && (
               <Flex
                 as="button" flex="1" justify="center" align="center" gap="2"
-                bg="rgba(233,196,106,0.10)" border="1px solid" borderColor="rgba(233,196,106,0.30)"
+                bg="rgba(var(--gold-rgb),0.10)" border="1px solid" borderColor="rgba(var(--gold-rgb),0.30)"
                 borderRadius="lg" py="2" cursor="pointer"
-                _hover={{ bg: 'rgba(233,196,106,0.18)' }} transition="all 0.15s"
+                _hover={{ bg: 'rgba(var(--gold-rgb),0.18)' }} transition="all 0.15s"
                 onClick={() => rpcRequest('openUrl', { url: outboundUrl }).catch(() => {})}
               >
                 <Text fontSize="xs" fontWeight="600" color="var(--gold)">{uiText("Outbound Explorer")}</Text>
@@ -682,12 +682,12 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
 
   return (
     <Box
-      bg="rgba(255,255,255,0.03)"
+      bg="rgba(var(--tint),0.03)"
       border="1px solid"
-      borderColor={isUnconfirmed ? 'rgba(229,62,62,0.3)' : 'rgba(255,255,255,0.06)'}
+      borderColor={isUnconfirmed ? 'rgba(229,62,62,0.3)' : 'rgba(var(--tint),0.06)'}
       borderRadius="lg" px="3" py="2.5"
       cursor="pointer"
-      _hover={{ bg: "rgba(255,255,255,0.06)", borderColor: 'rgba(35,220,200,0.25)' }}
+      _hover={{ bg: "rgba(var(--tint),0.06)", borderColor: 'rgba(var(--cyan-rgb),0.25)' }}
       transition="all 0.15s"
       onClick={() => onSelect(activity)}
     >
@@ -702,8 +702,8 @@ export function ActivityRow({ activity, onSelect, nativePrices }: { activity: Re
           )}
           <Box minW="0" flex="1">
             <HStack gap="1.5" minW="0">
-              <Text fontSize="xs" fontWeight="700" color="white" truncate>{chainLabel}</Text>
-              <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg={`${typeConf.color}22`} color={typeConf.color} flexShrink={0}>{typeLabel(activity.type, uiText)}</Box>
+              <Text fontSize="xs" fontWeight="700" color="var(--text-0)" truncate>{chainLabel}</Text>
+              <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg={`color-mix(in srgb, ${typeConf.color} 13.3%, transparent)`} color={typeConf.color} flexShrink={0}>{typeLabel(activity.type, uiText)}</Box>
               {activity.source === 'api' && (
                 <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg="rgba(130,71,229,0.15)" color="#8247E5" flexShrink={0}>API</Box>
               )}
@@ -758,7 +758,7 @@ export function ActivityTableRow({ activity, onSelect, nativePrices }: { activit
     <Flex
       align="center" gap="2" px="3" py="1.5"
       cursor="pointer"
-      _hover={{ bg: 'rgba(255,255,255,0.04)' }}
+      _hover={{ bg: 'rgba(var(--tint),0.04)' }}
       transition="background 0.1s"
       onClick={() => onSelect(activity)}
     >
@@ -770,8 +770,8 @@ export function ActivityTableRow({ activity, onSelect, nativePrices }: { activit
         <Box w="18px" h="18px" borderRadius="full" bg="whiteAlpha.200" flexShrink={0} />
       )}
       <HStack gap="1.5" w="170px" flexShrink={0} minW="0">
-        <Text fontSize="xs" fontWeight="600" color="white" truncate>{activityAssetLabel(activity, chainDef, uiText("Token transfer"))}</Text>
-        <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg={`${typeConf.color}22`} color={typeConf.color} flexShrink={0}>{typeLabel(activity.type, uiText)}</Box>
+        <Text fontSize="xs" fontWeight="600" color="var(--text-0)" truncate>{activityAssetLabel(activity, chainDef, uiText("Token transfer"))}</Text>
+        <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg={`color-mix(in srgb, ${typeConf.color} 13.3%, transparent)`} color={typeConf.color} flexShrink={0}>{typeLabel(activity.type, uiText)}</Box>
       </HStack>
       <Box flex="1" minW="0"><TransferLines activity={activity} prices={nativePrices} />
       <Text fontSize="xs" color="whiteAlpha.500" truncate minW="0" fontFamily={amountLine && activity.txid && !nativeAmount ? 'mono' : undefined}>
@@ -799,8 +799,8 @@ export function ActivityTable({ activities, nativePrices, onSelect }: { activiti
   const uiText = useUiTranslation()
 
   return (
-    <Box border="1px solid" borderColor="rgba(255,255,255,0.08)" borderRadius="lg" overflow="hidden">
-      <Flex align="center" gap="2" px="3" py="1.5" borderBottom="1px solid" borderColor="rgba(255,255,255,0.08)" bg="rgba(255,255,255,0.02)">
+    <Box border="1px solid" borderColor="rgba(var(--tint),0.08)" borderRadius="lg" overflow="hidden">
+      <Flex align="center" gap="2" px="3" py="1.5" borderBottom="1px solid" borderColor="rgba(var(--tint),0.08)" bg="rgba(var(--tint),0.02)">
         <Box w="18px" flexShrink={0} />
         <Text fontSize="9px" fontWeight="700" color="whiteAlpha.400" textTransform="uppercase" letterSpacing="0.12em" w="170px" flexShrink={0}>{uiText("Asset")}</Text>
         <Text fontSize="9px" fontWeight="700" color="whiteAlpha.400" textTransform="uppercase" letterSpacing="0.12em" flex="1">{uiText("Amount")}</Text>
@@ -809,7 +809,7 @@ export function ActivityTable({ activities, nativePrices, onSelect }: { activiti
         <Box w="50px" flexShrink={0} />
       </Flex>
       {activities.map((a, i) => (
-        <Box key={a.id} borderBottom={i < activities.length - 1 ? '1px solid' : undefined} borderColor="rgba(255,255,255,0.06)">
+        <Box key={a.id} borderBottom={i < activities.length - 1 ? '1px solid' : undefined} borderColor="rgba(var(--tint),0.06)">
           <ActivityTableRow activity={a} nativePrices={nativePrices} onSelect={onSelect} />
         </Box>
       ))}
@@ -834,17 +834,17 @@ export function SwapRow({ swap, onSelect }: { swap: PendingSwap; onSelect: (s: P
     : null
 
   return (
-    <Box bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="rgba(255,255,255,0.06)" borderRadius="lg" px="3" py="2.5"
+    <Box bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="rgba(var(--tint),0.06)" borderRadius="lg" px="3" py="2.5"
       cursor="pointer"
-      _hover={{ bg: "rgba(255,255,255,0.06)", borderColor: 'rgba(35,220,200,0.25)' }}
+      _hover={{ bg: "rgba(var(--tint),0.06)", borderColor: 'rgba(var(--cyan-rgb),0.25)' }}
       transition="all 0.15s"
       onClick={() => onSelect(swap)}
     >
       <Flex justify="space-between" align="flex-start" gap="2">
         <Box minW="0" flex="1">
           <HStack gap="1.5" minW="0">
-            <Text fontSize="xs" fontWeight="700" color="white" truncate>{swap.fromSymbol} {'\u2192'} {swap.toSymbol}</Text>
-            <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg="rgba(247,147,26,0.15)" color="#F7931A" flexShrink={0}>{uiText("Swap")}</Box>
+            <Text fontSize="xs" fontWeight="700" color="var(--text-0)" truncate>{swap.fromSymbol} {'\u2192'} {swap.toSymbol}</Text>
+            <Box px="1.5" py="0.5" borderRadius="sm" fontSize="2xs" lineHeight="1" fontWeight="700" bg="rgba(247,147,26,0.15)" color="var(--bitcoin)" flexShrink={0}>{uiText("Swap")}</Box>
           </HStack>
           {amountLine && <Text fontSize="2xs" color="whiteAlpha.500" mt="0.5" truncate>{amountLine}</Text>}
         </Box>
@@ -893,9 +893,9 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
       {/* Trigger */}
       <Flex
         flex="1" align="center" gap="2" cursor="pointer"
-        bg="rgba(255,255,255,0.05)" border="1px solid" borderColor={dropdownOpen ? 'rgba(35,220,200,0.4)' : 'rgba(255,255,255,0.1)'}
+        bg="rgba(var(--tint),0.05)" border="1px solid" borderColor={dropdownOpen ? 'rgba(var(--cyan-rgb),0.4)' : 'rgba(var(--tint),0.1)'}
         borderRadius="lg" px="3" py="1.5"
-        _hover={{ borderColor: 'rgba(35,220,200,0.3)' }}
+        _hover={{ borderColor: 'rgba(var(--cyan-rgb),0.3)' }}
         transition="border-color 0.15s"
         onClick={() => setDropdownOpen(!dropdownOpen)}
       >
@@ -908,7 +908,7 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
             <Text fontSize="9px" color="whiteAlpha.600" fontWeight="700">*</Text>
           </Box>
         )}
-        <Text flex="1" fontSize="xs" fontWeight="600" color="white" truncate>
+        <Text flex="1" fontSize="xs" fontWeight="600" color="var(--text-0)" truncate>
           {selectedDef ? `${selectedDef.coin} (${selectedDef.symbol})` : uiText("All Networks")}
         </Text>
         {selectedDef && <Text fontSize="9px" color="whiteAlpha.300" flexShrink={0} truncate maxW="100px" fontFamily="mono">{selectedDef.networkId}</Text>}
@@ -920,13 +920,13 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
         as="button"
         display="flex" alignItems="center" justifyContent="center"
         w="34px" h="34px" borderRadius="lg" flexShrink={0}
-        bg={scanning ? 'rgba(255,255,255,0.03)' : !selectedChain ? 'rgba(255,255,255,0.03)' : 'rgba(35,220,200,0.12)'}
+        bg={scanning ? 'rgba(var(--tint),0.03)' : !selectedChain ? 'rgba(var(--tint),0.03)' : 'rgba(var(--cyan-rgb),0.12)'}
         border="1px solid"
-        borderColor={scanning || !selectedChain ? 'rgba(255,255,255,0.05)' : 'rgba(35,220,200,0.3)'}
-        color={scanning || !selectedChain ? 'whiteAlpha.300' : '#23DCC8'}
+        borderColor={scanning || !selectedChain ? 'rgba(var(--tint),0.05)' : 'rgba(var(--cyan-rgb),0.3)'}
+        color={scanning || !selectedChain ? 'whiteAlpha.300' : 'var(--cyan)'}
         cursor={scanning || !selectedChain ? 'not-allowed' : 'pointer'}
         opacity={!selectedChain ? 0.3 : 1}
-        _hover={scanning || !selectedChain ? {} : { bg: 'rgba(35,220,200,0.2)' }}
+        _hover={scanning || !selectedChain ? {} : { bg: 'rgba(var(--cyan-rgb),0.2)' }}
         transition="all 0.15s"
         onClick={onScan}
         title={!selectedChain ? uiText("Select a chain to scan") : scanning ? uiText("Scanning…") : uiText("Scan {{symbol}} history", { symbol: selectedDef?.symbol || '' })}
@@ -936,7 +936,7 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
 
       {/* Scan result */}
       {scanResult && (
-        <Text data-rescan-result={scanResult.tone} fontSize="2xs" flexShrink={0} color={scanResult.tone === 'new' ? '#23DCC8' : scanResult.tone === 'idle' ? 'whiteAlpha.500' : '#E53E3E'}>
+        <Text data-rescan-result={scanResult.tone} fontSize="2xs" flexShrink={0} color={scanResult.tone === 'new' ? 'var(--cyan)' : scanResult.tone === 'idle' ? 'whiteAlpha.500' : 'var(--red-3)'}>
           {scanResult.text}
         </Text>
       )}
@@ -949,24 +949,24 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
           <Box
             position="absolute" top="100%" left="16px" right="60px"
             mt="2px" zIndex={1}
-            bg="kk.bg" border="1px solid" borderColor="rgba(35,220,200,0.3)"
+            bg="kk.bg" border="1px solid" borderColor="rgba(var(--cyan-rgb),0.3)"
             borderRadius="lg" overflow="hidden"
-            boxShadow="0 8px 24px rgba(0,0,0,0.5)"
+            boxShadow="0 8px 24px rgba(0,0,0,calc(0.5 * var(--shade)))"
           >
             <Box maxH="180px" overflowY="auto" py="1">
               {/* "All" option */}
               <Flex
                 align="center" gap="2" px="3" py="1.5"
                 cursor="pointer"
-                bg={!selectedChain ? 'rgba(35,220,200,0.1)' : 'transparent'}
-                _hover={{ bg: 'rgba(255,255,255,0.06)' }}
+                bg={!selectedChain ? 'rgba(var(--cyan-rgb),0.1)' : 'transparent'}
+                _hover={{ bg: 'rgba(var(--tint),0.06)' }}
                 transition="background 0.1s"
                 onClick={() => { onSelect(''); setDropdownOpen(false) }}
               >
                 <Box w="18px" h="18px" borderRadius="full" bg="whiteAlpha.200" display="flex" alignItems="center" justifyContent="center" flexShrink={0}>
                   <Text fontSize="9px" color="whiteAlpha.600" fontWeight="700">*</Text>
                 </Box>
-                <Text fontSize="xs" fontWeight="600" color="white">{uiText("All")}</Text>
+                <Text fontSize="xs" fontWeight="600" color="var(--text-0)">{uiText("All")}</Text>
                 <Text fontSize="2xs" color="whiteAlpha.400" flex="1">{uiText("All Networks")}</Text>
                 {!selectedChain && <Text fontSize="2xs" color="var(--teal)">{'\u2713'}</Text>}
               </Flex>
@@ -975,15 +975,15 @@ function NetworkSelector({ chainOptions, selectedChain, selectedDef, scanning, s
                   key={c.id}
                   align="center" gap="2" px="3" py="1.5"
                   cursor="pointer"
-                  bg={selectedChain === c.id ? 'rgba(35,220,200,0.1)' : 'transparent'}
-                  _hover={{ bg: 'rgba(255,255,255,0.06)' }}
+                  bg={selectedChain === c.id ? 'rgba(var(--cyan-rgb),0.1)' : 'transparent'}
+                  _hover={{ bg: 'rgba(var(--tint),0.06)' }}
                   transition="background 0.1s"
                   onClick={() => { onSelect(c.id); setDropdownOpen(false) }}
                 >
                   <ChainImage src={caipToIcon(c.caip)} w="18px" h="18px" borderRadius="full" flexShrink={0}
                     fallback={<Box w="18px" h="18px" borderRadius="full" bg={c.color} flexShrink={0} />}
                   />
-                  <Text fontSize="xs" fontWeight="600" color="white">{c.symbol}</Text>
+                  <Text fontSize="xs" fontWeight="600" color="var(--text-0)">{c.symbol}</Text>
                   <Text fontSize="2xs" color="whiteAlpha.400" flex="1" truncate>{c.coin}</Text>
                   <Text fontSize="9px" color="whiteAlpha.200" flexShrink={0} truncate maxW="90px" fontFamily="mono">{c.networkId}</Text>
                   {selectedChain === c.id && <Text fontSize="2xs" color="var(--teal)">{'\u2713'}</Text>}
@@ -1111,7 +1111,7 @@ export function ActivityPanel({ open, onClose, activities, pendingSwaps, onRefre
         {/* Header */}
         <Flex px="4" pt="4" pb="2" justify="space-between" align="center" flexShrink={0}>
           <HStack gap="3">
-            <Text fontSize="sm" fontWeight="700" color="white">{uiText("Recent Activity")}</Text>
+            <Text fontSize="sm" fontWeight="700" color="var(--text-0)">{uiText("Recent Activity")}</Text>
             <DocsLink href={DOCS_LINKS.activity} />
           </HStack>
           <HStack gap="2">
@@ -1126,7 +1126,7 @@ export function ActivityPanel({ open, onClose, activities, pendingSwaps, onRefre
                 </svg>
               </Text>
             )}
-            <Text as="button" fontSize="sm" color="whiteAlpha.500" _hover={{ color: "white" }} onClick={onClose} fontWeight="600">{uiText("×")}</Text>
+            <Text as="button" fontSize="sm" color="whiteAlpha.500" _hover={{ color: "var(--text-0)" }} onClick={onClose} fontWeight="600">{uiText("×")}</Text>
           </HStack>
         </Flex>
 
@@ -1135,16 +1135,16 @@ export function ActivityPanel({ open, onClose, activities, pendingSwaps, onRefre
           <Text
             as="button" fontSize="xs"
             fontWeight={tab === 'activity' ? '700' : '500'}
-            color={tab === 'activity' ? '#23DCC8' : 'whiteAlpha.500'}
-            borderBottom={tab === 'activity' ? '2px solid #23DCC8' : '2px solid transparent'}
+            color={tab === 'activity' ? 'var(--cyan)' : 'whiteAlpha.500'}
+            borderBottom={tab === 'activity' ? '2px solid var(--cyan)' : '2px solid transparent'}
             pb="1" onClick={() => setTab('activity')}
           >{uiText("History")}</Text>
           {pendingSwaps.length > 0 && (
             <Text
               as="button" fontSize="xs"
               fontWeight={tab === 'swaps' ? '700' : '500'}
-              color={tab === 'swaps' ? '#F7931A' : 'whiteAlpha.500'}
-              borderBottom={tab === 'swaps' ? '2px solid #F7931A' : '2px solid transparent'}
+              color={tab === 'swaps' ? 'var(--bitcoin)' : 'whiteAlpha.500'}
+              borderBottom={tab === 'swaps' ? '2px solid var(--bitcoin)' : '2px solid transparent'}
               pb="1" onClick={() => setTab('swaps')}
             >{uiText("Swaps ({{count}})", { count: pendingSwaps.length })}
             </Text>

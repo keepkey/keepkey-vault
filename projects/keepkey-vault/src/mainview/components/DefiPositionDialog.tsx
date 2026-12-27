@@ -67,7 +67,7 @@ export function DefiPositionDialog({ position, address, onClose }: Props) {
             </Dialog.CloseTrigger>
             <Dialog.Body pb="5">
               <VStack align="stretch" gap="5">
-                <Box bg="rgba(255,255,255,0.03)" p="4" borderRadius="lg">
+                <Box bg="rgba(var(--tint),0.03)" p="4" borderRadius="lg">
                   <Text fontSize="xs" color="kk.textMuted">{t('defiValue')}</Text>
                   <Text fontSize="2xl" fontWeight="600" fontFamily="mono">{fmt(position.balanceUsd)}</Text>
                   {position.balance != null && <Text fontSize="sm" fontFamily="mono" wordBreak="break-all">
@@ -75,7 +75,7 @@ export function DefiPositionDialog({ position, address, onClose }: Props) {
                   </Text>}
                 </Box>
                 {management && <Box>
-                  <Button w="full" bg="kk.gold" color="kk.bg" onClick={() => openExternal(management.url)}>
+                  <Button w="full" bg="kk.goldFill" color="var(--on-gold)" onClick={() => openExternal(management.url)}>
                     {t('defiManagePosition', { protocol: management.protocol })}<FaExternalLinkAlt size={12} />
                   </Button>
                   {management.poolUrl && <Box mt="2">{externalLink(management.poolUrl, t('defiFindPool', { protocol: management.protocol }))}</Box>}
@@ -104,7 +104,7 @@ export function DefiPositionDialog({ position, address, onClose }: Props) {
                       const native = isNativeDefiToken(token.address)
                       const tokenUrl = native ? undefined : defiExplorerUrl(position, token.address, token.networkId)
                       return (
-                        <Box key={`${token.networkId}-${token.address}-${index}`} p="3" bg="rgba(255,255,255,0.03)" border="1px solid" borderColor="kk.border" borderRadius="lg">
+                        <Box key={`${token.networkId}-${token.address}-${index}`} p="3" bg="rgba(var(--tint),0.03)" border="1px solid" borderColor="kk.border" borderRadius="lg">
                           <Flex justify="space-between" gap="3" wrap="wrap">
                             <Text fontSize="sm" fontWeight="600">{token.symbol || t('defiToken')}</Text>
                             {token.balanceUsd != null && <Text fontSize="sm" fontFamily="mono">{fmt(token.balanceUsd)}</Text>}
