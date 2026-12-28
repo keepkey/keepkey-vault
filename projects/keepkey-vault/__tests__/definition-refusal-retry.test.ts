@@ -12,6 +12,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, mock, test } from 'bun:test'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { utils, Wallet } from 'ethers'
@@ -20,9 +21,13 @@ import typedFixture from '../src/bun/erc7730-typed-data.fixtures.json'
 import batch5 from './fixtures/clearsign-batch5-test/real-legs.json'
 import batch10A from './fixtures/clearsign-production-erc7730-batch10-A.json'
 import { trustTestRoot } from './support/clearsign-test-root'
-import * as core from '@keepkey/hdwallet-core'
 import { KeepKeyHDWallet, Transport } from '@keepkey/hdwallet-keepkey'
 import * as Messages from '@keepkey/device-protocol/lib/messages_pb'
+
+// Frozen Bun installs can give Transport a nested copy of hdwallet-core.
+// Use its constructor for the strict identity check even with two module paths.
+const transportRequire = createRequire(import.meta.resolve('@keepkey/hdwallet-keepkey'))
+const core: typeof import('@keepkey/hdwallet-core') = transportRequire('@keepkey/hdwallet-core')
 
 // The REST server's engine-controller import needs these outside the app bundle.
 mock.module('@keepkey/hdwallet-keepkey-nodehid', () => ({ HIDKeepKeyAdapter: class {} }))
@@ -274,6 +279,8 @@ describe('the real hdwallet error shape (no failure code reaches Desktop)', () =
     const cancelled = await hdwalletFailure(4, 'ERC-7730 definition does not match transaction')
     expect(cancelled).toBeInstanceOf(core.ActionCancelled)
     expect((cancelled as Error).message).toBe('Action cancelled')
+    expect(isErc7730Refusal(cancelled)).toBe(false)
+    expect(isCertifiedMetadataRefusal(cancelled)).toBe(false)
     const flat = await hdwalletFailure(9, FLAT)
     expect(flat).toBeInstanceOf(Error)
     expect((flat as Error).message).toBe(FLAT)
