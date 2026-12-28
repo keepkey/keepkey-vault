@@ -84,6 +84,7 @@
 	"customGasPriceTooLow": "De gasprijs ligt onder de basisvergoeding van het netwerk (~{{gwei}} gwei). De transactie zou nooit worden bevestigd.",
 	"amountBelowDust": "Het bedrag ligt onder het minimum dat het netwerk accepteert. Verstuur minstens {{minimum}} {{symbol}}.",
 	"maxBelowDust": "Na aftrek van de kosten ligt het te verzenden bedrag onder het minimum dat het netwerk accepteert ({{minimum}} {{symbol}}). Voeg saldo toe of verlaag de kosten.",
+	"evmRecipientRefuses": "De ontvanger is een contract dat deze overboeking weigert. Verzenden zou mislukken en toch de netwerkkosten kosten, dus er is niets ondertekend. Controleer het adres bij de ontvanger.",
 	"gasPriceUnavailable": "De gasprijs van het netwerk kon niet worden geladen, dus Desktop gaat geen kosten gokken. Probeer het zo opnieuw.",
 	"insufficientAmountAndFee": "Niet genoeg {{symbol}} voor het bedrag en de netwerkkosten.",
 	"insufficientAfterFees": "Na de netwerkkosten blijft er niets over om te verzenden.",

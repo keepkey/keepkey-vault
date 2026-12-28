@@ -53,6 +53,7 @@ const SAMPLES: Record<BalanceErrorKind, Record<string, string | number>> = {
   tooManyDecimals: { decimals: 6 },
   evmRecipientIncomplete: {},
   evmRecipientChecksum: {},
+  evmRecipientRefuses: {},
   recipientIsTokenContract: {},
   tokenBalanceZero: {},
   tokenBalanceZeroMax: {},

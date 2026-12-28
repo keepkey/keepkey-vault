@@ -12,6 +12,8 @@ const toAddress = '0x000000000000000000000000000000000000dEaD'
 const tokenAddress = '0x000000000000000000000000000000000000c0fe'
 
 const pioneerWithBalance = (balance: string) => ({
+  // Base, Optimism and Arbitrum also read the live base fee: 0.003 gwei, well under every quote here.
+  EvmReadRpc: async (body?: any) => ({ data: { success: true, data: body?.method === 'eth_getCode' ? '0x' : `0x${(3_000_000).toString(16).padStart(64, '0')}` } }),
   GetGasPriceByNetwork: async () => ({ data: '1' }),
   GetNonceByNetwork: async () => ({ data: { nonce: 7 } }),
   GetBalanceAddressByNetwork: async () => ({ data: { balance } }),

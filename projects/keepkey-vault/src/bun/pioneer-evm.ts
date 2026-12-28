@@ -57,6 +57,35 @@ async function readRpc(pioneer: any, networkId: string, method: string, params: 
 /** PUSH1 0 CALLDATALOAD SLOAD PUSH1 0 MSTORE PUSH1 32 PUSH1 0 RETURN */
 const SLOT_READER = '0x6000355460005260206000f3'
 
+/** BASEFEE PUSH1 0 MSTORE PUSH1 32 PUSH1 0 RETURN */
+const BASE_FEE_READER = '0x4860005260206000f3'
+// Made-up accounts: the user's address is never part of this read.
+const BASE_FEE_READER_ADDRESS = '0x00000000000000000000000000000000ba5efee1'
+const BASE_FEE_CALLER_ADDRESS = '0x00000000000000000000000000000000ba5efee2'
+// 1000 gwei. geth answers 0 for BASEFEE when the call carries no gas price, and
+// refuses the call when the price is under the base fee.
+const BASE_FEE_PROBE_PRICE = 1_000_000_000_000n
+
+/** The latest block's base fee in wei. EvmReadRpc refuses eth_feeHistory,
+ * eth_gasPrice and eth_getBlockByNumber, so this runs the BASEFEE opcode in an
+ * eth_call with a state override. Throws unless the answer is a usable fee.
+ */
+export async function pioneerBaseFee(pioneer: any, networkId: string): Promise<bigint> {
+  const word = await readRpc(pioneer, networkId, 'eth_call', [
+    { from: BASE_FEE_CALLER_ADDRESS, to: BASE_FEE_READER_ADDRESS, gas: '0x186a0', gasPrice: `0x${BASE_FEE_PROBE_PRICE.toString(16)}` },
+    'latest',
+    {
+      [BASE_FEE_READER_ADDRESS]: { code: BASE_FEE_READER },
+      [BASE_FEE_CALLER_ADDRESS]: { balance: '0x3635c9adc5dea00000' }, // 1000 ETH
+    },
+  ])
+  if (typeof word !== 'string' || !/^0x[0-9a-f]{64}$/i.test(word)) throw new Error('Pioneer returned an invalid base fee word')
+  const baseFee = BigInt(word)
+  // A real node cannot answer above the probe price, so that is not a base fee either.
+  if (baseFee === 0n || baseFee > BASE_FEE_PROBE_PRICE) throw new Error('Pioneer returned an invalid base fee')
+  return baseFee
+}
+
 /** Only operations exposed by Pioneer's API are admitted. Unsupported methods
  * fail explicitly; quote/gas-limit fallback policy remains with the caller.
  */
