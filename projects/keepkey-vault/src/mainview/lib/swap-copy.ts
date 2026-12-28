@@ -1,7 +1,22 @@
 /** Translated swap copy that is chosen at runtime, so it cannot be JSX text (V20). */
 import type { UiValues } from '../i18n/ui'
+import { isNearIntentsRoute } from '../../shared/swap-deposit-routing'
 
 type UiText = (text: string, values?: UiValues) => string
+
+/** Watch-only Activity shows a receipt instead of opening Swap. Keep the
+ * reason for a failed payment, and leave the saved route and error intact. */
+export function activitySwapSummary(
+  { integration, error }: { integration?: string; error?: string },
+  provider: string, failed: string,
+) {
+  return {
+    integration: isNearIntentsRoute({ integration }) ? undefined : integration,
+    error: error === 'NEAR Intents execution failed' ? failed
+      : error?.replace(/\b(?:near[\s._-]*intents(?:[\s._-]*1click)?|(?:near[\s._-]*)?1click)\b/gi, () => provider)
+        .replace(/\bNEAR\b/g, () => provider),
+  }
+}
 
 /** The asset picker's title and step line. */
 export function swapPickerHeading(

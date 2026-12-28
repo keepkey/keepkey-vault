@@ -17,6 +17,7 @@ import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS } from "../../shared/docs-links"
 import { CHAINS, getExplorerTxUrl } from "../../shared/chains"
 import { activityExplorerUrl } from "../lib/activity-explorer"
+import { activitySwapSummary } from "../lib/swap-copy"
 import { caipToIcon } from "../../shared/assetLookup"
 import { getRequiredConfs } from "../../shared/confirmations"
 import type { RecentActivity, PendingSwap, ChainBalance, SwapTrackingStatus } from "../../shared/types"
@@ -528,6 +529,7 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
 
   // ── Swap detail ───────────────────────────────────────────────────
   const s = detail.swap
+  const summary = activitySwapSummary(s, uiText("Provider"), i18n.t('swap:swapFailed'))
   const inboundUrl = getExplorerTxUrl(s.fromChainId, s.txid)
   // Refunds outbound on source chain (Maya returns inbound asset). Prefer the
   // classifier-populated outboundChainId so refunded ETH→ZEC opens Etherscan,
@@ -565,7 +567,7 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
           {showReceived && <TxDetailRow label={settlementVerified ? uiText("Reported received") : uiText("Partial payout")} value={`${s.receivedOutput} ${s.toSymbol}`} color="var(--teal)" />}
           {s.status === 'completed' && !settlementVerified && <Text fontSize="xs" color="var(--gold)">{uiText("Verifying all settlement payments before marking this swap done.")}</Text>}
           {s.payouts?.map((payout, index) => <CopyableRow key={`${payout.txid}-${index}`} label={uiText("Payment {{number}}: {{amount}}", { number: index + 1, amount: `${payout.amount} ${s.toSymbol}` })} value={payout.txid} explorerUrl={getExplorerTxUrl(s.outboundChainId || s.toChainId, payout.txid)} />)}
-          {s.integration && <TxDetailRow label={uiText("Integration")} value={s.integration} />}
+          {summary.integration && <TxDetailRow label={uiText("Integration")} value={summary.integration} />}
 
           <Box h="1px" bg="kk.border" my="2" />
 
@@ -583,7 +585,7 @@ export function TxDetailDialog({ detail, onClose, nativePrices }: { detail: TxDe
             <TxDetailRow label={uiText("Outbound Confs")} value={`${s.outboundConfirmations} / ${s.outboundRequiredConfirmations}`} />
           )}
 
-          {s.error && <TxDetailRow label={uiText("Error")} value={s.error} color="var(--rose)" />}
+          {summary.error && <TxDetailRow label={uiText("Error")} value={summary.error} color="var(--rose)" />}
 
           <TxDetailRow label={uiText("Started")} value={formatFullDate(s.createdAt)} />
           {s.estimatedTime > 0 && <TxDetailRow label={uiText("Est. Time")} value={`${Math.floor(s.estimatedTime / 60)}m ${s.estimatedTime % 60}s`} />}

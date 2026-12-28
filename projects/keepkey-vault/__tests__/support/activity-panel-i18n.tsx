@@ -28,6 +28,14 @@ try {
   await i18n.changeLanguage('pt')
   result.detail = await render(<TxDetailDialog nativePrices={{}} onClose={() => {}} detail={{ kind: 'activity', activity: { ...base, type: 'send', status: 'completed', source: 'scan', confirmations: 0 } as any }} />)
   result.swapRow = await render(<ActivityRow nativePrices={{}} onSelect={() => {}} activity={{ ...base, type: 'swap', status: 'broadcast', source: 'app', swapStatus: 'output_detected', confirmations: 12 } as any} />)
+  // Watch-only Activity cannot open the interactive Swap screen. It uses this read-only detail.
+  const swapDetail = (integration: string, error: string) => render(<TxDetailDialog nativePrices={{}} onClose={() => {}} detail={{
+    kind: 'swap', swap: { ...base, fromSymbol: 'BTC', toSymbol: 'ETH', fromChainId: 'bitcoin', toChainId: 'ethereum',
+      fromAmount: '0.01', expectedOutput: '0.5', status: 'failed', integration, error } as any,
+  }} />)
+  result.depositFailure = await swapDetail('nearIntents', 'NEAR Intents execution failed')
+  result.orderFailure = await swapDetail('NEAR_1Click', '1Click recusou o pagamento')
+  result.otherFailure = await swapDetail('Relay', 'Delay near destination')
   result.confirmedRow = await render(<ActivityRow nativePrices={{}} onSelect={() => {}} activity={{ ...base, type: 'receive', status: 'broadcast', source: 'scan', confirmations: 99 } as any} />)
   result.messageRow = await render(<ActivityRow nativePrices={{}} onSelect={() => {}} activity={{ ...base, type: 'message', status: 'signed', source: 'api', txid: undefined } as any} />)
 } finally { await act(async () => root.unmount()); container.remove(); dom.window.close() }

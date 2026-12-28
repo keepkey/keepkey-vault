@@ -28,6 +28,17 @@ test('activity rows translate type, swap status and confirmations', () => {
   expect(result.messageRow.text).toContain('Mensagem')
 })
 
+test('read-only Activity keeps the failure and transaction without exposing swap-only branding', () => {
+  for (const view of [result.depositFailure, result.orderFailure]) {
+    expect(view.text).not.toMatch(/near|1click/i)
+    expect(view.text).toContain('0x' + 'ab'.repeat(32))
+  }
+  expect(result.depositFailure.text).toContain('Falha na troca')
+  expect(result.orderFailure.text).toContain('Provedor recusou o pagamento')
+  expect(result.otherFailure.text).toContain('Relay')
+  expect(result.otherFailure.text).toContain('Delay near destination')
+})
+
 test('no English label is left in Portuguese', () => {
   for (const view of Object.values(result) as any[]) {
     for (const word of ENGLISH) {
