@@ -9,9 +9,10 @@ import type { ChainDef } from '../../shared/chains'
 import { evmAddressPath } from '../../shared/chains'
 import { decimalToBaseUnitsStrict, l1DataFeeBufferWei, tokenMaxSpendableBaseUnits } from '../../shared/max-send'
 import { isEvmAddress } from '../../shared/address-validation'
-import { GAS_PRICE_ERROR } from '../../shared/gas-price-errors'
+import { GAS_PRICE_ERROR, usesLiveBaseFee } from '../../shared/gas-price-errors'
 import { decimalAmount } from '../../shared/locale'
 import { ARBITRUM_ONE_RPC, estimateGas, getEvmGasPrice, getEvmNonce, getEvmBalance } from '../evm-rpc'
+import { pioneerBaseFee } from '../pioneer-evm'
 import { swapGasMinimumWei } from '../swap-gas-floor'
 import { balanceErrorMessage } from '../../shared/send-balance-errors'
 
@@ -25,12 +26,60 @@ export function parseUnits(amount: string, decimals: number): bigint {
   return BigInt(whole + padded)
 }
 
-/** Sanity bound for a user-typed gas price against the network quote.
- *  ponytail: quote/2 approximates the base fee (eth_gasPrice = base + tip). */
-export function checkCustomGasPrice(custom: bigint, network: bigint): void {
+/** Least gas price to sign over a live base fee: 50% headroom, rounded up, since
+ *  the fee can rise while the user reviews on the device. */
+const baseFeeFloorWei = (baseFee: bigint) => (baseFee * 3n + 1n) / 2n
+const quoteOverBaseFee = (quote: bigint, baseFee: bigint) => {
+  const floor = baseFeeFloorWei(baseFee)
+  return quote > floor ? quote : floor
+}
+
+/** Pioneer's gas price answer and, on the L2s above, the live base fee (0n
+ *  elsewhere). Read together so the second adds no wait; either failing throws. */
+async function readPioneerGas(pioneer: any, chain: ChainDef): Promise<{ data: any; baseFee: bigint }> {
+  const [resp, baseFee] = await Promise.all([
+    pioneer.GetGasPriceByNetwork({ networkId: chain.networkId }),
+    usesLiveBaseFee(chain.chainId) ? pioneerBaseFee(pioneer, chain.networkId) : 0n,
+  ])
+  return { data: resp?.data, baseFee }
+}
+
+/** The quote for a fee level in wei, from Pioneer's answer in gwei (plain or by speed). */
+function gasQuoteWei(data: any, feeLevel: number): bigint {
+  let gwei: number
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    gwei = feeLevel <= 2
+      ? parseFloat(data.slow || data.average)
+      : feeLevel >= 8
+        ? parseFloat(data.fastest || data.fast || data.average)
+        : parseFloat(data.average || data.fast)
+  } else {
+    gwei = parseFloat(data)
+  }
+  if (!(gwei > 0)) throw new Error(`no gas price in Pioneer response: ${JSON.stringify(data)}`)
+  return BigInt(Math.round(gwei * 1e9))
+}
+
+/** The gas price the send form suggests, in gwei. Where the base fee is read it
+ *  is the price a Normal send signs, and it throws when that cannot be checked;
+ *  other networks get Pioneer's answer as is. */
+export async function suggestedGasPrice(pioneer: any, chain: ChainDef): Promise<unknown> {
+  const { data, baseFee } = await readPioneerGas(pioneer, chain)
+  if (baseFee === 0n) return data
+  return String(Number(quoteOverBaseFee(gasQuoteWei(data, 5), baseFee)) / 1e9)
+}
+
+/** Half the quote is only a fallback when the base fee is unavailable.
+ *  Keep the larger reading as the reference for the 10x upper bound. */
+export function checkCustomGasPrice(custom: bigint, quote: bigint, baseFee = 0n): void {
+  const network = quote > baseFee ? quote : baseFee
+  const minimum = baseFee > 0n ? baseFee : quote / 2n
+  if (custom < minimum) {
+    const reference = baseFee > 0n ? baseFee : quote
+    throw new Error(`${GAS_PRICE_ERROR.tooLow} (~${decimalAmount(Number(reference) / 1e9, 9)} gwei) — the transaction would never confirm`)
+  }
   const gwei = decimalAmount(Number(network) / 1e9)
   if (custom >= network * 10n) throw new Error(`${GAS_PRICE_ERROR.tooHigh} (${gwei} gwei)`)
-  if (custom < network / 2n) throw new Error(`${GAS_PRICE_ERROR.tooLow} (~${gwei} gwei) — the transaction would never confirm`)
 }
 
 /** Pull a balance string out of a Pioneer balance response, or throw.
@@ -188,6 +237,7 @@ export async function buildEvmTx(
   // 1. Gas price (shared for native + ERC-20)
   console.log(`${TAG} Fetching gas price for ${chain.coin}...`)
   let gasPrice: bigint
+  let baseFee = 0n // stays 0n where it is not read
   // No quote is never replaced by a guess (a 2 gwei default was ~300x the Base
   // price): without the network price there is no fee to sign or bound.
   const noQuote = () => new Error(`${GAS_PRICE_ERROR.quoteUnavailable}, so Desktop will not guess a fee. Try again in a moment.`)
@@ -201,21 +251,10 @@ export async function buildEvmTx(
     }
   } else {
     try {
-      const gasPriceData = await pioneer.GetGasPriceByNetwork({ networkId: chain.networkId })
-      const data = gasPriceData?.data
-
-      let gasPriceGwei: number
-      if (data && typeof data === 'object' && !Array.isArray(data)) {
-        gasPriceGwei = feeLevel <= 2
-          ? parseFloat(data.slow || data.average)
-          : feeLevel >= 8
-            ? parseFloat(data.fastest || data.fast || data.average)
-            : parseFloat(data.average || data.fast)
-      } else {
-        gasPriceGwei = parseFloat(data)
-      }
-      if (!(gasPriceGwei > 0)) throw new Error(`no gas price in Pioneer response: ${JSON.stringify(data)}`)
-      gasPrice = BigInt(Math.round(gasPriceGwei * 1e9))
+      // An unreadable base fee refuses the send like a missing quote does.
+      const gas = await readPioneerGas(pioneer, chain)
+      baseFee = gas.baseFee
+      gasPrice = gasQuoteWei(gas.data, feeLevel)
     } catch (e: any) {
       console.warn(`${TAG} Gas price API failed: ${e?.message}`)
       throw noQuote()
@@ -238,26 +277,29 @@ export async function buildEvmTx(
   // no fixed minimum since ACP-176: the quote (base fee + tip) is the floor,
   // with 25% headroom, since its legacy tx stalls if the base fee rises past
   // it while the user reviews on the device. Polygon keeps 30 gwei: its nodes
-  // refuse tips under 25 gwei (PIP-35).
+  // refuse tips under 25 gwei (PIP-35). Base, Optimism and Arbitrum: the quote
+  // can be under the live base fee (KEEPKEY-310), so the base fee plus headroom
+  // is a floor too.
   const POLYGON_MIN_GAS_WEI = BigInt(30e9)
   const minGas =
     chainId === 43114 ? quotedGasPrice * 125n / 100n // Avalanche
     : chainId === 56 ? swapGasMinimumWei('bsc', quotedGasPrice)
     : chainId === 137 ? POLYGON_MIN_GAS_WEI
-    : quotedGasPrice
+    : quoteOverBaseFee(quotedGasPrice, baseFee)
   if (gasPrice < minGas) {
     console.log(`${TAG} Gas price ${gasPrice} below floor ${minGas} — using floor`)
     gasPrice = minGas
   }
 
-  // Custom gas price (free-form) — overrides the feeLevel preset AND the floor entirely.
+  // Custom gas price (free-form) — overrides the feeLevel preset and the floor above,
+  // within checkCustomGasPrice's bounds (never under a live base fee).
   // Always legacy gasPrice (this builder never emits EIP-1559), so it sidesteps the
   // chainId>=256 firmware signing bug that affects maxFeePerGas/maxPriorityFeePerGas.
   if (gasPriceGweiOverride) {
     const gwei = parseFloat(gasPriceGweiOverride)
     if (isFinite(gwei) && gwei > 0) {
       gasPrice = BigInt(Math.round(gwei * 1e9))
-      checkCustomGasPrice(gasPrice, quotedGasPrice)
+      checkCustomGasPrice(gasPrice, quotedGasPrice, baseFee)
       console.log(`${TAG} Custom gas price: ${gwei} gwei (${gasPrice} wei)`)
     }
   }

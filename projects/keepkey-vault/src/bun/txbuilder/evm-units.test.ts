@@ -4,6 +4,9 @@ import { CHAINS } from '../../shared/chains'
 import { describeGasPriceError, GAS_PRICE_ERROR, networkGasPriceGwei } from '../../shared/gas-price-errors'
 import { hasContractCode } from '../evm-rpc'
 
+// Base and Optimism also read the live base fee: 0.003 gwei, well under every quote here.
+const EvmReadRpc = async () => ({ data: { success: true, data: `0x${(3_000_000).toString(16).padStart(64, '0')}` } })
+
 describe('parseUnits', () => {
   test('rejects more decimals than the asset has (H6)', () => {
     expect(() => parseUnits('0.0000000000000000001', 18)).toThrow(/decimal/)
@@ -62,6 +65,7 @@ describe('no gas quote, no transaction (H2: the 2 gwei guess is never signed)', 
   const to = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
   // Pioneer is never reached for a nonce or balance: the gas quote fails first.
   const failing = (gas: () => Promise<any>) => ({
+    EvmReadRpc,
     GetGasPriceByNetwork: gas,
     GetNonceByNetwork: async () => { throw new Error('nonce must not be asked for') },
   })
@@ -82,6 +86,7 @@ describe('token Max is verified at send, never from the page cache', () => {
   const owner = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
   const usdc = 'eip155:8453/erc20:0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
   const pioneer = {
+    EvmReadRpc,
     GetGasPriceByNetwork: async () => ({ data: { average: '0.01' } }),
     GetNonceByNetwork: async () => ({ data: { nonce: 7 } }),
     GetBalanceAddressByNetwork: async () => ({ data: { balance: '0.01' } }),
@@ -118,6 +123,7 @@ describe('token Max is verified at send, never from the page cache', () => {
 describe('native Max on OP-stack chains reserves the L1 data fee (audit v8 B5)', () => {
   const owner = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
   const pioneer = {
+    EvmReadRpc,
     GetGasPriceByNetwork: async () => ({ data: { average: '1' } }),
     GetNonceByNetwork: async () => ({ data: { nonce: 1 } }),
     GetBalanceAddressByNetwork: async () => ({ data: { balance: '0.01' } }),

@@ -252,10 +252,10 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		if (feeMode !== 'custom' || chain.chainFamily !== 'evm') return
 		let alive = true
 		rpcRequest<{ gasPrice?: unknown }>('getFees', { chainId: chain.id }, 15000)
-			.then(r => { if (alive) setNetworkGasPrice(networkGasPriceGwei(r?.gasPrice)) })
+			.then(r => { if (alive) setNetworkGasPrice(networkGasPriceGwei(r?.gasPrice, chain.chainId)) })
 			.catch(() => { /* placeholder stays "auto"; the builder still checks the price */ })
 		return () => { alive = false }
-	}, [feeMode, chain.id, chain.chainFamily])
+	}, [feeMode, chain.id, chain.chainId, chain.chainFamily])
 
 	// Derived display values — token mode vs native mode
 	const displaySymbol = isTokenSend ? token!.symbol : chain.symbol

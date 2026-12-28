@@ -22,9 +22,14 @@ export function describeGasPriceError(message: string, t: (key: any, options?: a
   return null
 }
 
-/** The average network gas price in gwei from a `getFees` EVM answer, or null when there is none. */
-export function networkGasPriceGwei(gasPrice: unknown): string | null {
+// Base, Optimism and Arbitrum One use a live base fee for Normal sends.
+const LIVE_BASE_FEE_CHAIN_IDS = new Set([8453, 10, 42161])
+export const usesLiveBaseFee = (chainId?: string) => LIVE_BASE_FEE_CHAIN_IDS.has(Number(chainId))
+
+/** A live Normal suggestion is a wei amount. Keep all nine decimal places
+ *  available in gwei so copying the hint preserves the suggested price. */
+export function networkGasPriceGwei(gasPrice: unknown, chainId?: string): string | null {
   const raw = gasPrice && typeof gasPrice === 'object' ? ((gasPrice as any).average ?? (gasPrice as any).fast) : gasPrice
   const n = parseFloat(String(raw ?? ''))
-  return Number.isFinite(n) && n > 0 ? decimalAmount(n, 4) : null
+  return Number.isFinite(n) && n > 0 ? decimalAmount(n, usesLiveBaseFee(chainId) ? 9 : 4) : null
 }

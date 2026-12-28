@@ -351,7 +351,7 @@ import { requireZcashNu7Builder } from './zcash-nu7-binary'
 import { zcashNu7SupportError, ZCASH_NU7_MIN_FIRMWARE } from '../shared/zcash-nu7'
 import { EmulatorTransportDelegate } from './emulator-transport'
 import { buildCosmosStakingTx, buildCosmosNameRegTx } from "./txbuilder/cosmos"
-import { readPioneerTokenBalance } from "./txbuilder/evm"
+import { readPioneerTokenBalance, suggestedGasPrice } from "./txbuilder/evm"
 import { initializeOrchardFromDevice, exportOrchardFvk, scanOrchardNotes, getShieldedBalance, sendShielded, ensureFvkLoaded, displayOrchardAddressOnDevice, setFvkDiskAllowed, rememberedOrchardFvk } from "./txbuilder/zcash-shielded"
 import { ownZcashUnifiedAddress } from "./zcash-own-address"
 import { inFlightShielded } from "../shared/zcash-pending"
@@ -8579,8 +8579,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 					const rpcUrl = chain.id.startsWith('evm-custom-') ? getEvmRpcSource(chain) : undefined
 					if (rpcUrl) return { gasPrice: String(Number(await getEvmGasPrice(rpcUrl)) / 1e9), unit: 'gwei' }
 					const pioneer = await getPioneer()
-					const resp = await withTimeout<{ data?: string | number }>(pioneer.GetGasPriceByNetwork({ networkId: chain.networkId }), PIONEER_TIMEOUT_MS, 'GetGasPriceByNetwork')
-					return { gasPrice: resp?.data, unit: 'gwei' }
+					// Covers the base fee read too: if it fails there is no suggestion, and the form shows "auto".
+					const gasPrice = await withTimeout(suggestedGasPrice(pioneer, chain), PIONEER_TIMEOUT_MS, 'GetGasPriceByNetwork')
+					return { gasPrice, unit: 'gwei' }
 				} else {
 					return { fee: 'fixed', note: 'Cosmos/XRP chains use fixed fees' }
 				}
