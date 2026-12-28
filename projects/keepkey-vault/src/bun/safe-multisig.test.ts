@@ -10,7 +10,7 @@ import {
 import { SAFE_USDC, type SafeProposal, type SafeAccount } from '../shared/safe-multisig'
 import { SAFE_CREATE } from '../shared/safe-deployments'
 import { SAFE_TX_TYPE, safeTxHash } from './safe-core'
-import type { SafeTransactionQueue } from './safe-transaction-service'
+import { SafeTransactionService, type SafeTransactionQueue } from './safe-transaction-service'
 import { safeVaultIdentity, safeAccountFromVault } from '../shared/vault-identity'
 const SAFE_TYPES = { SafeTx: SAFE_TX_TYPE }
 const DEPLOYED = { factory: SAFE_CREATE.factory.address, singleton: SAFE_CREATE.singleton.address, handler: SAFE_CREATE.fallbackHandler.address }
@@ -312,6 +312,40 @@ describe('saved directory restoration and owner discovery', () => {
 })
 
 describe('Safe web and Vault queue interoperability', () => {
+  test('both Vault readers verify the same Queue Service proposal and its owner without broadcasting', async () => {
+    const { pendingSafeTxs } = await import('./safe')
+    const p = await propose(await imported())
+    const signature = await sign(p, coowner)
+    const created = '2026-12-28T00:00:00Z'
+    const tx = {
+      ...p.transaction, data: null, refundReceiver: null, gasToken: null, safe: SAFE,
+      safeTxHash: p.hash, chainId: '8453', txHash: null, created,
+      confirmations: [{ owner: coowner.address, signature, created }],
+    }
+    const requests: string[] = []
+    const client = new SafeTransactionService((async (url, init) => {
+      requests.push(String(url))
+      if (init?.method === 'POST') {
+        const [sig] = JSON.parse(String(init.body)).signatures
+        return Response.json([{ owner: owner.address, signature: sig }])
+      }
+      if (String(url).includes('/queue?')) return Response.json({ results: [tx], next: null, count: 1 })
+      return Response.json(tx)
+    }) as typeof fetch)
+    const h = await imported(harness(false, client))
+    expect(await h.service.sync({ address: SAFE })).toMatchObject({ pending: 1, imported: 1, issues: [] })
+    expect((await h.service.list()).proposals[0]?.signatures).toEqual({ [coowner.address]: signature })
+    const [read] = await pendingSafeTxs({
+      chainId: 8453, address: SAFE, owners: [owner.address, coowner.address], threshold: 2, nonce: 0,
+      version: '1.4.1', vetting: { codeProblem: null, extensions: [] },
+    }, client)
+    expect(read).toMatchObject({ safeTxHash: p.hash, hashMatches: true, confirmedBy: [coowner.address], submittedAt: created })
+    await h.service.addSignature({ hash: p.hash, signature: await sign(p, owner) })
+    await h.service.publish({ hash: p.hash })
+    expect(requests).toHaveLength(4)
+    expect(requests.at(-1)).toBe(`https://api.safe.global/queue/api/v1/multisig-transactions/${p.hash}/signatures`)
+    expect(h.sends).toBe(0)
+  })
   test('Vault approval is shared, a web personal_sign approval is verified, and execution uses both signatures', async () => {
     const q = queueHarness(), h = await imported(harness(false, q.queue)), p = await propose(h)
     await expect(h.service.publish({ hash: p.hash })).rejects.toThrow('Approve this proposal')

@@ -5,7 +5,7 @@
  *
  * Safe{Wallet} sends SafeMessage { message: hashMessage(text) } or the EIP-712
  * hash of a typed document, never the original. Desktop reads the original
- * from the Transaction Service before approval and keeps it only when it
+ * from the Queue Service before approval and keeps it only when it
  * hashes to the signed value.
  */
 import { describe, expect, test } from 'bun:test'
@@ -21,7 +21,7 @@ import basePermit2Batch from './fixtures/safe/messages/base-permit2-batch.json'
 
 type Fixture = typeof siweOdos | typeof cowdaoHexHash | typeof permitReclamm | typeof basePermit2Batch
 const OWNER = '0x927CBc6A90080068cF839d27000E13355870c825'
-// The shape of Safe's chain config (safe-config.safe.global), two of its 57 chains.
+const CONFIG_URL = 'https://safe-config.safe.global/api/v1/chains/?limit=200'
 const CONFIG = { results: [
   { chainId: '1', transactionService: 'https://api.safe.global/tx-service/eth' },
   { chainId: '8453', transactionService: 'https://api.safe.global/tx-service/base' },
@@ -33,7 +33,7 @@ function service(records: Record<string, unknown>, asked: string[] = []): typeof
   return (async (url: string | URL) => {
     const u = String(url)
     asked.push(u)
-    if (u.startsWith('https://safe-config.safe.global/')) return json(CONFIG)
+    if (u === CONFIG_URL) return json(CONFIG)
     if (u in records) return json(records[u])
     return json({ detail: 'No SafeMessage matches the given query.' }, 404)
   }) as typeof fetch
@@ -52,10 +52,14 @@ async function card(fx: Fixture, records: Record<string, unknown>, firmwareVersi
   await attachSafeMessagePreimage(info, service(records))
   return { info, risk: assessSigningRisk(info)! }
 }
-const served = (fx: Fixture) => ({ [fx._source[0]]: fx.record })
+// Keep the original fixture provenance and adapt the response to the Queue Service envelope.
+const messageUrl = (fx: Fixture) => 'https://api.safe.global/queue/api/v1/messages/' + fx.record.messageHash
+const served = (fx: Fixture, change: Record<string, unknown> = {}) => ({
+  [messageUrl(fx)]: { ...fx.record, chainId: String(fx.typedData.domain.chainId), ...change },
+})
 const text = (r: { reasons: { text: string }[] }) => r.reasons.map((x) => x.text).join('\n')
 
-describe('SafeMessage original from the Transaction Service', () => {
+describe('SafeMessage original from the Queue Service', () => {
   test('the request carries only a hash, so without the original the card cannot read it', () => {
     // What Safe{Wallet} really sends: 32 bytes, not the sign-in text.
     expect(siweOdos.typedData.message.message).toMatch(/^0x[0-9a-f]{64}$/)
@@ -68,8 +72,7 @@ describe('SafeMessage original from the Transaction Service', () => {
     const asked: string[] = []
     const info = request(siweOdos)
     await attachSafeMessagePreimage(info, service(served(siweOdos), asked))
-    // Looked up under the SafeMessage's own hash, on its chain's service.
-    expect(asked.at(-1)).toBe(siweOdos._source[0])
+    expect(asked).toEqual([CONFIG_URL, messageUrl(siweOdos)])
     expect(info.safeMessageOriginal).toEqual({ status: 'text', text: siweOdos.record.message })
     const r = assessSigningRisk(info)!
     expect(r.tier).toBe('yellow')
@@ -98,9 +101,16 @@ describe('SafeMessage original from the Transaction Service', () => {
     expect(text(risk)).toContain('If you are the first owner to sign')
   })
 
+  test('the message must also belong to this Safe, chain and requested hash', async () => {
+    for (const other of [{ safe: OWNER }, { chainId: '999' }, { messageHash: '0x' + 'aa'.repeat(32) }]) {
+      const { info } = await card(siweOdos, served(siweOdos, other))
+      expect(info.safeMessageOriginal).toEqual({ status: 'mismatch' })
+    }
+  })
+
   test('an original that does not hash to the signed value is ignored', async () => {
     const tampered = { ...siweOdos.record, message: siweOdos.record.message.replace('app.odos.xyz', 'app.0dos.xyz') }
-    const { info, risk } = await card(siweOdos, { [siweOdos._source[0]]: tampered })
+    const { info, risk } = await card(siweOdos, served(siweOdos, tampered))
     expect(info.safeMessageOriginal).toEqual({ status: 'mismatch' })
     expect(risk.tier).toBe('red')
     expect(text(risk)).not.toContain('app.0dos.xyz')
@@ -108,7 +118,7 @@ describe('SafeMessage original from the Transaction Service', () => {
 
     const permit = permitReclamm.record.message as any
     const bigger = { ...permitReclamm.record, message: { ...permit, message: { ...permit.message, value: '1' + permit.message.value } } }
-    const typed = await card(permitReclamm, { [permitReclamm._source[0]]: bigger })
+    const typed = await card(permitReclamm, served(permitReclamm, bigger))
     expect(typed.info.safeMessageOriginal).toEqual({ status: 'mismatch' })
     expect(typed.risk.tier).toBe('red')
   })
@@ -116,8 +126,9 @@ describe('SafeMessage original from the Transaction Service', () => {
   test('a service that fails or hangs never blocks the card', async () => {
     const down = request(siweOdos)
     await attachSafeMessagePreimage(down, (async (url: string | URL) => {
+      if (String(url) === CONFIG_URL) return json(CONFIG)
       if (String(url).includes('/messages/')) throw new TypeError('fetch failed')
-      return json(CONFIG)
+      throw new Error("Unexpected lookup")
     }) as typeof fetch)
     expect(down.safeMessageOriginal).toEqual({ status: 'failed' })
     expect(assessSigningRisk(down)!.tier).toBe('red')
@@ -129,7 +140,7 @@ describe('SafeMessage original from the Transaction Service', () => {
     })) as typeof fetch, 100)
     expect(Date.now() - started).toBeLessThan(2_000)
     expect(hung.safeMessageOriginal).toEqual({ status: 'failed' })
-    expect(text(assessSigningRisk(hung)!)).toContain("could not reach Safe's Transaction Service")
+    expect(text(assessSigningRisk(hung)!)).toContain("could not reach Safe's Queue Service")
   })
 
   test('an original that is itself a 32-byte code stays unreadable', async () => {
@@ -166,7 +177,7 @@ describe('SafeMessage original from the Transaction Service', () => {
   })
 
   // Nested Safes: Safe A owns Safe B, so B's SafeTx is approved by A signing
-  // its EIP-712 hash as a SafeMessage. The doc is what the Transaction Service
+  // its EIP-712 hash as a SafeMessage. The doc is what the Queue Service
   // stores for that message; the request is what Safe{Wallet} sends A's owner.
   const SAFE_A = siweOdos.typedData.domain.verifyingContract
   const SAFE_B = '0xb0b0000000000000000000000000000000000b0b'
@@ -187,7 +198,7 @@ describe('SafeMessage original from the Transaction Service', () => {
     const typedData = { ...siweOdos.typedData, message: { message: hash } }
     const h = decodeEIP712(typedData, OWNER).hashes!
     const id = utils.keccak256(utils.concat(['0x1901', h.domainHash, h.messageHash!]))
-    return { _source: [`https://api.safe.global/tx-service/eth/api/v1/messages/${id}/`], typedData, record: { message: doc } } as unknown as Fixture
+    return { typedData, record: { safe: typedData.domain.verifyingContract, messageHash: id, message: doc } } as unknown as Fixture
   }
 
   test("a Safe's SafeTx wrapped in a SafeMessage still flags a gas refund payout", async () => {

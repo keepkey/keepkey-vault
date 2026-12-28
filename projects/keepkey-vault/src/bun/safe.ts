@@ -1,7 +1,7 @@
 /**
  * Safe multisig, read side. Owners, threshold, nonce and version come from
- * the chain (through Pioneer). Safe's Transaction Service only answers which
- * Safes this key owns and which transactions are proposed; every proposal's
+ * the chain (through Pioneer). Safe's Transaction Service lists owned Safes
+ * and its Queue Service lists proposals; every proposal's
  * hash and confirmations are re-derived here (safe-core.ts), so a tampered or
  * spoofed proposal shows as a mismatch instead of being shown as real.
  */
@@ -15,7 +15,6 @@ import { safeTransactionService } from './safe-transaction-service'
 
 export const safeTxServices = () => safeTransactionService.services()
 export const postConfirmation = (chainId: number, hash: string, signature: string) => safeTransactionService.confirm(chainId, hash, signature)
-const txServiceAll = (chainId: number, path: string) => safeTransactionService.all(chainId, path)
 
 /** Safes on this chain that list `owner` as an owner (discovery only). */
 export async function listOwnedSafes(chainId: number, owner: string): Promise<string[]> {
@@ -37,8 +36,8 @@ export async function readSafe(chainId: number, address: string): Promise<SafeIn
 }
 
 /** Not-yet-executed proposals from the current nonce, oldest first. */
-export async function pendingSafeTxs(info: SafeInfo): Promise<PendingSafeTx[]> {
-  const results = await txServiceAll(info.chainId, `/v2/safes/${info.address}/multisig-transactions/?executed=false&nonce__gte=${info.nonce}&ordering=nonce&limit=20`)
+export async function pendingSafeTxs(info: SafeInfo, service = safeTransactionService): Promise<PendingSafeTx[]> {
+  const results = await service.pending(info.chainId, info.address, String(info.nonce))
   const source = `eip155:${info.chainId}`
   const txs: PendingSafeTx[] = []
   for (const t of results) {
@@ -50,7 +49,7 @@ export async function pendingSafeTxs(info: SafeInfo): Promise<PendingSafeTx[]> {
     const hash = safeTxHash(info.chainId, info.address, info.version, fields)
     // Each confirmation is checked on its own against the owner it names.
     const verified: string[] = [], unverified: string[] = []
-    for (const c of (t.confirmations ?? []) as { owner: string; signature?: string }[]) {
+    for (const c of t.confirmations) {
       let result = checkConfirmation(hash, info.owners, c)
       if (result === 'approved-hash') {
         const approved = await ethCall(source, info.address, approvedHashCall(c.owner, hash))
