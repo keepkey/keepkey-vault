@@ -1,0 +1,55 @@
+# Desktop next release review
+
+28 December 2026 · [Pull requests](https://github.com/keepkey/keepkey-vault/pulls) · [Issues](https://github.com/keepkey/keepkey-vault/issues)
+
+**Keep the current interface for the release candidate.** The highest priority is the signing shortcut. On an ordinary transfer, Enter on the focused Reject button used to run the approval callback. The next deadline is Safe's [19 January 2027 service shutdown](https://safe.global/blog/new-queue-service-multichain-by-default). Qualify the migration before that date.
+
+The candidate branch is `fix/release-tron-safe-20261228`. It descends from local `develop` at `bf440dd33`, which already contains the signing amount fix and both EVM send PRs. The public develop snapshot reviewed was [f5ec03eec](https://github.com/keepkey/keepkey-vault/commit/f5ec03eec1d5c3acff16d5b4ed7edb8c0cdd0863). The redesigned UI stays on `fix/ui-signing-and-balances`. No release version or tag has been selected.
+
+## Decisions on all seven open items
+
+| Item | Decision | Reason and verification |
+| --- | --- | --- |
+| [#824 · Safe](https://github.com/keepkey/keepkey-vault/issues/824) | Include and qualify with Safe | Migrated pending transactions in both readers, proposal sharing, co-signatures and original-message lookup. Keep owner discovery on the Transaction Service. See `611fa4a14` and `5e08546c1`. |
+| [#830 · TRC-20](https://github.com/keepkey/keepkey-vault/issues/830) | Include | Counting the penalty twice refused affordable transfers. The builder now uses the simulated total once. See `1c262c9c0`. |
+| [#831 · EVM fee floor](https://github.com/keepkey/keepkey-vault/pull/831) | Already included locally | Head `b10293700` and correction `258139e42` distinguish the live minimum from a higher suggested price. Check Base, Optimism and Arbitrum, including fractional gwei. |
+| [#832 · Contract recipients](https://github.com/keepkey/keepkey-vault/pull/832) | Already included locally | Head `d68315804` and correction `05355422a` size gas for recipients that execute code and check the net Max payment after reserving gas. Avoid applying the original PRs again. |
+| [#829 · Redesign](https://github.com/keepkey/keepkey-vault/pull/829) | Keep separate | Head `80054dda5` touches 256 files and changes transaction review, saved dashboards, address reads and application graphics. Only fixes needed by the existing interface are included here. |
+| [#821 · ZEC explorer](https://github.com/keepkey/keepkey-vault/pull/821) | Include consistent routing, hold provider change | Head `ebc7a2960` changes templates but the transparent receipt used different catalog data. `39f897344` aligns the receipt, catalog, activity and public transaction links on Blockchair. ZecBlock was checked with synthetic URLs only. Approve provider, availability and privacy separately. |
+| [#815 · Bitpont](https://github.com/keepkey/keepkey-vault/issues/815) | Defer listing | A vendor requested a quote shortcut. The report covers simulated discovery only. Review the [Explore](https://docs.keepkey.com/docs/desktop/explore) listing, fees, destination ownership, pairing, cancellation and hardware behavior before adding a link. |
+
+## Reproduced release problems
+
+- **Keyboard decision** · `881f3e163`. A bubbling Enter on Reject was intercepted as approval. The mounted component now leaves buttons, links and text entry to their own controls. The ordinary shortcut ignores repeated, modified, composing and already handled keys. Guarded requests still refuse Enter on Continue. The fixture recorded one callback for approval before the change, then zero approvals and one rejection after it. The fixture stops at the UI decision.
+- **Amounts and permissions** · `d5c9c5e93` and `5655def99`. A CoW order selling 100 units plus a separate 1-unit fee can debit 101. Show that total, distinguish allowance increases from final caps, retain each item of a mixed Permit2 batch, and show native payments attached to contract calls. The correction changes the review text, leaving transaction inputs intact.
+- **Wallet switch** · `dd19633a6`. A first wallet's response could repopulate balances after a second device connected, while the prior token page stayed open. Retire the old request, menu, asset, activity, swap and report views on a reset. A reconciliation triggered by the bulk read itself keeps that read. The dashboard also masks pending swap amounts in private mode and drops token and balance debug dumps.
+- **TRON resources** · [The simulation reference](https://developers.tron.network/reference/triggerconstantcontract) describes the penalty as a component of the total. In the fixture, 64,285 energy includes 49,635 penalty. At 100 sun per unit and with bandwidth available, the estimate is 6.4285 TRX. The 20% reserve is 7.7142 TRX. A wallet with 10 TRX builds, 7,714,199 sun fails, and an invalid simulation falls back to the [fee limit](https://developers.tron.network/docs/set-feelimit). Actual network costs vary.
+- **Dependency consistency** · `9e169b5ce` and `54ff22e04`. Vault's Bun installation missed HDWallet's existing Hyperliquid patch and resolved an incompatible Base58 API for HDWallet. A 7.14.1 approval failed, and a string Solana mint and owner serialized differently from their raw bytes. The frozen install now applies the same patch and resolves the declared decoder for all three HDWallet paths. The app's own decoder is unchanged. Re-test the installed dependencies and the packaged backend independently because the backend also resolves linked Yarn builds. These findings were reproduced on the Bun path. Exposure in a specific shipped installer is unconfirmed.
+
+## Checks before release
+
+1. **Run both keyboard paths in the native app.** With a synthetic review, Tab to Reject, Details and Continue. Enter on Reject must reject once. Details must expand without approving. Hold Enter, exercise IME composition and retry with an unknown contract. A guarded Continue must never be activated by Enter. Repeat on the redesigned screen only when qualifying that separate branch.
+2. **Exercise a wallet switch.** Start a refresh with a token page open, switch test devices and deliver the first reply last. Check the overview, search, pending swaps and the Bitcoin-only view. No previous balance, address, draft or pending swap should return. Repeat a normal reconnect and receive refresh.
+3. **Verify Safe interoperability.** Use a dedicated test Safe with no real assets and the integration's normal API configuration. Check discovery, pagination, queued entries, a different owner confirming, duplicate handling, and retrieval of a known message. Confirm the client preserves decimal strings, null addresses and chain, Safe, hash and owner checks. A failed write must prompt a refresh without a blind retry. Stop before execution. See the [migration guide](https://docs.safe.global/core-api/safe-queue-service-migration).
+4. **Verify transaction review on hardware.** Compare both CoW amounts, allowance changes, mixed permission limits, attached value and recipient with the fixture. Exercise a below-floor quote, a valid custom fee below the suggestion, contract Max, a reverting recipient, TRC-20 energy and bandwidth, and a Solana mint with known display bytes. Cancel without broadcasting.
+5. **Check the shipping artifact on Windows.** The separate [Windows runbook](https://github.com/keepkey/keepkey-vault/blob/d04e144e12ba5cc1fe43130b56344a0fb7b08cad/docs/handoffs/windows-compact-monero-20261227/WINDOWS.md) covers both installer profiles. The measured 1.7.8 setup was 443,798,008 bytes. The compact estimate of 109.54 MiB assumed WebView2 was available and still needed the wallet RPC. Record real sizes, signing, clean install, upgrade, launch, uninstall and default Defender results. The [reported quarantine](https://github.com/keepkey/keepkey-vault/blob/d04e144e12ba5cc1fe43130b56344a0fb7b08cad/docs/handoffs/windows-compact-monero-20261227/defender.md) of `monero-wallet-rpc.exe` under `Trojan:Win32/Wacatac.A!ml` remains unresolved. Preserve quarantine and protection settings. No compact installer or Monero rewrite is included in this candidate.
+
+## Local reproduction
+
+Use a clean worktree with the pinned submodules built. From `projects/keepkey-vault` run the commands below. The small set covers the decisions most likely to regress. The full release and UI file lists accompany the local handoff.
+
+```sh
+bun install --frozen-lockfile
+bun test --isolate __tests__/signing-review-ui.test.ts __tests__/approval-summary-review.test.ts __tests__/dashboard-balance-ui.test.ts
+bun test --isolate __tests__/evm-base-fee-floor.test.ts __tests__/evm-recipient-gas.test.ts __tests__/evm-max-send.test.ts __tests__/tron-token-send-gates.test.ts
+bun test --isolate src/bun/safe-transaction-service.test.ts src/bun/safe-multisig.test.ts __tests__/safe-message-original.test.ts
+bun test --isolate src/bun/typed-data-sign.test.ts __tests__/solana-hdwallet-contract.test.ts __tests__/send-form-zcash-explorer.test.tsx src/mainview/lib/activity-explorer.test.ts
+node node_modules/typescript/bin/tsc --noEmit
+bun scripts/check-i18n.ts
+node node_modules/vite/bin/vite.js build
+bun scripts/bundle-backend.ts
+```
+
+Use one copy of Google Protobuf for the app's installed packages. Manually linking two independently installed module trees in local tests yielded four false failures on scripted device responses. A frozen install with the normal dependency layout resolved the three 7.16 failures. The separate Hyperliquid failure required the pinned compatibility patch.
+
+The large JavaScript entry chunk and existing untranslated keys remain cleanup work. Localization checks enforce the current baseline. They cannot replace a native-language review. The script fixtures for Windows signing, Monero metadata and macOS updates use test data and mocked publication. No live wallet, signing hardware, Windows installer, external post or broadcast was used for local verification.
