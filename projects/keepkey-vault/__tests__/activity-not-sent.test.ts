@@ -6,8 +6,12 @@ import { join } from 'node:path'
 // Audit v4 H15: a REST "sign" row whose tx never went out stayed "Signed" forever.
 const dir = mkdtempSync(join(tmpdir(), 'vault-activity-not-sent-'))
 mock.module('electrobun/bun', () => ({ Utils: { paths: { userData: dir } } }))
+mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('../src/bun/db')
-beforeAll(() => db.initDb())
+beforeAll(async () => {
+  expect((await import('electrobun/main/utils')).paths.userData).toBe(dir)
+  db.initDb()
+})
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
 
 const wallet = { deviceId: 'fixture-device', walletId: 'fixture-wallet' }

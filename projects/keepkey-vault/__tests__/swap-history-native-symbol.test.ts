@@ -7,8 +7,12 @@ import type { SwapHistoryRecord } from '../src/shared/types'
 // V16: swaps saved before the fix stored Base native ETH as "BASE".
 const dir = mkdtempSync(join(tmpdir(), 'vault-swap-native-symbol-'))
 mock.module('electrobun/bun', () => ({ Utils: { paths: { userData: dir } } }))
+mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('../src/bun/db')
-beforeAll(() => db.initDb())
+beforeAll(async () => {
+  expect((await import('electrobun/main/utils')).paths.userData).toBe(dir)
+  db.initDb()
+})
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
 
 test('a saved swap labelled BASE / ARB for a native coin reads back as ETH', () => {

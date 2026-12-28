@@ -7,8 +7,12 @@ import { isSwapFullySettled } from '../src/shared/swap-settlement'
 
 const dir = mkdtempSync(join(tmpdir(), 'vault-swap-payouts-'))
 mock.module('electrobun/bun', () => ({ Utils: { paths: { userData: dir } } }))
+mock.module('electrobun/main/utils', () => ({ paths: { userData: dir } }))
 const db = await import('../src/bun/db')
-beforeAll(() => db.initDb())
+beforeAll(async () => {
+  expect((await import('electrobun/main/utils')).paths.userData).toBe(dir)
+  db.initDb()
+})
 afterAll(() => { db.closeDb(); rmSync(dir, { recursive: true, force: true }) })
 
 // RUNE -> Base ETH (audit v4 H11): THORNode settled it with one payout of 0.0002988.
