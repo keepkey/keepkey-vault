@@ -1174,6 +1174,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 	}, [enablingPolicy, t])
 
 	const cardRef = useRef<HTMLDivElement>(null)
+	const approveButton = useRef<HTMLButtonElement>(null)
 	// The three-row card is the default; Expand opens the full review below.
 	const summary = approvalSummary(request)
 	const [expandedRequestId, setExpandedRequestId] = useState<string | null>(startExpanded ? request.id : null)
@@ -1209,11 +1210,19 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 
 	useEffect(() => {
 		const handler = (e: KeyboardEvent) => {
-			if (e.key === "Enter" && phase === 'approve') {
+			if (phase !== 'approve' || e.defaultPrevented) return
+			if (e.key === "Enter") {
+				// Leave Reject, Details, links and inputs to their native keyboard
+				// handling. Only an unfocused shortcut or the approval button itself
+				// can request approval. Block its native click on guarded requests.
+				const target = e.target === document ? document.activeElement : e.target
+				if (target && target !== document.body && target !== document.documentElement && target !== approveButton.current) return
 				e.preventDefault()
-				if (enterApproves) submitApproval()
+				if (enterApproves && !e.repeat && !e.isComposing && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) submitApproval()
+			} else if (e.key === "Escape" && !e.repeat && !e.isComposing) {
+				e.preventDefault()
+				onReject()
 			}
-			if (e.key === "Escape" && phase === 'approve') { e.preventDefault(); onReject() }
 		}
 		document.addEventListener("keydown", handler)
 		return () => document.removeEventListener("keydown", handler)
@@ -1361,6 +1370,7 @@ export function SigningApproval({ request, phase, devicePrompts = 0, startExpand
 					<div className="kk-pf-actions">
 						<button type="button" className="kk-pf-cancel" onClick={onReject}>{t("signing.reject")}</button>
 						<button
+							ref={approveButton}
 							type="button"
 							className="kk-pf-go"
 							onClick={() => {

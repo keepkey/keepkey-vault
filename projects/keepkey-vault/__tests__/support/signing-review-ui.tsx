@@ -174,6 +174,53 @@ await click('Collapse'); expect(container.querySelector('[data-signing-review-de
 await render(<SigningApproval key="plain" request={{ ...danger, to: '0x' + '22'.repeat(20), data: '0x', value: '0x1' }} phase="approve" {...callbacks} />)
 await enter(); expect(approved).toBe(1)
 approved = 0
+// Native button activation follows an uncancelled keydown in the WebView. JSDOM
+// dispatches the event but does not synthesize that click, so model it here.
+const keydown = async (target: HTMLElement, init: KeyboardEventInit = {}, handled = false) => {
+  const event = new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init })
+  if (handled) event.preventDefault()
+  await React.act(async () => {
+    target.focus()
+    target.dispatchEvent(event)
+    if (!event.defaultPrevented && target.tagName === 'BUTTON') target.click()
+  })
+  await settle()
+  return event.defaultPrevented
+}
+const reject = button('signing.reject')
+const rejectedBefore = rejected
+await keydown(reject)
+expect(approved).toBe(0)
+expect(rejected).toBe(rejectedBefore + 1)
+rejected = rejectedBefore
+const details = container.querySelector<HTMLElement>('[data-approval-expand]')!
+await keydown(details)
+expect(approved).toBe(0)
+expect(container.querySelector('[data-approval-collapse]')).not.toBeNull()
+for (const event of [{ repeat: true }, { isComposing: true }, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }]) {
+  await keydown(document.body, event)
+}
+await keydown(document.body, {}, true)
+const field = document.createElement('input')
+document.body.append(field)
+expect(await keydown(field)).toBe(false)
+field.remove()
+expect(approved).toBe(0)
+const proceed = () => container.querySelector<HTMLButtonElement>('.kk-pf-actions button:last-child')!
+expect(await keydown(proceed(), { repeat: true })).toBe(true)
+expect(await keydown(proceed(), { isComposing: true })).toBe(true)
+expect(approved).toBe(0)
+await keydown(proceed())
+expect(approved).toBe(1)
+approved = 0
+await render(<SigningApproval key="risky-focused" request={danger} phase="approve" {...callbacks} />)
+expect(await keydown(proceed())).toBe(true)
+expect(approved).toBe(0)
+await keydown(document.body, { key: 'Escape', isComposing: true })
+expect(rejected).toBe(rejectedBefore)
+await keydown(document.body, { key: 'Escape' })
+expect(rejected).toBe(rejectedBefore + 1)
+rejected = rejectedBefore
 // The overview has no signing callback and never requests frames or policy changes.
 calls.length = 0
 await render(<SigningReviewOverview open onClose={() => { rejected++ }} />)
