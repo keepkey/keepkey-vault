@@ -28,6 +28,8 @@ export interface FakeTronGridOpts {
   freeNetUsed?: number
   /** The transfer simulation fails (TronGrid error), so there is no energy estimate. */
   simulationFails?: boolean
+  /** Response to transfer simulation only. Decimals and balance calls use separate responses. */
+  simulation?: { result?: { result: boolean }; energy_used?: number | string; energy_penalty?: number | string }
   tamper?: (req: any, path: string) => any
 }
 
@@ -46,7 +48,7 @@ export function fakeTronGrid(opts: FakeTronGridOpts = {}) {
         if (req.function_selector === 'decimals()') return json({ constant_result: [(opts.decimals ?? 6).toString(16).padStart(64, '0')] })
         if (req.function_selector === 'balanceOf(address)') return json({ constant_result: [(opts.tokenBalance ?? 0n).toString(16).padStart(64, '0')] })
         if (opts.simulationFails) return json({ Error: 'class org.tron.core.exception.ContractValidateException' })
-        return json({ energy_used: 65_000 })
+        return json(opts.simulation ?? { energy_used: 65_000 })
       case 'createtransaction': {
         const payload = w().uint32(10).bytes(addr(req.owner_address)).uint32(18).bytes(addr(req.to_address))
           .uint32(24).uint64(req.amount).finish()

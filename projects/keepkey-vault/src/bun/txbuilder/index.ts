@@ -576,15 +576,15 @@ export async function buildTx(
           tronWalletFetch('getaccountresource', { address: params.fromAddress, visible: true }).then(r => r.json() as any),
         ]).catch((e: any) => { throw new Error(`Cannot verify TRX balance for the energy fee: ${e.message}`) })
         const chainParam = (key: string) => Number(chainParams?.chainParameter?.find((p: any) => p.key === key)?.value)
-        // energy_penalty is the dynamic-energy surcharge on hot contracts
-        // (USDT is always over getDynamicEnergyThreshold) — it's what made
-        // the real cost exceed energy_used × price. It moves every
-        // maintenance cycle, so this is an estimate, not a quote.
-        const energyUsed = Number(sim?.energy_used) + (Number(sim?.energy_penalty) || 0)
+        // TriggerConstantContract includes energy_penalty in energy_used. The
+        // burn check below already reserves a margin for dynamic energy drift.
+        const total = sim?.energy_used
+        const energyUsed = typeof total === 'number' || typeof total === 'string' ? Number(total) : NaN
         const energyPriceSun = chainParam('getEnergyFee')
         let energyEstimate: { used: number; priceSun: number } | undefined
         let displayFeeTrx = String(FEE_LIMIT_SUN / 1_000_000) // ponytail: fallback = ceiling (upper bound, honest as "max fee")
-        if (energyUsed > 0 && energyPriceSun > 0) {
+        if (!sim?.Error && sim?.result?.result !== false && Number.isSafeInteger(energyUsed) && energyUsed > 0
+          && Number.isSafeInteger(energyPriceSun) && energyPriceSun > 0) {
           displayFeeTrx = String(Math.min(energyUsed * energyPriceSun, FEE_LIMIT_SUN) / 1_000_000)
           energyEstimate = { used: energyUsed, priceSun: energyPriceSun }
         }

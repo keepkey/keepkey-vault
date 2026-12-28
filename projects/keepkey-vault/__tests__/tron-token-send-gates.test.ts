@@ -150,6 +150,36 @@ describe('G3/G4', () => {
 describe('TRX for the network fee (Audit v9 B7)', () => {
   const usdt = () => send({ caip: `tron:27Lqcw/trc20:${USDT}` })
 
+  test('the dynamic penalty is part of energy_used for both display and affordability (#830)', async () => {
+    const simulation = { result: { result: true }, energy_used: 64_285, energy_penalty: 49_635 }
+    const withBalance = (balanceSun: number) => fakeTronGrid({ energyLimit: 0, balanceSun, simulation }).handler
+    globalThis.fetch = withBalance(10_000_000)
+    expect((await usdt()).fee).toBe('6.4285')
+    // At 100 sun per unit, the 20% buffer requires exactly 7,714,200 sun.
+    globalThis.fetch = withBalance(7_714_200)
+    expect((await usdt()).fee).toBe('6.4285')
+    globalThis.fetch = withBalance(7_714_199)
+    await expect(usdt()).rejects.toThrow(/Insufficient TRX for gas/)
+  })
+
+  test('a string total uses available energy once and still accounts for bandwidth', async () => {
+    const simulation = { energy_used: '64285', energy_penalty: '49635' }
+    globalThis.fetch = fakeTronGrid({ simulation, balanceSun: 0, energyLimit: 77_142 }).handler
+    expect((await usdt()).fee).toBe('6.4285')
+    globalThis.fetch = fakeTronGrid({ simulation, balanceSun: 0, energyLimit: 77_142, freeNetUsed: 600 }).handler
+    await expect(usdt()).rejects.toThrow(/Insufficient TRX for gas/)
+  })
+
+  test('a failed simulation or penalty without a valid total keeps the fee ceiling', async () => {
+    for (const simulation of [
+      { result: { result: false }, energy_used: 10_000 },
+      { energy_used: 0, energy_penalty: 49_635 }, { energy_used: 'not-a-number' }, { energy_used: 0.25 },
+    ]) {
+      globalThis.fetch = fakeTronGrid({ simulation, energyLimit: 0, balanceSun: 20_000_000 }).handler
+      await expect(usdt()).rejects.toThrow(/need ~100/)
+    }
+  })
+
   test('no energy estimate: a balance below the whole fee_limit is refused before signing', async () => {
     globalThis.fetch = fakeTronGrid({ simulationFails: true, energyLimit: 0, balanceSun: 20_000_000 }).handler
     await expect(usdt()).rejects.toThrow(/Insufficient TRX for gas: have 20, need ~100/)
