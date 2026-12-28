@@ -1,6 +1,34 @@
 import { describe, expect, test } from 'bun:test'
+import bs58 from 'bs58'
+import { solanaSignTx } from '@keepkey/hdwallet-keepkey/dist/solana'
 
 describe('pinned hdwallet certified Solana contract', () => {
+	test('installed HDWallet encodes a Base58 mint and owner exactly like their 32 bytes', async () => {
+		const key = Uint8Array.from({ length: 32 }, (_, i) => i + 1)
+		const wire = async (address: Uint8Array | string) => {
+			let frame: Uint8Array | undefined
+			const stop = new Error('Fixture stops at serialization')
+			const transport = {
+				lockDuring: (run: () => Promise<unknown>) => run(),
+				call: async (_: number, message: { serializeBinary(): Uint8Array }) => {
+					frame = message.serializeBinary()
+					throw stop
+				},
+			} as unknown as Parameters<typeof solanaSignTx>[0]
+			try {
+				await solanaSignTx(transport, { addressNList: [], rawTx: new Uint8Array([0]),
+					tokenInfo: [{ mint: address, symbol: 'FIX', decimals: 6 }], tokenRecipientOwners: [address] })
+			} catch (error) {
+				if (error !== stop) throw error
+			}
+			if (!frame) throw new Error('No serialized frame')
+			return Buffer.from(frame)
+		}
+		const bytes = await wire(key)
+		expect(bytes.includes(key)).toBe(true)
+		expect(await wire(bs58.encode(key))).toEqual(bytes)
+	})
+
 	test('keeps schema and certificate mandatory while LUT evidence remains optional', async () => {
 		// This source-contract test guards the parent gitlink itself. A Vault-only
 		// policy test cannot detect an older hdwallet pin silently dropping the
