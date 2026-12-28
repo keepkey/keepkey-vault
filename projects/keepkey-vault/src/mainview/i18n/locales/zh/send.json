@@ -85,6 +85,7 @@
 	"amountBelowDust": "金额低于网络接受的最低金额。请至少发送 {{minimum}} {{symbol}}。",
 	"maxBelowDust": "扣除手续费后，发送金额低于网络接受的最低金额（{{minimum}} {{symbol}}）。请增加余额或降低手续费。",
 	"evmRecipientRefuses": "收款方是一个拒绝此转账的合约。发送会失败，但仍会扣除网络费用，因此未签署任何内容。请与收款方核对地址。",
+	"evmMaxUnverified": "无法验证扣除手续费后的“最大”金额转账。请输入较小的金额或重试。",
 	"gasPriceUnavailable": "无法加载网络 Gas 价格，因此 Desktop 不会猜测手续费。请稍后重试。",
 	"insufficientAmountAndFee": "{{symbol}} 不足以支付金额和网络手续费。",
 	"insufficientAfterFees": "扣除网络手续费后没有可发送的金额。",

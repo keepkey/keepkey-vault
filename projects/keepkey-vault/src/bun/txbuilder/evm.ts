@@ -451,6 +451,13 @@ export async function buildEvmTx(
   const networkFloor = chainId === 42161 ? 30000n + memoGas : intrinsicGas
   const requestedValue = isMax ? '0x0' : toHex(parseUnits(String(params.amount), 18))
   const memoData = memo ? '0x' + memoBytes!.toString('hex') : '0x'
+  // A recipient may enforce an amount limit. Use the same net value in the
+  // simulation and the transaction, including the 10% and L1 fee reserves.
+  const maxValueForGas = (limit: bigint) => {
+    const reserve = (gasPrice * limit * 110n + 99n) / 100n + l1DataFeeBufferWei(chain.id)
+    if (nativeBalance <= reserve) throw new Error(balanceErrorMessage('gasForMax'))
+    return nativeBalance - reserve
+  }
   const estimatedGas = gasRpc
     ? await estimateGas(gasRpc, {
         from: fromAddress,
@@ -462,7 +469,7 @@ export async function buildEvmTx(
         code: await recipientCode,
         from: fromAddress,
         to,
-        value: isMax ? nativeBalance : BigInt(requestedValue),
+        value: isMax ? maxValueForGas : BigInt(requestedValue),
         balance: nativeBalance,
         data: memoData,
         floor: networkFloor,
@@ -474,12 +481,7 @@ export async function buildEvmTx(
 
   let amountWei: bigint
   if (isMax) {
-    // 10% gas buffer, rounded up, plus the L1 data fee OP-stack chains (Base,
-    // Optimism) charge outside gasPrice × gasLimit (same buffer the swap max uses).
-    const gasReserve = (gasFee * 110n + 99n) / 100n + l1DataFeeBufferWei(chain.id)
-    if (nativeBalance <= gasReserve) throw new Error(balanceErrorMessage('gasForMax'))
-    amountWei = nativeBalance - gasReserve
-    if (amountWei <= 0n) throw new Error(balanceErrorMessage('gasForMax'))
+    amountWei = maxValueForGas(gasLimit)
   } else {
     amountWei = parseUnits(String(params.amount), 18)
     // No `&& nativeBalance > 0n` escape hatch. That guard existed to keep a

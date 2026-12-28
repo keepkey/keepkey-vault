@@ -19,6 +19,7 @@ export const BALANCE_ERRORS = {
   tokenAmount: 'Insufficient balance: {available} available, {requested} requested',
   gas: 'Insufficient {symbol} for gas: have {have}, need ~{need} {symbol}',
   gasForMax: 'Insufficient funds to cover gas fees',
+  evmMaxUnverified: 'Could not verify the Max transfer after fees. Enter a smaller amount or try again.',
   amountAndGas: 'Insufficient funds: balance {have} {symbol}, need {need} {symbol} (incl gas)',
   // UTXO
   amount: 'Insufficient funds: have {have}, need {need} {symbol}',
@@ -99,6 +100,7 @@ const KEYS: Record<BalanceErrorKind, string> = {
   tokenAmount: 'insufficientTokenAmount',
   gas: 'insufficientGas',
   gasForMax: 'insufficientGasForMax',
+  evmMaxUnverified: 'evmMaxUnverified',
   amountAndGas: 'insufficientAmountAndGas',
   amount: 'insufficientAmount',
   amountAndUtxoFee: 'insufficientAmountAndFeeNoSymbol',

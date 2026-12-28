@@ -46,13 +46,13 @@ export async function readRecipientCode(pioneer: any, networkId: string, to: str
   }
 }
 
-/** Least gas limit for the transfer. Throws when the simulated transfer fails;
- *  a simulation that is unavailable or unreadable gives the safe limit instead. */
+/** A fixed amount can use a fallback limit. For Max to a known contract, the
+ *  limit changes the amount, so check the net value before returning it. */
 export async function recipientGasLimit(pioneer: any, networkId: string, tx: {
   code: string | null
   from: string
   to: string
-  value: bigint
+  value: bigint | ((gasLimit: bigint) => bigint)
   balance: bigint
   data: string
   floor: bigint // plain transfer plus memo
@@ -63,33 +63,46 @@ export async function recipientGasLimit(pioneer: any, networkId: string, tx: {
   if (tx.code === null) return safe
 
   const chargesLimit = networkId === MONAD
-  // Monad cannot tell what the transfer needs, only whether the limit we would sign is enough.
-  const limit = tx.requested !== null && tx.requested > safe ? tx.requested : safe
+  const minimum = chargesLimit ? safe : tx.floor
+  const initialLimit = tx.requested !== null && tx.requested > minimum ? tx.requested : minimum
   const hex = (n: bigint) => `0x${n.toString(16)}`
-  let status: unknown
-  let gasUsed: unknown
-  try {
-    const blocks = await read(pioneer, networkId, 'eth_simulateV1', [{
-      blockStateCalls: [{
-        // The balance check comes later, with the final fee; it must not fail the run here.
-        stateOverrides: { [tx.from]: { balance: hex(tx.balance > tx.value ? tx.balance : tx.value) } },
-        calls: [{ from: tx.from, to: tx.to, value: hex(tx.value), data: tx.data, ...(chargesLimit ? { gas: hex(limit) } : {}) }],
-      }],
-    }, 'latest'], timeoutMs)
-    // The block has a gasUsed too; the call's own is the one that counts.
-    ;({ status, gasUsed } = blocks?.[0]?.calls?.[0] ?? {})
-  } catch (e: any) {
-    console.warn(`${TAG} Transfer simulation unavailable: ${e?.message}; using gas limit ${safe}`)
-    return safe
+  const simulate = async (value: bigint, cap?: bigint) => {
+    try {
+      const blocks = await read(pioneer, networkId, 'eth_simulateV1', [{
+        blockStateCalls: [{
+          stateOverrides: { [tx.from]: { balance: hex(tx.balance > value ? tx.balance : value) } },
+          calls: [{ from: tx.from, to: tx.to, value: hex(value), data: tx.data, ...(cap ? { gas: hex(cap) } : {}) }],
+        }],
+      }, 'latest'], timeoutMs)
+      // Read the call's gas use, not the block's.
+      const { status, gasUsed } = blocks?.[0]?.calls?.[0] ?? {}
+      const used = typeof gasUsed === 'string' && /^0x[0-9a-f]+$/i.test(gasUsed) ? BigInt(gasUsed) : 0n
+      return { status, used }
+    } catch (e: any) {
+      console.warn(`${TAG} Transfer simulation unavailable: ${e?.message}`)
+      return null
+    }
   }
-  if (status === '0x0') throw new Error(balanceErrorMessage('evmRecipientRefuses'))
-  if (status === '0x1' && chargesLimit) return safe
-  const used = typeof gasUsed === 'string' && /^0x[0-9a-f]+$/i.test(gasUsed) ? BigInt(gasUsed) : 0n
-  if (status !== '0x1' || used < 21_000n || used > MAX_PLAUSIBLE_GAS) {
+  const value = typeof tx.value === 'function' ? tx.value(initialLimit) : tx.value
+  const result = await simulate(value, chargesLimit ? initialLimit : undefined)
+  if (result?.status === '0x0') throw new Error(balanceErrorMessage('evmRecipientRefuses'))
+  // Monad charges the exact cap supplied to the first call, so the amount is final.
+  if (result?.status === '0x1' && chargesLimit) return initialLimit
+  if (result?.status !== '0x1' || result.used < 21_000n || result.used > MAX_PLAUSIBLE_GAS) {
+    if (typeof tx.value === 'function') throw new Error(balanceErrorMessage('evmMaxUnverified'))
     console.warn(`${TAG} Transfer simulation unreadable; using gas limit ${safe}`)
     return safe
   }
-  // gasUsed is net of refunds, so the limit needs headroom over it.
-  const buffered = (used * 3n + 1n) / 2n
-  return buffered > tx.floor ? buffered : tx.floor
+  // Gas used is net of refunds. Keep the headroom or the higher user limit.
+  const buffered = (result.used * 3n + 1n) / 2n
+  const limit = buffered > initialLimit ? buffered : initialLimit
+  if (typeof tx.value === 'function' && limit !== initialLimit) {
+    // Freeze the limit and check the resulting Max amount once. Re-estimating
+    // the limit here would change that amount again.
+    const final = await simulate(tx.value(limit), limit)
+    if (final?.status !== '0x1' || final.used < 21_000n || final.used > limit) {
+      throw new Error(balanceErrorMessage('evmMaxUnverified'))
+    }
+  }
+  return limit
 }

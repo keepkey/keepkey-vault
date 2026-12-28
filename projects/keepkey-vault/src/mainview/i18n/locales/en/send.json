@@ -99,6 +99,7 @@
 	"amountBelowDust": "Amount is below the minimum the network accepts. Send at least {{minimum}} {{symbol}}.",
 	"maxBelowDust": "After fees, the amount to send is below the minimum the network accepts ({{minimum}} {{symbol}}). Add funds or lower the fee.",
 	"evmRecipientRefuses": "The recipient is a contract that refuses this transfer. Sending it would fail and still cost the network fee, so nothing was signed. Check the address with the recipient.",
+	"evmMaxUnverified": "Could not verify the Max transfer after fees. Enter a smaller amount or try again.",
 	"gasPriceUnavailable": "The network gas price could not be loaded, so Desktop will not guess a fee. Try again in a moment.",
 	"insufficientAmountAndFee": "Not enough {{symbol}} to cover the amount and the network fee.",
 	"insufficientAfterFees": "Nothing is left to send after the network fee.",

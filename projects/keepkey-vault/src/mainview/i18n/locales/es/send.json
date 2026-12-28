@@ -85,6 +85,7 @@
 	"amountBelowDust": "El importe está por debajo del mínimo que acepta la red. Envía al menos {{minimum}} {{symbol}}.",
 	"maxBelowDust": "Tras las comisiones, el importe a enviar queda por debajo del mínimo que acepta la red ({{minimum}} {{symbol}}). Añade fondos o reduce la comisión.",
 	"evmRecipientRefuses": "El destinatario es un contrato que rechaza esta transferencia. El envío fallaría y aun así costaría la comisión de red, así que no se firmó nada. Confirma la dirección con el destinatario.",
+	"evmMaxUnverified": "No se pudo verificar la transferencia con «Máx» tras descontar las comisiones. Introduce un importe menor o inténtalo de nuevo.",
 	"gasPriceUnavailable": "No se pudo cargar el precio del gas de la red, así que Desktop no adivinará una comisión. Vuelve a intentarlo en un momento.",
 	"insufficientAmountAndFee": "Saldo de {{symbol}} insuficiente para el importe y la comisión de red.",
 	"insufficientAfterFees": "No queda nada para enviar después de la comisión de red.",

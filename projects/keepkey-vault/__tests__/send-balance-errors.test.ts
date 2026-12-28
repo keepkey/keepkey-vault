@@ -54,6 +54,7 @@ const SAMPLES: Record<BalanceErrorKind, Record<string, string | number>> = {
   evmRecipientIncomplete: {},
   evmRecipientChecksum: {},
   evmRecipientRefuses: {},
+  evmMaxUnverified: {},
   recipientIsTokenContract: {},
   tokenBalanceZero: {},
   tokenBalanceZeroMax: {},

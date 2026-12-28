@@ -23,7 +23,7 @@ const refused = (error: string) => ({ data: { success: false, error } })
 // The block's own gasUsed is there on purpose: only the call's may be read.
 const simulated = (gasUsed: unknown, status: unknown = '0x1') =>
   ok([{ gasUsed: '0xffffff', calls: [{ status, returnData: '0x', gasUsed, logs: [] }] }])
-const gas = (n: number) => `0x${n.toString(16)}`
+const gas = (n: number | bigint) => `0x${n.toString(16)}`
 
 function pioneer({ code = ok('0x') as any, simulate = refused('unexpected simulation') as any } = {}) {
   const reads: any[] = []
@@ -34,7 +34,8 @@ function pioneer({ code = ok('0x') as any, simulate = refused('unexpected simula
     EvmReadRpc: async (body: any) => {
       if (body.method === 'eth_call') return ok(`0x${(3_000_000).toString(16).padStart(64, '0')}`) // base fee
       reads.push(body)
-      return reply(body.method === 'eth_getCode' ? code : simulate)
+      if (body.method === 'eth_getCode') return reply(code)
+      return reply(typeof simulate === 'function' ? simulate(body.params[0].blockStateCalls[0].calls[0]) : simulate)
     },
     GetGasPriceByNetwork: async () => ({ data: { average: '1' } }),
     GetNonceByNetwork: async () => ({ data: { nonce: 7 } }),
@@ -90,11 +91,50 @@ describe('a recipient with code', () => {
     await expect(send(p(), { amount: '9.9998' })).rejects.toThrow('Insufficient funds')
     expect(await limit(pioneer(), { amount: '9.9998' })).toBe(21_000n)
   })
-  test('Max simulates the whole balance and reserves gas at the raised limit', async () => {
+  test('Max checks the final value after reserving gas at the raised limit', async () => {
     const p = pioneer({ code: ok(CONTRACT), simulate: simulated(gas(200_000)) })
     const tx = await send(p, { amount: '0', isMax: true })
-    expect(p.simulations()[0].calls[0].value).toBe(`0x${BALANCE.toString(16)}`)
+    expect(p.simulations()).toHaveLength(2)
+    expect(BigInt(p.simulations()[0].calls[0].value)).toBeLessThan(BALANCE)
+    expect(p.simulations()[1].calls[0]).toEqual({ from, to, value: gas(BigInt(tx.value)), gas: gas(BigInt(tx.gasLimit)), data: tx.data })
     expect(BigInt(tx.value)).toBe(BALANCE - 300_000n * 10n ** 9n * 11n / 10n - l1DataFeeBufferWei('base'))
+  })
+  test('Max stops when the amount after fees falls below the minimum deposit', async () => {
+    // At 1 gwei the 21k reserve fits. Raising the gas limit to 300k crosses the threshold.
+    const deposit = BALANCE - l1DataFeeBufferWei('base') - 100_000n * 10n ** 9n
+    const p = pioneer({ code: ok(CONTRACT), simulate: ({ value }: { value: string }) =>
+      simulated(gas(200_000), BigInt(value) >= deposit ? '0x1' : '0x0') })
+    await expect(send(p, { amount: '0', isMax: true })).rejects.toThrow('after fees')
+    expect(p.simulations()).toHaveLength(2)
+  })
+  test('an unavailable or inconsistent final Max simulation cannot approve a different amount', async () => {
+    for (const answer of [new Error('timeout'), simulated(gas(100_000)), simulated(undefined), ok([])]) {
+      const p = pioneer({ code: ok(EIP7702), simulate: ({ gas: cap }: { gas?: string }) =>
+        cap ? answer : simulated(gas(30_000)) })
+      await expect(send(p, { amount: '0', isMax: true })).rejects.toThrow('after fees')
+      expect(p.simulations()).toHaveLength(2)
+    }
+  })
+  test('an unchanged typed limit needs just one Max simulation with the net value', async () => {
+    const p = pioneer({ code: ok(CONTRACT), simulate: simulated(gas(30_000)) })
+    const tx = await send(p, { amount: '0', isMax: true, gasLimit: '50000', memo: 'test' })
+    expect(p.simulations()).toHaveLength(1)
+    expect(BigInt(p.simulations()[0].calls[0].value)).toBe(BigInt(tx.value))
+    expect(p.simulations()[0].calls[0].data).toBe(tx.data)
+  })
+  test('a failed Max estimate for a known contract asks for an explicit amount', async () => {
+    const p = pioneer({ code: ok(CONTRACT), simulate: refused('unavailable') })
+    await expect(send(p, { amount: '0', isMax: true })).rejects.toThrow('after fees')
+    expect(p.simulations()).toHaveLength(1)
+  })
+  test('an unverified Max transfer is explained in every language', async () => {
+    const p = pioneer({ code: ok(CONTRACT), simulate: refused('unavailable') })
+    const message = await send(p, { amount: '0', isMax: true }).then(() => '', e => e.message)
+    expect(describeBalanceError(message, (key: string) => key)).toBe('evmMaxUnverified')
+    const texts = SUPPORTED_LANGUAGES.map(code =>
+      JSON.parse(readFileSync(new URL(`../src/mainview/i18n/locales/${code}/send.json`, import.meta.url), 'utf8')).evmMaxUnverified)
+    expect(texts.every(Boolean)).toBe(true)
+    expect(new Set(texts).size).toBe(SUPPORTED_LANGUAGES.length)
   })
   test('a typed limit is raised to the minimum when lower and kept when higher', async () => {
     const p = () => pioneer({ code: ok(EIP7702), simulate: simulated(gas(21_055)) })
@@ -168,6 +208,12 @@ describe('when the cost cannot be known, the safe limit is signed and logged', (
 })
 
 describe('Monad charges the limit and reports it as gasUsed', () => {
+  test('Max uses the exact amount net of the fixed cap in a single call', async () => {
+    const p = pioneer({ code: ok(CONTRACT), simulate: simulated('0x186a0') })
+    const tx = await send(p, { amount: '0', isMax: true }, 'monad')
+    expect(p.simulations()).toHaveLength(1)
+    expect(p.simulations()[0].calls[0]).toEqual({ from, to, value: gas(BigInt(tx.value)), gas: gas(BigInt(tx.gasLimit)), data: tx.data })
+  })
   // Without a cap its nodes answer 150,000,000 for any transfer.
   test('the limit that will be signed is what is simulated, never 1.5x the answer', async () => {
     const p = pioneer({ code: ok(CONTRACT), simulate: simulated('0x186a0') })
