@@ -129,6 +129,16 @@ describe('typed data after ClearSession on 7.16 (eth-multisend-4900-corpus leg)'
   })
 })
 
+test('the Vault Bun patch matches the pinned HDWallet compatibility patch', () => {
+  // HDWallet's Yarn postinstall applies patch-package inside its own checkout.
+  // Vault packages a separate Bun installation. Only paths and empty context lines differ.
+  const read = (file: string) => readFileSync(join(__dirname, file), 'utf8').replace(/\r\n/g, '\n')
+  const upstream = read('../../../../modules/hdwallet/patches/eip-712+1.0.0.patch')
+    .replace(/([ab])\/node_modules\/eip-712\//g, '$1/')
+    .replace(/^ $/gm, '')
+  expect(read('../../patches/eip-712@1.0.0.patch')).toBe(upstream)
+})
+
 test('7.14.1 signs Hyperliquid ApproveAgent through the legacy typed hash request', async () => {
   const typedData = {
     domain: { name: 'HyperliquidSignTransaction', version: '1', chainId: 42161, verifyingContract: '0x0000000000000000000000000000000000000000' },

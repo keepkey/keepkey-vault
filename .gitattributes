@@ -7,6 +7,9 @@
 # fails the Windows preflight check (scripts/preflight-windows.ps1).
 *.sh text eol=lf
 
+# Bun applies these diffs to LF package contents on every platform.
+projects/keepkey-vault/patches/*.patch text eol=lf
+
 # These are interpreted macOS QA helpers, not a standalone Swift product.
 *.swift-source text eol=lf linguist-language=Text
 

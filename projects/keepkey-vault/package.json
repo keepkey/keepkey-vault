@@ -93,6 +93,9 @@
     "protobufjs",
     "tiny-secp256k1"
   ],
+  "patchedDependencies": {
+    "eip-712@1.0.0": "patches/eip-712@1.0.0.patch"
+  },
   "overrides": {
     "elliptic": "6.6.1",
     "@keepkey/device-protocol": "file:../../modules/device-protocol",

@@ -276,7 +276,7 @@ FORCE:
 
 # --- Vault ---
 
-$(VAULT_INSTALL_STAMP): $(PROJECT_DIR)/package.json $(PROJECT_DIR)/bun.lock $(PROJECT_DIR)/hutch.config.ts $(ELECTROBUN_DEVKIT_STAMP) $(PROTO_BUILD_STAMP) $(HDWALLET_BUILD_STAMP) $(DEVICE_PROTOCOL_BUILD_STAMP) | $(STAMP_DIR)
+$(VAULT_INSTALL_STAMP): $(PROJECT_DIR)/package.json $(PROJECT_DIR)/bun.lock $(wildcard $(PROJECT_DIR)/patches/*.patch) $(PROJECT_DIR)/hutch.config.ts $(ELECTROBUN_DEVKIT_STAMP) $(PROTO_BUILD_STAMP) $(HDWALLET_BUILD_STAMP) $(DEVICE_PROTOCOL_BUILD_STAMP) | $(STAMP_DIR)
 	cd $(PROJECT_DIR) && bun install --frozen-lockfile
 	cd $(PROJECT_DIR) && rm -rf .hutch/devkit .hutch/devkit.lock && hutch electrobun sync
 	@touch $@

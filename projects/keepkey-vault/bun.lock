@@ -72,6 +72,9 @@
     "tiny-secp256k1",
     "protobufjs",
   ],
+  "patchedDependencies": {
+    "eip-712@1.0.0": "patches/eip-712@1.0.0.patch",
+  },
   "overrides": {
     "@keepkey/device-protocol": "file:../../modules/device-protocol",
     "@keepkey/hdwallet-core": "file:../../modules/hdwallet/packages/hdwallet-core",
