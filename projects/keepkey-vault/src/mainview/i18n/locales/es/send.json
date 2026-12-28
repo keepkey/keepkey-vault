@@ -112,5 +112,7 @@
 	"buildNeedsAmount": "Introduce un importe.",
 	"insufficientStakingFee": "No hay suficiente {{symbol}} para el importe a delegar y la comisión de red.",
 	"insufficientRegistrationFee": "No hay suficiente {{symbol}} para el registro y la comisión de red.",
-	"insufficientSolanaMaxSwap": "No hay suficiente SOL para cubrir la comisión de red de Solana."
+	"insufficientSolanaMaxSwap": "No hay suficiente SOL para cubrir la comisión de red de Solana.",
+	"ownWalletNote": "Esta dirección está guardada como tuya.",
+	"otherKeepKeyNote": "Estás enviando fondos entre tus dispositivos KeepKey."
 }

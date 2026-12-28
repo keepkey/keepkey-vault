@@ -99,6 +99,7 @@ class SwapErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 }
 
 interface AssetPageProps {
+	connectedDeviceId?: string
 	xmrPrice?: number
 	vault?: VaultIdentity
 	chain: ChainDef
@@ -213,7 +214,7 @@ interface PersonalAssetPageProps extends AssetPageProps {
 	onCustomPath?: (path: number[]) => void
 }
 
-function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack, savedAddress = balance?.address, accountSelector, onView, onCustomPath }: PersonalAssetPageProps) {
+function PersonalAssetPage({ connectedDeviceId, chain, balance, xmrPrice, balanceLoading = false, onBack, firmwareVersion, initialAction, initialToken, onViewActivity, watchOnly, watchOnlyDeviceId, isHiddenWallet, hideBack, savedAddress = balance?.address, accountSelector, onView, onCustomPath }: PersonalAssetPageProps) {
   const uiText = useUiTranslation()
 
 	const { t } = useTranslation("asset")
@@ -1782,6 +1783,7 @@ function PersonalAssetPage({ chain, balance, xmrPrice, balanceLoading = false, o
 						) : (
 						<SendForm
 							key="send"
+							senderDeviceId={connectedDeviceId}
 							initialRecipient={MAGI_SWAPS && isBtc ? sendPrefill : ""}
 							chain={chain}
 							address={isEvm ? selectedEvmAddress?.address ?? null : address}

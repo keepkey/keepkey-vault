@@ -112,5 +112,7 @@
 	"buildNeedsAmount": "금액을 입력하세요.",
 	"insufficientStakingFee": "스테이킹 금액과 네트워크 수수료에 필요한 {{symbol}}이(가) 부족합니다.",
 	"insufficientRegistrationFee": "등록과 네트워크 수수료에 필요한 {{symbol}}이(가) 부족합니다.",
-	"insufficientSolanaMaxSwap": "Solana 네트워크 수수료에 필요한 SOL이 부족합니다."
+	"insufficientSolanaMaxSwap": "Solana 네트워크 수수료에 필요한 SOL이 부족합니다.",
+	"ownWalletNote": "내 주소로 저장된 주소입니다.",
+	"otherKeepKeyNote": "내 KeepKey 기기 간에 송금하고 있습니다."
 }

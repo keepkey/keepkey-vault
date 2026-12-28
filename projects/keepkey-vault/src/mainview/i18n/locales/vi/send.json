@@ -112,5 +112,7 @@
 	"buildNeedsAmount": "Nhập số tiền.",
 	"insufficientStakingFee": "Không đủ {{symbol}} cho số tiền staking và phí mạng.",
 	"insufficientRegistrationFee": "Không đủ {{symbol}} cho việc đăng ký và phí mạng.",
-	"insufficientSolanaMaxSwap": "Không đủ SOL để trả phí mạng Solana."
+	"insufficientSolanaMaxSwap": "Không đủ SOL để trả phí mạng Solana.",
+	"ownWalletNote": "Địa chỉ này được lưu là địa chỉ của bạn.",
+	"otherKeepKeyNote": "Bạn đang chuyển tiền giữa các thiết bị KeepKey của mình."
 }

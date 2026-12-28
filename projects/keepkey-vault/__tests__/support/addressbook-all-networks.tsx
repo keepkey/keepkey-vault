@@ -25,7 +25,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({
 mock.module('../../src/mainview/hooks/useAddressBook', () => ({ useAddressBook: () => ({
   entries, loading: false, seeding: false, saveLabel: async () => {}, setCosigner: async () => {}, remove: async () => {},
 }) }))
-mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => ({ state: 'ready', deviceId: 'dev-1', firmwareVersion: '7.17.0' }) }))
+const device = { state: 'ready' as const, deviceId: 'dev-1', firmwareVersion: '7.17.0', isHiddenWallet: false }
 
 const { createRoot } = await import('react-dom/client')
 const { ChakraProvider, defaultSystem } = await import('@chakra-ui/react')
@@ -36,7 +36,7 @@ const root = createRoot(container)
 const result: any = {}
 try {
   await act(async () => { await i18n.changeLanguage('en') })
-  await act(async () => root.render(<ChakraProvider value={defaultSystem}><AddressBookView /></ChakraProvider>))
+  await act(async () => root.render(<ChakraProvider value={defaultSystem}><AddressBookView deviceState={device} /></ChakraProvider>))
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
   const text = container.textContent || ''
   result.offersNetworkFilter = text.includes('All networks')

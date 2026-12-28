@@ -12,7 +12,7 @@
 	"addAddressHint": "Agrega una dirección a tu libreta de direcciones",
 	"adding": "Agregando…",
 	"allNetworks": "Todas las redes",
-	"noContacts": "Aún no hay destinatarios guardados — agrega uno con “Agregar dirección”.",
+	"noContacts": "Aún no hay destinatarios guardados",
 	"copyAddress": "Copiar dirección",
 	"network": "Red",
 	"selectNetwork": "Selecciona una red…",
@@ -51,5 +51,11 @@
 	"notCosigner": "No es cofirmante",
 	"addressOrEns": "Dirección o nombre ENS",
 	"ensResolving": "Buscando el nombre ENS…",
-	"certificationExcluded": "Estos contactos no se pueden certificar:"
+	"certificationExcluded": "Estos contactos no se pueden certificar:",
+	"emptyHelp": "Guarda una dirección aquí y selecciónala al enviar.",
+	"ownAddressesHelp": "Elige un KeepKey arriba para ver sus direcciones.",
+	"pickerEmpty": "No hay direcciones disponibles para esta red",
+	"pickerHelp": "Introduce una dirección manualmente o guárdala en la libreta de direcciones.",
+	"receiveHelp": "Para obtener una dirección de pago, abre Recibir en el KeepKey de destino.",
+	"copyPublicKey": "Copiar clave pública extendida"
 }

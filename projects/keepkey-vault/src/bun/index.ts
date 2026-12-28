@@ -448,6 +448,7 @@ import { requireVaultAsset, assertVaultControlSnapshot, type VaultAssetRequest, 
 import { linkedVaultIds, vaultsForWallet, type VaultWalletKey } from '../shared/vault-wallet-links'
 import { utils as evmUtils } from 'ethers'
 import { VaultAddressBook, certifiableAddressBookEntries } from './vault-addressbook'
+import { contactsForFirmware } from '../shared/addressbook'
 import { assertVaultDestination, safeVaultIdentity, safeAccountFromVault, bitcoinVaultIdentity, type VaultIdentity } from '../shared/vault-identity'
 import { deviceErrorMessage } from "../shared/device-error"
 import type { BtcBroadcastReview, BtcPsbtReview, BtcWatchOnlyAccounts, BtcWatchOnlyImport, BtcWatchOnlyPsbt, BtcWatchOnlyReceive, ChainBalance, TokenBalance, CustomToken, SigningRequestInfo, ApiLogEntry, PioneerChainInfo, EvmAddressSet, EvmAddressChainBalance, Bip85SeedMeta, StakingPosition, SwapAsset, AuditToken, DefiPosition, RecentActivity, ClearSignEvent, ClearSignSolanaSchemaArtifact } from "../shared/types"
@@ -4934,7 +4935,8 @@ async function verifyKnownEvmVaultTransfer(params: any) {
 	}
 }
 function vaultCertificationEntries() {
-	return certifiableAddressBookEntries(vaultAddressEntries(), getAddressBookList({ kind: 'external', savedOnly: true }), allChainContactsSupported())
+	const entries = certifiableAddressBookEntries(vaultAddressEntries(), getAddressBookList({ kind: 'external', savedOnly: true }), allChainContactsSupported())
+	return contactsForFirmware(entries, isBitcoinOnlyVariant(engine.getDeviceState().firmwareVariant))
 }
 async function listRegisteredVaults() {
 	const epoch = activitySessionEpoch
@@ -10341,7 +10343,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const chain = getAllChains().find(c => c.networkId === params.networkId)
 				if (!chain) return null
 				const vault = vaultAddressEntries(params.networkId).find(e => chain.chainFamily === 'evm' ? e.address.toLowerCase() === params.address.toLowerCase() : e.address === params.address)
-				return vault || matchAddressBook(params.networkId, params.address, chain.chainFamily)
+				return vault || matchAddressBook(params.networkId, params.address, chain.chainFamily, engine.getDeviceState().deviceId)
 			},
 			listAddressBook: async (params) => {
 				// The Address Book is wallet-agnostic public data (own = watch-only public
@@ -10355,7 +10357,8 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				const search = params?.search
 				// own = every device's wallets (cross-device); external = all explicitly-saved
 				// contacts (cross-wallet; R4 opt-in — history-only recipients stay hidden).
-				const own = getAddressBookList({ kind: 'own', networkId, search, chainId: bitcoinOnly ? 'bitcoin' : undefined })
+				const filter = { networkId, search, chainId: bitcoinOnly ? 'bitcoin' : undefined }
+				const own = getAddressBookList({ ...filter, kind: 'own' }, { reportFailure: true })
 				// ZEC own rows hold an xpub — swap in the derived index-0 t-addr so
 				// they're actual send targets (other devices' wallets included).
 				for (const e of own) {
@@ -10364,7 +10367,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 						if (t) e.address = t
 					}
 				}
-				const external = getAddressBookList({ kind: 'external', networkId, search, savedOnly: true, chainId: bitcoinOnly ? 'bitcoin' : undefined })
+				const external = getAddressBookList({ ...filter, kind: 'external', savedOnly: true }, { reportFailure: true })
 				// Directory reads must work offline and during an outstanding device prompt.
 				// Ownership verification and discovery belong to Multisig, not this RPC.
 				let vaultRows: ReturnType<typeof vaultAddressEntries> = []

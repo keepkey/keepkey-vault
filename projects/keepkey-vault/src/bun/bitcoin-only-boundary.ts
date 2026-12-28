@@ -1,4 +1,5 @@
 import { SIGNING_ROUTES } from './signing-routes'
+import { isEnsName } from '../shared/ens'
 
 const BITCOIN_COIN_NAMES = new Set(['Bitcoin', 'Testnet'])
 const BITCOIN_NETWORK_IDS = new Set([
@@ -30,7 +31,7 @@ const BITCOIN_ONLY_DISABLED_REST_PREFIXES = [
 
 const NON_BITCOIN_RPC_METHODS = new Set([
   'getDefiPositions', 'getStakingPositions', 'buildDelegateTx',
-  'buildUndelegateTx', 'lookupName', 'getNameQuote',
+  'buildUndelegateTx', 'lookupName', 'getNameQuote', 'resolveAddressBookEns',
   'buildNameRegistrationTx', 'addUtxoAccount', 'getUtxoAccounts',
   'getChainAccounts', 'addChainAccount', 'removeChainAccount',
   'getEvmAddresses', 'addEvmAddressIndex', 'removeEvmAddressIndex',
@@ -188,7 +189,10 @@ export function bitcoinOnlyRpcRejection(method: string, params?: any): string | 
     }
   }
 
-  if ((method === 'matchAddress' || method === 'addAddressBook')
+  if (method === 'addAddressBook' && typeof params?.address === 'string' && isEnsName(params.address)) {
+    return 'ENS lookup is not available on bitcoin-only firmware'
+  }
+  if ((method === 'matchAddress' || method === 'addAddressBook' || method === 'listAddressBook')
     && typeof params?.networkId === 'string'
     && !BITCOIN_NETWORK_IDS.has(params.networkId)) {
     return `network ${params.networkId} is not available on bitcoin-only firmware`

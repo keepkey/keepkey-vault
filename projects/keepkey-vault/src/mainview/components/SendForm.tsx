@@ -1,5 +1,5 @@
 import { useUiTranslation } from "../i18n/ui"
-import { addressBookLabel } from "../lib/addressbook-label"
+import { addressBookLabel, isOtherKeepKey } from "../lib/addressbook-label"
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react"
 import { useTranslation } from "react-i18next"
 import { Box, Flex, Text, VStack, Button, Input, Spinner } from "@chakra-ui/react"
@@ -88,6 +88,7 @@ const AMOUNT_FLIP_CSS = `
 `
 
 interface SendFormProps {
+	senderDeviceId?: string
 	chain: ChainDef
 	address: string | null
 	balance?: ChainBalance
@@ -103,7 +104,7 @@ interface SendFormProps {
 	initialAmount?: string
 }
 
-export function SendForm({ chain, address, balance: balanceProp, balanceLoading = false, token, onClearToken, xpubOverride, scriptTypeOverride, evmAddressIndex, initialRecipient = '', initialAmount = '' }: SendFormProps) {
+export function SendForm({ senderDeviceId, chain, address, balance: balanceProp, balanceLoading = false, token, onClearToken, xpubOverride, scriptTypeOverride, evmAddressIndex, initialRecipient = '', initialAmount = '' }: SendFormProps) {
   const uiText = useUiTranslation()
 
 	const { t, i18n } = useTranslation("send")
@@ -173,7 +174,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	// Address we've already auto-prompted to save, so the dialog doesn't re-pop.
 	const promptedAddressRef = useRef<string | null>(null)
 
-	// Reset form when token selection changes
+	// A device change also retires the draft, even if the account path is unchanged.
 	const tokenCaip = token?.caip ?? null
 	// Balances/prices can update without changing the send. Only actual owner,
 	// asset and input changes retire work already awaiting an RPC response.
@@ -182,7 +183,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	// The owner hook can be pending/empty while its default index is zero.
 	// Only the matching device-derived address makes that EVM sender usable.
 	const senderReady = chain.chainFamily !== 'evm' || !!address
-	const requestKey = JSON.stringify([chain.id, chain.signMethod, tokenCaip,
+	const requestKey = JSON.stringify([senderDeviceId, chain.id, chain.signMethod, tokenCaip,
 		chain.chainFamily === 'evm' ? owner.toLowerCase() : owner,
 		scriptTypeOverride, evmAddressIndex, requestPath(chain), recipient, recipientState.revision, amount, usdAmount, inputMode,
 		memo, isMax, feeLevel, feeMode, customGasPrice, customGasLimit, customSatPerVByte, zcashSupport.sessionEpoch])
@@ -231,7 +232,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		setShowSaveDialog(false)
 		promptedAddressRef.current = null
 		setShowAddressBook(false)
-	}, [tokenCaip])
+	}, [tokenCaip, senderDeviceId])
 
 	// Reset fee selection back to presets when the chain family OR the selected asset
 	// changes, so a custom fee doesn't leak across a chain switch or a token<->native
@@ -380,12 +381,12 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	// its logo) or a new external address (offer to save). Debounced; clears on every
 	// edit so we never show stale info while the next lookup resolves.
 	const addressValid = addressValidation?.valid === true
-	const destinationKey = JSON.stringify([activeCaip, owner, recipient.trim(), vaultDestinationRetry])
+	const destinationKey = JSON.stringify([senderDeviceId, activeCaip, owner, recipient.trim(), vaultDestinationRetry])
 	const destinationReady = !addressValid || destinationVerifiedFor === destinationKey
 	// The shared matcher recognizes equivalent validated address encodings.
 	const sameAddress = useCallback((a: string, b: string | null | undefined) => isSameAddress(a, b, chain), [chain])
 	const isSelfSend = addressValid && sameAddress(recipient.trim(), address)
-	const confirmationIdentity = JSON.stringify([chain.id, chain.networkId, activeCaip, owner, address,
+	const confirmationIdentity = JSON.stringify([senderDeviceId, chain.id, chain.networkId, activeCaip, owner, address,
 		scriptTypeOverride, evmAddressIndex, zcashSupport.sessionEpoch])
 	const confirmationIdentityRef = useRef({ key: confirmationIdentity, revision: 0 })
 	if (confirmationIdentityRef.current.key !== confirmationIdentity) {
@@ -429,7 +430,8 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 		const handle = setTimeout(() => {
 			rpcRequest('checkVaultDestination', { networkId, address: addr, assetCaip: activeCaip }, 60000)
 				.then(() => {
-					if (alive) setDestinationVerifiedFor(destinationKey)
+					if (!alive) return
+					setDestinationVerifiedFor(destinationKey)
 					return rpcRequest<AddressBookEntry | null>("matchAddress", { networkId, address: addr }, 5000)
 					.then(entry => {
 						if (!alive) return
@@ -919,9 +921,11 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						{recipientIsContract && !recipientRisk && (
 							<Text fontSize="11px" color="kk.gold" mt="1.5">{t("recipientContractNote", { symbol: displaySymbol })}</Text>
 						)}
-						{!isSelfSend && matchedContact?.kind === "own" && (
+						{!isSelfSend && matchedContact?.kind === "own" && !matchedContact.vault && (
 							<Text fontSize="11px" color="kk.textSecondary" mt="1.5">
-								{t("ownWalletNote", { defaultValue: "This address belongs to your wallet. You are moving funds between your own accounts." })}
+								{isOtherKeepKey(matchedContact, senderDeviceId)
+									? t("otherKeepKeyNote", { defaultValue: "You’re sending between your KeepKeys." })
+									: t("ownWalletNote", { defaultValue: "This address is saved as one of yours." })}
 							</Text>
 						)}
 						{/* R5: new external address — flag it + offer to save (opens dialog). */}

@@ -1,10 +1,11 @@
 import { useUiTranslation } from "../i18n/ui"
-import { addressBookLabel } from "../lib/addressbook-label"
-import { useState, useEffect, useMemo } from "react"
+import { addressBookLabel, isAccountPublicKey, matchesAddressBookSearch } from "../lib/addressbook-label"
+import { useState, useMemo } from "react"
 import type { ReactNode } from "react"
-import { Box, Flex, Text, Input } from "@chakra-ui/react"
+import { Box, Button, Flex, Text, Input } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
-import { rpcRequest } from "../lib/rpc"
+import { AddressBookReadStatus } from "./AddressBookReadStatus"
+import { useAddressBook } from "../hooks/useAddressBook"
 import { Z } from "../lib/z-index"
 import { AddressIdenticon } from "./AddressIdenticon"
 import type { AddressBookEntry } from "../../shared/types"
@@ -29,61 +30,67 @@ interface Props {
 /** Send-screen recipient picker (R5). Lists address-book entries matching the
  *  current send's network and fills the recipient on select. Overlay styled like
  *  the app's other dialogs — closes on backdrop click. */
-export function AddressBookPicker({ networkId, chainFamily, assetCaip, entryFilter, renderTag, onSelect, onClose }: Props) {
+export function AddressBookPicker(props: Props) {
+  // A new send context gets its own read and search, even when the picker stays open.
+  return <NetworkPicker key={JSON.stringify([props.networkId, props.assetCaip])} {...props} />
+}
+
+function NetworkPicker({ networkId, chainFamily, assetCaip, entryFilter, renderTag, onSelect, onClose }: Props) {
   const uiText = useUiTranslation()
-
   const { t } = useTranslation("addressbook")
-  const [entries, setEntries] = useState<AddressBookEntry[]>([])
+  const { entries, loading, failed, refetch } = useAddressBook(networkId)
   const [search, setSearch] = useState("")
-  const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    let alive = true
-    rpcRequest<AddressBookEntry[]>("listAddressBook", { networkId, limit: 500 }, 10000)
-      .then(rows => { if (alive) setEntries(rows ?? []) })
-      .catch(() => { if (alive) setEntries([]) })
-      .finally(() => { if (alive) setLoading(false) })
-    return () => { alive = false }
-  }, [networkId])
-
-  const matches = useMemo(() => {
-    const q = search.trim().toLowerCase()
+  const available = useMemo(() => {
     return entries
       .filter(e => e.networkId === networkId)
       .filter(e => !e.vault || e.vault.receiveEnabled && !!assetCaip && e.vault.supportedAssets.some(a => a.caip.toLowerCase() === assetCaip.toLowerCase()))
-      // UTXO own rows store an xpub (not a sendable address) — hide those. ZEC
-      // own rows arrive with a derived t-addr (backend listAddressBook), so
-      // anything that isn't an extended key is a real send target.
-      .filter(e => chainFamily !== "utxo" || e.kind === "external" || !/^[xyz]pub/i.test(e.address))
+      .filter(e => !isAccountPublicKey(e.address, chainFamily))
       .filter(e => !entryFilter || entryFilter(e))
-      .filter(e => !q || addressBookLabel(e, t)?.toLowerCase().includes(q) || e.ensName?.toLowerCase().includes(q) || e.address.toLowerCase().includes(q))
       // External contacts first: they are who you pay; own wallets follow.
       .sort((a, b) => Number(b.kind === "external") - Number(a.kind === "external"))
-  }, [entries, networkId, assetCaip, chainFamily, entryFilter, search, t])
+  }, [entries, networkId, assetCaip, chainFamily, entryFilter])
+
+  const q = search.trim().toLowerCase()
+  const matches = q ? available.filter(e => matchesAddressBookSearch(e, q, t)) : available
+  const empty = !available.length && !loading && !failed
 
   return (
     <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center"
-         onClick={onClose} role="dialog" aria-modal="true">
+         onClick={onClose} role="dialog" aria-modal="true" aria-label={t("pickerTitle")}
+         onKeyDown={e => {
+           if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose() }
+         }}>
       <Box position="absolute" inset="0" bg="blackAlpha.700" />
       <Box position="relative" bg="var(--ink-1)" border="1px solid var(--line)" borderRadius="16px" p="4"
            w="420px" maxW="92vw" maxH="70vh" display="flex" flexDirection="column"
            onClick={(e) => e.stopPropagation()}>
-        <Text fontSize="sm" fontWeight="600" color="var(--text-0)" mb="1">
-          {t("pickerTitle", { defaultValue: "Address Book" })}
-        </Text>
-        <Text fontSize="11px" color="var(--text-2)" mb="3">
-          {t("pickerSubtitle", { defaultValue: "Saved addresses for this network" })}
-        </Text>
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} autoFocus
-               placeholder={t("searchPlaceholder", { defaultValue: "Search label or address…" })}
-               size="sm" mb="3" bg="var(--ink-0)" border="1px solid var(--line)" color="var(--text-0)" />
+        <Flex align="center" justify="space-between" mb="1" flexShrink={0}>
+          <Text as="h2" fontSize="sm" fontWeight="600" color="var(--text-0)">{t("pickerTitle")}</Text>
+          <Button type="button" size="xs" variant="ghost" aria-label={t("close", { ns: "common" })}
+                  autoFocus={!available.length} color="var(--text-1)" onClick={onClose}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M6 6l12 12M6 18L18 6" />
+            </svg>
+          </Button>
+        </Flex>
+        {available.length > 0 && <>
+          <Text fontSize="11px" color="var(--text-2)" mb="3">{t("pickerSubtitle")}</Text>
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} autoFocus
+                 aria-label={t("searchPlaceholder")} placeholder={t("searchPlaceholder")}
+                 size="sm" mb="3" bg="var(--ink-0)" border="1px solid var(--line)" color="var(--text-0)" />
+        </>}
+        <AddressBookReadStatus loading={loading} failed={failed} refetch={refetch} hasRows={available.length > 0} />
         {/* minH=0: a flex child defaults to min-height:auto and won't shrink below its
             content, so overflowY:auto never clips — list spills over the search box. */}
-        <Box overflowY="auto" flex="1" minH="0">
-          {loading ? (
-            <Text fontSize="xs" color="var(--text-2)" py="6" textAlign="center">{t("loading", { defaultValue: "Loading…" })}</Text>
-          ) : matches.length === 0 ? (
-            <Text fontSize="xs" color="var(--text-2)" py="6" textAlign="center">{t("noMatches", { defaultValue: "No saved addresses for this network" })}</Text>
+        <Box overflowY="auto" flex="0 1 auto" minH="0">
+          {empty ? (
+            <Box py="5" textAlign="center">
+              <Text fontSize="sm" color="var(--text-0)" fontWeight="600">{t("pickerEmpty")}</Text>
+              <Text fontSize="xs" color="var(--text-1)" mt="2">{t("pickerHelp")}</Text>
+            </Box>
+          ) : available.length > 0 && matches.length === 0 ? (
+            <Text fontSize="xs" color="var(--text-2)" py="6" textAlign="center">{t("noMatches")}</Text>
           ) : matches.map(e => (
             <Flex key={e.id} as="button" w="full" align="center" gap="3" px="2" py="2" borderRadius="10px"
                   textAlign="left" _hover={{ bg: "rgba(233,196,106,0.06)" }} onClick={() => onSelect(e)}>

@@ -29,7 +29,7 @@ mock.module('../../src/mainview/hooks/useAddressBook', () => ({ useAddressBook: 
   entries: [entry], loading: false, seeding: false,
   saveLabel: async (...args: any[]) => { saved.push(args) }, setCosigner: async () => {}, remove: async () => {},
 }) }))
-mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => ({ state: 'ready', deviceId: 'dev-1', firmwareVersion: '7.17.0' }) }))
+const device = { state: 'ready' as const, deviceId: 'dev-1', firmwareVersion: '7.17.0', isHiddenWallet: false }
 
 const { createRoot } = await import('react-dom/client')
 const { ChakraProvider, defaultSystem } = await import('@chakra-ui/react')
@@ -60,7 +60,7 @@ try {
   result.pickerFindsTranslated = container.textContent?.includes('Meu RUNE') ?? false
 
   // Edit field in pt.
-  await act(async () => root.render(<ChakraProvider value={defaultSystem}><AddressBookView /></ChakraProvider>))
+  await act(async () => root.render(<ChakraProvider value={defaultSystem}><AddressBookView deviceState={device} /></ChakraProvider>))
   await settle()
   // Own entries live under their device's tab.
   await click(byText(container, 'dev-1')?.closest('button'))

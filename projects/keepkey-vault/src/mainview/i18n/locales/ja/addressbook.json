@@ -12,7 +12,7 @@
 	"addAddressHint": "アドレス帳にアドレスを追加します",
 	"adding": "追加中…",
 	"allNetworks": "すべてのネットワーク",
-	"noContacts": "保存済みの受取人がまだありません — 「アドレスを追加」から追加してください。",
+	"noContacts": "保存済みの送金先はありません",
 	"copyAddress": "アドレスをコピー",
 	"network": "ネットワーク",
 	"selectNetwork": "ネットワークを選択…",
@@ -51,5 +51,11 @@
 	"notCosigner": "共同署名者ではない",
 	"addressOrEns": "アドレスまたはENS名",
 	"ensResolving": "ENS名を検索中…",
-	"certificationExcluded": "次の連絡先は認証できません："
+	"certificationExcluded": "次の連絡先は認証できません：",
+	"emptyHelp": "ここにアドレスを保存すると、送金時に選択できます。",
+	"ownAddressesHelp": "上の KeepKey を選択すると、そのアドレスを確認できます。",
+	"pickerEmpty": "このネットワークで使用できるアドレスはありません",
+	"pickerHelp": "アドレスを手入力するか、アドレス帳に保存してください。",
+	"receiveHelp": "支払い用のアドレスを取得するには、送金先の KeepKey で「受取」を開いてください。",
+	"copyPublicKey": "拡張公開鍵をコピー"
 }

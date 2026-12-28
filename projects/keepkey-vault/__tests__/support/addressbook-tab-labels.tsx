@@ -25,7 +25,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({
 mock.module('../../src/mainview/hooks/useAddressBook', () => ({ useAddressBook: () => ({
   entries, loading: false, seeding: false, saveLabel: async () => {}, setCosigner: async () => {}, remove: async () => {},
 }) }))
-mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => ({ state: 'ready', deviceId: 'dev-1', firmwareVersion: '7.17.0' }) }))
+const device = { state: 'ready' as const, deviceId: 'dev-1', firmwareVersion: '7.17.0', isHiddenWallet: false }
 
 const { createRoot } = await import('react-dom/client')
 const { ChakraProvider, defaultSystem } = await import('@chakra-ui/react')
@@ -36,17 +36,17 @@ const root = createRoot(container)
 const result: any = {}
 try {
   await act(async () => { await i18n.changeLanguage('pt') })
-  await act(async () => root.render(<ChakraProvider value={defaultSystem}><AddressBookView /></ChakraProvider>))
+  await act(async () => root.render(<ChakraProvider value={defaultSystem}><AddressBookView deviceState={device} /></ChakraProvider>))
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
   const labels = Array.from(container.querySelectorAll<HTMLElement>('button p'))
   const tab = (text: string) => labels.find(el => el.textContent === text)
   const style = (el?: HTMLElement) => el ? getComputedStyle(el) : null
   const saved = tab('Destinatários salvos')
-  const device = tab(deviceName)
+  const deviceTab = tab(deviceName)
   // The raw computed values: an empty maxWidth / textOverflow means no limit and no ellipsis.
   const read = (el?: HTMLElement) => el ? { maxWidth: style(el)!.maxWidth, textOverflow: style(el)!.textOverflow, title: el.title } : null
   result.savedTab = read(saved)
-  result.deviceTab = read(device)
+  result.deviceTab = read(deviceTab)
   await act(async () => root.unmount())
 } finally { container.remove(); dom.window.close() }
 console.log(JSON.stringify(result))

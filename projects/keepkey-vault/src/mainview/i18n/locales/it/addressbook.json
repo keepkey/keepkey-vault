@@ -12,7 +12,7 @@
 	"addAddressHint": "Aggiungi un indirizzo alla tua Rubrica",
 	"adding": "Aggiunta…",
 	"allNetworks": "Tutte le reti",
-	"noContacts": "Nessun destinatario salvato — aggiungine uno con “Aggiungi indirizzo”.",
+	"noContacts": "Nessun destinatario salvato",
 	"copyAddress": "Copia indirizzo",
 	"network": "Rete",
 	"selectNetwork": "Seleziona una rete…",
@@ -51,5 +51,11 @@
 	"notCosigner": "Non è cofirmatario",
 	"addressOrEns": "Indirizzo o nome ENS",
 	"ensResolving": "Ricerca del nome ENS…",
-	"certificationExcluded": "Questi contatti non possono essere certificati:"
+	"certificationExcluded": "Questi contatti non possono essere certificati:",
+	"emptyHelp": "Salva qui un indirizzo per selezionarlo quando invii fondi.",
+	"ownAddressesHelp": "Seleziona un KeepKey in alto per vederne gli indirizzi.",
+	"pickerEmpty": "Nessun indirizzo disponibile per questa rete",
+	"pickerHelp": "Inserisci un indirizzo manualmente o salvane uno nella rubrica.",
+	"receiveHelp": "Per ottenere un indirizzo di pagamento, apri Ricevi sul KeepKey di destinazione.",
+	"copyPublicKey": "Copia chiave pubblica estesa"
 }

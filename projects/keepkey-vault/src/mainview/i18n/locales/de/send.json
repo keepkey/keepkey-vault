@@ -112,5 +112,7 @@
 	"buildNeedsAmount": "Gib einen Betrag ein.",
 	"insufficientStakingFee": "Nicht genug {{symbol}} für den Staking-Betrag und die Netzwerkgebühr.",
 	"insufficientRegistrationFee": "Nicht genug {{symbol}} für die Registrierung und die Netzwerkgebühr.",
-	"insufficientSolanaMaxSwap": "Nicht genug SOL für die Solana-Netzwerkgebühr."
+	"insufficientSolanaMaxSwap": "Nicht genug SOL für die Solana-Netzwerkgebühr.",
+	"ownWalletNote": "Diese Adresse ist als deine eigene gespeichert.",
+	"otherKeepKeyNote": "Du sendest zwischen deinen KeepKeys."
 }

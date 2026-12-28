@@ -14,7 +14,6 @@ const element = (tag: string) => (props: any) => React.createElement(props.as ||
     || ['value', 'disabled', 'placeholder', 'role', 'type', 'checked'].includes(key))), props.children)
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), Button: element('button'), Input: element('input') }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => ({ isHiddenWallet: false }) }))
 mock.module('../../src/mainview/components/AssetIcon', () => ({ AssetIcon: () => null }))
 const sapling = bech32.encode('zs', bech32.toWords(Uint8Array.from({ length: 43 }, (_, i) => i)), false)
 const unified = bech32m.encode('u', bech32m.toWords(Uint8Array.from({ length: 107 }, (_, i) => (i * 7) & 0xff)), false)
@@ -36,7 +35,7 @@ const buttons = () => [...container.querySelectorAll('button')]
 const click = async (node: Element) => { await act(async () => { (node as HTMLElement).click() }) }
 const mount = async () => {
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)
-  await act(async () => root.render(<AddAddressDialog onClose={() => { closedAfterSave++ }} />))
+  await act(async () => root.render(<AddAddressDialog bitcoinOnly={false} isHiddenWallet={false} onClose={() => { closedAfterSave++ }} />))
   await click(buttons()[0])
   const zcash = buttons().filter(button => /Zcash/.test(button.textContent || ''))
   visibleZcashNetworks = zcash.length

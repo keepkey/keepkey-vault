@@ -3744,12 +3744,14 @@ export function recordOutbound(args: {
   }
 }
 
-/** List entries, optionally filtered by network/chain/kind/search. Own entries are
- *  cross-device (no walletId required, so the book shows every device's wallets);
- *  external entries must be wallet-scoped for privacy. */
-export function getAddressBookList(filter: AddressBookFilter): AddressBookEntry[] {
+/** Public directory reads can span devices. Background label lookups are
+ *  best-effort. Interactive callers report failures so users can retry. */
+export function getAddressBookList(filter: AddressBookFilter, { reportFailure = false } = {}): AddressBookEntry[] {
+  if (!db) {
+    if (reportFailure) throw new Error('Could not read the address book')
+    return []
+  }
   try {
-    if (!db) return []
     // The Address Book is wallet-agnostic: own + external are readable without a
     // wallet scope (omit walletId for a global, cross-wallet listing).
     // last_used_at: the latest send to this entry from KeepKey Desktop's Send page.
@@ -3770,6 +3772,7 @@ export function getAddressBookList(filter: AddressBookFilter): AddressBookEntry[
     return (db.query(sql).all(...params) as any[]).map(mapAddressBookRow)
   } catch (e: any) {
     console.warn('[db] getAddressBookList failed:', e.message)
+    if (reportFailure) throw new Error('Could not read the address book')
     return []
   }
 }
@@ -3777,16 +3780,17 @@ export function getAddressBookList(filter: AddressBookFilter): AddressBookEntry[
 /** Match a recipient against the book for instant form-fill detection (R5). EXACT
  *  networkId equality (never family/prefix — fund safety). Returns the best match:
  *  own wallets first, then explicitly-saved contacts. History-only recipients
- *  (saved_at NULL) do NOT count as "known". null if unknown. */
-export function matchAddressBook(networkId: string, address: string, chainFamily: string): AddressBookEntry | null {
+ *  (saved_at NULL) do NOT count as "known". If two devices have the same
+ *  address, prefer the sender's own row to avoid claiming a device transfer. */
+export function matchAddressBook(networkId: string, address: string, chainFamily: string, senderDeviceId?: string): AddressBookEntry | null {
   try {
     if (!db) return null
     const addr = normalizeAddress(address, chainFamily)
     const row = db.query(
       `SELECT * FROM addressbook
         WHERE network_id = ? AND address = ? AND (kind = 'own' OR saved_at IS NOT NULL)
-        ORDER BY (kind = 'own') DESC, saved_at DESC LIMIT 1`,
-    ).get(networkId, addr) as any
+        ORDER BY (kind = 'own') DESC, (kind = 'own' AND device_id = ?) DESC, saved_at DESC LIMIT 1`,
+    ).get(networkId, addr, senderDeviceId ?? null) as any
     return row ? mapAddressBookRow(row) : null
   } catch (e: any) {
     console.warn('[db] matchAddressBook failed:', e.message)

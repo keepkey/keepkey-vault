@@ -1314,10 +1314,10 @@ function App() {
 					    time (always for passphrase wallets, which keep no cache). Only
 					    the refresh button fetches. */}
 					<Flex flex="1" direction="column" display={activeTab === "vault" ? "flex" : "none"}>
-						<Dashboard capabilities={deviceState.capabilities} isEmulator={deviceState.isEmulator} onLoaded={handlePortfolioLoaded} onOpenVault={handleOpenVault} onOpenSettings={() => setSettingsOpen(true)} firmwareVersion={deviceState.firmwareVersion} firmwareVariant={deviceState.firmwareVariant} forceRefresh={wizardComplete || seedInitialized} onForceRefreshConsumed={() => { setWizardComplete(false); setSeedInitialized(false) }} isHiddenWallet={deviceState.isHiddenWallet} knownEmpty={freshWallet} />
+						<Dashboard connectedDeviceId={deviceState.deviceId} capabilities={deviceState.capabilities} isEmulator={deviceState.isEmulator} onLoaded={handlePortfolioLoaded} onOpenVault={handleOpenVault} onOpenSettings={() => setSettingsOpen(true)} firmwareVersion={deviceState.firmwareVersion} firmwareVariant={deviceState.firmwareVariant} forceRefresh={wizardComplete || seedInitialized} onForceRefreshConsumed={() => { setWizardComplete(false); setSeedInitialized(false) }} isHiddenWallet={deviceState.isHiddenWallet} knownEmpty={freshWallet} />
 					</Flex>
 					{activeTab === "explore" && <AppStore onOpenApp={handleOpenApp} onOpenKeepKey={handleOpenKeepKey} />}
-					{activeTab === "addresses" && <AddressBookView />}
+					{activeTab === "addresses" && <AddressBookView deviceState={deviceState} />}
 					{activeTab === "dashboard" && <SharedDashboard />}
 					{activeTab === "multisig" && multisigEnabled && !splashBitcoinOnly && <SafeMultisigView key={`${deviceState.deviceId}:${deviceState.isHiddenWallet}`} />}
 				</Flex>

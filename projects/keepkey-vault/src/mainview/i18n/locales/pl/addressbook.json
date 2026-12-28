@@ -12,7 +12,7 @@
 	"addAddressHint": "Dodaj adres do książki adresowej",
 	"adding": "Dodawanie…",
 	"allNetworks": "Wszystkie sieci",
-	"noContacts": "Brak zapisanych odbiorców — dodaj go za pomocą „Dodaj adres”.",
+	"noContacts": "Nie masz jeszcze zapisanych odbiorców",
 	"copyAddress": "Kopiuj adres",
 	"network": "Sieć",
 	"selectNetwork": "Wybierz sieć…",
@@ -51,5 +51,11 @@
 	"notCosigner": "Nie jest współsygnatariuszem",
 	"addressOrEns": "Adres lub nazwa ENS",
 	"ensResolving": "Wyszukiwanie nazwy ENS…",
-	"certificationExcluded": "Tych kontaktów nie można certyfikować:"
+	"certificationExcluded": "Tych kontaktów nie można certyfikować:",
+	"emptyHelp": "Zapisz tutaj adres, aby wybrać go przy wysyłaniu.",
+	"ownAddressesHelp": "Wybierz powyżej urządzenie KeepKey, aby zobaczyć jego adresy.",
+	"pickerEmpty": "Brak dostępnych adresów dla tej sieci",
+	"pickerHelp": "Wpisz adres ręcznie lub zapisz go w książce adresowej.",
+	"receiveHelp": "Aby uzyskać adres do płatności, otwórz opcję Odbierz na docelowym urządzeniu KeepKey.",
+	"copyPublicKey": "Kopiuj rozszerzony klucz publiczny"
 }

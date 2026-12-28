@@ -12,7 +12,7 @@
 	"addAddressHint": "Fügen Sie eine Adresse zu Ihrem Adressbuch hinzu",
 	"adding": "Wird hinzugefügt…",
 	"allNetworks": "Alle Netzwerke",
-	"noContacts": "Noch keine gespeicherten Empfänger – fügen Sie einen über „Adresse hinzufügen“ hinzu.",
+	"noContacts": "Noch keine Empfänger gespeichert",
 	"copyAddress": "Adresse kopieren",
 	"network": "Netzwerk",
 	"selectNetwork": "Netzwerk auswählen…",
@@ -51,5 +51,11 @@
 	"notCosigner": "Kein Mitunterzeichner",
 	"addressOrEns": "Adresse oder ENS-Name",
 	"ensResolving": "ENS-Name wird aufgelöst…",
-	"certificationExcluded": "Diese Kontakte können nicht zertifiziert werden:"
+	"certificationExcluded": "Diese Kontakte können nicht zertifiziert werden:",
+	"emptyHelp": "Speichere hier eine Adresse und wähle sie beim Senden aus.",
+	"ownAddressesHelp": "Wähle oben einen KeepKey aus, um seine Adressen zu sehen.",
+	"pickerEmpty": "Keine Adressen für dieses Netzwerk verfügbar",
+	"pickerHelp": "Gib eine Adresse von Hand ein oder speichere eine im Adressbuch.",
+	"receiveHelp": "Öffne „Empfangen“ auf dem Ziel-KeepKey, um eine Zahlungsadresse zu erhalten.",
+	"copyPublicKey": "Erweiterten öffentlichen Schlüssel kopieren"
 }

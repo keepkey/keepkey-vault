@@ -12,7 +12,7 @@
 	"addAddressHint": "주소록에 주소를 추가합니다",
 	"adding": "추가 중…",
 	"allNetworks": "모든 네트워크",
-	"noContacts": "저장된 수신자가 없습니다 — “주소 추가”로 추가하세요.",
+	"noContacts": "아직 저장된 수신자가 없습니다",
 	"copyAddress": "주소 복사",
 	"network": "네트워크",
 	"selectNetwork": "네트워크 선택…",
@@ -51,5 +51,11 @@
 	"notCosigner": "공동 서명자 아님",
 	"addressOrEns": "주소 또는 ENS 이름",
 	"ensResolving": "ENS 이름 조회 중…",
-	"certificationExcluded": "다음 연락처는 인증할 수 없습니다:"
+	"certificationExcluded": "다음 연락처는 인증할 수 없습니다:",
+	"emptyHelp": "여기에 주소를 저장해 두면 송금할 때 선택할 수 있습니다.",
+	"ownAddressesHelp": "위에서 KeepKey를 선택하면 해당 기기의 주소를 볼 수 있습니다.",
+	"pickerEmpty": "이 네트워크에서 사용할 수 있는 주소가 없습니다",
+	"pickerHelp": "주소를 직접 입력하거나 주소록에 저장하세요.",
+	"receiveHelp": "결제 주소를 확인하려면 받을 KeepKey에서 받기를 여세요.",
+	"copyPublicKey": "확장 공개 키 복사"
 }

@@ -903,6 +903,7 @@ interface PioneerError {
 type PortfolioFault = DashboardPortfolioFault
 
 interface DashboardProps {
+	connectedDeviceId?: string
 	vault?: VaultIdentity
 	onOpenVault?: (vault: VaultIdentity) => void
 	onLoaded?: () => void
@@ -945,7 +946,7 @@ function formatTimeAgo(ts: number, t: TFunction<'dashboard'>): string {
 export function Dashboard(props: DashboardProps) {
 	return props.vault
 		? <VaultPortfolioDashboard key={props.vault.id} {...props} vault={props.vault} />
-		: <PersonalDashboard key={`${props.watchOnly ? 'watch:' + (props.watchOnlyDeviceId || 'latest') : 'live'}:${props.isHiddenWallet ? 'hidden' : 'standard'}`} {...props} />
+		: <PersonalDashboard key={`${props.watchOnly ? 'watch:' + (props.watchOnlyDeviceId || 'latest') : 'live:' + (props.connectedDeviceId || '')}:${props.isHiddenWallet ? 'hidden' : 'standard'}`} {...props} />
 }
 
 function VaultPortfolioDashboard({ vault, onLoaded, watchOnly, firmwareVersion }: DashboardProps & { vault: VaultIdentity }) {
@@ -1053,7 +1054,7 @@ function VaultPortfolioDashboard({ vault, onLoaded, watchOnly, firmwareVersion }
 	</Flex>
 }
 
-function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watchOnlyDeviceId, onOpenSettings, firmwareVersion, firmwareVariant, forceRefresh, onForceRefreshConsumed, isHiddenWallet, knownEmpty, onOpenVault }: DashboardProps) {
+function PersonalDashboard({ connectedDeviceId, capabilities, isEmulator, onLoaded, watchOnly, watchOnlyDeviceId, onOpenSettings, firmwareVersion, firmwareVariant, forceRefresh, onForceRefreshConsumed, isHiddenWallet, knownEmpty, onOpenVault }: DashboardProps) {
   const uiText = useUiTranslation()
 	const { portfolios: vaultPortfolios, loading: vaultsLoading, error: vaultsError, reload: reloadVaultPortfolios, setIncluded: setVaultIncluded } = useVaultPortfolios({ bitcoinOnly: isBitcoinOnlyVariant(firmwareVariant) })
 
@@ -2280,7 +2281,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			return (
 				<AssetPageErrorBoundary key={walletRevision} onBack={() => {}} chainName={btc.coin}>
                     <BalanceSyncProgress loading={loadingBalances} overlay />
-					<AssetPage chain={btc} balance={balances.get('bitcoin')} balanceLoading={loadingBalances || !initialLoaded} onBack={() => {}} hideBack firmwareVersion={firmwareVersion} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
+					<AssetPage chain={btc} connectedDeviceId={connectedDeviceId} balance={balances.get('bitcoin')} balanceLoading={loadingBalances || !initialLoaded} onBack={() => {}} hideBack firmwareVersion={firmwareVersion} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
 				</AssetPageErrorBoundary>
 			)
 		}
@@ -2293,7 +2294,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
                 <BalanceSyncProgress loading={loadingBalances} overlay />
 				{/* key: remount on chain switch — AssetPage's mount-only effects (address
 				    derive, initial view) must not leak chain A state into chain B */}
-				<AssetPage key={selectedChain.id} chain={selectedChain} balance={bal} xmrPrice={xmrPrice} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
+				<AssetPage key={selectedChain.id} chain={selectedChain} connectedDeviceId={connectedDeviceId} balance={bal} xmrPrice={xmrPrice} balanceLoading={loadingBalances || !initialLoaded} onBack={() => { setSelectedChain(null); setSelectedChainAction(undefined); setSelectedChainInitialToken(undefined) }} firmwareVersion={firmwareVersion} initialAction={selectedChainAction} initialToken={selectedChainInitialToken} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
 			</AssetPageErrorBoundary>
 		)
 	}

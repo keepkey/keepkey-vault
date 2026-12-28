@@ -112,5 +112,7 @@
 	"buildNeedsAmount": "请输入金额。",
 	"insufficientStakingFee": "{{symbol}} 不足以支付质押金额和网络手续费。",
 	"insufficientRegistrationFee": "{{symbol}} 不足以支付注册费用和网络手续费。",
-	"insufficientSolanaMaxSwap": "SOL 不足以支付 Solana 网络手续费。"
+	"insufficientSolanaMaxSwap": "SOL 不足以支付 Solana 网络手续费。",
+	"ownWalletNote": "此地址已保存为你自己的地址。",
+	"otherKeepKeyNote": "你正在自己的 KeepKey 设备之间转账。"
 }

@@ -7,7 +7,7 @@
 	"selfSendTitle": "This is your own address",
 	"selfSendBody": "This sends {{symbol}} from this account back to the same address. Nothing arrives anywhere new, and you still pay the network fee.",
 	"selfSendConfirm": "I understand, send to my own address anyway",
-	"ownWalletNote": "This address belongs to your wallet. You are moving funds between your own accounts.",
+	"ownWalletNote": "This address is saved as one of yours.",
 	"scanQrCode": "Scan QR code",
 	"amount": "Amount",
 	"amountOnDevice": "Amount on your KeepKey",
@@ -175,5 +175,6 @@
 	"zcashUtxosUnconfirmed": "All {{count}} transparent funds are within {{confirmations}} confirmations of the chain tip. Wait a few minutes and try again.",
 	"zcashShieldPartial": "Shielded {{done}} of {{total}} transactions ({{txids}}); transaction {{failed}} failed: {{reason}}. Shield the rest again.",
 	"zcashShieldFirmware": "Shielding needs firmware that can sign transparent inputs, and yours cannot yet. KeepKey Desktop needs firmware {{version}} or newer for Zcash; shielding on a physical device is not qualified yet.",
-	"zcashShieldInsufficient": "Not enough transparent balance: you can shield at most {{max}} ZAT after fees, but asked for {{amount}} ZAT."
+	"zcashShieldInsufficient": "Not enough transparent balance: you can shield at most {{max}} ZAT after fees, but asked for {{amount}} ZAT.",
+	"otherKeepKeyNote": "You’re sending between your KeepKeys."
 }

@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect } from "react"
-import { useDeviceState } from "../hooks/useDeviceState"
 import { Box, Flex, Text, Input, Button } from "@chakra-ui/react"
 import { useTranslation } from "react-i18next"
 import { rpcRequest } from "../lib/rpc"
@@ -11,10 +10,17 @@ import { AssetIcon } from "./AssetIcon"
 import type { AddressBookEntry } from "../../shared/types"
 
 const NETWORKS = CHAINS.filter(c => !c.hidden)
+const BITCOIN = NETWORKS.find(c => c.id === "bitcoin")!
 
-/** Manually add an external contact: pick a network, paste an address (validated
- *  client-side across that network), and label it. Saves via the addAddressBook RPC. */
-export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; onAdded?: (e: AddressBookEntry) => void }) {
+interface AddAddressProps {
+  bitcoinOnly: boolean
+  isHiddenWallet: boolean
+  onClose: () => void
+  onAdded?: (entry: AddressBookEntry) => void
+}
+
+/** Use the parent directory's device snapshot for both validation and saving. */
+export function AddAddressDialog({ bitcoinOnly, isHiddenWallet, onClose, onAdded }: AddAddressProps) {
   const { t } = useTranslation("addressbook")
   const [chainId, setChainId] = useState<string>("")
   const [dropdownOpen, setDropdownOpen] = useState(false)
@@ -22,11 +28,11 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
   const [address, setAddress] = useState("")
   const [label, setLabel] = useState("")
   const [cosigner, setCosigner] = useState(false)
-  const { isHiddenWallet } = useDeviceState()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const chain = useMemo(() => NETWORKS.find(c => c.id === chainId), [chainId])
+  const chain = bitcoinOnly ? BITCOIN : NETWORKS.find(c => c.id === chainId)
+  const addressTitle = chain?.chainFamily === 'evm' ? t('addressOrEns') : t("addressField")
   const ensInput = chain?.chainFamily === 'evm' && isEnsName(address)
   const ensKey = `${chain?.networkId}:${address.trim()}`
   const [ensLookup, setEnsLookup] = useState<{ key: string; result?: ResolvedEnsContact; error?: string } | null>(null)
@@ -70,9 +76,10 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
   const canSave = !!chain && !!address.trim() && validation?.valid === true && !saving
 
   const filteredNetworks = useMemo(() => {
+    if (bitcoinOnly || !dropdownOpen) return []
     const q = chainSearch.trim().toLowerCase()
     return NETWORKS.filter(c => !q || c.symbol.toLowerCase().includes(q) || c.coin.toLowerCase().includes(q))
-  }, [chainSearch])
+  }, [bitcoinOnly, dropdownOpen, chainSearch])
 
   const handleAdd = async () => {
     if (!chain || !canSave) return
@@ -99,41 +106,56 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
 
   return (
     <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center"
-         onClick={onClose} role="dialog" aria-modal="true">
+         onClick={onClose} role="dialog" aria-modal="true" aria-label={t("addAddress")}
+         onKeyDown={e => {
+           if (e.key !== "Escape") return
+           e.preventDefault()
+           e.stopPropagation()
+           if (dropdownOpen) { setDropdownOpen(false); setChainSearch("") }
+           else onClose()
+         }}>
       <Box position="absolute" inset="0" bg="blackAlpha.700" />
       <Box position="relative" bg="var(--ink-1)" border="1px solid var(--line)" borderRadius="16px" p="4"
            w="440px" maxW="92vw" maxH="80vh" overflowY="auto" display="flex" flexDirection="column" gap="3"
            onClick={(e) => e.stopPropagation()}>
         <Text fontSize="sm" fontWeight="700" color="var(--text-0)">{t("addAddress", { defaultValue: "Add address" })}</Text>
 
-        {/* Network dropdown */}
+        {/* Only multi-chain devices can change the contact network. */}
         <Box>
           <Text fontSize="11px" color="var(--text-2)" mb="1">{t("network", { defaultValue: "Network" })}</Text>
-          <Flex as="button" w="full" align="center" gap="2" px="3" h="36px" borderRadius="10px"
-                bg="var(--ink-0)" border="1px solid var(--line)" textAlign="left"
-                _hover={{ borderColor: "var(--gold)" }} onClick={() => setDropdownOpen(o => !o)}>
-            {chain ? (
-              <>
-                <AssetIcon caip={chain.caip} size={18} alt={chain.symbol} />
-                <Text fontSize="13px" color="var(--text-0)" flex="1" truncate>{chain.coin}</Text>
-                <Text fontSize="11px" color="var(--text-2)">{chain.symbol}</Text>
-              </>
-            ) : (
-              <Text fontSize="13px" color="var(--text-2)" flex="1">{t("selectNetwork", { defaultValue: "Select a network…" })}</Text>
-            )}
-            <Box color="var(--text-3)">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-            </Box>
-          </Flex>
-          {dropdownOpen && (
+          {bitcoinOnly ? (
+            <Flex align="center" gap="2" py="1">
+              <AssetIcon caip={BITCOIN.caip} size={18} alt="" />
+              <Text fontSize="sm" color="var(--text-0)">{BITCOIN.coin}</Text>
+              <Text fontSize="xs" color="var(--text-2)">{BITCOIN.symbol}</Text>
+            </Flex>
+          ) : (
+            <Flex as="button" autoFocus aria-expanded={dropdownOpen} w="full" align="center" gap="2" px="3" h="36px" borderRadius="10px"
+                  bg="var(--ink-0)" border="1px solid var(--line)" textAlign="left"
+                  _hover={{ borderColor: "var(--gold)" }} onClick={() => setDropdownOpen(o => !o)}>
+              {chain ? (
+                <>
+                  <AssetIcon caip={chain.caip} size={18} alt={chain.symbol} />
+                  <Text fontSize="13px" color="var(--text-0)" flex="1" truncate>{chain.coin}</Text>
+                  <Text fontSize="11px" color="var(--text-2)">{chain.symbol}</Text>
+                </>
+              ) : (
+                <Text fontSize="13px" color="var(--text-2)" flex="1">{t("selectNetwork", { defaultValue: "Select a network…" })}</Text>
+              )}
+              <Box color="var(--text-3)">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+              </Box>
+            </Flex>
+          )}
+          {!bitcoinOnly && dropdownOpen && (
             <Box mt="1" bg="var(--ink-0)" border="1px solid var(--line)" borderRadius="10px" maxH="240px" overflowY="auto" p="1">
-              <Input value={chainSearch} onChange={(e) => setChainSearch(e.target.value)} autoFocus
+              <Input value={chainSearch} onChange={(e) => setChainSearch(e.target.value)} autoFocus aria-label={t("searchNetwork")}
                      placeholder={t("searchNetwork", { defaultValue: "Search networks…" })}
                      size="xs" mb="1" bg="var(--ink-1)" border="1px solid var(--line)" color="var(--text-0)" />
               {filteredNetworks.map(c => (
                 <Flex key={c.id} as="button" w="full" align="center" gap="2" px="2" py="1.5" borderRadius="8px"
                       textAlign="left" _hover={{ bg: "rgba(233,196,106,0.06)" }}
-                      onClick={() => { setChainId(c.id); setDropdownOpen(false); setChainSearch("") }}>
+                      onClick={() => { setChainId(c.id); setDropdownOpen(false); setChainSearch(""); setError(null); setCosigner(false) }}>
                   <AssetIcon caip={c.caip} size={18} alt={c.symbol} />
                   <Text fontSize="13px" color="var(--text-0)" flex="1" truncate>{c.coin}</Text>
                   <Text fontSize="11px" color="var(--text-2)">{c.symbol}</Text>
@@ -145,8 +167,8 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
 
         {/* Address */}
         <Box>
-          <Text fontSize="11px" color="var(--text-2)" mb="1">{chain?.chainFamily === 'evm' ? t('addressOrEns', { defaultValue: 'Address or ENS name' }) : t("addressField", { defaultValue: "Address" })}</Text>
-          <Input value={address} onChange={(e) => setAddress(e.target.value)}
+          <Text fontSize="11px" color="var(--text-2)" mb="1">{addressTitle}</Text>
+          <Input aria-label={addressTitle} autoFocus={bitcoinOnly} value={address} onChange={(e) => { setAddress(e.target.value); setError(null) }}
                  placeholder={chain ? t("addressForNetwork", { defaultValue: "{{symbol}} address", symbol: chain.symbol }) : t("addressField", { defaultValue: "Address" })}
                  size="sm" fontFamily="mono" bg="var(--ink-0)" border="1px solid var(--line)" color="var(--text-0)"
                  wordBreak="break-all" />
@@ -165,7 +187,7 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
         <Box>
           <Text fontSize="11px" color="var(--text-2)" mb="1">{t("labelOptional", { defaultValue: "Label (optional)" })}</Text>
           {/* The name stays editable for an ENS contact: the ENS name is only a suggestion (KEEPKEY-176). */}
-          <Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={100}
+          <Input aria-label={t("labelOptional")} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={100}
                  placeholder={resolvedEns?.ensName || t("labelPlaceholder", { defaultValue: "Label (e.g. Alice)" })}
                  size="sm" bg="var(--ink-0)" border="1px solid var(--line)" color="var(--text-0)"
                  onKeyDown={(e) => { if (e.key === "Enter" && canSave) handleAdd() }} />
@@ -177,7 +199,7 @@ export function AddAddressDialog({ onClose, onAdded }: { onClose: () => void; on
           )}
         </Box>
 
-        {error && <Text fontSize="11px" color="var(--rose)">{error}</Text>}
+        {error && <Text role="alert" fontSize="11px" color="var(--rose)">{error}</Text>}
 
         <Flex gap="2" justify="flex-end" mt="1">
           <Button size="sm" variant="outline" color="var(--text-2)" border="1px solid var(--line)"

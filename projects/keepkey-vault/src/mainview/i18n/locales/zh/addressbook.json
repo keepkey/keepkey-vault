@@ -12,7 +12,7 @@
 	"addAddressHint": "将地址添加到您的地址簿",
 	"adding": "添加中…",
 	"allNetworks": "所有网络",
-	"noContacts": "尚无已保存的收款人 — 通过“添加地址”添加一个。",
+	"noContacts": "尚未保存收款人",
 	"copyAddress": "复制地址",
 	"network": "网络",
 	"selectNetwork": "选择网络…",
@@ -51,5 +51,11 @@
 	"notCosigner": "非联合签名人",
 	"addressOrEns": "地址或 ENS 名称",
 	"ensResolving": "正在查询 ENS 名称…",
-	"certificationExcluded": "以下联系人无法认证："
+	"certificationExcluded": "以下联系人无法认证：",
+	"emptyHelp": "在这里保存地址，发送时即可选择。",
+	"ownAddressesHelp": "在上方选择一台 KeepKey 即可查看其地址。",
+	"pickerEmpty": "此网络没有可用的地址",
+	"pickerHelp": "请手动输入地址，或将地址保存到地址簿。",
+	"receiveHelp": "请在收款的 KeepKey 上打开“接收”以获取收款地址。",
+	"copyPublicKey": "复制扩展公钥"
 }

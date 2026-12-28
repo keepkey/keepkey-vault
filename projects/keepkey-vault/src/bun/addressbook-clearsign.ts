@@ -11,7 +11,7 @@ export const ADDRESS_BOOK_CLEARSIGN_VERSION = 1
 export const ADDRESS_BOOK_CLEARSIGN_MAX_ENTRIES = 16
 export const ADDRESS_BOOK_CLEARSIGN_LABEL_MAX = 24
 export const CONTACT_DESTINATION = { EVM_ADDRESS: 1, UTXO_SCRIPT: 2, ACCOUNT_BYTES: 3, ADDRESS_TEXT: 4 } as const
-export const ALL_CHAIN_CONTACT_CAPABILITY = 32
+export { ALL_CHAIN_CONTACT_CAPABILITY } from '../shared/addressbook'
 
 export interface CertifiedContact {
   network: string

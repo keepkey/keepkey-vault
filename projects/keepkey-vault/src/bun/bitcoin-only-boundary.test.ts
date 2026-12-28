@@ -335,7 +335,13 @@ describe('Bitcoin-only REST boundary', () => {
   })
 
   test('fences non-Bitcoin address-book networks', () => {
+    expect(bitcoinOnlyRpcRejection('listAddressBook')).toBeNull()
+    expect(bitcoinOnlyRpcRejection('listAddressBook', { networkId: 'eip155:1' })).not.toBeNull()
     expect(bitcoinOnlyRpcRejection('matchAddress', { networkId: 'eip155:1' })).not.toBeNull()
+    expect(bitcoinOnlyRpcRejection('resolveAddressBookEns', { name: 'example.eth', networkId: 'eip155:1' })).not.toBeNull()
+    expect(bitcoinOnlyRpcRejection('addAddressBook', {
+      networkId: 'bip122:000000000019d6689c085ae165831e93', address: 'example.eth',
+    })).not.toBeNull()
     expect(bitcoinOnlyRpcRejection('addAddressBook', { networkId: 'cosmos:cosmoshub-4' })).not.toBeNull()
     expect(bitcoinOnlyRpcRejection('addAddressBook', {
       networkId: 'bip122:000000000019d6689c085ae165831e93',

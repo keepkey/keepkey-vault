@@ -12,7 +12,7 @@
 	"addAddressHint": "Thêm một địa chỉ vào Sổ địa chỉ của bạn",
 	"adding": "Đang thêm…",
 	"allNetworks": "Tất cả mạng lưới",
-	"noContacts": "Chưa có người nhận nào được lưu — thêm bằng “Thêm địa chỉ”.",
+	"noContacts": "Chưa lưu người nhận nào",
 	"copyAddress": "Sao chép địa chỉ",
 	"network": "Mạng lưới",
 	"selectNetwork": "Chọn một mạng lưới…",
@@ -51,5 +51,11 @@
 	"notCosigner": "Không phải người đồng ký",
 	"addressOrEns": "Địa chỉ hoặc tên ENS",
 	"ensResolving": "Đang tra cứu tên ENS…",
-	"certificationExcluded": "Không thể chứng nhận các liên hệ sau:"
+	"certificationExcluded": "Không thể chứng nhận các liên hệ sau:",
+	"emptyHelp": "Lưu địa chỉ ở đây để chọn khi gửi.",
+	"ownAddressesHelp": "Chọn một thiết bị KeepKey ở trên để xem các địa chỉ của thiết bị đó.",
+	"pickerEmpty": "Không có địa chỉ nào dùng được trên mạng này",
+	"pickerHelp": "Nhập địa chỉ theo cách thủ công hoặc lưu địa chỉ vào sổ địa chỉ.",
+	"receiveHelp": "Để lấy địa chỉ thanh toán, hãy mở mục Nhận trên KeepKey đích.",
+	"copyPublicKey": "Sao chép khóa công khai mở rộng"
 }

@@ -112,5 +112,7 @@
 	"buildNeedsAmount": "Bir tutar girin.",
 	"insufficientStakingFee": "Stake tutarı ve ağ ücreti için yeterli {{symbol}} yok.",
 	"insufficientRegistrationFee": "Kayıt ve ağ ücreti için yeterli {{symbol}} yok.",
-	"insufficientSolanaMaxSwap": "Solana ağ ücretini karşılamak için yeterli SOL yok."
+	"insufficientSolanaMaxSwap": "Solana ağ ücretini karşılamak için yeterli SOL yok.",
+	"ownWalletNote": "Bu adres size ait olarak kaydedilmiş.",
+	"otherKeepKeyNote": "Kendi KeepKey cihazlarınız arasında gönderim yapıyorsunuz."
 }

@@ -4,7 +4,7 @@ import type { AddressBookEntry } from "../../shared/types"
 
 /** Public wallet addresses, contacts and vaults are read locally. Portfolio
  * derivation publishes addressbook-changed when it learns a new address. */
-export function useAddressBook() {
+export function useAddressBook(networkId?: string) {
   const [entries, setEntries] = useState<AddressBookEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -15,7 +15,8 @@ export function useAddressBook() {
     const current = () => request === revision.current
     setLoading(true)
     try {
-      const rows = await rpcRequest<AddressBookEntry[]>("listAddressBook", {}, 10000, () => false)
+      const filter = networkId ? { networkId, limit: 500 } : {}
+      const rows = await rpcRequest<AddressBookEntry[]>("listAddressBook", filter, 10000, () => false)
       if (current()) {
         setEntries(rows ?? [])
         setFailed(false)
@@ -26,7 +27,7 @@ export function useAddressBook() {
     } finally {
       if (current()) setLoading(false)
     }
-  }, [])
+  }, [networkId])
 
   useEffect(() => {
     const changed = onRpcMessage("addressbook-changed", refetch)

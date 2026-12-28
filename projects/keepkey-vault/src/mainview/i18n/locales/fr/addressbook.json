@@ -12,7 +12,7 @@
 	"addAddressHint": "Ajouter une adresse à votre carnet d'adresses",
 	"adding": "Ajout…",
 	"allNetworks": "Tous les réseaux",
-	"noContacts": "Aucun destinataire enregistré — ajoutez-en un avec « Ajouter une adresse ».",
+	"noContacts": "Aucun destinataire enregistré",
 	"copyAddress": "Copier l'adresse",
 	"network": "Réseau",
 	"selectNetwork": "Sélectionner un réseau…",
@@ -51,5 +51,11 @@
 	"notCosigner": "Pas cosignataire",
 	"addressOrEns": "Adresse ou nom ENS",
 	"ensResolving": "Recherche du nom ENS…",
-	"certificationExcluded": "Ces contacts ne peuvent pas être certifiés :"
+	"certificationExcluded": "Ces contacts ne peuvent pas être certifiés :",
+	"emptyHelp": "Enregistrez une adresse ici pour la sélectionner lors d’un envoi.",
+	"ownAddressesHelp": "Sélectionnez un KeepKey ci-dessus pour voir ses adresses.",
+	"pickerEmpty": "Aucune adresse disponible pour ce réseau",
+	"pickerHelp": "Saisissez une adresse manuellement ou enregistrez-en une dans le carnet d’adresses.",
+	"receiveHelp": "Pour obtenir une adresse de paiement, ouvrez Recevoir sur le KeepKey de destination.",
+	"copyPublicKey": "Copier la clé publique étendue"
 }

@@ -1,6 +1,7 @@
 import { useUiTranslation } from "../i18n/ui"
 import { isEnsName } from "../../shared/ens"
-import { addressBookLabel } from "../lib/addressbook-label"
+import { addressBookLabel, isAccountPublicKey, matchesAddressBookSearch } from "../lib/addressbook-label"
+import { ALL_CHAIN_CONTACT_CAPABILITY, contactsForFirmware } from "../../shared/addressbook"
 import { useState, useMemo, useCallback, useEffect } from "react"
 import { Box, Flex, Text, Input, Button } from "@chakra-ui/react"
 import { actionToneProps } from "./ui/ActionButton"
@@ -10,8 +11,8 @@ import { CHAINS, getExplorerTxUrl, caipToNetworkId } from "../../shared/chains"
 import { chainsByNetwork } from "../lib/chain-by-network"
 import { isBitcoinOnlyVariant } from "../../shared/flags"
 import { versionCompare } from "../../shared/firmware-versions"
+import { AddressBookReadStatus } from "./AddressBookReadStatus"
 import { useAddressBook } from "../hooks/useAddressBook"
-import { useDeviceState } from "../hooks/useDeviceState"
 import { AddressIdenticon } from "./AddressIdenticon"
 import { AssetIcon } from "./AssetIcon"
 import { AddAddressDialog } from "./AddAddressDialog"
@@ -19,7 +20,7 @@ import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS } from "../../shared/docs-links"
 import { Z } from "../lib/z-index"
 import { evmChainLabel } from "../../shared/chains"
-import type { AddressBookEntry, AddressBookTx, AddressBookCertificationPreview, AppSettings } from "../../shared/types"
+import type { AddressBookEntry, AddressBookTx, AddressBookCertificationPreview, AppSettings, DeviceStateInfo } from "../../shared/types"
 import { VaultIdentityBadge, VaultIdentityDetails } from './VaultIdentityBadge'
 import { getDateLocale } from '../lib/date-locale'
 
@@ -38,22 +39,21 @@ interface DisplayEntry extends AddressBookEntry {
   networkCount?: number
 }
 
-/** Top-level Address Book destination (R1/R6): one tab per device, Vaults and
- *  "Saved recipients". Every network is always shown (no network filter).
- *  Device-seeded identicons (R3), copy-to-clipboard, manual add, and
- *  a per-address outbound-history drilldown (R7). */
-export function AddressBookView() {
-  const uiText = useUiTranslation()
+type BookDevice = Pick<DeviceStateInfo, 'deviceId' | 'state' | 'firmwareVersion' | 'firmwareVariant' | 'isHiddenWallet' | 'capabilities'>
 
+/** Use the same device snapshot as the dashboard. A change retires any draft,
+ *  contact lookup or pending certification from the previous session. */
+export function AddressBookView({ deviceState }: { deviceState: BookDevice }) {
+  const btcOnly = isBitcoinOnlyVariant(deviceState.firmwareVariant)
+  const scope = JSON.stringify([deviceState.deviceId, deviceState.isHiddenWallet, btcOnly])
+  return <DeviceAddressBook key={scope} deviceState={deviceState} btcOnly={btcOnly} />
+}
+
+function DeviceAddressBook({ deviceState, btcOnly }: { deviceState: BookDevice; btcOnly: boolean }) {
+  const uiText = useUiTranslation()
   const { t } = useTranslation("addressbook")
   const { entries: allEntries, loading, failed, refetch, saveLabel, setCosigner, remove } = useAddressBook()
-  const deviceState = useDeviceState()
-  // btc-only device: non-BTC entries are dead weight (can't send to them). Scope to Bitcoin at the source.
-  const btcOnly = isBitcoinOnlyVariant(deviceState.firmwareVariant)
-  const entries = useMemo(
-    () => (btcOnly ? allEntries.filter(e => e.chainId === "bitcoin") : allEntries),
-    [allEntries, btcOnly],
-  )
+  const entries = useMemo(() => contactsForFirmware(allEntries, btcOnly), [allEntries, btcOnly])
   // "Connected" = device attached & identified (anything but disconnected/error, with an id).
   const connectedDeviceId = (deviceState.deviceId && deviceState.state !== "disconnected" && deviceState.state !== "error")
     ? deviceState.deviceId
@@ -68,6 +68,7 @@ export function AddressBookView() {
   const [certifyUnsupported, setCertifyUnsupported] = useState(false)
 
   const clearSignSupported = !!deviceState.firmwareVersion && versionCompare(deviceState.firmwareVersion, "7.16.0") >= 0
+    && (!btcOnly || deviceState.capabilities?.includes(ALL_CHAIN_CONTACT_CAPABILITY))
 
   useEffect(() => {
     rpcRequest<AppSettings>("getAppSettings", undefined, 5000)
@@ -145,11 +146,11 @@ export function AddressBookView() {
     return out
   }, [entries])
 
-  // One tab per device (own), then an always-present External tab.
+  // Keep device accounts separate from saved recipients and vaults.
   const deviceTabs = useMemo(() => {
     const byDevice = new Map<string, { deviceId: string; label: string; rows: DisplayEntry[] }>()
     for (const e of display) {
-      if (e.kind !== "own") continue
+      if (e.kind !== "own" || e.vault) continue
       const key = e.deviceId || "unknown"
       const g = byDevice.get(key) || { deviceId: key, label: e.deviceLabel || shortDevice(e.deviceId), rows: [] }
       g.rows.push(e)
@@ -167,10 +168,10 @@ export function AddressBookView() {
     // Saved recipients first: always shown, and the tab the Address Book opens on.
     const list: Array<{ id: string; label: string; connected?: boolean; external?: boolean }> =
       [{ id: EXTERNAL_TAB, label: t("contacts", { defaultValue: "Saved recipients" }), external: true }]
-    list.push({ id: VAULT_TAB, label: `Vaults (${vaultRows.length})` })
+    if (vaultRows.length) list.push({ id: VAULT_TAB, label: `${uiText("Vaults")} (${vaultRows.length})` })
     list.push(...deviceTabs.map(g => ({ id: g.deviceId, label: g.label, connected: g.deviceId === connectedDeviceId })))
     return list
-  }, [deviceTabs, connectedDeviceId, t, vaultRows.length])
+  }, [deviceTabs, connectedDeviceId, t, uiText, vaultRows.length])
 
   // Resolve the active tab: explicit selection if still valid, else Saved recipients.
   const effectiveTab = (activeTab && tabs.some(tb => tb.id === activeTab)) ? activeTab : EXTERNAL_TAB
@@ -183,8 +184,7 @@ export function AddressBookView() {
 
   const visibleRows = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return tabRows
-      .filter(e => !q || addressBookLabel(e, t)?.toLowerCase().includes(q) || e.ensName?.toLowerCase().includes(q) || e.address.toLowerCase().includes(q))
+    return tabRows.filter(e => matchesAddressBookSearch(e, q, t))
   }, [tabRows, search, t])
 
   const handleSave = useCallback((ids: string[], label: string) =>
@@ -194,32 +194,43 @@ export function AddressBookView() {
   const handleRemove = useCallback((ids: string[]) =>
     Promise.all(ids.map(id => remove(id))).then(() => {}), [remove])
 
-  const onExternalTab = effectiveTab === EXTERNAL_TAB
+  const showRows = tabRows.length > 0 || (!loading && !failed)
+  const emptyRecipients = showRows && effectiveTab === EXTERNAL_TAB && externalRows.length === 0
+  const hasOwnAddresses = emptyRecipients && deviceTabs.some(group =>
+    group.rows.some(e => !isAccountPublicKey(e.address, chainById.get(e.chainId)?.chainFamily)))
+  const showCertification = clearSignSupported && (externalRows.length > 0 || effectiveTab === VAULT_TAB)
+  const selectTab = (id: string) => {
+    setActiveTab(id)
+    setSearch("")
+  }
 
+  const addButton = (
+    <Button size="sm" variant={emptyRecipients ? "solid" : "outline"} borderColor="var(--gold)"
+            bg={emptyRecipients ? "var(--gold)" : undefined} color={emptyRecipients ? "var(--ink-0)" : "var(--gold)"}
+            borderRadius="10px" px="3" h={emptyRecipients ? "38px" : "34px"} flexShrink={0}
+            _hover={{ bg: emptyRecipients ? "var(--gold-2)" : "rgba(233,196,106,0.10)" }} onClick={() => setAddOpen(true)}
+            title={t("addAddressHint", { defaultValue: "Add an address to your Address Book" })}>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
+      <Text fontSize="12.5px" fontWeight="700">{t("addAddress", { defaultValue: "Add Address" })}</Text>
+    </Button>
+  )
   return (
     <Box maxW="760px" mx="auto" w="full" px="4">
-      <Flex align="center" justify="space-between" mb="3" mt="2" gap="2">
-        <Flex align="center" gap="3">
-          <Text fontSize="lg" fontWeight="700" color="var(--text-0)">{t("title", { defaultValue: "Address Book" })}</Text>
+      <Flex align="center" justify="space-between" wrap="wrap" mb="3" mt="2" gap="2">
+        <Flex align="center" gap="3" wrap="wrap">
+          <Text as="h1" fontSize="lg" fontWeight="700" color="var(--text-0)">{t("title", { defaultValue: "Address Book" })}</Text>
           <DocsLink href={DOCS_LINKS.addressBook} />
         </Flex>
-        <Flex gap="2">
-        {/* Unreleased-firmware feature: absent, not teased, below 7.16. */}
-        {clearSignSupported && <Button size="sm" variant="outline" borderColor={clearSignEnabled ? "var(--teal)" : "var(--line)"} color={clearSignEnabled ? "var(--teal)" : "var(--text-2)"}
-                borderRadius="10px" px="3" h="34px" onClick={toggleClearSign}>
-          {clearSignEnabled ? uiText("ClearSign on") : uiText("Enable ClearSign")}
-        </Button>}
-        {clearSignEnabled && clearSignSupported && <Button size="sm" variant="outline" borderColor="var(--teal)" color="var(--teal)" borderRadius="10px" px="3" h="34px"
-                onClick={reviewCertify} disabled={certifying || !clearSignSupported || certifyUnsupported}
-                title={certifyUnsupported ? uiText("This firmware build cannot certify contacts") : undefined}>{certifying ? uiText("Review on device…") : uiText("Certify contacts")}</Button>}
-        <Button size="sm" variant="outline" borderColor="var(--gold)" color="var(--gold)" borderRadius="10px" px="3" h="34px"
-                _hover={{ bg: "rgba(233,196,106,0.10)" }} onClick={() => setAddOpen(true)} flexShrink={0} title={t("addAddressHint", { defaultValue: "Add an address to your Address Book" })}>
-          <Flex align="center" gap="1.5">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-            <Text fontSize="12.5px" fontWeight="700">{t("addAddress", { defaultValue: "Add Address" })}</Text>
-          </Flex>
-        </Button>
-        </Flex>
+        {showRows && !emptyRecipients && <Flex gap="2" wrap="wrap">
+          {showCertification && <Button size="sm" variant="outline" borderColor={clearSignEnabled ? "var(--teal)" : "var(--line)"} color={clearSignEnabled ? "var(--teal)" : "var(--text-2)"}
+                  borderRadius="10px" px="3" h="34px" onClick={toggleClearSign}>
+            {clearSignEnabled ? uiText("ClearSign on") : uiText("Enable ClearSign")}
+          </Button>}
+          {clearSignEnabled && showCertification && <Button size="sm" variant="outline" borderColor="var(--teal)" color="var(--teal)" borderRadius="10px" px="3" h="34px"
+                  onClick={reviewCertify} disabled={certifying || !clearSignSupported || certifyUnsupported}
+                  title={certifyUnsupported ? uiText("This firmware build cannot certify contacts") : undefined}>{certifying ? uiText("Review on device…") : uiText("Certify contacts")}</Button>}
+          {addButton}
+        </Flex>}
       </Flex>
       {certifyPreview && (
         <Box position="fixed" inset="0" zIndex={Z.dialog} display="flex" alignItems="center" justifyContent="center" bg="rgba(0,0,0,0.6)"
@@ -278,10 +289,10 @@ export function AddressBookView() {
         </Box>
       )}
 
-      {certificationNotice && <Text fontSize="11px" color="var(--text-2)" mb="3">{certificationNotice}</Text>}
+      {showCertification && certificationNotice && <Text fontSize="11px" color="var(--text-2)" mb="3">{certificationNotice}</Text>}
 
       {/* Tabs: one per device + Saved recipients */}
-      {tabs.length > 0 && (
+      {tabs.length > 1 && (
         <Flex gap="1" mb="3" overflowX="auto" pb="1" borderBottom="1px solid var(--line)">
           {tabs.map(tb => {
             const active = tb.id === effectiveTab
@@ -289,10 +300,10 @@ export function AddressBookView() {
               <Flex key={tb.id} as="button" align="center" gap="1.5" px="3" py="2" flexShrink={0}
                     borderBottom="2px solid" borderColor={active ? "var(--gold)" : "transparent"}
                     color={active ? "var(--text-0)" : "var(--text-2)"} fontSize="12.5px" fontWeight={active ? "700" : "500"}
-                    _hover={{ color: "var(--text-0)" }} onClick={() => setActiveTab(tb.id)}>
+                    _hover={{ color: "var(--text-0)" }} aria-pressed={active} onClick={() => selectTab(tb.id)}>
                 {tb.external ? (
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
-                ) : (
+                ) : tb.id === VAULT_TAB ? null : (
                   <Box w="7px" h="7px" borderRadius="full" bg={tb.connected ? "var(--teal)" : "var(--text-2)"} title={tb.connected ? t("connected", { defaultValue: "Connected" }) : t("watchOnly", { defaultValue: "Watch-only" })} />
                 )}
                 {/* Device names can be long, so their tabs cut at 140px and show the full name on hover.
@@ -307,29 +318,28 @@ export function AddressBookView() {
         </Flex>
       )}
 
-      <Input value={search} onChange={(e) => setSearch(e.target.value)}
+      {tabRows.length > 0 && <Input value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("searchPlaceholder")}
              placeholder={t("searchPlaceholder", { defaultValue: "Search label or address…" })}
-             size="sm" mb="3" bg="var(--ink-0)" border="1px solid var(--line)" color="var(--text-0)" />
+             size="sm" mb="3" bg="var(--ink-0)" border="1px solid var(--line)" color="var(--text-0)" />}
 
-      {failed && (
-        <Flex role="alert" align="center" justify="space-between" gap="2" mb="3">
-          <Text fontSize="sm" color="var(--text-1)">{display.length
-            ? uiText("Couldn’t refresh the address book. Showing saved results.")
-            : uiText("Couldn’t load the address book.")}</Text>
-          <Button size="xs" variant="outline" disabled={loading} onClick={() => void refetch()}>{uiText("Retry")}</Button>
+      <AddressBookReadStatus loading={loading} failed={failed} refetch={refetch} hasRows={tabRows.length > 0} />
+      {!showRows ? null : emptyRecipients ? (
+        <Flex direction="column" align="center" textAlign="center" py="10" px="4" gap="3" w="full" maxW="440px" mx="auto">
+          <Box color="var(--gold)" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="5" y="2" width="16" height="20" rx="3" />
+              <path d="M3 7h4M3 12h4M3 17h4M9 17c.5-3 7.5-3 8 0" />
+              <circle cx="13" cy="9" r="2.5" />
+            </svg>
+          </Box>
+          <Text as="h2" fontSize="md" fontWeight="600" color="var(--text-0)">{t("noContacts")}</Text>
+          <Text fontSize="sm" color="var(--text-1)">{t("emptyHelp")}</Text>
+          {addButton}
+          <Text fontSize="xs" color="var(--text-2)">{t(hasOwnAddresses ? "ownAddressesHelp" : "receiveHelp")}</Text>
         </Flex>
-      )}
-      {loading && display.length === 0 ? (
-        <Text role="status" fontSize="sm" color="var(--text-2)" py="8" textAlign="center">
-          {t("loading", { defaultValue: "Loading…" })}
-        </Text>
-      ) : failed && display.length === 0 ? null : visibleRows.length === 0 ? (
+      ) : visibleRows.length === 0 ? (
         <Text fontSize="sm" color="var(--text-2)" py="8" textAlign="center">
-          {onExternalTab && externalRows.length === 0
-            ? t("noContacts", { defaultValue: "No saved recipients yet — add one with “Add Address”." })
-            : search.trim()
-              ? t("noMatches", { defaultValue: "No addresses match your filter" })
-              : t("noAddresses", { defaultValue: "No saved addresses yet" })}
+          {search.trim() ? t("noMatches") : t("noAddresses")}
         </Text>
       ) : (
         <Flex direction="column" gap="1.5">
@@ -337,17 +347,24 @@ export function AddressBookView() {
         </Flex>
       )}
 
-      {addOpen && <AddAddressDialog onClose={() => setAddOpen(false)} onAdded={() => setActiveTab(EXTERNAL_TAB)} />}
+      {addOpen && <AddAddressDialog bitcoinOnly={btcOnly} isHiddenWallet={deviceState.isHiddenWallet} onClose={() => setAddOpen(false)} onAdded={() => selectTab(EXTERNAL_TAB)} />}
     </Box>
   )
 }
 
 function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false)
-  // A div (not a <button>) because it lives inside the row's <button> header — nested
-  // buttons are invalid. stopPropagation so copying doesn't toggle the row.
+  // The address shortcut sits inside the row button. Keep its keyboard
+  // action separate from the row's disclosure action.
   return (
-    <Box as="span" role="button" aria-label={label} title={label} cursor="pointer" flexShrink={0}
+    <Box as="span" role="button" tabIndex={0} aria-label={label} title={label} cursor="pointer" flexShrink={0}
+         onKeyDown={e => {
+           if (e.key === "Enter" || e.key === " ") {
+             e.preventDefault()
+             e.stopPropagation()
+             e.currentTarget.click()
+           }
+         }}
          color={copied ? "var(--teal)" : "var(--text-3)"} _hover={{ color: "var(--text-1)" }}
          onClick={(e) => {
            e.stopPropagation()
@@ -376,6 +393,7 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
   const chain = chainById.get(entry.chainId)
   const isOwn = entry.kind === "own"
   const isVault = !!entry.vault
+  const accountKey = isAccountPublicKey(entry.address, chain?.chainFamily)
   // Own avatars are seeded by device (so a device's addresses share one identicon);
   // external contacts are seeded by their address.
   const seed = isOwn ? (entry.deviceId || entry.address) : entry.address
@@ -401,7 +419,7 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
   return (
     <Box border="1px solid var(--line)" borderRadius="12px" bg="var(--ink-0)" overflow="hidden">
       <Flex as="button" w="full" align="center" gap="3" px="3" py="2.5" textAlign="left"
-            _hover={{ bg: "var(--ink-1)" }} onClick={toggle}>
+            _hover={{ bg: "var(--ink-1)" }} onClick={toggle} aria-expanded={expanded}>
         <Box position="relative" flexShrink={0}>
           <AddressIdenticon seed={seed} size={36} />
           {isOwn && (
@@ -444,10 +462,11 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
               </Text>
             )}
           </Flex>
-          {/* Full address — no middle ellipsis; wraps for long xpubs. */}
-          <Text fontSize="11px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all" lineHeight="1.4">
+          {accountKey ? (
+            <Text fontSize="11px" color="var(--text-2)">{t("extendedPublicKey", { ns: "receive" })}</Text>
+          ) : <Text fontSize="11px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all" lineHeight="1.4">
             {entry.address}
-          </Text>
+          </Text>}
           {isVault && <Text fontSize="10px" fontFamily="mono" color="var(--text-2)" wordBreak="break-all">{uiText("Vault ·")}{" "}{chain?.coin || evmChainLabel(entry.networkId.split(":")[1])?.name || entry.networkId} · {entry.vault!.threshold}{" "}{uiText("of")}{" "}{entry.vault!.cosigners.length}{" "}{uiText("cosigners")}{!entry.vault!.receiveEnabled && <> · {entry.vault!.fundingBlockedReason ? uiText(entry.vault!.fundingBlockedReason) : uiText("Not deployed")} · {uiText("do not fund")}</>}</Text>}
           {!isOwn && entry.savedAt && (
             <Text fontSize="10px" color="var(--text-3)">
@@ -455,12 +474,21 @@ function Row({ entry, connected, onSave, onRemove, onCosigner }: {
             </Text>
           )}
         </Flex>
-        <CopyButton value={entry.address} label={t("copyAddress", { defaultValue: "Copy address" })} />
+        {!accountKey && <CopyButton value={entry.address} label={t("copyAddress", { defaultValue: "Copy address" })} />}
         {chain && !isVault && <AssetIcon caip={chain.caip} size={30} alt={chain.symbol} />}
       </Flex>
 
       {expanded && (
         <Box px="3" pb="3" pt="1" borderTop="1px solid var(--line)">
+          {accountKey && (
+            <Box my="3">
+              <Text fontSize="xs" color="var(--text-1)" mb="2">{t("receiveHelp")}</Text>
+              <Flex align="center" gap="3">
+                <Text fontSize="11px" minW="0" fontFamily="mono" color="var(--text-2)" wordBreak="break-all">{entry.address}</Text>
+                <CopyButton value={entry.address} label={t("copyPublicKey")} />
+              </Flex>
+            </Box>
+          )}
           {entry.vault && <Box my="3"><VaultIdentityDetails vault={entry.vault} /><Text fontSize="10px" color="var(--gold)" mt="3">{uiText("Send to the vault address above. Cosigner addresses identify its owners.")}</Text></Box>}
           <Flex gap="2" mb="2" mt="2">
             {isVault ? <Text fontSize="10px" color="var(--text-2)">{uiText("Managed from its vault account or Bitcoin policy.")}</Text> : editing ? (

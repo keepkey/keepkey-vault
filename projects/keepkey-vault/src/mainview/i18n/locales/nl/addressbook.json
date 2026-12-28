@@ -12,7 +12,7 @@
 	"addAddressHint": "Voeg een adres toe aan je adresboek",
 	"adding": "Toevoegen…",
 	"allNetworks": "Alle netwerken",
-	"noContacts": "Nog geen opgeslagen ontvangers — voeg er een toe met “Adres toevoegen”.",
+	"noContacts": "Nog geen ontvangers opgeslagen",
 	"copyAddress": "Adres kopiëren",
 	"network": "Netwerk",
 	"selectNetwork": "Selecteer een netwerk…",
@@ -51,5 +51,11 @@
 	"notCosigner": "Geen medeondertekenaar",
 	"addressOrEns": "Adres of ENS-naam",
 	"ensResolving": "ENS-naam opzoeken…",
-	"certificationExcluded": "Deze contacten kunnen niet worden gecertificeerd:"
+	"certificationExcluded": "Deze contacten kunnen niet worden gecertificeerd:",
+	"emptyHelp": "Sla hier een adres op en kies het bij het verzenden.",
+	"ownAddressesHelp": "Kies hierboven een KeepKey om de adressen ervan te zien.",
+	"pickerEmpty": "Geen adressen beschikbaar voor dit netwerk",
+	"pickerHelp": "Voer handmatig een adres in of sla er een op in het adresboek.",
+	"receiveHelp": "Open Ontvangen op de ontvangende KeepKey voor een betaaladres.",
+	"copyPublicKey": "Uitgebreide openbare sleutel kopiëren"
 }

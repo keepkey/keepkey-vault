@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-test('Address Book uses local reads, recovers, and discards rows after a wallet switch', () => {
+test('Address Book and picker distinguish empty, failed and filtered reads and scope drafts to the active device', () => {
   const run = Bun.spawnSync([process.execPath, new URL('./support/addressbook-local.tsx', import.meta.url).pathname], {
     cwd: new URL('../', import.meta.url).pathname, stdout: 'pipe', stderr: 'pipe', timeout: 30000,
   })

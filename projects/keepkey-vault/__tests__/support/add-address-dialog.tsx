@@ -14,7 +14,6 @@ const element = (tag: string) => (props: any) => {
 }
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'), Button: element('button'), Input: element('input') }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-mock.module('../../src/mainview/hooks/useDeviceState', () => ({ useDeviceState: () => ({ isHiddenWallet: false }) }))
 mock.module('../../src/mainview/components/AssetIcon', () => ({ AssetIcon: () => null }))
 const OWN = '0x9768236c72F2EddE1A46aff6c1D85f5E252E6183'
 const saved: any[] = []
@@ -36,7 +35,7 @@ const settle = async (ms = 0) => { await act(async () => { await new Promise(res
 
 const container = document.createElement('div'); document.body.appendChild(container)
 const root = createRoot(container)
-await act(async () => root.render(<AddAddressDialog onClose={() => {}} />))
+await act(async () => root.render(<AddAddressDialog bitcoinOnly={false} isHiddenWallet={false} onClose={() => {}} />))
 const buttons = () => [...container.querySelectorAll('button')]
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) }) }
 // Pick Base.
@@ -70,7 +69,7 @@ for (const [name, addr] of [
 await click(buttons().find(b => b.textContent === 'addAddress')!)
 await settle()
 out.saved = saved.map(s => s.address)
-await act(async () => root.render(<AddAddressDialog key="ens" onClose={() => {}} />))
+await act(async () => root.render(<AddAddressDialog bitcoinOnly={false} isHiddenWallet={false} key="ens" onClose={() => {}} />))
 await click(buttons()[0])
 await click(buttons().find(b => b.textContent?.includes('Base'))!)
 await type('Alice.ETH')
@@ -78,7 +77,7 @@ await click(buttons().find(b => b.textContent === 'addAddress')!)
 await settle()
 out.ensSaved = saved.at(-1)
 // KEEPKEY-176: the name field stays editable for an ENS contact and its value is sent.
-await act(async () => root.render(<AddAddressDialog key="ens-named" onClose={() => {}} />))
+await act(async () => root.render(<AddAddressDialog bitcoinOnly={false} isHiddenWallet={false} key="ens-named" onClose={() => {}} />))
 await click(buttons()[0])
 await click(buttons().find(b => b.textContent?.includes('Base'))!)
 await type('Alice.ETH')

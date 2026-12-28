@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-test('SendForm: network gas quote, token fee warning, risky recipients, MAX review amount, comma decimals, one broadcast per double-click', () => {
+test('SendForm scopes Bitcoin contacts to the sender, skips swap checks, and guards fees, amounts and broadcasts', () => {
   const run = Bun.spawnSync([process.execPath, new URL('./support/send-form-safety.tsx', import.meta.url).pathname], {
     cwd: new URL('../', import.meta.url).pathname, stdout: 'pipe', stderr: 'pipe', timeout: 30000,
   })

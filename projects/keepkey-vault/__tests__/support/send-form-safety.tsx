@@ -9,11 +9,11 @@ for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputE
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 const translate = (key: string) => key
 let uiLanguage = 'en'
-const element = (tag: string) => (props: any) => {
+const element = (tag: string) => React.forwardRef<HTMLElement, any>((props, ref) => {
   const attrs = Object.fromEntries(Object.entries(props).filter(([key]) => /^(on[A-Z]|aria-|data-)/.test(key)
     || ['value', 'disabled', 'placeholder', 'title', 'role', 'type', 'checked'].includes(key)))
-  return React.createElement(tag, attrs, props.children)
-}
+  return React.createElement(tag, { ...attrs, ref }, props.children)
+})
 mock.module('@chakra-ui/react', () => ({ Box: element('div'), Flex: element('div'), Text: element('span'),
   VStack: element('div'), Button: element('button'), Input: element('input'), Spinner: element('span') }))
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: translate, i18n: { get language() { return uiLanguage } } }) }))
@@ -36,13 +36,14 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no })
   return { promise, resolve, reject }
 }
+let addressMatch: any = null
 const contracts = new Set<string>()
 const calls: Array<{ method: string; params: any; pending: ReturnType<typeof deferred> }> = []
 const lookups: string[] = []
 mock.module('../../src/mainview/lib/rpc', () => ({ onRpcMessage: () => () => {}, rpcRequest: async (method: string, params: any) => {
   lookups.push(method)
   if (method === 'checkVaultDestination') return undefined
-  if (method === 'matchAddress') return null // every test recipient is new
+  if (method === 'matchAddress') return addressMatch
   if (method === 'getFees') return { gasPrice: { average: '0.006', fast: '0.007' }, unit: 'gwei' }
   if (method === 'isEvmContract') return contracts.has(params.address.toLowerCase())
   if (!['buildTx', 'ethSignTx', 'broadcastTx'].includes(method)) throw new Error(`Unexpected RPC: ${method}`)
@@ -93,10 +94,74 @@ const noSwapCheck = () => {
   expect(lookups).not.toContain('checkNearDepositAddress')
   expect(lookups).not.toContain('recheckNearSwapDeposit')
 }
-await mount()
-await fill()
+const bitcoin = CHAINS.find(c => c.id === 'bitcoin')!
+const source = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'
+const target = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'
+const own = { kind: 'own', deviceId: 'key-B', label: 'Blue', networkId: bitcoin.networkId, address: target }
+await mount({ chain: bitcoin, address: source, senderDeviceId: 'key-A', balance: { ...balance, chainId: 'bitcoin', address: source } })
+addressMatch = own
+await fill(target, '0.01')
+noSwapCheck()
+expect(lookups).toContain('checkVaultDestination')
+expect(lookups).toContain('matchAddress')
+expect(text()).toContain('otherKeepKeyNote')
+expect(text()).not.toContain('ownWalletNote')
+expect(checkbox()).toBeNull()
+
+// A device switch retires the draft and the ownership decision, even for the same path.
+await render({ senderDeviceId: 'key-B' })
+expect(input('addressPlaceholder').value).toBe('')
+expect(input('amountPlaceholder').value).toBe('')
+expect(text()).not.toContain('otherKeepKeyNote')
+await fill(target, '0.01')
+expect(text()).toContain('ownWalletNote')
+expect(text()).not.toContain('otherKeepKeyNote')
+noSwapCheck()
+addressMatch = { ...own, address: source }
+await fill(source, '0.01')
+expect(checkbox()?.checked).toBe(false)
+expect(text()).toContain('selfSendTitle')
+expect(text()).not.toContain('ownWalletNote')
+expect(text()).not.toContain('otherKeepKeyNote')
 noSwapCheck()
 await unmount()
+
+// An unknown recipient gets the ordinary local save flow. No swap lookup.
+addressMatch = null
+await mount({ chain: bitcoin, address: source, senderDeviceId: 'key-A', balance: { ...balance, chainId: 'bitcoin', address: source } })
+await fill(target, '0.01')
+expect(text()).not.toContain('ownWalletNote')
+expect(text()).not.toContain('otherKeepKeyNote')
+noSwapCheck()
+await unmount()
+
+addressMatch = { ...own, vault: { threshold: 2, cosigners: [{}, {}, {}] } }
+await mount({ chain: bitcoin, address: source, senderDeviceId: 'key-A', balance: { ...balance, chainId: 'bitcoin', address: source } })
+await fill(target, '0.01')
+expect(text()).toContain('Vault')
+expect(text()).not.toContain('ownWalletNote')
+expect(text()).not.toContain('otherKeepKeyNote')
+noSwapCheck()
+await unmount()
+
+// A saved contact's deviceId records where it was saved, not its owner.
+addressMatch = { ...own, kind: 'external', address: recipient, networkId: chain.networkId }
+await mount({ senderDeviceId: 'key-A' })
+await fill()
+expect(text()).not.toContain('otherKeepKeyNote')
+expect(text()).not.toContain('ownWalletNote')
+noSwapCheck()
+const late = deferred()
+addressMatch = late.promise
+await fill(tokenContract)
+await render({ senderDeviceId: 'key-B' })
+await act(async () => late.resolve({ ...own, deviceId: 'key-A', label: 'Retired wallet' }))
+expect(text()).not.toContain('Retired wallet')
+expect(text()).not.toContain('otherKeepKeyNote')
+expect(input('addressPlaceholder').value).toBe('')
+noSwapCheck()
+await unmount()
+addressMatch = null
 
 // H2: Custom shows the network quote; empty Custom builds at that quote; bound errors are translated.
 await mount(); await fill()

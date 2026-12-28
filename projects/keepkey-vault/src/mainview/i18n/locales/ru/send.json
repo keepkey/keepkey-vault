@@ -112,5 +112,7 @@
 	"buildNeedsAmount": "Введите сумму.",
 	"insufficientStakingFee": "Недостаточно {{symbol}} для суммы стейкинга и комиссии сети.",
 	"insufficientRegistrationFee": "Недостаточно {{symbol}} для регистрации и комиссии сети.",
-	"insufficientSolanaMaxSwap": "Недостаточно SOL для оплаты комиссии сети Solana."
+	"insufficientSolanaMaxSwap": "Недостаточно SOL для оплаты комиссии сети Solana.",
+	"ownWalletNote": "Этот адрес сохранён как ваш.",
+	"otherKeepKeyNote": "Вы переводите средства между своими устройствами KeepKey."
 }

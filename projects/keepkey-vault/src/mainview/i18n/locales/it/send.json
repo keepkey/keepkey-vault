@@ -112,5 +112,7 @@
 	"buildNeedsAmount": "Inserisci un importo.",
 	"insufficientStakingFee": "{{symbol}} insufficiente per l'importo in staking e la commissione di rete.",
 	"insufficientRegistrationFee": "{{symbol}} insufficiente per la registrazione e la commissione di rete.",
-	"insufficientSolanaMaxSwap": "SOL insufficiente per coprire la commissione di rete Solana."
+	"insufficientSolanaMaxSwap": "SOL insufficiente per coprire la commissione di rete Solana.",
+	"ownWalletNote": "Questo indirizzo è salvato come tuo.",
+	"otherKeepKeyNote": "Stai inviando fondi tra i tuoi KeepKey."
 }

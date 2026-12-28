@@ -12,7 +12,7 @@
 	"addAddressHint": "Adres Defterinize bir adres ekleyin",
 	"adding": "Ekleniyor…",
 	"allNetworks": "Tüm ağlar",
-	"noContacts": "Henüz kayıtlı alıcı yok — “Adres Ekle” ile bir tane ekleyin.",
+	"noContacts": "Henüz kayıtlı alıcı yok",
 	"copyAddress": "Adresi kopyala",
 	"network": "Ağ",
 	"selectNetwork": "Bir ağ seçin…",
@@ -51,5 +51,11 @@
 	"notCosigner": "Ortak imzacı değil",
 	"addressOrEns": "Adres veya ENS adı",
 	"ensResolving": "ENS adı aranıyor…",
-	"certificationExcluded": "Bu kişiler sertifikalandırılamıyor:"
+	"certificationExcluded": "Bu kişiler sertifikalandırılamıyor:",
+	"emptyHelp": "Gönderim sırasında seçmek için buraya bir adres kaydedin.",
+	"ownAddressesHelp": "Adreslerini görmek için yukarıdan bir KeepKey seçin.",
+	"pickerEmpty": "Bu ağ için kullanılabilir adres yok",
+	"pickerHelp": "Bir adresi elle girin veya adres defterine kaydedin.",
+	"receiveHelp": "Ödeme adresi almak için hedef KeepKey cihazında Al bölümünü açın.",
+	"copyPublicKey": "Genişletilmiş açık anahtarı kopyala"
 }

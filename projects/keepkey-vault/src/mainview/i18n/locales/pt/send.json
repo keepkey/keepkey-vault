@@ -90,7 +90,7 @@
 	"selfSendTitle": "Este é o seu próprio endereço",
 	"selfSendBody": "Isto envia {{symbol}} desta conta de volta para o mesmo endereço. Nada chega a um lugar novo, e você ainda paga a taxa de rede.",
 	"selfSendConfirm": "Entendi, enviar para meu próprio endereço mesmo assim",
-	"ownWalletNote": "Este endereço pertence à sua carteira. Você está movendo fundos entre suas próprias contas.",
+	"ownWalletNote": "Este endereço está salvo como seu.",
 	"feeUsePreset": "← Predefinições",
 	"gasPriceGwei": "Preço do gas (gwei)",
 	"gasLimitOptional": "Limite de gas (opcional)",
@@ -175,5 +175,6 @@
 	"zcashUtxosUnconfirmed": "Todos os {{count}} saldos transparentes têm menos de {{confirmations}} confirmações. Aguarde alguns minutos e tente de novo.",
 	"zcashShieldPartial": "{{done}} de {{total}} transações blindadas ({{txids}}); a transação {{failed}} falhou: {{reason}}. Blinde o restante de novo.",
 	"zcashShieldFirmware": "A blindagem exige um firmware que assine entradas transparentes, e o seu ainda não faz isso. O KeepKey Desktop exige firmware {{version}} ou mais novo para Zcash; a blindagem em dispositivo físico ainda não foi homologada.",
-	"zcashShieldInsufficient": "Saldo transparente insuficiente: dá para blindar no máximo {{max}} ZAT depois das taxas, mas foram pedidos {{amount}} ZAT."
+	"zcashShieldInsufficient": "Saldo transparente insuficiente: dá para blindar no máximo {{max}} ZAT depois das taxas, mas foram pedidos {{amount}} ZAT.",
+	"otherKeepKeyNote": "Você está enviando entre seus dispositivos KeepKey."
 }
