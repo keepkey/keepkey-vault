@@ -84,6 +84,8 @@
 	"customGasPriceTooLow": "Giá gas thấp hơn phí cơ bản của mạng (~{{gwei}} gwei). Giao dịch sẽ không bao giờ được xác nhận.",
 	"amountBelowDust": "Số tiền thấp hơn mức tối thiểu mạng chấp nhận. Hãy gửi ít nhất {{minimum}} {{symbol}}.",
 	"maxBelowDust": "Sau khi trừ phí, số tiền gửi thấp hơn mức tối thiểu mạng chấp nhận ({{minimum}} {{symbol}}). Hãy nạp thêm hoặc giảm phí.",
+	"evmRecipientRefuses": "Người nhận là một hợp đồng từ chối giao dịch chuyển này. Giao dịch sẽ thất bại mà vẫn mất phí mạng, nên chưa có gì được ký. Hãy xác nhận địa chỉ với người nhận.",
+	"evmMaxUnverified": "Không thể xác minh giao dịch chuyển số tiền “Tối đa” sau khi trừ phí. Hãy nhập số tiền nhỏ hơn hoặc thử lại.",
 	"gasPriceUnavailable": "Không tải được giá gas của mạng nên Desktop sẽ không đoán phí. Hãy thử lại sau giây lát.",
 	"insufficientAmountAndFee": "Không đủ {{symbol}} cho số tiền và phí mạng.",
 	"insufficientAfterFees": "Sau khi trừ phí mạng thì không còn gì để gửi.",

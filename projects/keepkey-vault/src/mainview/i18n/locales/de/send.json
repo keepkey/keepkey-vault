@@ -84,6 +84,8 @@
 	"customGasPriceTooLow": "Der Gaspreis liegt unter der Basisgebühr des Netzwerks (~{{gwei}} gwei). Die Transaktion würde nie bestätigt.",
 	"amountBelowDust": "Der Betrag liegt unter dem Minimum, das das Netzwerk akzeptiert. Sende mindestens {{minimum}} {{symbol}}.",
 	"maxBelowDust": "Nach Abzug der Gebühren liegt der Betrag unter dem Minimum, das das Netzwerk akzeptiert ({{minimum}} {{symbol}}). Füge Guthaben hinzu oder senke die Gebühr.",
+	"evmRecipientRefuses": "Der Empfänger ist ein Vertrag, der diese Überweisung ablehnt. Sie würde fehlschlagen und trotzdem die Netzwerkgebühr kosten, daher wurde nichts signiert. Kläre die Adresse mit dem Empfänger.",
+	"evmMaxUnverified": "Die Überweisung mit „Max“ konnte nach Abzug der Gebühren nicht geprüft werden. Gib einen kleineren Betrag ein oder versuche es erneut.",
 	"gasPriceUnavailable": "Der Gaspreis des Netzwerks konnte nicht geladen werden, daher schätzt Desktop keine Gebühr. Versuche es gleich noch einmal.",
 	"insufficientAmountAndFee": "Nicht genug {{symbol}} für Betrag und Netzwerkgebühr.",
 	"insufficientAfterFees": "Nach der Netzwerkgebühr bleibt nichts zum Senden übrig.",

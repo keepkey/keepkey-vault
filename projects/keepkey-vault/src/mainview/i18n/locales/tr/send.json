@@ -84,6 +84,8 @@
 	"customGasPriceTooLow": "Gas fiyatı ağın temel ücretinin (~{{gwei}} gwei) altında. İşlem asla onaylanmaz.",
 	"amountBelowDust": "Tutar, ağın kabul ettiği en düşük tutarın altında. En az {{minimum}} {{symbol}} gönderin.",
 	"maxBelowDust": "Ücretlerden sonra gönderilecek tutar, ağın kabul ettiği en düşük tutarın altında kalıyor ({{minimum}} {{symbol}}). Bakiye ekleyin veya ücreti düşürün.",
+	"evmRecipientRefuses": "Alıcı, bu transferi reddeden bir sözleşme. Gönderim başarısız olur ve ağ ücreti yine de kesilirdi, bu yüzden hiçbir şey imzalanmadı. Adresi alıcıyla doğrulayın.",
+	"evmMaxUnverified": "Ücretler düşüldükten sonra “Maks.” seçeneğiyle yapılan transfer doğrulanamadı. Daha düşük bir tutar girin veya yeniden deneyin.",
 	"gasPriceUnavailable": "Ağ gas fiyatı yüklenemedi, bu yüzden Desktop ücret tahmin etmeyecek. Birazdan tekrar deneyin.",
 	"insufficientAmountAndFee": "Tutar ve ağ ücreti için yeterli {{symbol}} yok.",
 	"insufficientAfterFees": "Ağ ücretinden sonra gönderilecek bir şey kalmıyor.",

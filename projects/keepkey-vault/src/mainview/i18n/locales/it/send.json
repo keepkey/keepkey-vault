@@ -84,6 +84,8 @@
 	"customGasPriceTooLow": "Il prezzo del gas è inferiore alla commissione base della rete (~{{gwei}} gwei). La transazione non verrebbe mai confermata.",
 	"amountBelowDust": "L'importo è inferiore al minimo accettato dalla rete. Invia almeno {{minimum}} {{symbol}}.",
 	"maxBelowDust": "Dopo le commissioni, l'importo da inviare è inferiore al minimo accettato dalla rete ({{minimum}} {{symbol}}). Aggiungi fondi o riduci la commissione.",
+	"evmRecipientRefuses": "Il destinatario è un contratto che rifiuta questo trasferimento. L'invio fallirebbe e costerebbe comunque la commissione di rete, quindi non è stato firmato nulla. Verifica l'indirizzo con il destinatario.",
+	"evmMaxUnverified": "Impossibile verificare il trasferimento con «Max» dopo aver detratto le commissioni. Inserisci un importo inferiore o riprova.",
 	"gasPriceUnavailable": "Impossibile caricare il prezzo del gas della rete, quindi Desktop non indovinerà una commissione. Riprova tra un momento.",
 	"insufficientAmountAndFee": "Saldo {{symbol}} insufficiente per l'importo e la commissione di rete.",
 	"insufficientAfterFees": "Dopo la commissione di rete non resta nulla da inviare.",

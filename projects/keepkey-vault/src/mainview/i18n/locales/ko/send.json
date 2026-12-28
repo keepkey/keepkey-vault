@@ -84,6 +84,8 @@
 	"customGasPriceTooLow": "가스 가격이 네트워크 기본 수수료(약 {{gwei}} gwei)보다 낮습니다. 트랜잭션이 확인되지 않습니다.",
 	"amountBelowDust": "금액이 네트워크가 허용하는 최소 금액보다 적습니다. 최소 {{minimum}} {{symbol}} 이상 보내세요.",
 	"maxBelowDust": "수수료를 빼면 보낼 금액이 네트워크가 허용하는 최소 금액({{minimum}} {{symbol}})보다 적습니다. 잔액을 추가하거나 수수료를 낮추세요.",
+	"evmRecipientRefuses": "받는 주소는 이 전송을 거부하는 컨트랙트입니다. 보내면 실패하고 네트워크 수수료만 나가므로 아무것도 서명하지 않았습니다. 받는 사람에게 주소를 확인하세요.",
+	"evmMaxUnverified": "수수료를 뺀 ‘최대’ 금액의 전송을 확인할 수 없습니다. 더 적은 금액을 입력하거나 다시 시도하세요.",
 	"gasPriceUnavailable": "네트워크 가스 가격을 불러오지 못해 Desktop이 수수료를 추측하지 않습니다. 잠시 후 다시 시도하세요.",
 	"insufficientAmountAndFee": "금액과 네트워크 수수료를 내기에 {{symbol}}이(가) 부족합니다.",
 	"insufficientAfterFees": "네트워크 수수료를 빼면 보낼 금액이 남지 않습니다.",
