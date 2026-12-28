@@ -1,10 +1,15 @@
 import { utils } from 'ethers'
 import type { SafeProposal } from '../shared/safe-multisig'
-import { SAFE_QUEUE_API, checkChainId, checkSafeHash, confirmations, pendingRow, queueIdentity, safeHeaders, type PendingQueueTx } from './safe-queue'
+import { SAFE_QUEUE_API, checkChainId, checkSafeHash, confirmations, pendingRow, queueIdentity, safeHeaders, type PendingQueueTx, type QueueConfirmation } from './safe-queue'
 
 const TRANSACTIONS = SAFE_QUEUE_API + '/multisig-transactions'
 const queueError = (response: Response) => new Error(`Safe Queue Service HTTP ${response.status}`)
 const CONFIG_URL = 'https://safe-config.safe.global/api/v1/chains/?limit=200'
+const missingConfirmation = 'Safe Queue Service did not return this confirmation. Refresh the queue.'
+function includesApproval(rows: QueueConfirmation[], owner: string, signature: string) {
+  return rows.some(c => c.owner === owner && c.signature?.toLowerCase() === signature.toLowerCase())
+}
+
 export interface SafeTransactionQueue {
   pending(chainId: number, safe: string, nonce: string): Promise<unknown[]>
   publish(proposal: SafeProposal, sender: string): Promise<void>
@@ -91,7 +96,7 @@ export class SafeTransactionService implements SafeTransactionQueue {
     })
   }
 
-  private async lookup(chainId: number, hash: string, safe?: string) {
+  private async lookup(chainId: number, hash: string, safe: string) {
     const response = await this.queueRequest('/' + hash)
     if (response.status === 404) return null
     if (!response.ok) throw queueError(response)
@@ -100,19 +105,18 @@ export class SafeTransactionService implements SafeTransactionQueue {
     return confirmations(row.confirmations)
   }
 
-  async confirm(chainId: number, hash: string, signature: string) {
+  async confirm(chainId: number, hash: string, signature: string, requested: { safe: string; owner: string }) {
     checkChainId(chainId)
     checkSafeHash(hash)
+    const safe = utils.getAddress(requested.safe), owner = utils.getAddress(requested.owner)
     const response = await this.queueRequest(`/${hash}/signatures`, { signatures: [signature] })
     if (response.status === 409) {
-      // A duplicate is only a success if the exact signature already exists on the requested chain.
-      const saved = await this.lookup(chainId, hash)
-      if (saved?.some(c => c.signature?.toLowerCase() === signature.toLowerCase())) return
+      const saved = await this.lookup(chainId, hash, safe)
+      if (saved && includesApproval(saved, owner, signature)) return
     }
     if (!response.ok) throw queueError(response)
     const added = confirmations(await response.json())
-    if (!added.some(c => c.signature?.toLowerCase() === signature.toLowerCase()))
-      throw new Error('Safe Queue Service did not return this confirmation. Refresh the queue.')
+    if (!includesApproval(added, owner, signature)) throw new Error(missingConfirmation)
   }
 
   async publish(p: SafeProposal, sender: string) {
@@ -128,8 +132,10 @@ export class SafeTransactionService implements SafeTransactionQueue {
         ...p.transaction, safe, chainId: p.chainId, signatures: [signature], originName: 'KeepKey Vault',
       })
       if (response.ok) {
-        const { executed } = queueIdentity(await response.json(), p.chainId, safe, p.hash)
+        const { row, executed } = queueIdentity(await response.json(), p.chainId, safe, p.hash)
         if (executed) throw new Error('This Safe transaction has already been executed')
+        // Vault shares as a direct owner. Safe stores a direct owner's proposal signature.
+        if (!includesApproval(confirmations(row.confirmations), signer, signature)) throw new Error(missingConfirmation)
         return
       }
       // Another owner can publish between the GET and POST. Never blindly retry a write.
@@ -140,7 +146,7 @@ export class SafeTransactionService implements SafeTransactionQueue {
     const prior = existing.find(c => c.owner === signer)
     if (prior?.signature?.toLowerCase() === signature.toLowerCase()) return
     if (prior) throw new Error('This owner already confirmed with a different signature. Refresh the queue.')
-    return this.confirm(p.chainId, p.hash, signature)
+    return this.confirm(p.chainId, p.hash, signature, { safe, owner: signer })
   }
 }
 

@@ -48,12 +48,12 @@ export function confirmations(raw: unknown): QueueConfirmation[] {
 }
 
 /** Check the requested scope even on a hash lookup. The hash endpoint takes no chain parameter. */
-export function queueIdentity(raw: unknown, chainId: number, safe: string | undefined, hash?: string) {
+export function queueIdentity(raw: unknown, chainId: number, safe: string, hash?: string) {
   const row = record(raw)
   const safeTxHash = row.safeTxHash
   checkSafeHash(safeTxHash)
   if (decimal(row.chainId) !== String(chainId) || typeof row.safe !== 'string'
-    || (safe && utils.getAddress(row.safe) !== safe) || (hash && safeTxHash.toLowerCase() !== hash.toLowerCase()))
+    || utils.getAddress(row.safe) !== safe || (hash && safeTxHash.toLowerCase() !== hash.toLowerCase()))
     throw new Error('Safe Queue Service returned a different chain, Safe or transaction hash')
   if (row.txHash !== null) checkSafeHash(row.txHash)
   return { row, safeTxHash, executed: row.txHash !== null }

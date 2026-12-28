@@ -14,7 +14,8 @@ import type { SafeInfo, PendingSafeTx } from '../shared/types'
 import { safeTransactionService } from './safe-transaction-service'
 
 export const safeTxServices = () => safeTransactionService.services()
-export const postConfirmation = (chainId: number, hash: string, signature: string) => safeTransactionService.confirm(chainId, hash, signature)
+export const postConfirmation = (info: SafeInfo, hash: string, owner: string, signature: string) =>
+  safeTransactionService.confirm(info.chainId, hash, signature, { safe: info.address, owner })
 
 /** Safes on this chain that list `owner` as an owner (discovery only). */
 export async function listOwnedSafes(chainId: number, owner: string): Promise<string[]> {

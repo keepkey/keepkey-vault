@@ -23,6 +23,7 @@ const queue = 'https://api.safe.global/queue/api/v1/multisig-transactions'
 const pending = `${queue}/queue?safes=${safe}:8453&nonceOrder=asc&limit=100`
 const existing = `${queue}/${hash}`
 const confirmation = { owner: sender, signature }
+const requested = { owner: sender, safe }
 const row = {
   ...proposal.transaction, chainId: '8453', safe, safeTxHash: hash, txHash: null, confirmations: [],
   to: null, gasToken: null, refundReceiver: null, data: null, created: '2026-12-28T12:00:00Z',
@@ -88,7 +89,7 @@ test('new proposals send the selected signature and original decimal amounts und
 test('shared proposals and direct approvals send a signatures array to the hash endpoint', async () => {
   for (const direct of [false, true]) {
     const c = client(url => url === existing ? json(row) : json([confirmation], 201))
-    if (direct) await c.service.confirm(8453, hash, signature)
+    if (direct) await c.service.confirm(8453, hash, signature, requested)
     else await c.service.publish(proposal, sender)
     expect(c.calls.map(c => c.url)).toEqual([...(direct ? [] : [existing]), existing + '/signatures'])
     expect(postBody(c.calls.at(-1)!)).toEqual({ signatures: [signature] })
@@ -102,7 +103,7 @@ test('a proposal already confirmed by this signer needs no duplicate write', asy
 test('a duplicate confirmation is accepted only when the queue contains the exact signature', async () => {
   for (const alreadySigned of [true, false]) {
     const c = client(url => url === existing ? json({ ...row, confirmations: alreadySigned ? [confirmation] : [] }) : json({}, 409))
-    const run = c.service.confirm(8453, hash, signature)
+    const run = c.service.confirm(8453, hash, signature, requested)
     if (alreadySigned) await run
     else await expect(run).rejects.toThrow('409')
     expect(c.calls.map(c => c.url)).toEqual([existing + '/signatures', existing])
@@ -110,7 +111,24 @@ test('a duplicate confirmation is accepted only when the queue contains the exac
 })
 test('an empty response cannot be shown as a confirmed signature', async () => {
   const c = client(() => json([]))
-  await expect(c.service.confirm(8453, hash, signature)).rejects.toThrow('did not return')
+  await expect(c.service.confirm(8453, hash, signature, requested)).rejects.toThrow('did not return')
+})
+test('proposal and confirmation receipts must include the submitting owner and signature', async () => {
+  for (const receipt of [[], [{ ...confirmation, owner: safe }], [{ owner: sender }]]) {
+    const create = client(url => url === existing ? json({}, 404) : json({ ...row, confirmations: receipt }, 201))
+    await expect(create.service.publish(proposal, sender)).rejects.toThrow('did not return')
+    expect(create.calls.map(c => c.url)).toEqual([existing, queue])
+    const confirm = client(() => json(receipt, 201))
+    await expect(confirm.service.confirm(8453, hash, signature, requested)).rejects.toThrow('did not return')
+    expect(confirm.calls).toHaveLength(1)
+  }
+})
+test('duplicate confirmation recovery checks the requested Safe and owner', async () => {
+  for (const changed of [{ safe: sender }, { confirmations: [{ ...confirmation, owner: safe }] }]) {
+    const c = client(url => url === existing ? json({ ...row, confirmations: [confirmation], ...changed }) : json({}, 409))
+    await expect(c.service.confirm(8453, hash, signature, requested)).rejects.toThrow()
+    expect(c.calls.map(c => c.url)).toEqual([existing + '/signatures', existing])
+  }
 })
 test('a racing proposal is re-read once and only the still-missing confirmation is posted', async () => {
   let reads = 0
@@ -134,7 +152,7 @@ test('missing approval, invalid input and service failures never trigger an alte
   await expect(c.service.publish({ ...proposal, signatures: {} }, sender)).rejects.toThrow('Approve')
   await expect(c.service.publish({ ...proposal, hash: 'bad' }, sender)).rejects.toThrow('hash')
   await expect(c.service.pending(8453, safe, '1.5')).rejects.toThrow('nonce')
-  await expect(c.service.confirm(8453, 'bad', signature)).rejects.toThrow('hash')
+  await expect(c.service.confirm(8453, 'bad', signature, requested)).rejects.toThrow('hash')
   expect(c.calls).toHaveLength(0)
   await expect(c.service.publish(proposal, sender)).rejects.toThrow('429')
   expect(c.calls.some(c => c.init?.method === 'POST')).toBe(false)
