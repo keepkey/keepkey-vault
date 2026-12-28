@@ -136,10 +136,11 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
   const tokenName = token?.symbol ?? `${to}`
   const amount = (raw: bigint) => (token ? `${units(raw.toString(), token.decimals)} ${token.symbol}` : `${raw} (${to})`)
   const sel = data.slice(0, 10)
-  const stake = (...lines: ApprovalLine[]) => ({ lines: [...lines, ...(sends && data !== '0x' ? [sends] : []), ...fee] })
+  const stake = (...lines: ApprovalLine[]) => ({ lines: [...lines, ...(sends && data !== '0x' ? [`${sends} → ${to}`] : []), ...fee] })
 
+  if (!to) return unknownAction(undefined, sends)
   if (data === '0x') {
-    if (!to || native === null) return unknownAction(to, sends)
+    if (native === null) return unknownAction(to, sends)
     return { what: { lines: [msg('Send')] }, atStake: { lines: [native, ...fee] }, who: party(to, nameOf(req, to)) }
   }
   if (sel === '0xa9059cbb' && data.length === 138 && addr(0) && num(1) !== undefined) {
@@ -177,7 +178,7 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
     const delegatecall = word(3).endsWith('1')
     return {
       what: { lines: [msg('Run a Safe transaction')] },
-      atStake: { lines: [delegatecall ? msg('Everything your Safe holds') : msg('Unknown. It could move anything your Safe holds.'), ...fee], unknown: true },
+      atStake: { ...stake(delegatecall ? msg('Everything your Safe holds') : msg('Unknown. It could move anything your Safe holds.')), unknown: true },
       who: { ...party(to), addresses: [to!, ...(addr(0) ? [addr(0)!] : [])] },
     }
   }
@@ -219,7 +220,11 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
   }
   if (sel === '0x3593564c') {
     const g = routerGuess(data, chainId)
-    if (g) { g.who.addresses = [to!, ...(g.who.addresses ?? [])]; return g }
+    if (g) {
+      g.who.addresses = [to, ...(g.who.addresses ?? [])]
+      g.atStake = { ...g.atStake, ...stake(...g.atStake.lines) }
+      return g
+    }
   }
   return unknownAction(to, sends)
 }
@@ -251,8 +256,10 @@ function typedData(req: SigningRequestInfo, risk: RiskAssessment | null): Partia
     const token = [...new Set(amounts.map((a) => a.symbol).filter(Boolean))].join(', ') || String(field('Token')?.raw ?? contract ?? '')
     return {
       what: { lines: [msg('Sign a permission to spend your tokens')] },
-      atStake: { lines: unlimited ? [msg('All your {{token}}, now and later', { token })]
-        : amounts.length ? amounts.map((a) => msg('Up to {{amount}}, now and later', { amount: a.text })) : lines },
+      atStake: { lines: amounts.length ? amounts.map(a => a.unlimited
+        ? msg('All your {{token}}, now and later', { token: a.symbol ?? a.unlisted ?? token })
+        : msg('Up to {{amount}}, now and later', { amount: a.unlisted ? `${a.text} (${a.unlisted})` : a.text }))
+        : unlimited ? [msg('All your {{token}}, now and later', { token })] : lines },
       who: party(spender || undefined, req.recognizedSpender),
     }
   }

@@ -12,7 +12,9 @@ const UNLIMITED = (1n << 160n) - 1n // uint160 max: Permit2's "unlimited"
 
 /** `raw` is undefined when the amount could not be read; such an amount is
  * reported as unlimited, because the signer may read what this code cannot. */
-export interface TypedDataAmount { label: string; text: string; symbol?: string; unlimited: boolean; raw?: bigint }
+export interface TypedDataAmount { label: string; text: string; symbol?: string; unlimited: boolean; raw?: bigint
+  /** The token's address, when it is not in the reviewed list. */
+  unlisted?: string }
 
 /** Decimal or 0x-hex, read as leniently as the signer does (it trims, and
  * takes the prefix in either case). */
@@ -47,7 +49,7 @@ function tokenAmount(decoded: EIP712DecodedInfo, index: number): TypedDataAmount
   const text = unlimited ? `Unlimited${token ? ` ${token.symbol}` : ''}`
     : token ? `${amountWithDecimals(raw, token.decimals)} ${token.symbol}`
     : `${raw} raw token units (decimals unknown)`
-  return { label: field.label, text, symbol: token?.symbol, unlimited, raw }
+  return { label: field.label, text, symbol: token?.symbol, unlimited, raw, ...(!token && typeof tokenAddress === 'string' && /^0x[0-9a-fA-F]{40}$/.test(tokenAddress) ? { unlisted: tokenAddress } : {}) }
 }
 
 /** What a permit lets the spender take: its own amount fields, not the
