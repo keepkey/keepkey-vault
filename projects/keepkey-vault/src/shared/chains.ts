@@ -502,7 +502,9 @@ export function getExplorerBlockUrl(chainId: string, blockNumber: number | strin
 
 /** Get explorer TX URL for a chain ID + txid. Returns null if no explorer configured. */
 export function getExplorerTxUrl(chainId: string, txid: string): string | null {
-  const chain = CHAINS.find(c => c.id === chainId)
+  // Shielded activity has a public Zcash transaction ID, but no separate explorer or address link.
+  const id = chainId === 'zcash-shielded' ? 'zcash' : chainId
+  const chain = CHAINS.find(c => c.id === id)
   if (!chain?.explorerTxUrl) return null
   // EVM explorers expect 0x prefix; all others (Mintscan, Runescan, Blockchair, etc.) do not
   let normalizedTxid = chain.chainFamily === 'evm'

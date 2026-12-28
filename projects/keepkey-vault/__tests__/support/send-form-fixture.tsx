@@ -41,9 +41,11 @@ function deferred() {
   return { promise, resolve, reject }
 }
 export const calls: Array<{ method: string; params: any; pending: ReturnType<typeof deferred> }> = []
+export const openedUrls: string[] = []
 export const destinationLookupCalls: string[] = []
 export const destinationLookupErrors: { vault: Error | null; contact: Error | null } = { vault: null, contact: null }
 mock.module('../../src/mainview/lib/rpc', () => ({ onRpcMessage: () => () => {}, rpcRequest: async (method: string, params?: any) => {
+  if (method === 'openUrl') { openedUrls.push(params.url); return }
   if (method === 'checkVaultDestination') {
     destinationLookupCalls.push(method)
     if (destinationLookupErrors.vault) throw destinationLookupErrors.vault
@@ -73,7 +75,7 @@ export const settle = async (ms = 0) => { await act(async () => { await new Prom
 export const render = async (patch = {}) => { props = { ...props, ...patch }; await act(async () => root.render(<SendForm {...props} />)); await settle() }
 /** Mount with `chain`, `address` and `balance` (balance and balanceUsd strings/numbers). */
 export const mount = async (patch: Record<string, unknown>) => {
-  calls.length = 0; qr.onScan = null
+  calls.length = 0; openedUrls.length = 0; qr.onScan = null
   destinationLookupCalls.length = 0
   destinationLookupErrors.vault = null; destinationLookupErrors.contact = null
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container)

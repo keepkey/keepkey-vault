@@ -20,7 +20,7 @@ import { SaveRecipientDialog } from "./SaveRecipientDialog"
 import { SecurityTips } from "./SecurityTips"
 import { DocsLink } from "./DocsLink"
 import { DOCS_LINKS, watch } from "../../shared/docs-links"
-import { caipToNetworkId, isTokenCaip } from "../../shared/chains"
+import { caipToNetworkId, getExplorerTxUrl, isTokenCaip } from "../../shared/chains"
 import { requestPath, rowAt } from "../../shared/chain-accounts"
 import type { ChainDef } from "../../shared/chains"
 import type { ChainBalance, TokenBalance, BuildTxResult, BroadcastResult, AddressBookEntry } from "../../shared/types"
@@ -672,6 +672,7 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 	// Build explorer URL from assetData
 	const explorerUrl = useMemo(() => {
 		if (!txid) return null
+		if (chain.id === 'zcash') return getExplorerTxUrl(chain.id, txid)
 		// EVM explorers expect 0x prefix; all others do not
 		let normalizedTxid = chain.chainFamily === 'evm'
 			? (txid.startsWith('0x') ? txid : '0x' + txid)

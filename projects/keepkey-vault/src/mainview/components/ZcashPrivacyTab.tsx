@@ -21,7 +21,7 @@ import { AddressBookPicker } from "./AddressBookPicker"
 import { SaveRecipientDialog } from "./SaveRecipientDialog"
 import { AddressIdenticon } from "./AddressIdenticon"
 import { ZCASH_V2_CSS } from "./zcash-v2-styles"
-import { CHAINS } from "../../shared/chains"
+import { CHAINS, getExplorerTxUrl } from "../../shared/chains"
 import type { AddressBookEntry, ZcashTexPayment, ZcashTxBatch } from "../../shared/types"
 import { zcashShieldedAmounts, zcashScanStatus, type ZcashShieldedBalance, type ZcashPrivacyPage, type ZcashScanProgress } from '../../shared/zcash-privacy'
 import { DocsLink } from './DocsLink'
@@ -1492,7 +1492,8 @@ export function ZcashPrivacyTab({ initialPage, initialSection, priceUsd, embedde
 												<button
 													className="explorer-link"
 													onClick={() => {
-														rpcRequest("openExternal", { url: `https://blockchair.com/zcash/transaction/${tx.txid}` }, 5000).catch(() => {})
+														const url = tx.txid && getExplorerTxUrl("zcash", tx.txid)
+														if (url) rpcRequest("openExternal", { url }, 5000).catch(() => {})
 													}}
 													title={tx.txid}
 												>{uiText("View ↗")}</button>
@@ -1726,9 +1727,7 @@ function MaturingBanner({ zat, confirmations }: { zat: number; confirmations: nu
 function ResultBox({ kind, title, txid, message }: { kind: "ok" | "err"; title: string; txid?: string; message?: string }) {
   const uiText = useUiTranslation()
 
-	// Blockchair indexes Zcash transactions reliably; mainnet.zcashexplorer.app
-	// has been hit-or-miss with newly-broadcast txs.
-	const explorerUrl = txid ? `https://blockchair.com/zcash/transaction/${txid}` : null
+	const explorerUrl = txid ? getExplorerTxUrl("zcash", txid) : null
 	const [copied, setCopied] = useState(false)
 	const openExplorer = useCallback(async () => {
 		if (!explorerUrl) return

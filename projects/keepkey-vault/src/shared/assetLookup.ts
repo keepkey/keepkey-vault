@@ -58,7 +58,7 @@ function getAssetMap(): Record<string, SlimAssetEntry> | null {
       for (const [caip, entry] of Object.entries(assetMap)) {
         if (isStaleHyperliquidMetadata(caip, entry.symbol, entry.name)) delete assetMap[caip]
       }
-      for (const chain of CHAINS.filter(c => ['hyperliquid', 'monad', 'polygon', 'base'].includes(c.id))) {
+      for (const chain of CHAINS.filter(c => ['hyperliquid', 'monad', 'polygon', 'base', 'zcash'].includes(c.id))) {
         assetMap[chain.caip] = {
           ...assetMap[chain.caip], symbol: chain.symbol, name: chain.coin,
           decimals: chain.decimals, color: chain.color, isNative: true, type: 'native',
