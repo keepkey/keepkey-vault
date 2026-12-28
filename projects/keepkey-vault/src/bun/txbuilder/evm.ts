@@ -9,7 +9,7 @@ import type { ChainDef } from '../../shared/chains'
 import { evmAddressPath } from '../../shared/chains'
 import { decimalToBaseUnitsStrict, l1DataFeeBufferWei, tokenMaxSpendableBaseUnits } from '../../shared/max-send'
 import { isEvmAddress } from '../../shared/address-validation'
-import { GAS_PRICE_ERROR } from '../../shared/gas-price-errors'
+import { GAS_PRICE_ERROR, usesLiveBaseFee } from '../../shared/gas-price-errors'
 import { decimalAmount } from '../../shared/locale'
 import { ARBITRUM_ONE_RPC, estimateGas, getEvmGasPrice, getEvmNonce, getEvmBalance } from '../evm-rpc'
 import { pioneerBaseFee } from '../pioneer-evm'
@@ -27,9 +27,6 @@ export function parseUnits(amount: string, decimals: number): bigint {
   return BigInt(whole + padded)
 }
 
-/** L2s whose base fee is read live: Pioneer's quote there can lag under it. */
-const LIVE_BASE_FEE_CHAIN_IDS = new Set([8453, 10, 42161]) // Base, Optimism, Arbitrum One
-
 /** Least gas price to sign over a live base fee: 50% headroom, rounded up, since
  *  the fee can rise while the user reviews on the device. */
 const baseFeeFloorWei = (baseFee: bigint) => (baseFee * 3n + 1n) / 2n
@@ -43,7 +40,7 @@ const quoteOverBaseFee = (quote: bigint, baseFee: bigint) => {
 async function readPioneerGas(pioneer: any, chain: ChainDef): Promise<{ data: any; baseFee: bigint }> {
   const [resp, baseFee] = await Promise.all([
     pioneer.GetGasPriceByNetwork({ networkId: chain.networkId }),
-    LIVE_BASE_FEE_CHAIN_IDS.has(Number(chain.chainId)) ? pioneerBaseFee(pioneer, chain.networkId) : 0n,
+    usesLiveBaseFee(chain.chainId) ? pioneerBaseFee(pioneer, chain.networkId) : 0n,
   ])
   return { data: resp?.data, baseFee }
 }
@@ -73,16 +70,17 @@ export async function suggestedGasPrice(pioneer: any, chain: ChainDef): Promise<
   return String(Number(quoteOverBaseFee(gasQuoteWei(data, 5), baseFee)) / 1e9)
 }
 
-/** Sanity bound for a user-typed gas price against the network quote.
- *  ponytail: quote/2 approximates the base fee (eth_gasPrice = base + tip).
- *  Where the base fee was read, it is a hard minimum too, and it replaces a
- *  lower quote as the reference so the default price is never "10x too high". */
+/** Half the quote is only a fallback when the base fee is unavailable.
+ *  Keep the larger reading as the reference for the 10x upper bound. */
 export function checkCustomGasPrice(custom: bigint, quote: bigint, baseFee = 0n): void {
   const network = quote > baseFee ? quote : baseFee
-  if (custom < baseFee) throw new Error(`${GAS_PRICE_ERROR.tooLow} (~${decimalAmount(Number(baseFee) / 1e9)} gwei) — the transaction would never confirm`)
+  const minimum = baseFee > 0n ? baseFee : quote / 2n
+  if (custom < minimum) {
+    const reference = baseFee > 0n ? baseFee : quote
+    throw new Error(`${GAS_PRICE_ERROR.tooLow} (~${decimalAmount(Number(reference) / 1e9, 9)} gwei) — the transaction would never confirm`)
+  }
   const gwei = decimalAmount(Number(network) / 1e9)
   if (custom >= network * 10n) throw new Error(`${GAS_PRICE_ERROR.tooHigh} (${gwei} gwei)`)
-  if (custom < network / 2n) throw new Error(`${GAS_PRICE_ERROR.tooLow} (~${gwei} gwei) — the transaction would never confirm`)
 }
 
 /** Pull a balance string out of a Pioneer balance response, or throw.
