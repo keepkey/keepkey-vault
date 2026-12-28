@@ -147,10 +147,12 @@ function evmTransaction(req: SigningRequestInfo, risk: RiskAssessment | null): P
   }
   if ((sel === '0x095ea7b3' || sel === '0x39509351') && data.length === 138 && addr(0) && num(1) !== undefined) {
     const v = num(1)!
-    const revoke = v === 0n && sel === '0x095ea7b3'
+    const increase = sel === '0x39509351'
+    const revoke = !increase && v === 0n
     return {
       what: { lines: [msg(revoke ? 'Remove a spending permission' : 'Let another address spend your tokens')] },
       atStake: stake(revoke ? msg('No longer allowed to spend {{token}}', { token: tokenName })
+        : increase ? msg('Increase allowance by {{amount}}', { amount: amount(v) })
         : v >= BOUND_LIMIT ? msg('All your {{token}}, now and later', { token: tokenName })
           : msg('Up to {{amount}}, now and later', { amount: amount(v) })),
       who: party(addr(0), req.recognizedSpender),

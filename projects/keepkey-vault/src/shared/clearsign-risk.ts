@@ -482,13 +482,17 @@ function evmTx(req: SigningRequestInfo, add: AddRisk,
     const canonicalUniswapSetup = chainId === 42161
       && to === '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9'
       && spender === PERMIT2
-    if (v === 0n) {
+    const increase = sel === '0x39509351'
+    if (increase && v === 0n) {
+      add(token ? 'low' : 'medium', `The existing allowance for ${spender} is unchanged.`)
+    } else if (v === 0n) {
       add(token ? 'low' : 'medium', `Removes ${spender}'s permission to spend your ${token?.symbol ?? `token ${to}`}.`)
     } else if (canonicalUniswapSetup && v >= ALL_THRESHOLD) {
       add('medium', 'Standard Uniswap setup: gives canonical Permit2 persistent access to your Arbitrum USDT. You can revoke this allowance later.', 'unlimited')
     } else {
       const all = v >= ALL_THRESHOLD
-      const scope = all ? `ALL of your ${token?.symbol ?? `token at ${to}`}` : `up to ${amount(v)}`
+      const scope = all ? `ALL of your ${token?.symbol ?? `token at ${to}`}`
+        : increase ? `an additional ${amount(v)}` : `up to ${amount(v)}`
       const known = req.recognizedSpender
       const who = known ? `${known} (${spender})` : spender
       const text = `Lets ${who} spend ${scope}, now and later, without asking you again.`
@@ -1339,12 +1343,21 @@ function describeTypedDoc(req: SigningRequestInfo, d: EIP712DecodedInfo, add: Ad
     const own = /^0x0{40}$/.test(receiver) || (!!from && receiver === from)
     const sell = f('Sell')?.value ?? f('Sell at most')?.value
     const buy = f('Receive at least')?.value ?? f('Receive')?.value
-    const deal = f('Order Kind')?.raw === 'sell' ? `sells ${sell} for at least ${buy}` : `buys ${buy} for at most ${sell}`
+    const fee = f('Fee')
+    const hasFee = fee && !/^(0x)?0*$/.test(String(fee.raw ?? '0'))
+    const sellOrder = f('Order Kind')?.raw === 'sell'
+    const deal = sellOrder ? `sells ${sell} for at least ${buy}` : `buys ${buy} for at most ${sell}${hasFee ? ' plus the fee' : ''}`
     add('medium', `CoW Protocol swap order: ${deal}, paid to ${own ? 'this wallet' : receiver}, valid until ${f('Valid Until')?.value}. Nothing moves until a solver fills it at this price or better.`)
     if (!own) add('high', `The tokens bought go to ${receiver}, which is NOT the account signing this (${from || 'unknown'}).`)
     const unnamed = [sell, buy].filter((v) => / base units of /.test(v ?? ''))
     if (unnamed.length) add('medium', `This computer cannot name ${unnamed.length === 2 ? 'either token' : 'one of the tokens'} in this order, so ${unnamed.length === 2 ? 'those amounts are' : 'that amount is'} in base units.`)
-    if (!/^(0x)?0*$/.test(String(f('Fee')?.raw ?? '0'))) add('low', `Fee: ${f('Fee')!.value}, taken from what you sell.`)
+    if (hasFee) {
+      const partial = f('Partially Fillable')?.raw === 'true'
+      const total = d.cowOrderTotal
+      add('low', total
+        ? `The fee is ${partial ? 'up to ' : ''}${fee.value}. You pay ${!sellOrder || partial ? 'at most ' : ''}${total.value} including the fee.`
+        : `An additional fee of ${fee.value} is charged in the sell token.`)
+    }
     knownCalm = own
   } else if (/^(OrderComponents|BulkOrder)$/.test(d.primaryType)) {
     if (d.primaryType === 'BulkOrder') add('critical', 'This is a Seaport bulk order: one signature for a whole tree of orders. Your KeepKey does not check who is paid in a bulk order, and this computer cannot read the orders inside it, so a phishing site can use one to hide an order that gives your NFTs or tokens away.')

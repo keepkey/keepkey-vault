@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { approvalSummary } from './approval-summary'
+import { assessSigningRisk } from './clearsign-risk'
 import type { SigningRequestInfo } from './types'
 
 // Synthetic requests in the shapes the approval card meets.
@@ -53,6 +54,31 @@ describe('approval card rows', () => {
     expect(s.danger?.text).toStartWith('Unlimited approval')
     expect(s.who.badge).toBe(name ? 'desktop' : 'none')
     expect(s.enterBlocked).toBe(true)
+  })
+
+  test('increaseAllowance adds to the existing allowance and does not set a cap', () => {
+    const req = tx({ to: USDC, data: '0x39509351' + word(OTHER) + word(5_000_000n), deviceClearSigns: true })
+    const s = sum(req)
+    expect(s.atStake.lines[0]).toEqual({ text: 'Increase allowance by {{amount}}', values: { amount: '5 USDC' } })
+    expect(s.who.addresses).toEqual([OTHER])
+    expect(s.enterBlocked).toBe(true)
+    const reasons = text(assessSigningRisk(req)?.reasons)
+    expect(reasons).toContain('additional 5 USDC')
+    expect(reasons).not.toContain('up to 5 USDC')
+    const approve = sum({ ...req, data: '0x095ea7b3' + word(OTHER) + word(5_000_000n) })
+    expect(text(approve.atStake)).toContain('Up to {{amount}}')
+  })
+
+  test('only approve zero revokes. A zero increase leaves the permission unchanged', () => {
+    const request = (selector: string) => tx({ to: USDC, data: selector + word(OTHER) + word(0n), deviceClearSigns: true })
+    const zero = request('0x39509351'), revoke = request('0x095ea7b3')
+    expect(text(sum(zero).atStake)).toContain('0 USDC')
+    expect(text(assessSigningRisk(zero)?.reasons)).toContain('unchanged')
+    expect(text(assessSigningRisk(revoke)?.reasons)).toContain('Removes')
+    expect(text(sum(revoke).what)).toContain('Remove a spending permission')
+    const large = sum(tx({ to: USDC, data: '0x39509351' + word(OTHER) + MAX, deviceClearSigns: true }))
+    expect(large.danger?.text).toStartWith('Unlimited approval')
+    expect(large.enterBlocked).toBe(true)
   })
 
   test('approve all', () => {

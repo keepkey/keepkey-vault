@@ -783,6 +783,7 @@
   "m6ff7c225": "Ne peut plus dépenser {{token}}",
   "m748e1391": "Tous vos {{token}}, maintenant et plus tard",
   "m3207e7aa": "Jusqu'à {{amount}}, maintenant et plus tard",
+  "m391667c0": "Augmenter le plafond de dépense de {{amount}}",
   "m6df43341": "Laisser une autre adresse déplacer tous vos NFT d'une collection",
   "mca7bad6b": "Chaque NFT de la collection {{collection}}",
   "me3bdaa1f": "Déplacer un NFT",

@@ -1218,6 +1218,8 @@ export interface EIP712DecodedInfo {
   protocolIdentityVerified?: boolean
   /** Full host-computed digests for comparison with legacy device screens. */
   hashes?: { domainHash: string; messageHash?: string }
+  /** Derived CoW sell amount plus the explicit fee, separate from the signed fields. */
+  cowOrderTotal?: { raw: string; value: string }
   /** A Seaport 1.6 order shaped like a listing: only NFTs offered, every
    *  payment in one currency at a fixed price. Who each payment goes to.
    *  `decimals` is set only when this computer can name the currency; `nft`

@@ -73,6 +73,7 @@ interface KnownDescriptor {
   operationName: string
   extract: (message: any, typedData: any, signer?: string) => EIP712DecodedField[]
   protocolIdentity?: (typedData: any, message: any) => boolean
+  cowOrderTotal?: (typedData: any) => EIP712DecodedInfo['cowOrderTotal']
   seaportListing?: (typedData: any) => EIP712DecodedInfo['seaportListing']
   seaportItems?: (typedData: any) => EIP712DecodedInfo['seaportItems']
 }
@@ -225,6 +226,16 @@ const isCowOrder = (td: any) => td.domain?.name === 'Gnosis Protocol' && td.doma
   && ['sell', 'buy'].includes(td.message?.kind)
   && ['erc20', 'external', 'internal'].includes(td.message?.sellTokenBalance)
   && ['erc20', 'internal'].includes(td.message?.buyTokenBalance)
+
+/** GPv2Settlement adds the executed fee to the sell-token transfer. For a
+ *  buy or partial order the full order amount is an upper bound. */
+function cowOrderTotal(td: any): EIP712DecodedInfo['cowOrderTotal'] {
+  const { sellToken, sellAmount, feeAmount } = td.message
+  const sell = toBig(sellAmount), fee = toBig(feeAmount)
+  if (sell === undefined || !fee) return undefined
+  const raw = (sell + fee).toString()
+  return { raw, value: tokenUnits(Number(td.domain.chainId), sellToken, raw) }
+}
 
 function cowOrderFields(msg: any, td: any, signer?: string): EIP712DecodedField[] {
   const chainId = Number(td.domain.chainId)
@@ -606,6 +617,7 @@ const KNOWN_DESCRIPTORS: KnownDescriptor[] = [
     match: isCowOrder,
     operationName: 'CoW Protocol Order',
     extract: cowOrderFields,
+    cowOrderTotal,
   },
   // Seaport 1.6 OrderComponents, only at the pinned Seaport deployment. A
   // BulkOrder (a tree of orders: OpenSea's several-items-at-once listing) is
@@ -685,6 +697,7 @@ export function decodeEIP712(typedData: any, signer?: string): EIP712DecodedInfo
   // Try known descriptors first
   for (const desc of KNOWN_DESCRIPTORS) {
     if (desc.match(typedData)) {
+      const total = desc.cowOrderTotal?.(typedData)
       const listing = desc.seaportListing?.(typedData)
       const items = desc.seaportItems?.(typedData)
       const deviceScreen = items ? seaportDeviceScreen(typedData, signer) : undefined
@@ -701,6 +714,7 @@ export function decodeEIP712(typedData: any, signer?: string): EIP712DecodedInfo
         isKnownType: true,
         protocolIdentityVerified: desc.protocolIdentity ? desc.protocolIdentity(typedData, message) : true,
         hashes,
+        ...(total ? { cowOrderTotal: total } : {}),
         ...(listing ? { seaportListing: listing } : {}),
         ...(items ? { seaportItems: items } : {}),
         ...(deviceScreen ? { seaportDeviceScreen: deviceScreen } : {}),

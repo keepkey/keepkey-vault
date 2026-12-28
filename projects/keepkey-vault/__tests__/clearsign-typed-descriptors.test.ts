@@ -67,6 +67,36 @@ describe('CoW Protocol GPv2 order (swaps.pro capture)', () => {
     expect(assessSigningRisk(typedRequest(typedData, address, '7.14.2'))!.tier).toBe('yellow')
   })
 
+  test('nonzero CoW fees are added in sell-token units without changing the signed fields', () => {
+    const td = clone(typedData)
+    td.message.sellAmount = '100000000'
+    td.message.feeAmount = '1000000'
+    const req = typedRequest(td, address)
+    expect(req.typedDataDecoded?.cowOrderTotal).toEqual({ raw: '101000000', value: '101 USDC' })
+    expect(texts(req)).toContain('101 USDC including the fee')
+    expect(texts(req)).not.toContain('taken from what you sell')
+    expect(req.typedDataDecoded?.fields.find(f => f.label === 'Sell')?.raw).toBe('100000000')
+    expect(req.typedDataDecoded?.fields.find(f => f.label === 'Fee')?.raw).toBe('1000000')
+    expect(decodeEIP712(typedData, address).cowOrderTotal).toBeUndefined()
+  })
+
+  test('buy and partial orders show a ceiling, with exact amounts beyond integer precision', () => {
+    for (const kind of ['sell', 'buy']) {
+      const td = clone(typedData)
+      Object.assign(td.message, { kind, partiallyFillable: kind === 'sell', sellAmount: '9007199254740993', feeAmount: '0x2' })
+      const req = typedRequest(td, address)
+      expect(req.typedDataDecoded?.cowOrderTotal?.raw).toBe('9007199254740995')
+      expect(texts(req)).toContain(kind === 'sell' ? 'The fee is up to 0.000002 USDC' : 'plus the fee')
+      expect(texts(req)).toContain('at most 9,007,199,254.740995 USDC including the fee')
+    }
+  })
+
+  test('a CoW fee for an unlisted sell token stays in raw units', () => {
+    const td = clone(typedData)
+    Object.assign(td.message, { sellToken: OTHER, sellAmount: '7', feeAmount: '3' })
+    expect(decodeEIP712(td, address).cowOrderTotal?.value).toBe('10 base units of token ' + OTHER)
+  })
+
   test('a zero receiver is the order owner', () => {
     const td = clone(typedData)
     td.message.receiver = '0x0000000000000000000000000000000000000000'

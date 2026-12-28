@@ -3017,6 +3017,7 @@
   "m6ff7c225": "No longer allowed to spend {{token}}",
   "m748e1391": "All your {{token}}, now and later",
   "m3207e7aa": "Up to {{amount}}, now and later",
+  "m391667c0": "Increase allowance by {{amount}}",
   "m6df43341": "Let another address move all your NFTs in a collection",
   "mca7bad6b": "Every NFT in collection {{collection}}",
   "me3bdaa1f": "Move an NFT",
