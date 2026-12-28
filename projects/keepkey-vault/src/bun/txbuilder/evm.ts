@@ -13,6 +13,7 @@ import { GAS_PRICE_ERROR } from '../../shared/gas-price-errors'
 import { decimalAmount } from '../../shared/locale'
 import { ARBITRUM_ONE_RPC, estimateGas, getEvmGasPrice, getEvmNonce, getEvmBalance } from '../evm-rpc'
 import { pioneerBaseFee } from '../pioneer-evm'
+import { readRecipientCode, recipientGasLimit } from './evm-recipient-gas'
 import { swapGasMinimumWei } from '../swap-gas-floor'
 import { balanceErrorMessage } from '../../shared/send-balance-errors'
 
@@ -306,6 +307,10 @@ export async function buildEvmTx(
     }
   }
 
+  // Native sends without an estimate RPC: does the recipient run code on receipt?
+  // Read alongside the nonce and balance. It never rejects.
+  const recipientCode = !isErc20 && !gasRpc ? readRecipientCode(pioneer, chain.networkId, to) : null
+
   // 2. Nonce
   let nonce: number | undefined
   if (rpcUrl) {
@@ -447,14 +452,24 @@ export async function buildEvmTx(
   // transfer, so its sequencer rejects the Ethereum-only 21,000 limit.
   const networkFloor = chainId === 42161 ? 30000n + memoGas : intrinsicGas
   const requestedValue = isMax ? '0x0' : toHex(parseUnits(String(params.amount), 18))
+  const memoData = memo ? '0x' + memoBytes!.toString('hex') : '0x'
   const estimatedGas = gasRpc
     ? await estimateGas(gasRpc, {
         from: fromAddress,
         to,
-        data: memo ? '0x' + memoBytes!.toString('hex') : '0x',
+        data: memoData,
         value: requestedValue,
       }, networkFloor)
-    : networkFloor
+    : await recipientGasLimit(pioneer, chain.networkId, {
+        code: await recipientCode,
+        from: fromAddress,
+        to,
+        value: isMax ? nativeBalance : BigInt(requestedValue),
+        balance: nativeBalance,
+        data: memoData,
+        floor: networkFloor,
+        requested: gasLimitOverride,
+      })
   const minimumGas = estimatedGas > networkFloor ? estimatedGas : networkFloor
   const gasLimit = gasLimitOverride !== null && gasLimitOverride > minimumGas ? gasLimitOverride : minimumGas
   const gasFee = gasPrice * gasLimit
@@ -480,8 +495,6 @@ export async function buildEvmTx(
     }
   }
 
-  const data = memo ? '0x' + Buffer.from(memo, 'utf8').toString('hex') : '0x'
-
   return {
     chainId,
     addressNList,
@@ -490,7 +503,7 @@ export async function buildEvmTx(
     gasPrice: toHex(gasPrice),
     to,
     value: toHex(amountWei),
-    data,
+    data: memoData,
     fee: String(Number(gasFee) / 1e18),
   }
 }

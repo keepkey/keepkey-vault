@@ -84,6 +84,7 @@
 	"customGasPriceTooLow": "Cena gazu jest niższa od opłaty bazowej sieci (~{{gwei}} gwei). Transakcja nigdy nie zostałaby potwierdzona.",
 	"amountBelowDust": "Kwota jest niższa niż minimum akceptowane przez sieć. Wyślij co najmniej {{minimum}} {{symbol}}.",
 	"maxBelowDust": "Po odjęciu opłat kwota do wysłania jest niższa niż minimum akceptowane przez sieć ({{minimum}} {{symbol}}). Dodaj środki lub obniż opłatę.",
+	"evmRecipientRefuses": "Odbiorca jest kontraktem, który odrzuca ten przelew. Wysyłka nie powiodłaby się, a opłata sieciowa i tak zostałaby pobrana, więc nic nie podpisano. Potwierdź adres z odbiorcą.",
 	"gasPriceUnavailable": "Nie udało się wczytać ceny gazu w sieci, więc Desktop nie będzie zgadywać opłaty. Spróbuj ponownie za chwilę.",
 	"insufficientAmountAndFee": "Za mało {{symbol}} na kwotę i opłatę sieciową.",
 	"insufficientAfterFees": "Po opłacie sieciowej nie zostaje nic do wysłania.",

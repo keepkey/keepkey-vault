@@ -555,6 +555,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/electrobun-fixes.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/txbuilder/evm-units.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/evm-base-fee-floor.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/evm-recipient-gas.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/max-send.test.ts __tests__/device-amount.test.ts __tests__/send-form-review-amount.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/hyperliquid-identity.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/receive-payment-uri.test.ts

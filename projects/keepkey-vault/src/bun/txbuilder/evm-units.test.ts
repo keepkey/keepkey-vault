@@ -5,7 +5,7 @@ import { describeGasPriceError, GAS_PRICE_ERROR, networkGasPriceGwei } from '../
 import { hasContractCode } from '../evm-rpc'
 
 // Base and Optimism also read the live base fee: 0.003 gwei, well under every quote here.
-const EvmReadRpc = async () => ({ data: { success: true, data: `0x${(3_000_000).toString(16).padStart(64, '0')}` } })
+const EvmReadRpc = async (body?: any) => ({ data: { success: true, data: body?.method === 'eth_getCode' ? '0x' : `0x${(3_000_000).toString(16).padStart(64, '0')}` } })
 
 describe('parseUnits', () => {
   test('rejects more decimals than the asset has (H6)', () => {

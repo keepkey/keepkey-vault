@@ -24,7 +24,8 @@ function pioneer(quote: string | Record<string, string>, EvmReadRpc: any = answe
   const reads: any[] = []
   return {
     reads,
-    EvmReadRpc: (body: any) => { reads.push(body); return EvmReadRpc(body) },
+    // The recipient's code is a separate read (evm-recipient-gas.test.ts): a plain wallet here.
+    EvmReadRpc: (body: any) => body.method === 'eth_getCode' ? answer('0x')() : (reads.push(body), EvmReadRpc(body)),
     GetGasPriceByNetwork: async () => ({ data: typeof quote === 'string' ? { average: quote } : quote }),
     GetNonceByNetwork: async () => ({ data: { nonce: 7 } }),
     GetBalanceAddressByNetwork: async () => ({ data: { balance: '10' } }),
