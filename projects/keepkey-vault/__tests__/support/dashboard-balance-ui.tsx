@@ -20,6 +20,12 @@ let pendingCache = false
 let readError: Error | null = new Error(busy)
 let staleReply = false
 let holdCache = false
+let holdNextRefresh = false
+let finishPreviousRefresh: ((value: unknown) => void) | undefined
+let holdNextSwaps = false
+let finishPreviousSwaps: ((value: unknown) => void) | undefined
+const swap = { txid: 'fixture-swap', fromAmount: '4.218731', fromSymbol: 'SRC', toSymbol: 'DEST', status: 'pending' }
+let privateMode = false
 let finishCache: ((value: unknown) => void) | undefined
 let extraRows: any[] = []
 const realNow = Date.now
@@ -31,9 +37,22 @@ mock.module('../../src/mainview/lib/rpc', () => ({
     calls.push(method)
     switch (method) {
       case 'getCachedBalances': return holdCache ? new Promise(resolve => { finishCache = resolve }) : cached ? { balances: [{ ...row, txPending: pendingCache }, ...extraRows], updatedAt: Date.now() - 60000, staleReasons } : null
-      case 'getBalances': balanceReads.push(params); if (readError) throw readError; return [{ ...row, syncState: staleReply ? 'stale' : 'confirmed', updatedAt: staleReply ? row.updatedAt : Date.now() }, ...extraRows]
-      case 'getAppSettings': return { disabledNetworks: CHAINS.filter(c => !enabledChains.includes(c.id)).map(c => c.id), passphraseIntroShown: true, zcashPrivacyEnabled: false, moneroEnabled: false, hiveEnabled: false }
-      case 'getPendingSwaps': case 'getCustomChains': return []
+      case 'getBalances':
+        balanceReads.push(params)
+        if (holdNextRefresh) {
+          holdNextRefresh = false
+          return new Promise(resolve => { finishPreviousRefresh = resolve })
+        }
+        if (readError) throw readError
+        return [{ ...row, syncState: staleReply ? 'stale' : 'confirmed', updatedAt: staleReply ? row.updatedAt : Date.now() }, ...extraRows]
+      case 'getAppSettings': return { disabledNetworks: CHAINS.filter(c => !enabledChains.includes(c.id)).map(c => c.id), passphraseIntroShown: true, zcashPrivacyEnabled: false, moneroEnabled: false, hiveEnabled: false, privateModeEnabled: privateMode }
+      case 'getPendingSwaps':
+        if (holdNextSwaps) {
+          holdNextSwaps = false
+          return new Promise(resolve => { finishPreviousSwaps = resolve })
+        }
+        return privateMode ? [swap] : []
+      case 'getCustomChains': return []
       case 'getMarketData': return { data: [65000] }
       case 'getTokenVisibilityMap': return {}
       default: return {}
@@ -59,14 +78,15 @@ const { createRoot } = await import('react-dom/client')
 const { ChakraProvider, defaultSystem } = await import('@chakra-ui/react')
 await import('../../src/mainview/i18n')
 const { Dashboard } = await import('../../src/mainview/components/Dashboard')
-const { dispatchVaultCommand } = await import('../../src/mainview/lib/commandBus')
+const { FiatProvider } = await import('../../src/mainview/lib/fiat-context')
+const { dispatchVaultCommand, getLatestBalances } = await import('../../src/mainview/lib/commandBus')
 let container: HTMLDivElement
 let root: ReturnType<typeof createRoot>
 const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) }) }
 const mount = async () => {
   container = document.createElement('div'); document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => { root.render(<ChakraProvider value={defaultSystem}><Dashboard firmwareVersion="7.17.0" /></ChakraProvider>) })
+  await act(async () => { root.render(<ChakraProvider value={defaultSystem}><FiatProvider><Dashboard firmwareVersion="7.17.0" /></FiatProvider></ChakraProvider>) })
   await settle()
 }
 const unmount = async () => { await act(async () => root.unmount()); container.remove() }
@@ -153,14 +173,57 @@ try {
   result.manualRefreshWorks = calls.filter(method => method === 'getBalances').length > 0 && !refreshDue()
   result.manualRefreshShowsAge = container.querySelector('[data-balance-refresh-due]')?.textContent?.includes('just now') ?? false
   await unmount()
-  // Drilled Zcash view: a degraded '0' row is unknown, never "$0.00 / No ZEC balance yet".
+  // Delay the previous device's read until the new one is connected but still busy.
   clockOffset = 0
+  holdNextSwaps = true
+  await mount()
+  holdNextRefresh = true
+  await refresh()
+  if (!finishPreviousRefresh) throw new Error('Expected a pending refresh from the first wallet')
+  const beforeSwitch = balanceReads.length
+  readError = new Error(busy)
+  await walletPush('wallet-data-purged', { reason: 'device-swap' })
+  await act(async () => finishPreviousRefresh!([{ ...row, updatedAt: Date.now() }]))
+  await act(async () => finishPreviousSwaps!([swap]))
+  await settle()
+  result.delayedRefresh = { newReads: balanceReads.length - beforeSwitch, oldBalance: balance() || getLatestBalances().has('bitcoin') }
+  result.staleSwap = text().includes(swap.fromSymbol)
+  await unmount()
+  readError = null
+  // A purge caused by the current bulk read occurs before address derivation.
+  // It must not start a second paid refresh or discard that read's rows.
+  await mount()
+  holdNextRefresh = true
+  await refresh()
+  const beforeReconcile = balanceReads.length
+  await walletPush('wallet-data-purged', { reason: 'getBalances' })
+  await act(async () => finishPreviousRefresh!([{ ...row, updatedAt: Date.now() }]))
+  await settle()
+  result.selfReconcile = { newReads: balanceReads.length - beforeReconcile, hasBalance: balance() }
+  await unmount()
+  privateMode = true
+  await mount()
+  result.privateSwap = { visible: text().includes(swap.fromSymbol), amount: text().includes(swap.fromAmount) }
+  await unmount()
+  privateMode = false
+  // Drilled Zcash view: a degraded '0' row is unknown, never "$0.00 / No ZEC balance yet".
   enabledChains = ['bitcoin', 'zcash']
   extraRows = [{ chainId: 'zcash', symbol: 'ZEC', balance: '0', balanceUsd: 0, address: '', tokens: [], syncState: 'degraded', updatedAt: Date.now() }]
   await mount()
   await act(async () => { dispatchVaultCommand({ type: 'open-chain', chainId: 'zcash' }) })
   await settle()
   result.drilledZcashDegraded = { zero: text().includes('No Zcash balance yet'), unknown: text().includes('Balance unavailable') }
+  await unmount()
+  const token = { caip: 'eip155:1/erc20:0x' + '45'.repeat(20), symbol: 'FIX', name: 'Fixture', balance: '1', balanceUsd: 10, decimals: 18 }
+  enabledChains = ['bitcoin', 'ethereum']
+  extraRows = [{ ...row, chainId: 'ethereum', symbol: 'ETH', address: '0x' + '25'.repeat(20), tokens: [token] }]
+  await mount()
+  await act(async () => { dispatchVaultCommand({ type: 'open-token', chainId: 'ethereum', tokenCaip: token.caip }) })
+  await settle()
+  if (container.querySelector('[data-balance-refresh-due]')) throw new Error('Expected an open asset')
+  await walletPush('wallet-data-purged', { reason: 'seed-changed' })
+  await settle()
+  result.returnedToOverview = !!container.querySelector('[data-balance-refresh-due]')
 } finally {
   await unmount()
 }

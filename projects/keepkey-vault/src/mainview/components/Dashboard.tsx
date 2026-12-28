@@ -1166,6 +1166,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 	const balanceSnapshotRevisionRef = useRef(0)
 	const chainSnapshotRevisionRef = useRef(new Map<string, number>())
 	const cacheScopeRevisionRef = useRef(0)
+	const [walletRevision, setWalletRevision] = useState(0)
 
 	// Capture a destination baseline as soon as a swap is broadcast. This must
 	// happen before any post-transaction portfolio refresh can replace the
@@ -1194,11 +1195,16 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 	// user knows their balance isn't missing, it's in a swap.
 	useEffect(() => {
 		const TERMINAL = new Set(['completed', 'failed', 'refunded'])
-		rpcRequest<PendingSwap[]>('getPendingSwaps', undefined, 5000)
-			.then(r => { if (r) setActiveSwaps(r.filter(s => !TERMINAL.has(s.status) && !dismissedSwapTxids.current.has(s.txid))) })
+		let current = true
+		const load = () => rpcRequest<PendingSwap[]>('getPendingSwaps', undefined, 5000)
+			.then(r => {
+				if (current && walletRevision === cacheScopeRevisionRef.current && r)
+					setActiveSwaps(r.filter(s => !TERMINAL.has(s.status) && !dismissedSwapTxids.current.has(s.txid)))
+			})
 			.catch(() => {})
+		void load()
 		const unsub = onRpcMessage('swap-update', (update: SwapStatusUpdate) => {
-			if (dismissedSwapTxids.current.has(update.txid)) return
+			if (walletRevision !== cacheScopeRevisionRef.current || dismissedSwapTxids.current.has(update.txid)) return
 			setActiveSwaps(prev => {
 				const next = prev.filter(s => s.txid !== update.txid)
 				if (!TERMINAL.has(update.status)) {
@@ -1207,16 +1213,14 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 						next.push({ ...existing, ...update })
 					} else {
 						// New swap started after mount — fetch full details
-						rpcRequest<PendingSwap[]>('getPendingSwaps', undefined, 5000)
-							.then(r => { if (r) setActiveSwaps(r.filter(s => !TERMINAL.has(s.status) && !dismissedSwapTxids.current.has(s.txid))) })
-							.catch(() => {})
+						void load()
 					}
 				}
 				return next
 			})
 		})
-		return unsub
-	}, [])
+		return () => { current = false; unsub() }
+	}, [walletRevision])
 
 	const pioneerErrorFirstSeenRef = useRef<number | null>(null)
 	const pioneerErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1405,7 +1409,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			if (watchOnly) {
 				try {
 					const result = await rpcRequest<ChainBalance[] | null>('getWatchOnlyBalances', watchOnlyDeviceId ? { deviceId: watchOnlyDeviceId } : undefined, 5000)
-					if (!cancelled && result && result.length > 0) {
+					if (!cancelled && cacheScope === cacheScopeRevisionRef.current && result && result.length > 0) {
 						const map = new Map<string, ChainBalance>()
 						for (const b of result) map.set(b.chainId, b)
 						setBalances(map)
@@ -1439,7 +1443,6 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 							if (reason.startsWith('tx_after_cache:')) for (const id of reason.slice('tx_after_cache:'.length).split(',')) balanceActivityRef.current.add(id)
 						}
 						clearLocalPioneerError()
-						console.log(`[Dashboard] Cache hit: ${cached.balances.length} chains, $${cached.balances.reduce((s, b) => s + (b.balanceUsd || 0), 0).toFixed(2)}, age: ${formatTimeAgo(cached.updatedAt, t)}`)
 						// Missing structure alone does not invalidate recent figures.
 						// Known activity must still bypass this quiet window, even if its
 						// affected chain has no cached row yet.
@@ -1533,11 +1536,12 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 		// Watch-only: no device, so re-fetch from Pioneer using cached addresses.
 		if (watchOnly) {
 			if (loadingBalancesRef.current) return
+			const gen = ++refreshGenRef.current
 			loadingBalancesRef.current = true
 			setLoadingBalances(true)
 			try {
 				const result = await rpcRequest<ChainBalance[] | null>('refreshWatchOnlyBalances', { ...(watchOnlyDeviceId ? { deviceId: watchOnlyDeviceId } : {}), refreshReason }, 200000)
-				if (result) {
+				if (result && gen === refreshGenRef.current) {
 					setBalances(prev => {
 						const map = new Map(prev)
 						for (const b of result) {
@@ -1556,12 +1560,15 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					else clearLocalPioneerError()
 				}
 			} catch (e: any) {
+				if (gen !== refreshGenRef.current) return
 				const message = e?.message || 'Unable to refresh balances'
 				console.warn('[Dashboard] refreshWatchOnlyBalances failed:', message)
 				stagePioneerError({ message, url: 'the configured balance server', status: e?.status, statusCode: e?.statusCode })
 			} finally {
-				loadingBalancesRef.current = false
-				setLoadingBalances(false)
+				if (gen === refreshGenRef.current) {
+					loadingBalancesRef.current = false
+					setLoadingBalances(false)
+				}
 			}
 			return
 		}
@@ -1586,18 +1593,6 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			const result = await rpcRequest<ChainBalance[]>('getBalances', params, 200000,
 				waitWhileBusy ? () => gen === refreshGenRef.current : () => false)
 			if (result && gen === refreshGenRef.current) {
-				const tokenTotal = result.reduce((n, b) => n + (b.tokens?.length || 0), 0)
-				const balTotal = result.reduce((n, b) => n + (b.balanceUsd || 0), 0)
-				console.log(`[Dashboard] Live: ${result.length} chains, ${tokenTotal} tokens, $${balTotal.toFixed(2)}`)
-				// DEBUG: dump token data that arrived via RPC
-				for (const b of result) {
-					if (b.tokens && b.tokens.length > 0) {
-						console.log(`[Dashboard:rpc-tokens] ${b.chainId}: ${b.tokens.length} tokens`)
-						for (const t of b.tokens.slice(0, 3)) {
-							console.log(`  ${t.symbol}: balanceUsd=${t.balanceUsd}, priceUsd=${t.priceUsd}, balance=${t.balance}, caip=${t.caip?.substring(0, 40)}`)
-						}
-					}
-				}
 				const reconciled = observeBalanceRefresh(balanceReconciliationsRef.current, result)
 				const protectedChains = protectedBalanceChainIds(reconciled)
 				commitBalanceReconciliations(reconciled)
@@ -1733,7 +1728,6 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 					reconcileTerminalSwapBalance(current, swap, balancesRef.current),
 				)
 				externalDestinationTxidsRef.current.delete(swap.txid)
-				console.log(`[Dashboard] Swap failed — released balance reconciliation for ${swap.txid}`)
 				return
 			}
 			const externalDestination = externalDestinationTxidsRef.current.has(swap.txid)
@@ -1744,7 +1738,6 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			}
 			const reconcileCaip = swap.status === 'refunded' ? swap.fromCaip : swap.toCaip
 			const assets = reconcileCaip ? [reconcileCaip] : []
-			console.log(`[Dashboard] Swap terminal — reconciling ${reconcileCaip || swap.toChainId}`)
 			// One paid read: the gateway serves 'swap-reconcile' from cache only, so every EVM chain came back
 			// degraded, and a degraded chain is never proof the funds arrived. The retries below stay cache-only.
 			refreshBalances(true, assets, false, 'manual')
@@ -1873,6 +1866,19 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 		return onRpcMessage("wallet-data-purged", ({ reason }: { reason: string }) => {
 			console.warn(`[Dashboard] Wallet data purged (${reason}) — clearing displayed balances`)
 			cacheScopeRevisionRef.current++
+			setWalletRevision(cacheScopeRevisionRef.current)
+			// Asset pages, action menus and dialogs hold their own addresses, unsigned
+			// transactions and drafts even after the balance map has been cleared.
+			setSelectedChain(null)
+			setSelectedChainAction(undefined)
+			setSelectedChainInitialToken(undefined)
+			setDrilledChainId(null)
+			setChainMenu(null)
+			setSwapDialogChain(null)
+			setActivityResumeSwap(null)
+			setActiveSwaps([])
+			setShowActivityPage(false)
+			setShowReports(false)
 			chainSnapshotRevisionRef.current.clear()
 			chainLastUpdatedRef.current.clear()
 			balanceActivityRef.current.clear()
@@ -1885,12 +1891,13 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 			completedReconciliationTxidsRef.current.clear()
 			balancesRef.current = new Map()
 			setBalances(new Map())
-			// If a fetch is already in flight it self-heals (the purge ran at its
-			// start, before any derivation) and its result repopulates the cleared
-			// map. Otherwise force-refresh now.
-			if (!loadingBalancesRef.current) refreshBalances(true, [], false, 'wallet-open')
+			// Only a getBalances seed check runs before that same read derives its rows.
+			// A different purge (e.g. device swap) retires any previous refresh.
+			if (reason === 'getBalances' && !watchOnly && loadingBalancesRef.current) return
+			loadingBalancesRef.current = false
+			void refreshBalances(true, [], false, 'wallet-open')
 		})
-	}, [refreshBalances, commitBalanceReconciliations, clearPioneerError])
+	}, [watchOnly, refreshBalances, commitBalanceReconciliations, clearPioneerError])
 
 	const cleanBalanceUsd = useMemo(() => {
 		const overrides = new Map(
@@ -2271,7 +2278,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 		const btc = visibleChains.find(c => c.id === 'bitcoin') || allChains.find(c => c.id === 'bitcoin')
 		if (btc) {
 			return (
-				<AssetPageErrorBoundary onBack={() => {}} chainName={btc.coin}>
+				<AssetPageErrorBoundary key={walletRevision} onBack={() => {}} chainName={btc.coin}>
                     <BalanceSyncProgress loading={loadingBalances} overlay />
 					<AssetPage chain={btc} balance={balances.get('bitcoin')} balanceLoading={loadingBalances || !initialLoaded} onBack={() => {}} hideBack firmwareVersion={firmwareVersion} onViewActivity={handleViewActivity} watchOnly={watchOnly} watchOnlyDeviceId={watchOnlyDeviceId} isHiddenWallet={isHiddenWallet} />
 				</AssetPageErrorBoundary>
@@ -2972,7 +2979,7 @@ function PersonalDashboard({ capabilities, isEmulator, onLoaded, watchOnly, watc
 							<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
 						</svg>
 						<Text fontSize="11px" color="var(--teal)" fontWeight="600" flex="1">
-							{swap.fromAmount} {swap.fromSymbol} → {swap.toSymbol}{" "}{uiText("swap in progress")}</Text>
+							{privateModeEnabled ? '••••' : swap.fromAmount} {swap.fromSymbol} → {swap.toSymbol}{" "}{uiText("swap in progress")}</Text>
 						<Text fontSize="10px" color="kk.textMuted" textTransform="capitalize">{swap.status.replace(/_/g, ' ')}</Text>
 						<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, color: 'var(--teal)' }}>
 							<polyline points="9 18 15 12 9 6"/>

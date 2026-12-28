@@ -17,5 +17,8 @@ test('Dashboard quietly keeps recent cache, never banners a chain that missed a 
     missingStructureQuiet: true, transactionAfterCacheRefreshes: true, pendingCacheRefreshes: true,
     oldCache: { pulse: true, notice: false, duplicateCta: false }, oldCacheAutomatic: true, manualRefreshWorks: true, manualRefreshShowsAge: true,
     drilledZcashDegraded: { zero: false, unknown: true },
+    delayedRefresh: { newReads: 1, oldBalance: false }, returnedToOverview: true,
+    selfReconcile: { newReads: 0, hasBalance: true }, staleSwap: false,
+    privateSwap: { visible: true, amount: false },
   })
 }, 30_000)
