@@ -110,6 +110,15 @@ describe('custom gas price', () => {
     expect(BigInt((await send(pioneer('0.006'), 'base', { gasPriceGwei: '0.0078' })).gasPrice)).toBe(BASE_FEE)
     expect(BigInt((await send(pioneer('0.006'), 'base', { gasPriceGwei: '0.02' })).gasPrice)).toBe(20_000_000n)
   })
+  test.each(L2S)('%s uses the actual base fee even when the quote is over twice as high', async (id) => {
+    for (const extra of [{}, token(id)]) {
+      const build = (gasPriceGwei: string) => send(pioneer('0.02'), id, { ...extra, gasPriceGwei })
+      expect(BigInt((await build('0.0078')).gasPrice)).toBe(BASE_FEE)
+      expect(BigInt((await build('0.009')).gasPrice)).toBe(9_000_000n)
+      await expect(build('0.007799999')).rejects.toThrow(`${GAS_PRICE_ERROR.tooLow} (~0.0078 gwei)`)
+      await expect(build('0.2')).rejects.toThrow(GAS_PRICE_ERROR.tooHigh)
+    }
+  })
   test('the default price is accepted as custom, even when the quote is far under the base fee', async () => {
     for (const id of L2S) for (const quote of ['0.006', '0.0001']) {
       const typed = String(Number(BigInt((await send(pioneer(quote), id)).gasPrice)) / 1e9)
@@ -123,7 +132,16 @@ describe('custom gas price', () => {
 
 describe('the price the send form suggests (getFees)', () => {
   // What the Custom field shows: the getFees answer through the form's own formatter.
-  const shown = async (p: any, id: string) => networkGasPriceGwei(await evm.suggestedGasPrice(p, chain(id)))
+  const shown = async (p: any, id: string) => networkGasPriceGwei(await evm.suggestedGasPrice(p, chain(id)), chain(id).chainId)
+
+  test('the Normal suggestion keeps all wei when copied into the custom field', async () => {
+    for (const id of L2S) for (const base of [7_800_001n, 1_000_000_001n]) {
+      const p = pioneer('0.006', answer(word(base)))
+      const price = await shown(p, id)
+      expect(price).toBe(base === 7_800_001n ? '0.011700002' : '1.500000002')
+      expect(BigInt((await send(p, id, { gasPriceGwei: price! })).gasPrice)).toBe(BigInt((await send(p, id)).gasPrice))
+    }
+  })
 
   test('is the price a Normal send signs, and the builder accepts it when typed', async () => {
     for (const id of L2S) for (const quote of ['0.006', { average: '0.006', fast: '0.007' }, '0.02']) {
