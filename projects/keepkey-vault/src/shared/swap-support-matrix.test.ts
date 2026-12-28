@@ -37,4 +37,5 @@ eq('TCY allowed on fw 7.16.2', thorchainBankTokenFirmwareOK(TCY, '7.16.2'), true
 eq('RUNE never firmware-gated (old fw OK)', thorchainBankTokenFirmwareOK(RUNE, '7.10.0'), true)
 
 console.log(`\n  Result: ${pass} passed, ${fail} failed\n`)
-process.exit(fail > 0 ? 1 : 0)
+// This file also runs under bun test. Exiting here would discard other suites' failures.
+if (fail > 0) throw new Error(`${fail} swap support checks failed`)

@@ -50,6 +50,8 @@ node node_modules/vite/bin/vite.js build
 bun scripts/bundle-backend.ts
 ```
 
+The standalone swap support checks used to exit the entire Bun runner with status 0 even when an earlier test failed. A deliberate failure in a temporary fixture reproduced the false success. The script now throws on failed checks and lets Bun report the final status. `make test-unit` also runs the Safe Queue Service and activity explorer tests. When running a selection, compare the files reported by Bun with the list requested.
+
 Use one copy of Google Protobuf for the app's installed packages. Manually linking two independently installed module trees in local tests yielded four false failures on scripted device responses. A frozen install with the normal dependency layout resolved the three 7.16 failures. The separate Hyperliquid failure required the pinned compatibility patch.
 
 The large JavaScript entry chunk and existing untranslated keys remain cleanup work. Localization checks enforce the current baseline. They cannot replace a native-language review. The script fixtures for Windows signing, Monero metadata and macOS updates use test data and mocked publication. No live wallet, signing hardware, Windows installer, external post or broadcast was used for local verification.

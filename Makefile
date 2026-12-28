@@ -516,6 +516,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/monero-opt-in.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/swap-approve-gate.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/vault-membership.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/safe-transaction-service.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/signing-review-ui.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-review-recipient.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/evm-owner-balance-persist.test.ts
@@ -683,6 +684,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/asset-page-loading.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-requests.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-zcash-explorer.test.tsx
+	cd $(PROJECT_DIR) && bun test src/mainview/lib/activity-explorer.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/send-form-safety.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/single-flight.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/activity-fee-usd.test.ts
@@ -703,6 +705,7 @@ test-unit: test-solana-v1
 	# but unwired, so its 10 assertions had never guarded a release.
 	cd $(PROJECT_DIR) && bun src/bun/txbuilder/cosmos.test.ts
 	cd $(PROJECT_DIR) && bun src/shared/flags.test.ts
+	cd $(PROJECT_DIR) && bun src/shared/swap-support-matrix.test.ts
 	# Pairing prompt: warnings follow the observed Origin, not the app's URL claim.
 	cd $(PROJECT_DIR) && bun test __tests__/pairing-approval-ui.test.ts
 	# MCP OAuth sign-in and durable pairings: PKCE, single-use codes, redirects, Origin refusal, no expiry, 409 at the cap.
