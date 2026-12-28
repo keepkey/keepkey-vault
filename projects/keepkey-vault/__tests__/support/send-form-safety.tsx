@@ -45,7 +45,7 @@ mock.module('../../src/mainview/lib/rpc', () => ({ onRpcMessage: () => () => {},
   if (method === 'matchAddress') return null // every test recipient is new
   if (method === 'getFees') return { gasPrice: { average: '0.006', fast: '0.007' }, unit: 'gwei' }
   if (method === 'isEvmContract') return contracts.has(params.address.toLowerCase())
-  if (!['buildTx', 'ethSignTx', 'broadcastTx', 'checkNearDepositAddress'].includes(method)) throw new Error(`Unexpected RPC: ${method}`)
+  if (!['buildTx', 'ethSignTx', 'broadcastTx'].includes(method)) throw new Error(`Unexpected RPC: ${method}`)
   const pending = deferred(); calls.push({ method, params, pending }); return pending.promise
 } }))
 globalThis.fetch = (() => { throw new Error('Network forbidden in SendForm fixture') }) as typeof fetch
@@ -86,34 +86,16 @@ const fail = async (call: typeof calls[number], message: string) => { await act(
 const built = (fee: string, unsignedTx: any = { fixture: 'transaction' }) => ({ unsignedTx, fee })
 const summary: Record<string, unknown> = {}
 
-// No automatic 1Click query on a send. Even A → B → A must discard the first response.
+// Ordinary transfers never opt into checking a swap provider's deposit addresses.
+const noSwapCheck = () => {
+  expect(container.querySelector('[data-check-near-deposit], [data-near-deposit]')).toBeNull()
+  expect(text()).not.toMatch(/nearDeposit|NEAR Intents|1Click/)
+  expect(lookups).not.toContain('checkNearDepositAddress')
+  expect(lookups).not.toContain('recheckNearSwapDeposit')
+}
 await mount()
 await fill()
-expect(lookups).not.toContain('checkNearDepositAddress')
-const near = () => container.querySelector('[data-near-deposit]')?.getAttribute('data-near-deposit')
-const proof = { address: recipient, network: chain.networkId, verdict: 'verified' }
-await click('nearDeposit.check')
-expect(near()).toBe('checking')
-expect(calls[0].params).toEqual({ address: recipient, chainId: chain.id })
-await setInput('addressPlaceholder', tokenContract)
-await setInput('addressPlaceholder', recipient)
-await complete(calls[0], proof)
-expect(near()).toBeUndefined()
-await click('nearDeposit.check')
-await complete(calls[1], { ...proof, network: 'eip155:8453' })
-expect(near()).toBe('unverified')
-await click('nearDeposit.check')
-await fail(calls[2], 'timeout')
-expect(near()).toBe('unverified')
-await click('nearDeposit.check')
-await complete(calls[3], proof)
-expect(near()).toBe('verified')
-await setInput('addressPlaceholder', tokenContract)
-expect(near()).toBeUndefined()
-await click('nearDeposit.check')
-await complete(calls[4], { ...proof, address: tokenContract, verdict: 'not-found' })
-expect(near()).toBe('not-found')
-expect(calls.every(call => call.method === 'checkNearDepositAddress')).toBe(true)
+noSwapCheck()
 await unmount()
 
 // H2: Custom shows the network quote; empty Custom builds at that quote; bound errors are translated.

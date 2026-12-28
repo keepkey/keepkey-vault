@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Vérifiez le versement, le remboursement et le récapitulatif Zcash. Sur « NEAR 1CLICK », vérifiez la mention « Verified deposit », le montant et l’adresse. « Zcash Output » affiche le même paiement. Vérifiez les frais et les entrées. Annulez si la mention manque ou en cas d’écart.",
 	"nearZcashReviewExpired": "Le devis NEAR a expiré pendant la vérification. KeepKey Desktop n’a pas envoyé le paiement.",
 	"nearZcashQuoteExpired": "Le devis NEAR a expiré. Vérifiez un nouveau devis avant de réessayer.",
-	"getNewQuote": "Obtenir un nouveau devis"
+	"getNewQuote": "Obtenir un nouveau devis",
+	"nearDeposit": {
+		"checking": "Vérification auprès de NEAR Intents…",
+		"unknown": "Adresse inconnue de NEAR 1Click",
+		"mismatch": "Adresse ou réseau différent des données de NEAR Intents",
+		"unverified": "Vérification auprès de NEAR Intents impossible"
+	}
 }

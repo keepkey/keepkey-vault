@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { CHAINS } from '../src/shared/chains'
 import { nearNetwork, sameNearDeposit } from '../src/shared/near-deposit'
-import { checkNearDepositAddress, depositVerdict, oneClickOrigin, readNearDeposit, readNearEvmDeposit } from '../src/bun/near-deposit-identity'
+import { depositVerdict, oneClickOrigin, readNearDeposit, readNearEvmDeposit } from '../src/bun/near-deposit-identity'
 import { signedOneClickDeposit, signedOneClickProof } from '../src/bun/one-click-signature'
 import { swapDepositAddressFromTx } from '../src/bun/swap-parsing'
 // Public SDK fixtures, commit 414467b879863661e736eab338b316f567db68fe. See fixtures/LICENSE-1click.txt.
@@ -97,9 +97,9 @@ test('reviewed 1Click origin formats map only to their own networks', () => {
   }
 })
 
-test('manual lookup only sends the selected public address, refuses redirects and returns no order data', async () => {
+test('swap lookup only sends the deposit address and refuses redirects', async () => {
   const calls = reply(200, { status: 'SUCCESS', quoteResponse: { ...NON_DRY_QUOTE, managerPublicKey: staging } })
-  const result = await checkNearDepositAddress(btc, NON_DRY_QUOTE.quote.depositAddress)
+  const { identity: result } = await readNearDeposit(NON_DRY_QUOTE.quote.depositAddress, btc.caip)
   expect(result).toEqual({ address: NON_DRY_QUOTE.quote.depositAddress, network: btc.networkId, verdict: 'unverified' })
   expect(calls).toHaveLength(1)
   expect(calls[0].url).toBe('https://1click.chaindefuser.com/v0/status?depositAddress=' + NON_DRY_QUOTE.quote.depositAddress)
@@ -108,19 +108,21 @@ test('manual lookup only sends the selected public address, refuses redirects an
   expect(calls[0].options.signal).toBeInstanceOf(AbortSignal)
 })
 
-test('bad addresses and unsupported networks never leave the wallet', async () => {
+test('malformed EVM swap deposits and unsupported networks never leave the wallet', async () => {
   const calls = reply(200, {})
   for (const input of ['', 'this.near', address + '&recipient=other', address + ' ', '0x0123', address.repeat(200)]) {
-    await expect(checkNearDepositAddress(eth, input)).rejects.toThrow()
+    expect(await readNearEvmDeposit({ to: input, chainId: 1 }, eth.caip, eth.networkId)).toBeUndefined()
   }
-  await expect(checkNearDepositAddress({ ...eth, networkId: 'eip155:999999' }, address)).rejects.toThrow()
+  const unsupported = await readNearEvmDeposit({ to: address, chainId: 999999 }, 'eip155:999999/slip44:60', 'eip155:999999')
+  expect(unsupported?.identity.verdict).toBe('mismatch')
   expect(calls).toHaveLength(0)
 })
 
 test('only an explicit 1Click rejection for this exact address is a negative', async () => {
   reply(404, { message: 'Deposit address ' + address + ' not found', statusCode: 404, error: 'Not Found' })
-  expect((await checkNearDepositAddress(eth, address)).verdict).toBe('not-found')
-  expect((await readNearDeposit(address, eth.caip)).status).toBeNull()
+  const record = await readNearDeposit(address, eth.caip)
+  expect(record.identity.verdict).toBe('not-found')
+  expect(record.status).toBeNull()
   expect((await readNearDeposit(second, eth.caip)).status).toBeUndefined()
 })
 
@@ -134,7 +136,7 @@ for (const [name, code, body] of [
   ['untrusted staging key', 200, { quoteResponse: NON_DRY_QUOTE, managerPublicKey: staging, verified: true }],
 ] as const) test('inconclusive lookup stays unverified for ' + name, async () => {
   reply(code, body)
-  expect((await checkNearDepositAddress(eth, address)).verdict).toBe('unverified')
+  expect((await readNearDeposit(address, eth.caip)).identity.verdict).toBe('unverified')
 })
 
 test('EVM checks send the decoded address once and never send a wrong-network, malformed or approval call', async () => {
@@ -176,7 +178,7 @@ for (const [pair, id, field, signedId] of [
     const order = renamedOrders[pair], chain = CHAINS.find(c => c.id === id)!
     const deposit = order.quote.depositAddress
     reply(200, { status: 'PENDING_DEPOSIT', quoteResponse: order })
-    expect((await checkNearDepositAddress(chain, deposit)).verdict).toBe('verified')
+    expect((await readNearDeposit(deposit, chain.caip)).identity.verdict).toBe('verified')
     // The device receives the bytes 1Click signed, not the echoed name.
     const signed = JSON.parse(new TextDecoder().decode(signedOneClickProof(order)!.projection))
     expect(signed).toMatchObject({ originAsset: order.quoteRequest.originAsset, destinationAsset: order.quoteRequest.destinationAsset,

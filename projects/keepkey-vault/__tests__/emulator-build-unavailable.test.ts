@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ALPHA_REVISION, ALPHA_SHA256 } from '../src/bun/alpha-emulator'
 import { emulatorBuildPath, recordEmulatorBuildVersion, resolveEmulatorLibPath, selectEmulatorBuild, selectedEmulatorLibrary } from '../src/bun/emulator-library'
 
 const GENERIC = 'Bundled emulator missing'
@@ -47,6 +48,16 @@ function fixture({ signingDylib = false } = {}) {
 }
 
 describe('a selected emulator firmware that is not available', () => {
+  test('alpha selection identifies the firmware revision without advertising a swap provider', () => {
+    const f = fixture()
+    selectEmulatorBuild(ALPHA_SHA256, f.home)
+    const state = selectedEmulatorLibrary(f.options)
+    expect(state.path).toBeNull()
+    expect(state.label).toContain(ALPHA_REVISION.slice(0, 9))
+    expect(state.problem).toContain('failed verification')
+    expect([state.label, state.problem].join(' ')).not.toMatch(/NEAR|1Click/)
+  })
+
   test('a Monero research build with Monero off names the build and says to turn Monero on; no fallback', () => {
     const f = fixture({ signingDylib: true })
     selectEmulatorBuild(f.sha256, f.home)

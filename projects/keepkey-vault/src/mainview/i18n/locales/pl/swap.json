@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Sprawdź wypłatę, zwrot i podsumowanie Zcash. Na ekranie „NEAR 1CLICK” sprawdź komunikat „Verified deposit”, kwotę i adres. „Zcash Output” ponownie pokazuje tę samą płatność. Sprawdź opłatę i wejścia. Anuluj, jeśli brakuje weryfikacji lub dane się różnią.",
 	"nearZcashReviewExpired": "Wycena NEAR wygasła podczas sprawdzania. KeepKey Desktop nie wysłał płatności.",
 	"nearZcashQuoteExpired": "Wycena NEAR wygasła. Przed ponowną próbą sprawdź nową wycenę.",
-	"getNewQuote": "Pobierz nową wycenę"
+	"getNewQuote": "Pobierz nową wycenę",
+	"nearDeposit": {
+		"checking": "Sprawdzanie w NEAR Intents…",
+		"unknown": "NEAR 1Click nie rozpoznaje adresu",
+		"mismatch": "Adres lub sieć różni się od danych NEAR Intents",
+		"unverified": "Nie udało się zweryfikować w NEAR Intents"
+	}
 }

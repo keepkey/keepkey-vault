@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 // A separate selectable simulator. It never replaces the certified default.
 export const ALPHA_REVISION = '007881311631db017218a6d706edf28bb30fb8d6'
 export const ALPHA_SHA256 = '3d00049450e8f9d86cfc6e70cc55e74bc22f99c01209288264f44b11e76bd256'
-export const ALPHA_LABEL = '7.17.0 alpha · 007881311 · NEAR 1Click'
+export const ALPHA_LABEL = `7.17.0 alpha · ${ALPHA_REVISION.slice(0, 9)}`
 export const ALPHA_FILE = 'libkkemu-macos-arm64.dylib'
 
 /** The picker resolves this ID only from the audited build locations. An
@@ -19,7 +19,7 @@ export function pinnedAlphaRoot(selectedId: string | null, loadedSha256: string,
 export function assertAlphaEmulator(file: string) {
   if (!lstatSync(file).isFile() ||
     createHash('sha256').update(new Uint8Array(readFileSync(file))).digest('hex') !== ALPHA_SHA256) {
-    throw new Error('The 1Click alpha emulator failed its integrity check.')
+    throw new Error('The alpha emulator failed its integrity check.')
   }
 }
 

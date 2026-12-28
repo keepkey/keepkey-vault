@@ -8963,11 +8963,6 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				swapQuoteLeases.nearDepositForRecheck(quoteId, activitySessionEpoch)
 				return identity
 			},
-			checkNearDepositAddress: async ({ chainId, address }) => {
-				requireOnline('NEAR Intents address check')
-				const { checkNearDepositAddress } = await import('./near-deposit-identity')
-				return checkNearDepositAddress(getAllChains().find(chain => chain.id === chainId), address)
-			},
 			checkVaultDestination: async (params) => { await verifyKnownVaultDestination(params.networkId, params.address, params.assetCaip); return { allowed: true } },
 			safeList: async (params?: { saved?: boolean } | void) => {
 				// Only browsing opts in. Signing, import and transaction checks

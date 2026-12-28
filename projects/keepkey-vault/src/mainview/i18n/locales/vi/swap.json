@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Kiểm tra thông tin nhận tiền, hoàn tiền và bản tóm tắt Zcash. Trên màn hình “NEAR 1CLICK”, kiểm tra dòng “Verified deposit”, số tiền và địa chỉ. “Zcash Output” hiển thị lại cùng khoản thanh toán. Kiểm tra phí và các đầu vào. Hủy nếu thiếu xác minh hoặc thông tin không khớp.",
 	"nearZcashReviewExpired": "Báo giá NEAR đã hết hạn trong lúc kiểm tra. KeepKey Desktop chưa gửi khoản thanh toán.",
 	"nearZcashQuoteExpired": "Báo giá NEAR đã hết hạn. Kiểm tra báo giá mới trước khi thử lại.",
-	"getNewQuote": "Lấy báo giá mới"
+	"getNewQuote": "Lấy báo giá mới",
+	"nearDeposit": {
+		"checking": "Đang kiểm tra với NEAR Intents…",
+		"unknown": "NEAR 1Click không nhận ra địa chỉ này",
+		"mismatch": "Địa chỉ hoặc mạng không khớp với NEAR Intents",
+		"unverified": "Không thể xác minh với NEAR Intents"
+	}
 }

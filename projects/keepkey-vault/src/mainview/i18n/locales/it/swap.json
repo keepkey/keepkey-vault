@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Controlla il pagamento in uscita, il rimborso e il riepilogo Zcash. In «NEAR 1CLICK», verifica la dicitura «Verified deposit», l’importo e l’indirizzo. «Zcash Output» mostra di nuovo lo stesso pagamento. Controlla la commissione e gli input. Annulla se manca la verifica o i dati non coincidono.",
 	"nearZcashReviewExpired": "Il preventivo NEAR è scaduto durante la verifica. KeepKey Desktop non ha inviato il pagamento.",
 	"nearZcashQuoteExpired": "Il preventivo NEAR è scaduto. Controlla un nuovo preventivo prima di riprovare.",
-	"getNewQuote": "Ottieni un nuovo preventivo"
+	"getNewQuote": "Ottieni un nuovo preventivo",
+	"nearDeposit": {
+		"checking": "Verifica con NEAR Intents…",
+		"unknown": "Indirizzo non riconosciuto da NEAR 1Click",
+		"mismatch": "Indirizzo o rete diversi dai dati di NEAR Intents",
+		"unverified": "Verifica con NEAR Intents non riuscita"
+	}
 }

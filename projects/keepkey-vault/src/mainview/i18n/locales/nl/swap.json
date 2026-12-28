@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Controleer de uitbetaling, de terugbetaling en het Zcash-overzicht. Controleer op ‘NEAR 1CLICK’ de melding ‘Verified deposit’, het bedrag en het adres. ‘Zcash Output’ toont dezelfde betaling opnieuw. Controleer de kosten en de inputs. Annuleer als de verificatie ontbreekt of gegevens afwijken.",
 	"nearZcashReviewExpired": "De NEAR-offerte is verlopen tijdens de controle. KeepKey Desktop heeft de betaling niet verzonden.",
 	"nearZcashQuoteExpired": "De NEAR-offerte is verlopen. Controleer een nieuwe offerte voordat je het opnieuw probeert.",
-	"getNewQuote": "Nieuwe offerte ophalen"
+	"getNewQuote": "Nieuwe offerte ophalen",
+	"nearDeposit": {
+		"checking": "NEAR Intents raadplegen…",
+		"unknown": "NEAR 1Click herkent dit adres niet",
+		"mismatch": "Adres of netwerk wijkt af van NEAR Intents",
+		"unverified": "Controle bij NEAR Intents is mislukt"
+	}
 }

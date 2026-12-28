@@ -1,5 +1,3 @@
-import { validateAddress } from '../shared/address-validation'
-import type { ChainDef } from '../shared/chains'
 import { nearNetwork, sameNearDeposit, type NearDepositIdentity } from '../shared/near-deposit'
 import { signedOneClickDeposit } from './one-click-signature'
 import { nearIntentsSaysUnknownAddress, swapDepositAddressFromTx } from './swap-parsing'
@@ -34,8 +32,8 @@ export function depositVerdict(proof: ReturnType<typeof signedOneClickDeposit>,
   return origin === source && sameNearDeposit(network, proof.address, address) ? 'verified' : 'mismatch'
 }
 
-/** Keep the provider record inside Bun for existing refund/payout checks.
- * Only identity crosses the address-check RPC. An outage is never a negative. */
+/** Keep the provider record inside Bun for swap refund and payout checks.
+ * Only the deposit identity goes to swap review. An outage is inconclusive. */
 export async function readNearDeposit(address: string, caip: string) {
   const network = caip.split('/')[0]
   const identity: NearDepositIdentity = { address, network, verdict: 'unverified' }
@@ -68,18 +66,9 @@ export async function readNearEvmDeposit(tx: { to?: string; data?: string; value
   caip: string, network: string) {
   const address = swapDepositAddressFromTx(tx, caip)
   if (!address) return
-  if (network !== caip.split('/')[0] || network !== 'eip155:' + Number(tx.chainId)) {
+  if (!nearNetwork(network) || network !== caip.split('/')[0] || network !== 'eip155:' + Number(tx.chainId)) {
     const identity: NearDepositIdentity = { address, network, verdict: 'mismatch' }
     return { identity, status: undefined }
   }
   return readNearDeposit(address, network)
-}
-
-/** Send is opt-in. Only the recipient address is sent to 1Click. */
-export async function checkNearDepositAddress(chain: ChainDef | undefined, address: string): Promise<NearDepositIdentity> {
-  if (!chain || !nearNetwork(chain.networkId) || typeof address !== 'string' || address !== address.trim()
-    || address.length > 160 || !validateAddress(address, chain).valid) {
-    throw new Error('Unsupported network or invalid deposit address')
-  }
-  return (await readNearDeposit(address, chain.networkId)).identity
 }

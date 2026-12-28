@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "核对收款、退款和 Zcash 摘要。在“NEAR 1CLICK”屏幕上核对“Verified deposit”标记、金额和地址。“Zcash Output”会再次显示同一笔付款。请核对手续费和交易输入。若没有验证标记或信息不符，请取消。",
 	"nearZcashReviewExpired": "NEAR 报价在核对期间已过期。KeepKey Desktop 未广播这笔付款。",
 	"nearZcashQuoteExpired": "NEAR 报价已过期。请核对新报价后再试。",
-	"getNewQuote": "获取新报价"
+	"getNewQuote": "获取新报价",
+	"nearDeposit": {
+		"checking": "正在向 NEAR Intents 查询…",
+		"unknown": "NEAR 1Click 无法识别此地址",
+		"mismatch": "地址或网络与 NEAR Intents 的记录不符",
+		"unverified": "无法通过 NEAR Intents 验证"
+	}
 }

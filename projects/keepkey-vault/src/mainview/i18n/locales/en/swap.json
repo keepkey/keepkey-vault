@@ -295,5 +295,11 @@
 	"nearZcashDeviceInstruction": "Check the payout, refund and Zcash summary. On “NEAR 1CLICK”, check “Verified deposit”, the amount and address. “Zcash Output” repeats the same payment. Review the fee and inputs. Cancel if verification is missing or details differ.",
 	"nearZcashReviewExpired": "This NEAR quote expired during review. KeepKey Desktop did not broadcast the payment.",
 	"nearZcashQuoteExpired": "This NEAR quote expired. Review a new quote before trying again.",
-	"getNewQuote": "Get new quote"
+	"getNewQuote": "Get new quote",
+	"nearDeposit": {
+		"checking": "Checking with NEAR Intents…",
+		"unknown": "Address not recognized by NEAR 1Click",
+		"mismatch": "NEAR Intents address or network mismatch",
+		"unverified": "Could not verify with NEAR Intents"
+	}
 }

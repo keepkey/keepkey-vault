@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Alacağınız ödemeyi, iadeyi ve Zcash özetini kontrol edin. “NEAR 1CLICK” ekranında “Verified deposit” ibaresini, tutarı ve adresi doğrulayın. “Zcash Output” aynı ödemeyi tekrar gösterir. Ücreti ve girdileri kontrol edin. Doğrulama yoksa veya bilgiler farklıysa iptal edin.",
 	"nearZcashReviewExpired": "İnceleme sırasında NEAR teklifinin süresi doldu. KeepKey Desktop ödemeyi göndermedi.",
 	"nearZcashQuoteExpired": "NEAR teklifinin süresi doldu. Tekrar denemeden önce yeni teklifi inceleyin.",
-	"getNewQuote": "Yeni teklif al"
+	"getNewQuote": "Yeni teklif al",
+	"nearDeposit": {
+		"checking": "NEAR Intents ile kontrol ediliyor…",
+		"unknown": "NEAR 1Click bu adresi tanımıyor",
+		"mismatch": "Adres veya ağ NEAR Intents ile eşleşmiyor",
+		"unverified": "NEAR Intents ile doğrulanamadı"
+	}
 }

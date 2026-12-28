@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Prüfen Sie Auszahlung, Rückerstattung und Zcash-Übersicht. Vergleichen Sie unter „NEAR 1CLICK“ den Hinweis „Verified deposit“, den Betrag und die Adresse. „Zcash Output“ zeigt dieselbe Zahlung erneut. Prüfen Sie Gebühr und Eingänge. Brechen Sie bei fehlender Bestätigung oder Abweichungen ab.",
 	"nearZcashReviewExpired": "Das NEAR-Angebot ist während der Prüfung abgelaufen. KeepKey Desktop hat die Zahlung nicht gesendet.",
 	"nearZcashQuoteExpired": "Das NEAR-Angebot ist abgelaufen. Prüfen Sie vor einem neuen Versuch ein neues Angebot.",
-	"getNewQuote": "Neues Angebot anfordern"
+	"getNewQuote": "Neues Angebot anfordern",
+	"nearDeposit": {
+		"checking": "Anfrage bei NEAR Intents läuft…",
+		"unknown": "NEAR 1Click kennt diese Adresse nicht",
+		"mismatch": "Adresse oder Netzwerk weicht von NEAR Intents ab",
+		"unverified": "Prüfung bei NEAR Intents fehlgeschlagen"
+	}
 }

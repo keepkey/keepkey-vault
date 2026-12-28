@@ -15,7 +15,6 @@ import { QrScannerOverlay } from "./QrScannerOverlay"
 import { AddressBookPicker } from "./AddressBookPicker"
 import { isTransparentZcashRecipient } from "../lib/zcash-send-recipients"
 import { AddressIdenticon } from "./AddressIdenticon"
-import { CheckNearRecipient } from "./NearDeposit"
 import { SaveRecipientDialog } from "./SaveRecipientDialog"
 import { SecurityTips } from "./SecurityTips"
 import { DocsLink } from "./DocsLink"
@@ -878,10 +877,6 @@ export function SendForm({ chain, address, balance: balanceProp, balanceLoading 
 						)}
 						{checkingVaultDestination && <Text fontSize="11px" color="kk.textMuted" mt="1" role="status">{uiText('Verifying destination network and vault configuration…')}</Text>}
 						{vaultDestinationError && <Flex align="center" gap="2" mt="1"><Text fontSize="11px" color="kk.error" role="alert">{vaultDestinationError}</Text><Button size="xs" variant="outline" onClick={() => setVaultDestinationRetry(n => n + 1)}>{uiText('Retry verification')}</Button></Flex>}
-						{addressValid && !isSelfSend && !recipientRisk && (
-							<CheckNearRecipient key={confirmationKey} chainId={chain.id} network={chain.networkId}
-								networkName={chain.coin} address={recipient.trim()} />
-						)}
 						{/* R5: known contact/own wallet — show its identicon + label. */}
 						{matchedContact && (
 							<Flex align="center" gap="2" mt="1.5" px="2" py="1" w="fit-content" bg="rgba(233,196,106,0.06)" border="1px solid rgba(233,196,106,0.22)" borderRadius="999px">

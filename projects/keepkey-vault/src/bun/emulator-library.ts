@@ -196,7 +196,7 @@ export function selectedEmulatorLibrary(options: {
     // A separately installed identical library is still checked at load.
     if (!exists(emulatorBuildPath(selected, platform, home))) {
       return { id: selected, label: ALPHA_LABEL, path: null,
-        problem: 'The selected 1Click alpha emulator is missing or failed verification. Select another build.' }
+        problem: `The selected alpha emulator (${ALPHA_LABEL}) is missing or failed verification. Select another build.` }
     }
   }
   const research = bundledMoneroEmulatorBuilds({ importDir: options.importDir,

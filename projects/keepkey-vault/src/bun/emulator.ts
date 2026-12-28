@@ -184,8 +184,8 @@ export function initEmulator(flashName = 'default'): EmulatorStatus {
     const dylibPath = library.path
     if (!dylibPath) throw new Error(library.problem || 'Emulator library unavailable')
     const librarySha256 = createHash('sha256').update(new Uint8Array(readFileSync(dylibPath))).digest('hex')
-    if (library.id === ALPHA_SHA256 && librarySha256 !== ALPHA_SHA256) throw new Error('1Click alpha emulator integrity check failed')
-    if (librarySha256 === ALPHA_SHA256 && process.env.KK_CLEARSIGN_TEST_ROOT) throw new Error('Unset KK_CLEARSIGN_TEST_ROOT before running the 1Click alpha emulator')
+    if (library.id === ALPHA_SHA256 && librarySha256 !== ALPHA_SHA256) throw new Error('Alpha emulator integrity check failed')
+    if (librarySha256 === ALPHA_SHA256 && process.env.KK_CLEARSIGN_TEST_ROOT) throw new Error('Unset KK_CLEARSIGN_TEST_ROOT before running the alpha emulator')
 
     // 2. Decrypt flash
     activeFlash = loadFlash(flashName)

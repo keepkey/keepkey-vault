@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Comprueba el pago de destino, el reembolso y el resumen de Zcash. En «NEAR 1CLICK», verifica «Verified deposit», el importe y la dirección. «Zcash Output» muestra el mismo pago de nuevo. Revisa la comisión y las entradas. Cancela si falta la verificación o algo no coincide.",
 	"nearZcashReviewExpired": "Esta cotización de NEAR caducó durante la revisión. KeepKey Desktop no envió el pago.",
 	"nearZcashQuoteExpired": "Esta cotización de NEAR ha caducado. Revisa una nueva antes de volver a intentarlo.",
-	"getNewQuote": "Obtener nueva cotización"
+	"getNewQuote": "Obtener nueva cotización",
+	"nearDeposit": {
+		"checking": "Consultando NEAR Intents…",
+		"unknown": "NEAR 1Click no reconoce esta dirección",
+		"mismatch": "La dirección o la red no coincide con NEAR Intents",
+		"unverified": "No se pudo verificar con NEAR Intents"
+	}
 }

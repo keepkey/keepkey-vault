@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "Проверьте выплату, возврат и сводку Zcash. На экране «NEAR 1CLICK» проверьте отметку «Verified deposit», сумму и адрес. «Zcash Output» повторно показывает тот же платёж. Проверьте комиссию и входы. Если отметки нет или данные отличаются, отмените операцию.",
 	"nearZcashReviewExpired": "Котировка NEAR истекла во время проверки. KeepKey Desktop не отправил платёж.",
 	"nearZcashQuoteExpired": "Срок действия котировки NEAR истёк. Перед повторной попыткой проверьте новую котировку.",
-	"getNewQuote": "Получить новую котировку"
+	"getNewQuote": "Получить новую котировку",
+	"nearDeposit": {
+		"checking": "Проверка в NEAR Intents…",
+		"unknown": "NEAR 1Click не распознаёт этот адрес",
+		"mismatch": "Адрес или сеть не совпадает с данными NEAR Intents",
+		"unverified": "Проверка в NEAR Intents не удалась"
+	}
 }

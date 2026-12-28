@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "ตรวจสอบการรับเงิน การคืนเงิน และสรุป Zcash บนหน้าจอ “NEAR 1CLICK” ให้ตรวจสอบข้อความ “Verified deposit” จำนวนเงิน และที่อยู่ หน้าจอ “Zcash Output” แสดงการชำระเงินรายการเดิมอีกครั้ง ตรวจสอบค่าธรรมเนียมและอินพุต ยกเลิกหากไม่มีข้อความยืนยันหรือข้อมูลไม่ตรงกัน",
 	"nearZcashReviewExpired": "ราคา NEAR หมดอายุระหว่างการตรวจสอบ KeepKey Desktop ไม่ได้ส่งการชำระเงิน",
 	"nearZcashQuoteExpired": "ราคา NEAR หมดอายุแล้ว ตรวจสอบราคาใหม่ก่อนลองอีกครั้ง",
-	"getNewQuote": "ขอราคาใหม่"
+	"getNewQuote": "ขอราคาใหม่",
+	"nearDeposit": {
+		"checking": "กำลังตรวจสอบกับ NEAR Intents…",
+		"unknown": "NEAR 1Click ไม่รู้จักที่อยู่นี้",
+		"mismatch": "ที่อยู่หรือเครือข่ายไม่ตรงกับข้อมูล NEAR Intents",
+		"unverified": "ไม่สามารถยืนยันกับ NEAR Intents ได้"
+	}
 }

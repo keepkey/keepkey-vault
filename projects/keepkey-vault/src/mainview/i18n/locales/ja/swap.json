@@ -238,5 +238,11 @@
 	"nearZcashDeviceInstruction": "受取先、返金先、Zcash の概要を確認します。「NEAR 1CLICK」で「Verified deposit」の表示、金額、アドレスを照合します。「Zcash Output」には同じ支払いが再表示されます。手数料と入力も確認します。認証表示がない場合や内容が異なる場合はキャンセルしてください。",
 	"nearZcashReviewExpired": "確認中に NEAR の見積もりの有効期限が切れました。KeepKey Desktop は支払いを送信していません。",
 	"nearZcashQuoteExpired": "NEAR の見積もりの有効期限が切れました。新しい見積もりを確認してから再試行してください。",
-	"getNewQuote": "新しい見積もりを取得"
+	"getNewQuote": "新しい見積もりを取得",
+	"nearDeposit": {
+		"checking": "NEAR Intents に照会中…",
+		"unknown": "NEAR 1Click に未登録のアドレス",
+		"mismatch": "NEAR Intents のアドレスまたはネットワークと不一致",
+		"unverified": "NEAR Intents で確認できませんでした"
+	}
 }
