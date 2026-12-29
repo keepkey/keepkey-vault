@@ -486,7 +486,11 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/swap-erc20-allowance-reset.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/audit10-swaps.test.ts
 	# Run separately to isolate wallet, device, database and network mocks.
+	cd $(PROJECT_DIR) && bun test __tests__/activity-panel-i18n.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/addressbook-all-networks.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/addressbook-local.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/addressbook-own-label.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/addressbook-own-utxo-labels.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/alpha-review.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/amount-panels.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/bip85-metadata.test.ts
