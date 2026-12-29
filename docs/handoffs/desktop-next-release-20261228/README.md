@@ -45,12 +45,15 @@ Use `release/1.7.11` for the patch. It starts at `bc5d28a90` on `fix/release-tro
 7. **Compare Send with Swap.** On ordinary Bitcoin Send, paste a valid third-party address and then one saved to the other test device. Check for both the absence of the provider action and the absence of a provider lookup. Try a quoted swap with a mismatched deposit address and confirm the swap still blocks. Review a failed swap on a watch-only device. Keep the receipt and failure visible.
 8. **Check the release packages.** Run `make preflight` from a connected clean worktree. Verify the platform builds, the signed macOS update archives and manifests, notarized disk images, Windows signing, and Linux packages against the same commit. Test a clean install and a 1.7.10 upgrade using disposable profiles. Check that saved contacts, network mode and balance refresh still work. Stop on a mismatched hash, unexpected signing action, stale recipient, or Defender quarantine.
 
+9. **Verify macOS emulator storage in an isolated login.** Deny the first Keychain write for an empty test emulator. The error should suggest checking Keychain access. The error, logs and support export must omit the key and command arguments. Allow a retry, save the test wallet, restart and check the same public address. A locked Keychain must leave existing storage intact. The unit test uses a stand-in for the Keychain utility. Use a disposable macOS login for the real check because changing `HOME` alone does not isolate the login Keychain. Carry this fix forward to the 1.8.0 branch.
+
 ## Local reproduction
 
 Use a clean worktree with the pinned submodules built. Run `make test-unit` at the repository root. The following commands in `projects/keepkey-vault` cover the most important paths for a focused rerun. Use an isolated test profile.
 
 ```sh
 bun install --frozen-lockfile
+bun test src/bun/emulator-keychain.test.ts
 bun test --isolate __tests__/addressbook-local.test.ts __tests__/addressbook-own-utxo-labels.test.ts __tests__/add-address-dialog.test.ts src/bun/bitcoin-only-boundary.test.ts
 bun test --isolate __tests__/send-form-safety.test.ts __tests__/send-form-self-send-match.test.ts __tests__/activity-panel-i18n.test.ts __tests__/near-deposit-identity.test.ts
 bun test --isolate __tests__/signing-review-ui.test.ts __tests__/approval-summary-review.test.ts __tests__/dashboard-balance-ui.test.ts

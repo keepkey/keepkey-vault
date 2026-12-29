@@ -13,6 +13,7 @@ This maintenance update keeps the familiar interface and improves transaction re
 - Switching KeepKeys clears the previous device’s draft and prevents late refreshes from bringing back its balances.
 - On Bitcoin-only firmware, Add Address offers Bitcoin only. The address book explains how to save a recipient and where to find your own receiving address. If the book cannot load, you can retry.
 - Send distinguishes addresses on another known KeepKey from addresses saved as yours. Swap-specific address checks stay in Swap.
+- On macOS, an error while saving a new emulator key now explains how to check Keychain access and omits the key from the error.
 
 ## Send funds
 

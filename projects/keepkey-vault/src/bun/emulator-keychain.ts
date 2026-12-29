@@ -6,7 +6,7 @@
  * - Memory is mlock'd (no swap) and zeroed on release
  * - Encrypted blob persisted at ~/.keepkey/emulator/<name>.enc
  */
-import { execSync } from 'child_process'
+import { execFileSync, execSync } from 'child_process'
 import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
@@ -112,14 +112,13 @@ function readKeychainKey(): Buffer | null {
  * No `-U`: a key that is already there is never replaced, the call fails.
  */
 function writeKeychainKey(key: Buffer): void {
-  const hex = key.toString('hex')
   try {
-    execSync(
-      `security add-generic-password -s "${KEYCHAIN_SERVICE}" -a "${KEYCHAIN_ACCOUNT}" -w "${hex}"`,
-      { timeout: 5000 }
-    )
-  } catch (err: any) {
-    throw new Error(`Failed to store key in Keychain: ${err.message}`)
+    // Capture stderr too. The command failure can include the key in its arguments.
+    execFileSync('security', [
+      'add-generic-password', '-s', KEYCHAIN_SERVICE, '-a', KEYCHAIN_ACCOUNT, '-w', key.toString('hex'),
+    ], { timeout: 5000, stdio: 'pipe' })
+  } catch {
+    throw new Error('Cannot store the new emulator key in the macOS Keychain. Check Keychain access and try again.')
   }
 }
 

@@ -8,6 +8,7 @@ const SECURITY = `#!/bin/sh
 case "$1" in
   find-generic-password) [ -n "$FAIL" ] && exit "$FAIL"; [ -n "$SLOW" ] && exec sleep 20; [ -f "$KEYFILE" ] || exit 44; cat "$KEYFILE";;
   add-generic-password) shift; while [ $# -gt 0 ]; do case "$1" in -w) k="$2"; shift;; -U) u=1;; esac; shift; done
+    if [ "$DENY_WRITE" = 1 ]; then echo "refused write $k" >&2; exit 51; fi
     [ -f "$KEYFILE" ] && [ -z "$u" ] && exit 45; printf %s "$k" > "$KEYFILE";;
 esac`
 
@@ -15,13 +16,20 @@ test.if(process.platform === 'darwin')('a Keychain that fails or is slow never c
   const home = mkdtempSync(join(tmpdir(), 'kk-key-')), KEYFILE = join(home, 'key')
   try {
     writeFileSync(join(home, 'security'), SECURITY); chmodSync(join(home, 'security'), 0o755)
-    const ask = (env: Record<string, string> = {}) => {
-      const run = Bun.spawnSync([process.execPath, '-e', `const k = await import(${JSON.stringify(join(import.meta.dir, 'emulator-keychain.ts'))})
-        let key = ''; try { key = k.getOrCreateKey().toString('hex') } catch {}
+    const run = (env: Record<string, string> = {}) =>
+      Bun.spawnSync([process.execPath, '-e', `const k = await import(${JSON.stringify(join(import.meta.dir, 'emulator-keychain.ts'))})
+        let key = ''; try { key = k.getOrCreateKey().toString('hex') } catch (error) { console.error(error.message) }
         console.log(JSON.stringify({ key, paired: k.hasKeychainKey() }))`],
       { env: { HOME: home, PATH: `${home}:/usr/bin:/bin`, KEYFILE, ...env } })
-      return JSON.parse(run.stdout.toString().trim().split('\n').at(-1)!)
-    }
+    const ask = (env?: Record<string, string>) => JSON.parse(run(env).stdout.toString().trim().split('\n').at(-1)!)
+    const denied = run({ DENY_WRITE: '1' })
+    expect(denied.exitCode).toBe(0)
+    // Check a boolean first so a regression can't print the generated key in the test log.
+    const output = denied.stdout.toString() + denied.stderr.toString()
+    expect(/[0-9a-f]{64}|add-generic-password|refused write/i.test(output)).toBe(false)
+    expect(output).toContain('Cannot store the new emulator key in the macOS Keychain')
+    expect(JSON.parse(denied.stdout.toString().trim().split('\n').at(-1)!)).toEqual({ key: '', paired: false })
+    expect(existsSync(KEYFILE)).toBe(false)
     const first = ask()
     expect(first.key).toMatch(/^[0-9a-f]{64}$/)
     expect(ask()).toEqual({ key: first.key, paired: true })
