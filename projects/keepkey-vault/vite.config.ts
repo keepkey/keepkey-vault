@@ -1,8 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { resolve } from "node:path";
+import { buildDefines } from "./scripts/build-flags";
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
+	define: buildDefines(command === 'serve'),
 	plugins: [react()],
 	root: "src/mainview",
 	base: "./",
@@ -37,4 +39,4 @@ export default defineConfig({
 		port: 5177,
 		strictPort: true,
 	},
-});
+}));

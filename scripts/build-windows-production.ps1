@@ -582,8 +582,8 @@ if (-not $SkipBuild) {
 
     Write-Step "Building Electrobun Windows app"
     Push-Location $ProjectDir
-    bun run build
-    if ($LASTEXITCODE -ne 0) { throw "bun run build failed for keepkey-vault (exit $LASTEXITCODE)" }
+    bun run build:windows-release
+    if ($LASTEXITCODE -ne 0) { throw "bun run build:windows-release failed for keepkey-vault (exit $LASTEXITCODE)" }
     Pop-Location
 
     # Electrobun's Windows copy step can silently leave very deep nested
@@ -607,7 +607,7 @@ if (-not $SkipBuild) {
     }
 
     # Patch version.json: stable channel + force version to match package.json.
-    # Electrobun's `bun run build` is an incremental build -- when a stale _build/
+    # Electrobun's Windows build is incremental -- when a stale _build/
     # exists from a different branch, it can leave version.json with the wrong
     # version. We had a current-version-named installer shipped with stale
     # previous-version bits inside because
@@ -646,6 +646,11 @@ if (-not $FromStage -and -not (Test-Path $ExtModulesDir)) {
 if (-not (Test-Path $BundledEmulatorDll)) {
     throw "Release gate failed: Electrobun did not bundle the 7.17 emulator at $BundledEmulatorDll"
 }
+# Reject a stale dev app or CI artifact before touching the signing token.
+# Windows uses the unpacked dev layout even when compiling the release profile.
+$MoneroCheck = Join-Path $ProjectDir "scripts\check-release-monero.ts"
+bun $MoneroCheck $BuildDir
+if ($LASTEXITCODE -ne 0) { throw "Release gate failed: rebuild a clean Windows release without Monero" }
 # The RPC and preload fixes live only in our Electrobun fork; 1.x refused to package without them.
 bun (Join-Path $ProjectDir "scripts\electrobun-fixes.ts") (Join-Path $BuildDir "Resources")
 if ($LASTEXITCODE -ne 0) { throw "Release gate failed: the app lacks the Electrobun fork's RPC/preload fixes" }
@@ -724,21 +729,6 @@ if (Test-Path $wrapperFile) {
     $filesToSign += Get-Item $wrapperFile
 }
 
-# Monero raw-hash policy: these PE files ship byte-for-byte as reviewed, because Desktop
-# checks each one against a pinned sha256 before running or loading it (monero-tools.json pins
-# the official wallet RPC and node; the manifests pin the host adapter and Core verifier).
-# A signature changes those bytes, and Windows has no sealed receipt like the macOS app seal.
-$MoneroRawPinned = @{
-    "monero-tools" = @("monero-wallet-rpc.exe", "monerod.exe", "monero-host-adapter.exe")
-    "monero-device" = @("monero_core_verify.dll")
-}
-$filesToSign = @($filesToSign | Where-Object {
-    $parent = Split-Path (Split-Path $_.FullName -Parent) -Leaf
-    $keep = -not ($MoneroRawPinned.ContainsKey($parent) -and $MoneroRawPinned[$parent] -contains $_.Name)
-    if (-not $keep) { Write-Host "    [SKIP] Monero raw-hash pinned (must stay unsigned): $($_.Name)" -ForegroundColor Gray }
-    $keep
-})
-
 Write-Host "    Found $($filesToSign.Count) files to sign" -ForegroundColor Gray
 
 $signedCount = 0
@@ -786,25 +776,6 @@ Write-Host "    Signed: $signedCount, Failed: $failedCount" -ForegroundColor $(i
 # (e.g. when iterating on a build machine without the USB token plugged in).
 if ($failedCount -gt 0 -and -not $AllowSignFailures -and -not $SkipSign) {
     throw "Aborting: $failedCount file(s) failed to sign. Re-run with -AllowSignFailures if this is intentional."
-}
-
-# Monero gate, after signing: the reviewed helpers must still match their pins, and the
-# packaged bin\bun.exe must load monero_core_verify.dll with the 7544-byte plan ABI.
-# KEEPKEY_REQUIRE_MONERO_SIDECAR=1 also fails a build that has no Monero files at all.
-Write-Step "Checking Monero signing files"
-$MoneroAppDir = Join-Path $BuildDir "Resources\app"
-$requireMonero = $env:KEEPKEY_REQUIRE_MONERO_SIDECAR -eq "1"
-$moneroWorker = Join-Path $MoneroAppDir "monero-cli.exe"
-if ($requireMonero -and -not (Test-Path $moneroWorker)) {
-    throw "Release gate failed: KEEPKEY_REQUIRE_MONERO_SIDECAR=1 but $moneroWorker is missing. Run python monero-cli/prepare.py, stage the reviewed helpers and bun run monero:build first."
-}
-if (Test-Path $moneroWorker) {
-    $moneroArgs = @((Join-Path $ProjectDir "scripts\check-monero-bundle.ts"), $MoneroAppDir)
-    if ($requireMonero) { $moneroArgs += "--require" }
-    bun @moneroArgs
-    if ($LASTEXITCODE -ne 0) { throw "Release gate failed: Monero signing files are missing, altered or do not load" }
-} else {
-    Write-Host "    [SKIP] No Monero sidecar in this build; Desktop shows Monero as unavailable" -ForegroundColor Yellow
 }
 
 # ============================================================================
@@ -1118,6 +1089,10 @@ if (-not $FromStage) {
         Write-Success "Short-stage external node_modules overlay verified"
     }
 }
+
+# The short stage includes the final external-module overlay. Check what Inno will read.
+bun $MoneroCheck $ShortStage
+if ($LASTEXITCODE -ne 0) { throw "Release gate failed: unexpected Monero content in the installer stage" }
 
 Write-Step "Building installer EXE with Inno Setup"
 

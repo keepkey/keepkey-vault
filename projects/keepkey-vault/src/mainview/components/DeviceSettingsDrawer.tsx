@@ -1630,7 +1630,7 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 
                             </VStack>
                     </Section>
-                    {(appSettings.moneroEnabled || (appSettings.moneroPendingBroadcasts ?? 0) > 0) && <Section title={uiText("Monero (XMR)")} category="networks"><VStack gap="4" align="stretch">
+                    {MONERO_FEATURE && (appSettings.moneroEnabled || (appSettings.moneroPendingBroadcasts ?? 0) > 0) && <Section title={uiText("Monero (XMR)")} category="networks"><VStack gap="4" align="stretch">
                             <Box>
                                 {!appSettings.moneroEnabled && <Box>
                                   <Text fontSize="sm" color="kk.textSecondary">{uiText("Enable Monero in Feature Flags to connect your wallet and manage its node.")}</Text>

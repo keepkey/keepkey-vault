@@ -36,14 +36,15 @@ export function devEmulatorCheck(env = process.env, platform = process.platform)
 }
 
 export function buildElectrobun(channel: string, env = process.env) {
-  if (channel !== 'dev' && env.KEEPKEY_INCLUDE_ALPHA_EMULATOR === '1') {
+  const development = channel === 'dev' && env.KEEPKEY_BUILD_TARGET !== 'windows-release'
+  if (!development && env.KEEPKEY_INCLUDE_ALPHA_EMULATOR === '1') {
     throw new Error('The 1Click alpha emulator is only available in dev packages')
   }
   if (!['dev', 'canary', 'stable'].includes(channel)) {
     throw new Error(`Unknown Electrobun build channel: ${channel}`)
   }
   // Local dev only, opt-in: allow development without a staged emulator.
-  const skipEmulatorGate = channel === 'dev' && env.KEEPKEY_DEV_SKIP_EMULATOR_GATE === '1'
+  const skipEmulatorGate = development && env.KEEPKEY_DEV_SKIP_EMULATOR_GATE === '1'
   const emulator = skipEmulatorGate ? { exitCode: 0 } : Bun.spawnSync(['node', join(project, '../../scripts/verify-certified-emulator.mjs')], {
     cwd: project, env, stdout: 'inherit', stderr: 'inherit',
   })

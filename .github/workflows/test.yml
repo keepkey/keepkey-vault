@@ -258,6 +258,7 @@ jobs:
           cd projects/keepkey-vault
           python3 monero-cli/prepare.py
           bun run monero:build
+          bun monero-cli/package-smoke.ts --app-dir="$PWD/monero-cli/dist"
           bun run monero:test
 
       - name: Unit and submodule-contract tests

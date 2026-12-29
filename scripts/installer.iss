@@ -64,6 +64,21 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
+[InstallDelete]
+; In-place upgrades overlay Resources. Retire only the files installed by Vault.
+; Wallet data, pending sends, node data and any other files must survive.
+Type: files; Name: "{app}\Resources\app\monero-cli.exe"
+Type: files; Name: "{app}\Resources\app\monero-tools\monero-wallet-rpc.exe"
+Type: files; Name: "{app}\Resources\app\monero-tools\monerod.exe"
+Type: files; Name: "{app}\Resources\app\monero-tools\monero-host-adapter.exe"
+Type: files; Name: "{app}\Resources\app\monero-tools\monero-tools.json"
+Type: files; Name: "{app}\Resources\app\monero-tools\HOST-ADAPTER-LICENSES.txt"
+Type: files; Name: "{app}\Resources\app\monero-tools\LICENSE"
+Type: files; Name: "{app}\Resources\app\monero-device\monero_core_verify.dll"
+Type: files; Name: "{app}\Resources\app\monero-device\LICENSES.txt"
+Type: dirifempty; Name: "{app}\Resources\app\monero-tools"
+Type: dirifempty; Name: "{app}\Resources\app\monero-device"
+
 [Files]
 Source: "{#MySourceDir}\KeepKeyVault.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#MySourceDir}\KeepKeyVault.exe.manifest"; DestDir: "{app}"; Flags: ignoreversion

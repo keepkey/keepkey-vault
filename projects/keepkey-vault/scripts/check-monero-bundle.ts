@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-/** Check the Monero files of an assembled, unsigned-helper app (Windows and Linux build trees).
+/** Check a development package with the original unsigned Monero helpers.
  * Usage: bun scripts/check-monero-bundle.ts <Resources/app directory> [--require]
- * --require fails when this platform has no reviewed native pins (KEEPKEY_REQUIRE_MONERO_SIDECAR=1). */
+ * --require fails when this platform has no reviewed native pins. */
 import { resolve } from 'node:path'
 import { hostAdapterArtifact } from '../monero-cli/src/host-adapter'
 import { moneroCoreVerifierArtifact } from '../src/bun/monero-core-verifier-artifact'

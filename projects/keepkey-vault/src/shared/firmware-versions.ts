@@ -1,3 +1,5 @@
+import { MONERO_FEATURE } from './flags'
+
 /**
  * Firmware Version Map — tracks features introduced in each firmware release.
  *
@@ -44,16 +46,16 @@ export interface FirmwareVersionInfo {
 export const FIRMWARE_VERSION_MAP: FirmwareVersionInfo[] = [
   {
     version: '7.17.0',
-    headline: 'Monero, Zcash Nu7 and DigiByte Taproot',
+    headline: MONERO_FEATURE ? 'Monero, Zcash Nu7 and DigiByte Taproot' : 'Zcash Nu7 and DigiByte Taproot',
     features: [
-      {
+      ...(MONERO_FEATURE ? [{
         title: 'Monero Support',
         short: { title: 'Monero', description: 'XMR addresses and a view-only balance. Turn it on in Settings.' },
         description: 'Adds Monero (XMR) address generation and wallet monitoring with device-approved view-key access. Enable Monero in Settings to get started.',
         chains: ['monero'],
         color: '#FF6600',
-        icon: 'chain',
-      },
+        icon: 'chain' as const,
+      }] : []),
       {
         title: 'Zcash Support',
         short: { title: 'Zcash NU7', description: 'Send and receive transparent ZEC. Shielded sends come later.' },
@@ -326,7 +328,7 @@ export function versionCompare(a: string, b: string): number {
 
 /** Monero receiving preview requires the setting and firmware 7.17 or newer. Signing additionally requires its device capability. */
 export const MONERO_MIN_FIRMWARE = '7.17.0'
-export const firmwareSupportsMonero = (version?: string | null): boolean => !!version && versionCompare(version, MONERO_MIN_FIRMWARE) >= 0
+export const firmwareSupportsMonero = (version?: string | null): boolean => MONERO_FEATURE && !!version && versionCompare(version, MONERO_MIN_FIRMWARE) >= 0
 
 /** HiveSignMessage and HiveSignOperations first ship in firmware 7.17.0; 7.15 and 7.16 answer "Unknown message". */
 export const HIVE_OPERATIONS_MIN_FIRMWARE = '7.17.0'

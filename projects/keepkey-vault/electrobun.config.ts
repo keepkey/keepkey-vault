@@ -3,6 +3,7 @@ import { existsSync as existsFromCwd } from "node:fs";
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from "node:url";
 import pkg from "./package.json";
+import { includeMonero } from './scripts/build-flags';
 import { hostAdapterArtifact, verifiedHostAdapterFile } from "./monero-cli/src/host-adapter";
 import { checkMoneroCoreVerifierDirectory, moneroCoreVerifierArtifact } from './src/bun/monero-core-verifier-artifact';
 
@@ -47,12 +48,12 @@ const moneroMetadataSource = toolSource(process.env.KEEPKEY_MONERO_METADATA_SOUR
 // Windows); a hard-coded macOS name would silently leave the native helpers out of other packages.
 const moneroAdapterName = hostAdapterArtifact(moneroPlatform)?.filename ?? (isWindows ? 'monero-host-adapter.exe' : 'monero-host-adapter');
 const moneroAdapterSource = toolSource(process.env.KEEPKEY_MONERO_ADAPTER_SOURCE || `${moneroVendor}/${moneroAdapterName}`);
-const verifiedMoneroAdapter = existsSync(moneroAdapterSource)
+const verifiedMoneroAdapter = includeMonero && existsSync(moneroAdapterSource)
     ? verifiedHostAdapterFile(join(projectDir, moneroAdapterSource), join(projectDir, moneroMetadataSource), moneroPlatform) : null;
-if (existsSync(moneroAdapterSource) && !verifiedMoneroAdapter) throw new Error('The Monero host adapter does not match its reviewed metadata');
+if (includeMonero && existsSync(moneroAdapterSource) && !verifiedMoneroAdapter) throw new Error('The Monero host adapter does not match its reviewed metadata');
 const moneroDaemon = isWindows ? 'monerod.exe' : 'monerod';
 const moneroDaemonSource = toolSource(process.env.KEEPKEY_MONERO_DAEMON_SOURCE || `${moneroVendor}/${moneroDaemon}`);
-const moneroCopy = existsSync(moneroCliSource) && existsSync(moneroRpcSource)
+const moneroCopy = includeMonero && existsSync(moneroCliSource) && existsSync(moneroRpcSource)
     ? { [moneroCliSource]: moneroSidecar,
         [moneroRpcSource]: `monero-tools/${moneroRpc}`,
         [moneroMetadataSource]: "monero-tools/monero-tools.json",
@@ -62,9 +63,9 @@ const moneroCopy = existsSync(moneroCliSource) && existsSync(moneroRpcSource)
         [`${moneroVendor}/LICENSE`]: "monero-tools/LICENSE" } : {};
 // Development-only research artifacts (build-signed.ts refuses this flag): the receive-only and/or
 // signing emulator builds. The verified host adapter is packaged separately for normal receive access.
-const includeMoneroResearch = process.env.KEEPKEY_INCLUDE_MONERO_EMULATOR === '1';
+const includeMoneroResearch = includeMonero && process.env.KEEPKEY_INCLUDE_MONERO_EMULATOR === '1';
 // Capability signing uses the independently hash-checked Core verifier, without a host prover.
-const verifierArtifact = moneroCoreVerifierArtifact(moneroPlatform);
+const verifierArtifact = includeMonero ? moneroCoreVerifierArtifact(moneroPlatform) : undefined;
 const moneroVerifierName = verifierArtifact?.filename ?? 'libmonero_core_verify.dylib';
 const moneroVerifierSource = toolSource(process.env.KEEPKEY_MONERO_CORE_VERIFIER_SOURCE || `monero-device-bundle/${moneroVerifierName}`);
 const moneroVerifierReceiptSource = process.env.KEEPKEY_MONERO_CORE_VERIFIER_RECEIPT_SOURCE;

@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { MONERO_FEATURE } from '../shared/flags'
 
 let enabled = false
 
 /** Exposes the separate research build; never selects or starts it. */
-export function setMoneroEmulatorEnabled(value: boolean): void { enabled = value === true }
+export function setMoneroEmulatorEnabled(value: boolean): void { enabled = MONERO_FEATURE && value === true }
 export function isMoneroEmulatorEnabled(): boolean { return enabled }
 
 export interface MoneroEmulatorBuild {
@@ -100,7 +101,7 @@ export function bundledMoneroEmulatorBuilds(options: {
   enabled?: boolean
   selectedId?: string | null
 }): MoneroEmulatorBuild[] {
-  if (!(options.enabled ?? enabled)) return []
+  if (!MONERO_FEATURE || !(options.enabled ?? enabled)) return []
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
   if (platform !== 'darwin' || arch !== 'arm64') return []

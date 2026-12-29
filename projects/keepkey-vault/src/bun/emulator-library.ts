@@ -5,6 +5,7 @@ import { join, resolve } from 'path'
 import { dlopen, FFIType } from 'bun:ffi'
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { validateFlashName } from './emulator-keychain'
+import { MONERO_FEATURE } from '../shared/flags'
 import { bundledMoneroEmulatorBuilds, isMoneroEmulatorEnabled, moneroEmulatorManifestFor, REVIEWED_MONERO_SIGNING_SHA256 } from './monero-emulator'
 import { emulatorBuildTitle } from '../shared/emulatorWallets'
 export { setMoneroEmulatorEnabled } from './monero-emulator'
@@ -205,6 +206,7 @@ export function selectedEmulatorLibrary(options: {
   const manifest = moneroEmulatorManifestFor(selected, { importDir: options.importDir, cwd: options.cwd })
     ?? (REVIEWED_MONERO_SIGNING_SHA256.has(selected) ? { version: undefined, label: 'Monero signing (research)' } : null)
   if (manifest) {
+    if (!MONERO_FEATURE) return { id: selected, path: null, problem: 'This research firmware is unavailable in this release. Pick another firmware.' }
     const named = { id: selected, version: manifest.version, label: manifest.label, research: true }
     const title = emulatorBuildTitle(named)
     const problem = !(options.moneroEnabled ?? isMoneroEmulatorEnabled())

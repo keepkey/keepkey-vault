@@ -2089,6 +2089,8 @@ function getAppSettings(): import('../shared/types').AppSettings {
 	const servers = getPioneerServers()
 	const activeBase = getPioneerApiBase()
 	const activePioneerServer = activeBase
+	// Keep existing XMR settings on disk without sending private node URLs to a disabled UI.
+	const moneroUrl = MONERO_FEATURE ? getSetting('monero_daemon_url') : null
 	return {
 		restApiEnabled,
 		pioneerApiBase: activeBase,
@@ -2100,9 +2102,9 @@ function getAppSettings(): import('../shared/types').AppSettings {
 		walletConnectEnabled,
 		btcMultisigEnabled:multisigFeature.enabled,
 		moneroEnabled,
-		moneroDaemonUrl: getSetting('monero_daemon_url') || MONERO_DEFAULT_NODE,
-		moneroNodeMode: moneroNodeMode(getSetting('monero_node_mode'), getSetting('monero_daemon_url')),
-		moneroRestoreHeight: storedRestoreHeight(getSetting('monero_restore_height')),
+		moneroDaemonUrl: moneroUrl || MONERO_DEFAULT_NODE,
+		moneroNodeMode: moneroNodeMode(MONERO_FEATURE ? getSetting('monero_node_mode') : null, moneroUrl),
+		moneroRestoreHeight: MONERO_FEATURE ? storedRestoreHeight(getSetting('monero_restore_height')) : 0,
 		// Pending signed bytes remain on disk across disable/wipe, but a hidden
 		// or disabled view must not hydrate or disclose wallet monitoring records.
 		moneroPendingBroadcasts: moneroEnabled && !moneroHiddenWallet(engine) ? getMoneroWallet().pendingCount() : 0,
@@ -2696,7 +2698,8 @@ function moneroSigningEmulatorActive(): boolean {
     return moneroSigningBuild.signing
 }
 function requireMoneroEnabled() {
-    if (!moneroEnabled) throw new Error('Monero is turned off in KeepKey Desktop Settings')
+    if (!moneroEnabled || !localMoneroNode) throw new Error('Monero is turned off in KeepKey Desktop Settings')
+    return localMoneroNode
 }
 function getMoneroWallet() {
     if (moneroHiddenWallet(engine)) invalidateMoneroWallet()
@@ -2727,11 +2730,12 @@ function invalidateMoneroWallet() {
     moneroSession = null
 }
 
-const localMoneroNode = createMoneroNodeManager({ stateFile: path.join(Utils.paths.userData, 'monero-node.json') })
+// Constructing the manager reads the previous node's state. Leave it alone in release builds.
+const localMoneroNode = MONERO_FEATURE ? createMoneroNodeManager({ stateFile: path.join(Utils.paths.userData, 'monero-node.json') }) : null
 // Adopt only a daemon matching our saved binary/config/directory. Resume a sync
 // on launch only after the user has explicitly pressed Start in Vault.
 async function resumeLocalMoneroNode() {
-    if (!moneroEnabled) return
+    if (!moneroEnabled || !localMoneroNode) return
     if (offlineMode) { await localMoneroNode.stop(); return }
     await localMoneroNode.status()
     if (moneroEnabled && getSetting('monero_node_autostart') === '1'
@@ -10078,7 +10082,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 			},
 			setOfflineMode: async (params) => {
 				if (typeof params.enabled !== 'boolean') throw new Error('Offline mode requires an enabled boolean')
-				if (params.enabled && (await localMoneroNode.stop()).state === 'stopping') throw new Error('The Monero node is flushing its database. Wait for it to stop before enabling offline mode.')
+				if (params.enabled && localMoneroNode && (await localMoneroNode.stop()).state === 'stopping') throw new Error('The Monero node is flushing its database. Wait for it to stop before enabling offline mode.')
 				if (params.enabled) await revokeKnownWalletMonitoring()
 				setSetting('offline_mode', params.enabled ? '1' : '0')
 				if (getSetting('offline_mode') !== (params.enabled ? '1' : '0')) throw new Error('Could not save offline mode. Try again.')
@@ -12109,7 +12113,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
             moneroDiscardPending: async (params) => getMoneroWallet().discardPending(params),
             setMoneroEnabled: async ({ enabled }) => {
                 if (typeof enabled !== 'boolean') throw new Error(MONERO_ERRORS.enabledBoolean)
-                if (enabled && !MONERO_FEATURE) throw new Error('Monero is not available in this version')
+                if (!MONERO_FEATURE || !localMoneroNode) throw new Error('Monero is not available in this version')
                 if (enabled && offlineMode) throw new Error(MONERO_ERRORS.offlineEnable)
                 if (enabled && !engine.isEmulator && !supportsMoneroSigning(engine.getDeviceState().capabilities))
                     throw new Error(MONERO_ERRORS.signing)
@@ -12145,18 +12149,17 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 return getAppSettings()
             },
             moneroNodeStatus: async () => {
-                requireMoneroEnabled()
-                return localMoneroNode.status()
+                return requireMoneroEnabled().status()
             },
             moneroNodeConfigure: async (params) => {
-                requireMoneroEnabled()
+                const node = requireMoneroEnabled()
                 if (typeof params?.dataDir !== 'string') throw new Error('Choose a folder for the Monero blockchain')
-                return localMoneroNode.configure(params.dataDir)
+                return node.configure(params.dataDir)
             },
             moneroNodeStart: async () => {
-                requireMoneroEnabled()
+                const node = requireMoneroEnabled()
                 requireOnline('starting a Monero node')
-                const status = await localMoneroNode.start()
+                const status = await node.start()
                 setSetting('monero_node_autostart', '1')
                 if (getSetting('monero_daemon_url') !== MONERO_LOCAL_URL) invalidateMoneroWallet()
                 setSetting('monero_node_mode', 'local')
@@ -12164,9 +12167,9 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
                 return status
             },
             moneroNodeStop: async () => {
-                requireMoneroEnabled()
+                const node = requireMoneroEnabled()
                 setSetting('monero_node_autostart', '0')
-                return localMoneroNode.stop()
+                return node.stop()
             },
 			// ── Emulator (macOS only, feature-flagged off by default) ────
 			emulatorPair: async () => {
@@ -13706,7 +13709,7 @@ function cleanupAndQuit() {
 	restServer?.stop()
 	restServer = null
 	stopMoneroSidecar()
-	localMoneroNode.shutdown()
+	localMoneroNode?.shutdown()
 	// Zero the Studio provider key: the window (and its close effect) is going away.
 	try { providerKeySession.clear() } catch { /* nothing to zero */ }
 	try { passwordClipboard.clear() } catch { /* clipboard already gone */ }

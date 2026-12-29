@@ -15,7 +15,7 @@ import pkg from '../package.json'
 import { CAMERA_REASON, cameraUsageDescription, pruneAppNodeModules } from './app-bundle'
 import { electrobunFixProblems } from './electrobun-fixes'
 import { nu7ReleaseAssetProblems } from './nu7-release-assets'
-import { moneroReleaseAssetProblems } from './monero-release-assets'
+import { checkReleaseMonero } from './check-release-monero'
 
 const args = process.argv.slice(2)
 const channel = args.find(a => !a.startsWith('--')) ?? 'stable'
@@ -78,13 +78,8 @@ try {
   else {
     const fixProblems = electrobunFixProblems(join(work, backend, '..', '..', '..'))
     fixProblems.length === 0 ? ok('Electrobun fork fixes (RPC non-Error reply, preload crypto.subtle wait)') : fixProblems.forEach(fail)
-    // macOS checks Monero below, after the outer seal. Elsewhere the raw reviewed bytes ship
-    // unsigned, so no seal is involved; a platform without reviewed pins reports nothing.
-    if (os !== 'macos') {
-      const moneroPlatform = `${os === 'win' ? 'win32' : os}-${arch}`
-      const moneroProblems = moneroReleaseAssetProblems(join(work, backend, '..', '..'), moneroPlatform)
-      moneroProblems.length === 0 ? ok(`Monero signing artifacts and packaged Bun verifier ABI (${moneroPlatform})`) : moneroProblems.forEach(fail)
-    }
+    checkReleaseMonero(join(work, backend, '..', '..', '..', '..'))
+    ok('Monero disabled in the backend and UI, no bundled Monero tools')
   }
 
   if (os === 'macos') {
@@ -95,8 +90,6 @@ try {
     const outerVerify = signed ? run(['codesign', '--verify', '--deep', '--strict', app]) : null
     const nu7Problems = nu7ReleaseAssetProblems(join(resources, 'app'), arch, outerVerify?.code === 0)
     nu7Problems.length === 0 ? ok('Nu7 emulator provenance and paired transaction builder') : nu7Problems.forEach(fail)
-    const moneroProblems = moneroReleaseAssetProblems(join(resources, 'app'), `darwin-${arch}`, outerVerify?.code === 0)
-    moneroProblems.length === 0 ? ok('Monero signing artifacts and packaged Bun verifier ABI on qualified platforms') : moneroProblems.forEach(fail)
 
     const camera = cameraUsageDescription(app)
     camera === CAMERA_REASON ? ok('camera usage description') : fail(`NSCameraUsageDescription is ${JSON.stringify(camera)}`)

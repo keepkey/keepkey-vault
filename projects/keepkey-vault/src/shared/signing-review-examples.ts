@@ -1,3 +1,4 @@
+import { MONERO_FEATURE } from './flags'
 import type { SigningRequestInfo } from './types'
 
 const account = `0x${'22'.repeat(20)}`, other = `0x${'11'.repeat(20)}`, contract = `0x${'33'.repeat(20)}`
@@ -15,4 +16,4 @@ export const SIGNING_REVIEW_EXAMPLES: Array<{ id: string; title: string; descrip
   { id: 'outputs', title: 'Bitcoin outputs', description: 'Review every external output, change and the fee without losing context.', request: { ...base, id: 'example-outputs', method: '/utxo/sign-transaction', chain: 'Bitcoin', chainId: undefined, from: undefined, rawRequestBody: { coin: 'Bitcoin', inputs: [{ amount: '100000' }], outputs: [{ address: 'Example recipient A', amount: '40000' }, { address: 'Example recipient B', amount: '25000' }, { amount: '34000', isChange: true }] } } },
 ]
 
-export const SIGNING_REVIEW_FAMILIES = ['EVM', 'Safe', 'Bitcoin / UTXO', 'Cosmos / Osmosis', 'THORChain / MAYA', 'XRP', 'EOS', 'Nano', 'Solana', 'TRON', 'TON', 'Zcash', 'Monero', 'Hive']
+export const SIGNING_REVIEW_FAMILIES = ['EVM', 'Safe', 'Bitcoin / UTXO', 'Cosmos / Osmosis', 'THORChain / MAYA', 'XRP', 'EOS', 'Nano', 'Solana', 'TRON', 'TON', 'Zcash', ...(MONERO_FEATURE ? ['Monero'] : []), 'Hive']

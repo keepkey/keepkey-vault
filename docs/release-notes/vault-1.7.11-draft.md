@@ -21,6 +21,8 @@ This maintenance update keeps the familiar interface and improves transaction re
 - TRC-20 transfers count the simulated energy penalty once, avoiding incorrect insufficient-balance warnings.
 - Zcash receipts and Activity now open the same block explorer.
 
-## Windows
+## Monero preview
 
-We are investigating a report that Microsoft Defender quarantined the bundled Monero wallet RPC. This update keeps the existing Monero tools. If Defender flags a file, leave it in quarantine. When contacting support, include the app version, detection name and filename. Exclude wallet data and recovery words.
+Desktop 1.7.11 pauses the Monero preview while we prepare signed KeepKey firmware with XMR support. The app no longer includes the Monero wallet tools. Existing settings, local wallet data and pending transaction records stay on disk. You cannot view or send XMR in this version. If a previous send has an unknown outcome, check its status before attempting another payment.
+
+On Windows, Setup removes the old bundled Monero tools during an upgrade. If Microsoft Defender quarantined a file, leave it in quarantine. When contacting support, include the app version, detection name and filename. Exclude wallet data and recovery words.

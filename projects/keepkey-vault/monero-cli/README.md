@@ -1,6 +1,8 @@
 # Monero CLI sidecar
 
-Vault supports Monero transaction signing on capability-31 firmware. This managed sidecar watches and prepares transactions; the KeepKey signs them. The app requires the complete signing path before onboarding or exposing deposit addresses. The `Monero (XMR)` setting defaults off. Enabling it starts the local worker; disabling it, going offline, changing wallets, or exiting Vault stops monitoring. A connection requires an actual address response and explicit private-view-key approval from the selected KeepKey transport. The worker never receives a seed or private spend key.
+Desktop 1.7.11 excludes the XMR preview and tools from public releases. These instructions apply to development builds. See the [packaging policy](../../../docs/monero-release-packaging.md).
+
+Development builds support Monero transaction signing on capability-31 firmware. This managed sidecar watches and prepares transactions; the KeepKey signs them. The app requires the complete signing path before onboarding or exposing deposit addresses. The `Monero (XMR)` setting defaults off. Enabling it starts the local worker; disabling it, going offline, changing wallets, or exiting Vault stops monitoring. A connection requires an actual address response and explicit private-view-key approval from the selected KeepKey transport. The worker never receives a seed or private spend key.
 
 The worker communicates over bounded NDJSON stdin/stdout, starts a pinned official `monero-wallet-rpc` on authenticated loopback, and keeps RPC credentials outside process arguments and logs. Remote daemon connections require verified HTTPS; plain HTTP is allowed only for an explicit loopback daemon. Wallets and random passwords are session-only, with private encrypted cache files removed on shutdown. Reconnecting after a process restart requires consent again.
 
@@ -17,7 +19,7 @@ bun run build
 
 Preparation authenticates the pinned Monero 0.18.5.4 release manifest with the pinned binaryFate key, verifies the selected official archive, and extracts wallet RPC, `monerod`, and their license. The output directory must be empty for a fresh preparation. Generated vendor binaries and compiled workers are ignored by Git. `prepare.py --platform` and `build.ts --platform=...` support macOS arm64/x64, Linux arm64/x64, and Windows x64. Native macOS arm64 is validated; other targets need their own runtime validation.
 
-Release CI prepares and builds the sidecar before packaging. CI sets `KEEPKEY_REQUIRE_MONERO_SIDECAR=1` to refuse missing sidecar inputs. Existing builds that omit this optional feature keep Monero unavailable; partially staged inputs are always rejected. Runtime metadata belongs to the trusted app bundle; `MONERO_TOOLS_DIR` and `MONERO_CLI_BIN` are explicit developer overrides, not independent proof of an official release.
+The development test workflow builds and exercises the worker. Run `bun monero-cli/package-smoke.ts --app-dir=monero-cli/dist` after preparation for a device-free startup check. Public packaging rejects Monero files even when these inputs are staged locally.
 
 ## Vault and the emulator
 

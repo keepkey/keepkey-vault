@@ -14,6 +14,7 @@
  */
 import { readFileSync, existsSync, mkdirSync } from 'fs'
 import { resolve, join } from 'path'
+import { buildDefines } from './build-flags'
 
 const projectRoot = join(import.meta.dir, '..')
 const outDir = join(projectRoot, '_build', '_bundled_backend')
@@ -81,6 +82,7 @@ const result = await Bun.build({
   entrypoints: [join(projectRoot, 'src/bun/index.ts')],
   outdir: outDir,
   target: 'bun',
+  define: buildDefines(),
   external: [...FORCE_EXTERNAL],
   plugins: [{
     name: 'file-link-resolver',

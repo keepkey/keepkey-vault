@@ -1,6 +1,7 @@
 import { Chain, ChainToNetworkId, ChainToCaip, BaseDecimal } from '@pioneer-platform/pioneer-caip'
 import type { BtcScriptType, CustomChain } from './types'
 import { versionCompare } from './firmware-versions'
+import { MONERO_FEATURE } from './flags'
 import { hardenedAccount } from './bip32-account'
 
 export interface ChainDef {
@@ -432,7 +433,7 @@ export function isStaleHyperliquidMetadata(networkId: string, symbol?: string, n
 }
 
 // Derive identifiers from pioneer-caip with reviewed identity corrections.
-export const CHAINS: ChainDef[] = CONFIGS.map(c => ({
+export const CHAINS: ChainDef[] = CONFIGS.filter(c => MONERO_FEATURE || c.chainFamily !== 'monero').map(c => ({
   ...c,
   networkId: ChainToNetworkId[c.chain as keyof typeof ChainToNetworkId] || NETWORKID_FALLBACKS[c.chain] || '',
   caip: ChainToCaip[c.chain as keyof typeof ChainToCaip] || CAIP_FALLBACKS[c.chain] || '',

@@ -57,7 +57,7 @@ def fetch(path, file):
 def run(*command):
     # PowerShell 7 hands down its module paths. With them, Windows PowerShell can't open the certificate store.
     environment = {name: value for name, value in os.environ.items() if name.upper() != 'PSMODULEPATH'}
-    with subprocess.Popen(command, cwd=ROOT, env={**environment, 'KEEPKEY_REQUIRE_MONERO_SIDECAR': '1'},
+    with subprocess.Popen(command, cwd=ROOT, env=environment,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace') as process:
         for line in process.stdout:
             # Inno Setup names each of the 15,000 files it packs. The log keeps them: they show where time went.

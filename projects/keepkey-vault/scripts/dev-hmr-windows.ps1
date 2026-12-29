@@ -107,22 +107,13 @@ if ($i -eq $maxWait) {
 Push-Location $ProjectDir
 try {
     Write-Step "Building app (bundle-backend + vite + collect-externals + electrobun + patch-bundle)"
-    bun scripts/bundle-backend.ts
-    if ($LASTEXITCODE -ne 0) { throw "bundle-backend failed" }
-
-    bunx vite build
-    if ($LASTEXITCODE -ne 0) { throw "vite build failed" }
-
-    bun scripts/collect-externals.ts
-    if ($LASTEXITCODE -ne 0) { throw "collect-externals failed" }
-
     # Electrobun 2.x: Hutch builds the app (and runs scripts/patch-bundle.ts as
     # its postBuild hook) against the devkit in HUTCH_ELECTROBUN_DEVKIT_ROOT.
     if (-not $env:HUTCH_ELECTROBUN_DEVKIT_ROOT) {
         $env:HUTCH_ELECTROBUN_DEVKIT_ROOT = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..\modules\electrobun\package\dist")).Path
     }
-    bun scripts/build-electrobun.ts dev
-    if ($LASTEXITCODE -ne 0) { throw "hutch electrobun build failed" }
+    bun run build
+    if ($LASTEXITCODE -ne 0) { throw "Vault development build failed" }
 
     Write-Success "Build complete"
 

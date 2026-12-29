@@ -459,7 +459,7 @@ test-monero-stream:
 	cd $(PROJECT_DIR) && bun test src/bun/monero-stream-signer.test.ts
 
 test-monero:
-	cd $(PROJECT_DIR) && bun test src/bun/monero-*.test.ts monero-cli/src src/shared/monero-asset.test.ts __tests__/monero-opt-in.test.ts __tests__/monero-preview-gates.test.ts __tests__/monero-node-ui.test.ts __tests__/monero-asset-ui.test.ts
+	cd $(PROJECT_DIR) && bun test src/bun/monero-*.test.ts monero-cli/src src/shared/monero-asset.test.ts __tests__/monero-opt-in.test.ts __tests__/monero-release-policy.test.ts __tests__/monero-preview-gates.test.ts __tests__/monero-node-ui.test.ts __tests__/monero-asset-ui.test.ts
 
 test-i18n:
 	cd $(PROJECT_DIR) && bun scripts/check-i18n.ts && bun test __tests__/i18n-safety.test.ts __tests__/report-fonts.test.ts
@@ -517,7 +517,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/zcash-scan.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/hive-posting-authority.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/monero-remote-failover.test.ts
-	cd $(PROJECT_DIR) && bun test __tests__/monero-opt-in.test.ts
+	cd $(PROJECT_DIR) && bun test __tests__/monero-opt-in.test.ts __tests__/monero-release-policy.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/swap-approve-gate.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/vault-membership.test.ts
 	cd $(PROJECT_DIR) && bun test src/bun/safe-transaction-service.test.ts
@@ -1188,6 +1188,7 @@ _sign-one-dmg:
 	if [ -z "$$APP" ]; then echo "ERROR: No .app found after extraction"; exit 1; fi; \
 	echo "  Running mandatory pre-sign bundle audit ($(_DMG_ARCH))..."; \
 	./scripts/audit-macos-bundle.sh "$$APP" "$(_DMG_ARCH)" "$(MACOS_DEPLOYMENT_TARGET)"; \
+	bun "$(PROJECT_DIR)/scripts/check-release-monero.ts" "$$APP/Contents"; \
 	./scripts/sign-macos-app.sh "$$APP" "$(PROJECT_DIR)/entitlements.plist"; \
 	echo "  Running post-sign structural audit..."; \
 	./scripts/audit-macos-bundle.sh "$$APP" "$(_DMG_ARCH)" "$(MACOS_DEPLOYMENT_TARGET)"; \

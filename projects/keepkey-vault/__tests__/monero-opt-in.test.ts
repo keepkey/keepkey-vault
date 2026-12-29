@@ -29,11 +29,11 @@ const js = ts.transpileModule([...parts, `({ loadMoneroSettings, resumeLocalMone
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText
 
-function fixture(settings: Record<string, string> = {}) {
+function fixture(settings: Record<string, string> = {}, feature = MONERO_FEATURE) {
   const effects: string[] = []
   const state = { capabilities: [31] }
   const context = {
-    MONERO_FEATURE, MONERO_ERRORS, supportsMoneroSigning, assertMoneroStandardWallet, moneroHiddenWallet, moneroDisabledStatus,
+    MONERO_FEATURE: feature, MONERO_ERRORS, supportsMoneroSigning, assertMoneroStandardWallet, moneroHiddenWallet, moneroDisabledStatus,
     engine: { isEmulator: false, getDeviceState: () => state },
     moneroEnabled: false, offlineMode: false, emulatorEnabled: false,
     getSetting: (key: string) => settings[key] ?? null,
@@ -43,7 +43,7 @@ function fixture(settings: Record<string, string> = {}) {
     startMoneroSidecar: async () => { effects.push('start') },
     stopMoneroSidecar: () => effects.push('stop'),
     invalidateMoneroWallet: () => effects.push('invalidate'),
-    localMoneroNode: {
+    localMoneroNode: !feature ? null : {
       status: () => effects.push('node status'), start: () => effects.push('node start'),
       stop: () => effects.push('node stop'), configure: () => effects.push('node configure'),
     },
@@ -54,7 +54,26 @@ function fixture(settings: Record<string, string> = {}) {
 }
 
 describe('Monero opt-in', () => {
-  test('the build exposes the switch and requires an explicit opt-in even on upgrade', async () => {
+  test('a release blocks even a previously opted-in wallet with a signing device and leaves its data alone', async () => {
+    for (const original of [{}, { monero_opt_in: '1', monero_node_autostart: '1', monero_node_mode: 'local', monero_restore_height: '42' }]) {
+      const { rpc, context, settings, effects } = fixture({ ...original } as Record<string, string>, false)
+      await rpc.resumeLocalMoneroNode()
+      expect(context.moneroEnabled).toBe(false)
+      expect(context.emulatorEnabled).toBe(false)
+      expect(await rpc.moneroGetStatus()).toMatchObject({ enabled: false, connected: false, address: '', canSend: false })
+      for (const enabled of [true, false]) {
+        await expect(rpc.setMoneroEnabled({ enabled })).rejects.toThrow('not available in this version')
+      }
+      for (const name of Object.keys(rpc).filter(name => /^(monero[A-Z]|setMonero)/.test(name) && !['moneroGetStatus', 'setMoneroEnabled'].includes(name))) {
+        await expect(rpc[name]({ restoreHeight: 1 })).rejects.toThrow('Monero is turned off')
+      }
+      expect(settings).toEqual(original)
+      expect(effects).toEqual([])
+      expect(fixture(settings, true).context.moneroEnabled).toBe(!!original.monero_opt_in)
+    }
+  })
+
+  test('the development build exposes the switch and requires an explicit opt-in even on upgrade', async () => {
     expect(MONERO_FEATURE).toBe(true)
     expect(source).toMatch(/function loadSettings\(\) \{\s*loadMoneroSettings\(\)/)
     const drawer = readFileSync(new URL('../src/mainview/components/DeviceSettingsDrawer.tsx', import.meta.url), 'utf8')

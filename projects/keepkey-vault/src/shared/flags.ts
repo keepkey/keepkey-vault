@@ -1,5 +1,5 @@
 /**
- * Build-time feature flags — plain in-code constants (flip + rebuild, no env vars).
+ * Build-time feature flags shared by both bundles.
  * Importable by both the bun/ backend (`../shared/flags`) and mainview/ frontend
  * (`../../shared/flags`).
  */
@@ -51,11 +51,13 @@ export const isBitcoinOnlyVariant = (variant?: string): boolean =>
 export const DEFAULT_AUTO_LOCK_MS = 3_600_000 // 1 hour
 
 /**
- * Show the Monero opt-in in Settings → Feature Flags. The wallet, scanner
- * and node stay off until the user enables XMR. Physical devices must
- * advertise the Monero signing capability.
+ * Development only until signed XMR firmware is available. Both compilers
+ * substitute a boolean. Direct source tests exercise the development path.
  */
-export const MONERO_FEATURE = true
+declare const __KEEPKEY_MONERO_DEV__: boolean
+export const MONERO_FEATURE = typeof __KEEPKEY_MONERO_DEV__ === 'undefined'
+  ? typeof process !== 'undefined' && process.env.NODE_ENV === 'test'
+  : __KEEPKEY_MONERO_DEV__
 
 /**
  * Auto-lock applied to the device just before a seed recovery.
