@@ -1,10 +1,12 @@
-# Desktop next release review
+# Desktop 1.7.11 release review
 
 28 December 2026 · [Pull requests](https://github.com/keepkey/keepkey-vault/pulls) · [Issues](https://github.com/keepkey/keepkey-vault/issues)
 
 **Keep the current interface for the release candidate.** The highest priority is the signing shortcut. On an ordinary transfer, Enter on the focused Reject button used to run the approval callback. The next deadline is Safe's [19 January 2027 service shutdown](https://safe.global/blog/new-queue-service-multichain-by-default). Qualify the migration before that date.
 
-The candidate branch is `fix/release-tron-safe-20261228`. It descends from local `develop` at `bf440dd33`, which already contains the signing amount fix and both EVM send PRs. The public develop snapshot reviewed was [f5ec03eec](https://github.com/keepkey/keepkey-vault/commit/f5ec03eec1d5c3acff16d5b4ed7edb8c0cdd0863). The redesigned UI stays on `fix/ui-signing-and-balances`. No release version or tag has been selected.
+Use `release/1.7.11` for the patch. It starts at `bc5d28a90` on `fix/release-tron-safe-20261228`, before the refresh. The public develop snapshot reviewed was [f5ec03eec](https://github.com/keepkey/keepkey-vault/commit/f5ec03eec1d5c3acff16d5b4ed7edb8c0cdd0863). Local `develop` at `f9c6bfc61` includes #829 for the planned 1.8.0 work. Avoid merging that branch into the patch. See the [draft release notes](../../release-notes/vault-1.7.11-draft.md).
+
+**Publishing is a separate decision.** Pushing `release/1.7.11` starts [the platform build workflow](../../../.github/workflows/build.yml). The release job derives `v1.7.11` from the branch and can create a draft. A green draft job does not establish that the Windows installer has been signed or tested. Record the exact commit, platform, build ID, artifact hashes and test results before promoting any build.
 
 ## Decisions on all seven open items
 
@@ -26,6 +28,12 @@ The candidate branch is `fix/release-tron-safe-20261228`. It descends from local
 - **TRON resources** · [The simulation reference](https://developers.tron.network/reference/triggerconstantcontract) describes the penalty as a component of the total. In the fixture, 64,285 energy includes 49,635 penalty. At 100 sun per unit and with bandwidth available, the estimate is 6.4285 TRX. The 20% reserve is 7.7142 TRX. A wallet with 10 TRX builds, 7,714,199 sun fails, and an invalid simulation falls back to the [fee limit](https://developers.tron.network/docs/set-feelimit). Actual network costs vary.
 - **Dependency consistency** · `9e169b5ce` and `54ff22e04`. Vault's Bun installation missed HDWallet's existing Hyperliquid patch and resolved an incompatible Base58 API for HDWallet. A 7.14.1 approval failed, and a string Solana mint and owner serialized differently from their raw bytes. The frozen install now applies the same patch and resolves the declared decoder for all three HDWallet paths. The app's own decoder is unchanged. Re-test the installed dependencies and the packaged backend independently because the backend also resolves linked Yarn builds. These findings were reproduced on the Bun path. Exposure in a specific shipped installer is unconfirmed.
 
+## Backports onto the current interface
+
+- `11c04b7ab` and `99fbc7954` keep provider verification in Swap. A regular Send no longer offers to check a recipient with the swap provider. Watch-only Activity keeps the transaction and failure details without presenting a provider review.
+- `e60b450c8` uses the connected device and firmware variant in the address book and Send. The five conflicts were resolved in the existing Add Address, address book, Dashboard, Asset and Send screens. The patch retains the current layout and token controls. A known different KeepKey gets the transfer hint. Shared or uncertain ownership gets neutral wording. Account public keys cannot be selected as payment addresses.
+- `8f2f3df40` makes the cancellation test use the transport's own copy of HDWallet core. `499381856` adds the Activity, network scope, device labels and recipient lookup regressions to `make test-unit`. When reconciling the release with the refreshed UI, keep its versions of the four backports and carry over the test coverage.
+
 ## Checks before release
 
 1. **Run both keyboard paths in the native app.** With a synthetic review, Tab to Reject, Details and Continue. Enter on Reject must reject once. Details must expand without approving. Hold Enter, exercise IME composition and retry with an unknown contract. A guarded Continue must never be activated by Enter. Repeat on the redesigned screen only when qualifying that separate branch.
@@ -33,13 +41,18 @@ The candidate branch is `fix/release-tron-safe-20261228`. It descends from local
 3. **Verify Safe interoperability.** Use a dedicated test Safe with no real assets and the integration's normal API configuration. Check discovery, pagination, queued entries, a different owner confirming, duplicate handling, and retrieval of a known message. Confirm the client preserves decimal strings, null addresses and chain, Safe, hash and owner checks. A failed write must prompt a refresh without a blind retry. Stop before execution. See the [migration guide](https://docs.safe.global/core-api/safe-queue-service-migration).
 4. **Verify transaction review on hardware.** Compare both CoW amounts, allowance changes, mixed permission limits, attached value and recipient with the fixture. Exercise a below-floor quote, a valid custom fee below the suggestion, contract Max, a reverting recipient, TRC-20 energy and bandwidth, and a Solana mint with known display bytes. Cancel without broadcasting.
 5. **Check the shipping artifact on Windows.** The separate [Windows runbook](https://github.com/keepkey/keepkey-vault/blob/d04e144e12ba5cc1fe43130b56344a0fb7b08cad/docs/handoffs/windows-compact-monero-20261227/WINDOWS.md) covers both installer profiles. The measured 1.7.8 setup was 443,798,008 bytes. The compact estimate of 109.54 MiB assumed WebView2 was available and still needed the wallet RPC. Record real sizes, signing, clean install, upgrade, launch, uninstall and default Defender results. The [reported quarantine](https://github.com/keepkey/keepkey-vault/blob/d04e144e12ba5cc1fe43130b56344a0fb7b08cad/docs/handoffs/windows-compact-monero-20261227/defender.md) of `monero-wallet-rpc.exe` under `Trojan:Win32/Wacatac.A!ml` remains unresolved. Preserve quarantine and protection settings. No compact installer or Monero rewrite is included in this candidate.
+6. **Exercise the recipient paths on two test KeepKeys.** On Bitcoin-only firmware open Add Address from an empty book. Only Bitcoin should be available. Save a recipient, filter to zero results, clear the filter and simulate an unavailable book. Empty, filtered and unreadable states must be distinguishable. Retry should recover. Check that Receive and account keys are explained separately. Change devices with a draft open. The draft must clear. A known address on the other device should say “You’re sending between your KeepKeys.” A shared address, an unknown device or a vault must never get that claim. Switch back to standard firmware and check another network.
+7. **Compare Send with Swap.** On ordinary Bitcoin Send, paste a valid third-party address and then one saved to the other test device. Check for both the absence of the provider action and the absence of a provider lookup. Try a quoted swap with a mismatched deposit address and confirm the swap still blocks. Review a failed swap on a watch-only device. Keep the receipt and failure visible.
+8. **Check the release packages.** Run `make preflight` from a connected clean worktree. Verify the platform builds, the signed macOS update archives and manifests, notarized disk images, Windows signing, and Linux packages against the same commit. Test a clean install and a 1.7.10 upgrade using disposable profiles. Check that saved contacts, network mode and balance refresh still work. Stop on a mismatched hash, unexpected signing action, stale recipient, or Defender quarantine.
 
 ## Local reproduction
 
-Use a clean worktree with the pinned submodules built. From `projects/keepkey-vault` run the commands below. The small set covers the decisions most likely to regress. The full release and UI file lists accompany the local handoff.
+Use a clean worktree with the pinned submodules built. Run `make test-unit` at the repository root. The following commands in `projects/keepkey-vault` cover the most important paths for a focused rerun. Use an isolated test profile.
 
 ```sh
 bun install --frozen-lockfile
+bun test --isolate __tests__/addressbook-local.test.ts __tests__/addressbook-own-utxo-labels.test.ts __tests__/add-address-dialog.test.ts src/bun/bitcoin-only-boundary.test.ts
+bun test --isolate __tests__/send-form-safety.test.ts __tests__/send-form-self-send-match.test.ts __tests__/activity-panel-i18n.test.ts __tests__/near-deposit-identity.test.ts
 bun test --isolate __tests__/signing-review-ui.test.ts __tests__/approval-summary-review.test.ts __tests__/dashboard-balance-ui.test.ts
 bun test --isolate __tests__/evm-base-fee-floor.test.ts __tests__/evm-recipient-gas.test.ts __tests__/evm-max-send.test.ts __tests__/tron-token-send-gates.test.ts
 bun test --isolate src/bun/safe-transaction-service.test.ts src/bun/safe-multisig.test.ts __tests__/safe-message-original.test.ts
