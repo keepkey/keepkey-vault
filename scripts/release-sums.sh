@@ -7,8 +7,8 @@
 # it describes (v1.7.6's -linux-x64 file listed a Linux build that had been
 # replaced).
 #
-# CI's SHA256SUMS.txt is written before the Intel bundle is re-signed, so its
-# x64 line is always stale; v1.6.3, v1.6.5 and v1.6.6 shipped that way.
+# CI starts the draft with Linux downloads. The Mac signing targets add
+# their own archives, manifests and installers before the final checksum pass.
 # `make sign-release-intel` runs this; run it again after the Windows installer
 # is uploaded.
 #
@@ -25,7 +25,10 @@ TAG=$1
 REPO=${2:-keepkey/keepkey-vault}
 
 # Drafts have no tag yet, so find the release by tag_name in the list.
-DRAFT=$(gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name==\"$TAG\") | .draft")
+release_draft_state() {
+  gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name==\"$TAG\") | .draft"
+}
+DRAFT=$(release_draft_state)
 if [ "$DRAFT" != true ] && [ -z "${DRY_RUN:-}" ] && [ -z "${ALLOW_PUBLISHED:-}" ]; then
   echo "ERROR: $TAG on $REPO is missing or not a draft; refusing to replace its checksum files."
   echo "If the release is published and only the Windows installer was added, rerun with ALLOW_PUBLISHED=1."
@@ -60,14 +63,33 @@ LC_ALL=C awk '
 NAMES=$(sort "$WORK/shippable")
 test -n "$NAMES" || { echo "ERROR: no shippable assets on $TAG"; exit 1; }
 
+# An unsigned CI input used to share the Intel updater's filename. Never
+# describe a lone Mac archive as a release download, even for a dry run.
+# Each architecture ships independently. The signing SOP verifies signatures.
+for arch in arm64 x64; do
+  prefix="stable-macos-$arch"
+  archive="$prefix-keepkey-vault.app.tar.zst"
+  grep -qxF "$archive" "$WORK/shippable" || continue
+  dmg_arch=$arch
+  [ "$arch" != x64 ] || dmg_arch=x86_64
+  for file in "KeepKey-Vault-${TAG#v}-$dmg_arch.dmg" "$prefix-update.json" "$prefix-update-v2.json"; do
+    awk -v f="$file" '$2 == f { found = 1 } END { exit !found }' "$WORK/digests" || {
+      echo "ERROR: $archive is missing its companion $file. Verify the signed Mac uploads before regenerating checksums."
+      exit 1
+    }
+  done
+done
+
+DOWNLOADS=()
 for name in $NAMES; do
+  DOWNLOADS+=("$name")
   for attempt in 1 2 3; do
     gh release download "$TAG" --repo "$REPO" --pattern "$name" --dir "$WORK/files" --clobber && break
     [ "$attempt" = 3 ] && { echo "ERROR: could not download $name"; exit 1; }
     sleep $((attempt * 5))
   done
 done
-(cd "$WORK/files" && shasum -a 256 $NAMES > ../SHA256SUMS.txt)
+(cd "$WORK/files" && shasum -a 256 -- "${DOWNLOADS[@]}" > ../SHA256SUMS.txt)
 
 # Every shippable file belongs to exactly one platform file. A name no pattern
 # knows stops the run, so a new platform cannot ship without its checksums.
@@ -118,7 +140,8 @@ test "$bad" = 0 || { echo "ERROR: downloaded bytes do not match GitHub's asset d
 changed=0
 for p in $PLATFORMS; do
   f=SHA256SUMS-$p.txt
-  test -f "$WORK/$f" && awk -v f="$f" '$2 == f { found = 1 } END { exit !found }' "$WORK/digests" || continue
+  test -f "$WORK/$f" || continue
+  awk -v f="$f" '$2 == f { found = 1 } END { exit !found }' "$WORK/digests" || continue
   gh release download "$TAG" --repo "$REPO" --pattern "$f" --dir "$WORK/old" --clobber
   LC_ALL=C awk -v f="$f" 'NR == FNR { now[$2] = $1; next }
     # Windows writes a BOM and CRLF. A line starts with its hash, so drop
@@ -147,6 +170,11 @@ if [ -n "${DRY_RUN:-}" ]; then
   for f in $STALE; do echo "== would delete $f"; done
   echo "DRY_RUN: verified, nothing uploaded"
   exit 0
+fi
+# Downloading every platform can take minutes. A draft may have gone public.
+if [ "$DRAFT" = true ] && [ "$(release_draft_state)" != true ]; then
+  echo "ERROR: $TAG is no longer a draft. No checksums uploaded."
+  exit 1
 fi
 gh release upload "$TAG" --repo "$REPO" --clobber "${UPLOAD[@]}"
 for f in $STALE; do gh release delete-asset "$TAG" "$f" --repo "$REPO" --yes; done

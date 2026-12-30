@@ -224,14 +224,14 @@ build-intel:
 	@echo "For real Intel Mac builds:"
 	@echo "  1. Push to a release/* branch or v* tag (CI creates draft release)"
 	@echo "     Or trigger manually:  gh workflow run build.yml"
-	@echo "  2. Sign the CI artifacts locally:  make sign-release"
+	@echo "  2. Sign the CI artifact locally:  make sign-release-intel"
 	@echo ""
 	@exit 1
 
 build-signed-intel:
 	@echo ""
 	@echo "ERROR: build-signed-intel is DEPRECATED. See 'make build-intel' for details."
-	@echo "Use:  make sign-release"
+	@echo "Use:  make sign-release-intel"
 	@echo ""
 	@exit 1
 
@@ -575,6 +575,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-swap.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-execute.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/release-sums.test.ts
+	python3 -I scripts/test_stage_macos_intel.py
 	cd $(PROJECT_DIR) && bun test src/bun/btc-psbt/multisig-feature-rest.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-retry.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-swap-approval.test.ts
@@ -1049,88 +1050,9 @@ release: sign-check build-signed
 		$(MACOS_UPDATE_FILES)
 	@echo "Draft release v$(VERSION) created in $(GITHUB_REPO)"
 
-# Sign CI-built macOS artifacts and upload to draft release.
-# Downloads both arm64 and x64 tar.zst from CI, signs all binaries,
-# re-packs signed tar.zst (auto-update), creates DMGs, notarizes, and uploads.
-# Requires: draft release v$(VERSION) created by CI (push to release/* or v* tag).
-# Usage: make sign-release
-#
-# NOTE: For arm64, prefer `make build-signed` (builds from source locally).
-# CI-built arm64 artifacts may fail notarization because the binaries were
-# built on a different machine. Use `make sign-release-intel` for x64 only.
-sign-release: notary-check
-	@echo "=== Signing macOS release v$(VERSION) ==="
-	@# Verify draft release exists before doing any work
-	$(REQUIRE_DRAFT)
-	@# Clean stale artifacts from previous runs to prevent uploading old files
-	@rm -f $(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-*.dmg
-	@rm -f $(PROJECT_DIR)/artifacts/stable-macos-*-keepkey-vault.app.tar.zst
-	@rm -f $(PROJECT_DIR)/artifacts/stable-macos-*-update.json $(PROJECT_DIR)/artifacts/stable-macos-*-update-v2.json
-	@mkdir -p $(PROJECT_DIR)/artifacts/ci-arm64 $(PROJECT_DIR)/artifacts/ci-x64
-	@echo "Downloading CI-built macOS artifacts..."
-	@gh release download v$(VERSION) --repo $(GITHUB_REPO) \
-		--pattern "stable-macos-arm64-keepkey-vault.app.tar.zst" \
-		--dir $(PROJECT_DIR)/artifacts/ci-arm64 --clobber 2>/dev/null && \
-		echo "  Downloaded arm64 artifact" || echo "  No arm64 artifact found"
-	@gh release download v$(VERSION) --repo $(GITHUB_REPO) \
-		--pattern "stable-macos-x64-keepkey-vault.app.tar.zst" \
-		--dir $(PROJECT_DIR)/artifacts/ci-x64 --clobber 2>/dev/null && \
-		echo "  Downloaded x64 artifact" || echo "  No x64 artifact found"
-	@# Fail if neither artifact was found
-	@if [ ! -f $(PROJECT_DIR)/artifacts/ci-arm64/stable-macos-arm64-keepkey-vault.app.tar.zst ] && \
-	    [ ! -f $(PROJECT_DIR)/artifacts/ci-x64/stable-macos-x64-keepkey-vault.app.tar.zst ]; then \
-		echo ""; \
-		echo "ERROR: No CI macOS artifacts found on release v$(VERSION)."; \
-		echo "Ensure CI has completed and uploaded artifacts before running sign-release."; \
-		rm -rf $(PROJECT_DIR)/artifacts/ci-arm64 $(PROJECT_DIR)/artifacts/ci-x64; \
-		exit 1; \
-	fi
-	@echo ""
-	@# Process arm64
-	@if [ -f $(PROJECT_DIR)/artifacts/ci-arm64/stable-macos-arm64-keepkey-vault.app.tar.zst ]; then \
-		echo "--- Signing arm64 artifact ---"; \
-		$(MAKE) -f "$(RELEASE_TOOLING_MAKEFILE)" _sign-one-dmg \
-			RELEASE_TOOLING_MAKEFILE="$(RELEASE_TOOLING_MAKEFILE)" MACOS_UPDATE_MANIFEST_SCRIPT="$(MACOS_UPDATE_MANIFEST_SCRIPT)" \
-			_SRC_TAR="$$(pwd)/$(PROJECT_DIR)/artifacts/ci-arm64/stable-macos-arm64-keepkey-vault.app.tar.zst" \
-			_DMG_ARCH=arm64; \
-	fi
-	@# Process x64
-	@if [ -f $(PROJECT_DIR)/artifacts/ci-x64/stable-macos-x64-keepkey-vault.app.tar.zst ]; then \
-		echo "--- Signing x86_64 artifact ---"; \
-		$(MAKE) -f "$(RELEASE_TOOLING_MAKEFILE)" _sign-one-dmg \
-			RELEASE_TOOLING_MAKEFILE="$(RELEASE_TOOLING_MAKEFILE)" MACOS_UPDATE_MANIFEST_SCRIPT="$(MACOS_UPDATE_MANIFEST_SCRIPT)" \
-			_SRC_TAR="$$(pwd)/$(PROJECT_DIR)/artifacts/ci-x64/stable-macos-x64-keepkey-vault.app.tar.zst" \
-			_DMG_ARCH=x86_64; \
-	fi
-	@echo ""
-	@# Verify at least one DMG was produced in this run
-	@PRODUCED=0; \
-	for DMG in $(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-*.dmg; do \
-		[ -f "$$DMG" ] && PRODUCED=1; \
-	done; \
-	if [ "$$PRODUCED" = "0" ]; then \
-		echo "ERROR: No DMGs were produced — signing may have failed."; \
-		rm -rf $(PROJECT_DIR)/artifacts/ci-arm64 $(PROJECT_DIR)/artifacts/ci-x64; \
-		exit 1; \
-	fi
-	@echo "=== Uploading signed artifacts ==="
-	$(REQUIRE_DRAFT)
-	@set -e; for DMG in $(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-*.dmg; do \
-		[ -f "$$DMG" ] || continue; \
-		echo "  Uploading $$(basename $$DMG)..."; \
-		gh release upload v$(VERSION) --repo $(GITHUB_REPO) --clobber "$$DMG"; \
-	done
-	@set -e; for TAR in $(PROJECT_DIR)/artifacts/stable-macos-*-keepkey-vault.app.tar.zst; do \
-		[ -f "$$TAR" ] || continue; \
-		echo "  Uploading $$(basename $$TAR) (signed auto-update payload)..."; \
-		gh release upload v$(VERSION) --repo $(GITHUB_REPO) --clobber "$$TAR" \
-			"$${TAR%-keepkey-vault.app.tar.zst}-update.json" "$${TAR%-keepkey-vault.app.tar.zst}-update-v2.json"; \
-	done
-	@echo ""
-	@echo "=== Release v$(VERSION) signed and uploaded ==="
-	@echo "https://github.com/$(GITHUB_REPO)/releases/tag/v$(VERSION)"
-	@# Cleanup CI temp dirs
-	@rm -rf $(PROJECT_DIR)/artifacts/ci-arm64 $(PROJECT_DIR)/artifacts/ci-x64
+# CI produces only one Mac signing input. Keep the old command working
+# without deleting a local ARM build or re-signing files from the draft.
+sign-release: sign-release-intel
 
 # Sign Intel (x86_64) macOS release artifact from CI.
 # For arm64, use `make build-signed` instead — local builds notarize reliably.
@@ -1138,16 +1060,12 @@ sign-release: notary-check
 sign-release-intel: notary-check
 	@echo "=== Signing macOS Intel release v$(VERSION) ==="
 	$(REQUIRE_DRAFT)
-	@# Clean stale x64 artifacts only (preserve arm64 from local build-signed)
+	@python3 -I "$(dir $(RELEASE_TOOLING_MAKEFILE))scripts/stage_macos_intel.py" \
+		--repo "$(GITHUB_REPO)" --version "$(VERSION)" --output "$(PROJECT_DIR)/artifacts/ci-x64"
+	@# Clean stale x64 outputs only after verifying the replacement input.
 	@rm -f $(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-x86_64.dmg
 	@rm -f $(PROJECT_DIR)/artifacts/stable-macos-x64-keepkey-vault.app.tar.zst
 	@rm -f $(PROJECT_DIR)/artifacts/stable-macos-x64-update.json $(PROJECT_DIR)/artifacts/stable-macos-x64-update-v2.json
-	@mkdir -p $(PROJECT_DIR)/artifacts/ci-x64
-	@echo "Downloading CI-built x64 artifact..."
-	@gh release download v$(VERSION) --repo $(GITHUB_REPO) \
-		--pattern "stable-macos-x64-keepkey-vault.app.tar.zst" \
-		--dir $(PROJECT_DIR)/artifacts/ci-x64 --clobber
-	@echo ""
 	@echo "--- Signing x86_64 artifact ---"
 	@$(MAKE) -f "$(RELEASE_TOOLING_MAKEFILE)" _sign-one-dmg \
 		RELEASE_TOOLING_MAKEFILE="$(RELEASE_TOOLING_MAKEFILE)" MACOS_UPDATE_MANIFEST_SCRIPT="$(MACOS_UPDATE_MANIFEST_SCRIPT)" \
@@ -1165,7 +1083,7 @@ sign-release-intel: notary-check
 	@echo ""
 	@echo "=== Intel release v$(VERSION) signed and uploaded ==="
 	@rm -rf $(PROJECT_DIR)/artifacts/ci-x64
-	@# CI's SHA256SUMS.txt still lists the unsigned x64 bundle: regenerate it.
+	@# Include the signed Intel downloads in the draft checksums.
 	@$(MAKE) -f "$(RELEASE_TOOLING_MAKEFILE)" release-sums
 
 # Regenerate SHA256SUMS.txt and the per-platform SHA256SUMS files from the release's own bytes,
@@ -1297,7 +1215,7 @@ help:
 	@echo "  make modules-clean  - Clean module build artifacts"
 	@echo "  make verify-arch    - Verify build artifact matches expected architecture"
 	@echo "  make verify-entitlements - Verify MacOS/ binaries have allow-jit entitlement"
-	@echo "  make sign-release   - Download CI artifacts, sign + repack, upload DMGs + auto-update tar.zst"
+	@echo "  make sign-release-intel - Sign the tested Intel CI archive and upload the DMG and updates to the draft"
 	@echo "  make upload-all-dmgs - Upload all signed DMGs to draft release"
 	@echo "  make build-zcash-cli      - Test + build Zcash CLI sidecar (release)"
 	@echo "  make build-zcash-cli-intel - Cross-compile Zcash CLI for Intel Mac"

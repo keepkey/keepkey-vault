@@ -23,7 +23,8 @@ case "$1 \${2:-}" in
   "release download")
     shift 2; pattern= dir=
     while [ $# -gt 0 ]; do case $1 in --pattern) pattern=$2; shift 2 ;; --dir) dir=$2; shift 2 ;; *) shift ;; esac; done
-    mkdir -p "$dir"; cp "$R/assets/$pattern" "$dir/$pattern" ;;
+    mkdir -p "$dir"; cp "$R/assets/$pattern" "$dir/$pattern"
+    if [ -n "\${FAKE_GH_PUBLISH:-}" ]; then echo false > "$R/draft"; fi ;;
   "release upload")
     [ -n "\${FAKE_GH_FAIL_UPLOAD:-}" ] && { echo "fake gh: upload failed" >&2; exit 1; }
     shift 2; mkdir -p "$R/uploaded"
@@ -68,6 +69,8 @@ const BINARIES = {
   'KeepKey-Vault-9.9.9-arm64.dmg': 'mac arm',
   'KeepKey-Vault-9.9.9-x86_64.dmg': 'mac intel',
   'stable-macos-arm64-keepkey-vault.app.tar.zst': 'mac arm update',
+  'stable-macos-arm64-update.json': '{}',
+  'stable-macos-arm64-update-v2.json': '{}',
   'KeepKey-Vault-x86_64.AppImage': 'linux appimage rebuilt',
   'keepkey-vault_9.9.9_amd64.deb': 'linux deb rebuilt',
   'linux-x64-keepkey-vault-Setup.tar.gz': 'linux setup rebuilt',
@@ -78,6 +81,47 @@ const BINARIES = {
 const line = (name: keyof typeof BINARIES) => `${sha(BINARIES[name])}  ${name}`
 
 describe('release-sums.sh rebuilds every checksum file from the release bytes (KEEPKEY-265)', () => {
+  test('an unsigned Intel build input cannot become a release checksum', () => {
+    const r = release({
+      'stable-macos-x64-keepkey-vault.app.tar.zst': 'raw Intel input',
+      'KeepKey-Vault-9.9.9-arm64.dmg': 'other architecture',
+      'KeepKey-Vault-9.9.8-x86_64.dmg': 'other version',
+      'SHA256SUMS-macos.txt': 'old',
+    })
+    for (const env of [{}, { DRY_RUN: '1' }, { ACCEPT_CHANGED: 'macos' }]) {
+      const result = r.run(env)
+      expect(result.exitCode).not.toBe(0)
+      expect(result.stdout.toString()).toContain('KeepKey-Vault-9.9.9-x86_64.dmg')
+    }
+    expect(r.has('SHA256SUMS.txt')).toBe(false)
+    expect(r.deleted()).toEqual([])
+  })
+
+  test('an Intel-only Mac upload requires both update manifests', () => {
+    const files = {
+      'stable-macos-x64-keepkey-vault.app.tar.zst': 'Intel update',
+      'KeepKey-Vault-9.9.9-x86_64.dmg': 'Intel DMG',
+      'stable-macos-x64-update.json': '{}',
+    }
+    const partial = release(files)
+    const result = partial.run()
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stdout.toString()).toContain('stable-macos-x64-update-v2.json')
+    expect(partial.has('SHA256SUMS.txt')).toBe(false)
+    const ready = release({ ...files, 'stable-macos-x64-update-v2.json': '{}' })
+    expect(ready.run().exitCode).toBe(0)
+    expect(ready.uploaded('SHA256SUMS-macos.txt').trim().split('\n')).toHaveLength(2)
+  })
+
+  test('publishing the draft during verification stops checksum uploads and deletes', () => {
+    const r = release({ ...BINARIES, 'SHA256SUMS-linux-arm64.txt': 'old' })
+    const result = r.run({ FAKE_GH_PUBLISH: '1' })
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stdout.toString()).toContain('no longer a draft')
+    expect(r.has('SHA256SUMS.txt')).toBe(false)
+    expect(r.deleted()).toEqual([])
+  })
+
   test('a stale per-platform file is rebuilt and an orphaned one is deleted', () => {
     const r = release({
       ...BINARIES,

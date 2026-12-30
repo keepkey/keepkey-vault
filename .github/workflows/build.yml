@@ -446,7 +446,7 @@ jobs:
           [ "$BUN_REPORTED" = "$PACKAGED_BUN_VERSION" ] || { echo "::error::packaged Bun is $BUN_REPORTED, expected $PACKAGED_BUN_VERSION"; exit 1; }
           echo "Packaged Bun $BUN_REPORTED"
 
-      - name: Keep only shippable macOS artifacts
+      - name: Prepare macOS signing and test inputs
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -482,8 +482,8 @@ jobs:
         shell: bash {0}  # disable -e + pipefail; we manage exit code ourselves
         run: |
           cd projects/keepkey-vault/artifacts
-          TAR_ZST=$(ls stable-linux-x64-keepkey-vault.tar.zst 2>/dev/null | head -1)
-          if [ -z "$TAR_ZST" ]; then echo "No Linux tar.zst found, skipping audit"; exit 0; fi
+          TAR_ZST=stable-linux-x64-keepkey-vault.tar.zst
+          if [ ! -f "$TAR_ZST" ]; then echo "No Linux tar.zst found, skipping audit"; exit 0; fi
 
           WORK=$(mktemp -d)
           trap 'rm -rf "$WORK"' EXIT
@@ -523,7 +523,7 @@ jobs:
             [ "$magic" = "7f454c46" ] || continue
 
             examined=$((examined + 1))
-            rel="${f#$WORK/}"
+            rel="${f#"$WORK"/}"
 
             # Extract numeric GLIBC versions only — skip GLIBC_PRIVATE etc.
             max=$(strings "$f" 2>/dev/null \
@@ -570,8 +570,8 @@ jobs:
         run: |
           # Extract the app from tar.zst
           cd projects/keepkey-vault/artifacts
-          TAR_ZST=$(ls stable-linux-x64-keepkey-vault.tar.zst 2>/dev/null | head -1)
-          if [ -z "$TAR_ZST" ]; then echo "No Linux tar.zst found, skipping AppImage"; exit 0; fi
+          TAR_ZST=stable-linux-x64-keepkey-vault.tar.zst
+          if [ ! -f "$TAR_ZST" ]; then echo "No Linux tar.zst found, skipping AppImage"; exit 0; fi
 
           WORK=$(mktemp -d)
           zstd -d "$TAR_ZST" -o "$WORK/app.tar" --force
@@ -597,13 +597,14 @@ jobs:
           # checks for it and names the package. The .so files come from Ubuntu
           # 22.04 (jammy) debs, not this runner's distro, to respect the glibc
           # 2.35 floor; an audit below enforces that.
-          TRAY_PKGS="libayatana-appindicator3-1 libayatana-indicator3-7 libayatana-ido3-0.4-0 libdbusmenu-glib4 libdbusmenu-gtk3-4"
+          TRAY_PKGS=(libayatana-appindicator3-1/jammy libayatana-indicator3-7/jammy libayatana-ido3-0.4-0/jammy
+                     libdbusmenu-glib4/jammy libdbusmenu-gtk3-4/jammy)
           echo "deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://archive.ubuntu.com/ubuntu jammy main universe" \
             | sudo tee /etc/apt/sources.list.d/kk-jammy-tray.list >/dev/null
           sudo apt-get update
           DEBS="$WORK/tray-debs"
           mkdir -p "$DEBS/x"
-          (cd "$DEBS" && apt-get download $(for p in $TRAY_PKGS; do printf '%s/jammy ' "$p"; done))
+          (cd "$DEBS" && apt-get download "${TRAY_PKGS[@]}")
           # Drop the jammy source immediately: a later apt-get install in this
           # job must never see jammy package candidates.
           sudo rm /etc/apt/sources.list.d/kk-jammy-tray.list
@@ -663,8 +664,8 @@ jobs:
         run: |
           set -euo pipefail
           cd projects/keepkey-vault/artifacts
-          TAR_ZST=$(ls stable-linux-x64-keepkey-vault.tar.zst 2>/dev/null | head -1)
-          if [ -z "$TAR_ZST" ]; then echo "No Linux tar.zst found, skipping .deb"; exit 0; fi
+          TAR_ZST=stable-linux-x64-keepkey-vault.tar.zst
+          if [ ! -f "$TAR_ZST" ]; then echo "No Linux tar.zst found, skipping .deb"; exit 0; fi
 
           VERSION=$(node -p "require('../package.json').version")
           PKG="keepkey-vault"
@@ -818,7 +819,7 @@ jobs:
       - name: Generate checksums
         run: |
           cd projects/keepkey-vault/artifacts
-          shasum -a 256 * > SHA256SUMS-${{ matrix.artifact-suffix }}.txt 2>/dev/null || true
+          shasum -a 256 -- * > SHA256SUMS-${{ matrix.artifact-suffix }}.txt
           cat SHA256SUMS-${{ matrix.artifact-suffix }}.txt
 
       - name: List artifacts
@@ -854,8 +855,7 @@ jobs:
   windows-unsigned:
     # Builds the Windows app that ships. The PC with the signing token downloads
     # ci-windows-app and runs scripts/sign_windows_release.py on it. Its exact-head
-    # success gates draft creation. No artifact of this job may match the release
-    # job's keepkey-vault-* download pattern: they are all unsigned.
+    # success gates draft creation. Keep the unsigned input in Actions.
     name: Windows x64 (unsigned build check)
     needs: device-protocol-lib
     runs-on: windows-2022
@@ -1034,6 +1034,7 @@ jobs:
           test "$(uname -m)" = "x86_64"
           TAR="artifacts/stable-macos-x64-keepkey-vault.app.tar.zst"
           test -f "$TAR"
+          (cd artifacts && shasum -a 256 -c SHA256SUMS-macos-x64.txt)
           mkdir -p intel-smoke
           zstd -d "$TAR" -o intel-smoke/app.tar --force
           tar xf intel-smoke/app.tar -C intel-smoke
@@ -1118,28 +1119,27 @@ jobs:
             echo "tag=v0.0.0-dev" >> "$GITHUB_OUTPUT"
           fi
 
-      # Only the app's build artifacts. Everything downloaded here is uploaded to
-      # the release (artifacts/**/*), so a job-to-job hand-off artifact such as
-      # electrobun-devkit-* must never match: a core artifact once shipped as a release
-      # asset because this step downloaded every artifact in the run.
-      - name: Download release artifacts
+      # Both signing inputs stay in Actions. In particular, the unsigned Intel
+      # archive has the same filename as the signed updater payload.
+      - name: Download Linux release artifacts
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
-          pattern: keepkey-vault-*
-          merge-multiple: true
+          name: keepkey-vault-linux-x64-${{ github.sha }}
+          path: linux
 
-      - name: Generate combined checksums
+      - name: Stage Linux downloads and checksums
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
         run: |
-          cd artifacts
-          # This unsigned DLL is a Windows release build input, not a public
-          # release asset. The Windows production script Authenticode-signs it.
-          rm -f emulator-build-input-*.dll
-          # Remove per-platform checksum files (will regenerate combined)
-          rm -f SHA256SUMS-*.txt SHA256SUMS.txt
-          # Generate checksums for release-worthy files only
-          shasum -a 256 *.dmg *.AppImage *.deb *.exe *.tar.zst *.tar.gz 2>/dev/null > SHA256SUMS.txt || true
-          echo "=== Release checksums ==="
+          set -euo pipefail
+          mkdir artifacts
+          cd linux
+          files=(KeepKey-Vault-x86_64.AppImage "keepkey-vault_${RELEASE_TAG#v}_amd64.deb"
+                 linux-x64-keepkey-vault-Setup.tar.gz stable-linux-x64-keepkey-vault.tar.zst)
+          cp -- "${files[@]}" stable-linux-x64-update{,-v2}.json ../artifacts/
+          cd ../artifacts
+          shasum -a 256 "${files[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: List release artifacts
@@ -1151,11 +1151,13 @@ jobs:
           RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
-          if RELEASE_JSON=$(gh api "repos/${{ github.repository }}/releases/tags/${RELEASE_TAG}" 2>/dev/null); then
-            if [ "$(jq -r '.draft' <<<"$RELEASE_JSON")" != "true" ]; then
-              echo "::error::${RELEASE_TAG} already exists as a public release; refusing to upload or replace assets"
-              exit 1
-            fi
+          # A tag lookup can fail for a missing release or a network error.
+          # Only a successful listing can establish that a draft may be created.
+          state=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate |
+            jq -r --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag) | .draft')
+          if [[ -n "$state" && "$state" != true ]]; then
+            echo "::error::${RELEASE_TAG} already exists as a public release; refusing to upload or replace assets"
+            exit 1
           fi
 
       - name: Create draft release
