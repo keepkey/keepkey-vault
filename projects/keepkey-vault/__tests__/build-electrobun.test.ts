@@ -3,7 +3,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { devEmulatorCheck } from '../scripts/build-electrobun'
-import { packageExternal } from '../scripts/external-package-filter'
+import { assertOsmosisCodec, packageExternal } from '../scripts/external-package-filter'
 
 test('file dependencies include runtime code without Git history, local settings or build logs', () => {
   const root = mkdtempSync(join(tmpdir(), 'keepkey-package-copy-'))
@@ -18,6 +18,31 @@ test('file dependencies include runtime code without Git history, local settings
     cpSync(source, output, { recursive: true, dereference: true, filter: packageExternal })
     for (const path of excluded) expect(existsSync(join(output, path))).toBe(false)
     for (const path of included) expect(existsSync(join(output, path))).toBe(true)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the transaction builder ships its Osmosis codec without the website', () => {
+  const root = mkdtempSync(join(tmpdir(), 'keepkey-proto-copy-'))
+  try {
+    const source = join(root, 'source')
+    const output = join(root, 'node_modules')
+    const dep = '@keepkey/proto-tx-builder/osmosis-frontend'
+    const codec = join(dep, 'src/proto/generated/codecimpl.js')
+    const image = join(dep, 'public/assets/background.png')
+    const other = 'another-dependency/public/index.js'
+    for (const file of [codec, image, other]) {
+      mkdirSync(dirname(join(source, file)), { recursive: true })
+      writeFileSync(join(source, file), 'fixture')
+    }
+    expect(() => assertOsmosisCodec(output)).toThrow('Missing Osmosis')
+    cpSync(source, output, { recursive: true, dereference: true, filter: packageExternal })
+    expect(() => assertOsmosisCodec(output)).not.toThrow()
+    expect(existsSync(join(output, image))).toBe(false)
+    expect(existsSync(join(output, other))).toBe(true)
+    writeFileSync(join(output, codec), '')
+    expect(() => assertOsmosisCodec(output)).toThrow('Missing Osmosis')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

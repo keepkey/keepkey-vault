@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, cpSync, readFileSync, rmSync, readdirSync, statSync } from 'node:fs'
 import { join, dirname, resolve } from 'node:path'
-import { packageExternal } from './external-package-filter'
+import { assertOsmosisCodec, packageExternal } from './external-package-filter'
 
 function directorySizeBytes(dirPath: string): number {
   let total = 0
@@ -833,6 +833,7 @@ function removeDanglingSymlinks(dirPath: string) {
   } catch {}
 }
 removeDanglingSymlinks(nmDest)
+assertOsmosisCodec(nmDest)
 
 // Report final size
 console.log(`[collect-externals] Final size: ${formatBytes(directorySizeBytes(nmDest))}`)

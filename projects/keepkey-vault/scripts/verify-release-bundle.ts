@@ -16,6 +16,7 @@ import { CAMERA_REASON, cameraUsageDescription, pruneAppNodeModules } from './ap
 import { electrobunFixProblems } from './electrobun-fixes'
 import { nu7ReleaseAssetProblems } from './nu7-release-assets'
 import { checkReleaseMonero } from './check-release-monero'
+import { assertOsmosisCodec } from './external-package-filter'
 
 const args = process.argv.slice(2)
 const channel = args.find(a => !a.startsWith('--')) ?? 'stable'
@@ -76,6 +77,8 @@ try {
   const backend = [...new Bun.Glob('**/Resources/app/bun/index.js').scanSync({ cwd: work, onlyFiles: true })][0]
   if (!backend) fail('archive has no Resources/app/bun/index.js')
   else {
+    assertOsmosisCodec(join(work, backend, '..', '..', 'node_modules'))
+    ok('Osmosis transaction codec')
     const fixProblems = electrobunFixProblems(join(work, backend, '..', '..', '..'))
     fixProblems.length === 0 ? ok('Electrobun fork fixes (RPC non-Error reply, preload crypto.subtle wait)') : fixProblems.forEach(fail)
     checkReleaseMonero(join(work, backend, '..', '..', '..', '..'))

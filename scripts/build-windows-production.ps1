@@ -474,6 +474,8 @@ if (-not $SkipBuild) {
 
     Write-Step "Building proto-tx-builder"
     Push-Location (Join-Path $RepoRoot "modules\proto-tx-builder")
+    git submodule update --init osmosis-frontend
+    if ($LASTEXITCODE -ne 0) { throw "Could not stage the pinned Osmosis transaction codec (exit $LASTEXITCODE)" }
     bun install
     if ($LASTEXITCODE -ne 0) { throw "bun install failed for proto-tx-builder (exit $LASTEXITCODE)" }
     # Build the dist (tsc -p .). WITHOUT this, the gitignored dist/ ships STALE
@@ -483,7 +485,7 @@ if (-not $SkipBuild) {
     # function". macOS rebuilds via the Makefile (+#290 stamp-clear); Windows
     # must run the build too (mirrors the hdwallet `yarn build` below).
     bun run build
-    if ($LASTEXITCODE -ne 0) { throw "build failed for proto-tx-builder (exit $LASTEXITCODE) -- if tsc can't resolve osmosis codecimpl, copy modules/proto-tx-builder/osmosis-frontend/src/proto/generated/codecimpl.{js,d.ts} as in the macOS setup" }
+    if ($LASTEXITCODE -ne 0) { throw "build failed for proto-tx-builder (exit $LASTEXITCODE)" }
     Pop-Location
 
     Write-Step "Building hdwallet"
