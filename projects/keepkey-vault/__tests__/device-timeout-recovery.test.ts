@@ -417,6 +417,16 @@ describe('Windows idle discovery', () => {
     } finally { usb.getDeviceList = original }
   })
 
+  test.if(process.platform === 'darwin')('a KeepKey listed but not yet openable after a replug is looked for again', async () => {
+    const engine: any = new EngineController()
+    let looks = 0
+    engine.initializeWallet = async () => { looks++; return { wallet: undefined, usbDetected: false, keepKeyOnBus: looks < 2, permissionDenied: false, error: null } }
+    await engine.syncState()
+    expect(looks).toBe(1)
+    await Bun.sleep(3500)
+    expect(looks).toBe(2) // seen again once; no longer on the bus, so no third look
+  })
+
   test('owned transports, errors and existing retries suppress even the list call', async () => {
     const { usb } = await import('usb')
     const original = usb.getDeviceList

@@ -233,6 +233,7 @@ export class EngineController extends EventEmitter {
   private identityExpiry?: ReturnType<typeof setTimeout>
   private usbDeviceCount?: number
   private keepKeyOnBus = false
+  private listedOnlyRetries = 0 // macOS: looks after a KeepKey was listed but could not be opened
   private static readonly DISCOVERY_POLL_MS = 1500
   private static readonly MAX_DISCOVERY_POLLS = 12 // ~18s of post-attach grace
   // Linux: KeepKey was enumerated on the bus but neither transport could open
@@ -721,6 +722,7 @@ export class EngineController extends EventEmitter {
         this.supportConnectionEpoch++
         this.firstPairError = null
         this.supportEvents.record({type:'attach'})
+        this.listedOnlyRetries = 0
         console.log('[Engine] KeepKey USB attached')
         // During recovery/verify, the device is already paired and the transport
         // is locked by the cipher session — don't touch state or trigger syncState.
@@ -1263,6 +1265,11 @@ export class EngineController extends EventEmitter {
       // this the UI never learns the udev rule is missing.
       if (this.keepKeyOnBus !== result.keepKeyOnBus) this.supportConnectionEpoch++
       this.keepKeyOnBus = result.keepKeyOnBus
+      // macOS lists a KeepKey that just came back a moment before it can be opened.
+      // One look after the attach left Desktop "disconnected" until the next replug.
+      if (process.platform === 'darwin' && result.keepKeyOnBus && !result.usbDetected && this.listedOnlyRetries++ < EngineController.MAX_DISCOVERY_POLLS) {
+        setTimeout(() => { if (!this.wallet) void this.syncState() }, EngineController.DISCOVERY_POLL_MS)
+      }
       const prevLinuxUdevDenied = this.linuxUdevPermissionDenied
       this.linuxUdevPermissionDenied =
         process.platform === 'linux' &&
