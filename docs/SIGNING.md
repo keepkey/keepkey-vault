@@ -49,7 +49,7 @@ Follow the [emulator checks](emulator-release-sop.md) for both architectures. Ne
 ## 3. Build unsigned candidates
 
 CI assembles unsigned test inputs. Run the corresponding native audit against each candidate.
-On Apple Silicon, use a separate test checkout of the same commit for unsigned qualification, with isolated test data.
+On Apple Silicon, `make release-check-arm` does this in its own temporary clone of the commit, with isolated test data. GitHub has no Apple Silicon job.
 Exercise the packaged application with a physical test KeepKey before production signing. A USB listing alone is insufficient.
 Keep unsigned files out of the signing checkout.
 

@@ -207,6 +207,12 @@ audit-macos-bundle:
 	@test -n "$(APP)" || (echo "ERROR: pass APP=/path/to/keepkey-vault.app"; exit 2)
 	./scripts/audit-macos-bundle.sh "$(APP)" "$(EXPECTED_ARCH)" "$(MACOS_DEPLOYMENT_TARGET)"
 
+# The unsigned archive Hutch packed: architecture, macOS floor, packaged Bun.
+# GitHub runs it on the Intel build, make release-check-arm on Apple Silicon.
+.PHONY: audit-macos-archive
+audit-macos-archive: verify-arch
+	./scripts/audit-macos-archive.sh "$(EXPECTED_ARCH)" "$(MACOS_DEPLOYMENT_TARGET)"
+
 # --- Intel Mac Build (DEPRECATED) ---
 # WARNING: arch -x86_64 does NOT make Bun/Electrobun produce x86_64 output, and
 # Electrobun 2.x refuses to cross-compile macOS. CI builds Intel natively on
@@ -346,7 +352,7 @@ build-signed: notary-check release-devkit-guard
 	@# The devkit Hutch packed: the pinned fork commit, built from a clean tree.
 	node scripts/verify-electrobun-devkit.mjs --release "$(HUTCH_ELECTROBUN_DEVKIT_ROOT)"
 	$(MAKE) verify-bundle VERIFY_SIGNED=1
-	@# Opt-in: make build-signed SMOKE_PACKAGED_PIN=1 (needs a GUI session; CI runs it on every macOS build).
+	@# Opt-in: make build-signed SMOKE_PACKAGED_PIN=1 (needs a GUI session; release-check-arm runs it on the unsigned build).
 	$(if $(SMOKE_PACKAGED_PIN),cd $(PROJECT_DIR) && bun scripts/smoke-packaged-pin.ts "artifacts/stable-macos-$(ELECTROBUN_ARCH)-keepkey-vault.app.tar.zst",@echo "Packaged PIN smoke skipped (SMOKE_PACKAGED_PIN=1 to run)")
 	$(MAKE) dmg
 	@echo ""
@@ -813,6 +819,14 @@ test-emu-pin:
 	cd $(PROJECT_DIR) && KK_EMU_DYLIB="$(KK_EMU_DYLIB)" bun test tests/emulator/12-pin-setup.test.ts
 	cd $(PROJECT_DIR) && KK_EMU_DYLIB="$(KK_EMU_DYLIB)" bun test tests/emulator/13-pin-prompt-traffic.test.ts
 
+# PIN entry and Zcash NU7 signing on the emulator Desktop ships. In-memory flash
+# only. GitHub does not run these: run them before pushing PIN, emulator or Zcash work.
+.PHONY: test-emu-certified
+test-emu-certified:
+	node scripts/verify-certified-emulator.mjs
+	$(MAKE) test-emu-pin test-emu-zcash-nu7 KK_EMU_DYLIB="$(abspath $(PROJECT_DIR)/emulator-bundle/libkkemu.dylib)"
+	cd $(PROJECT_DIR) && bun test src/bun/emulator-window-lifecycle.test.ts
+
 # Standalone, release-tagged 7.14.2 debug-link executable. Uses fresh temporary flash.
 test-emu-device-state-7142:
 	@test -x "$(KKEMU_7142)" || (echo "Set KKEMU_7142 to the v7.14.2 kkemu executable"; exit 1)
@@ -1016,6 +1030,29 @@ release publish release-status:
 release-tag-check:
 	@$(DESKTOP_RELEASE) before-tag
 
+# The Apple Silicon checks, in a fresh unsigned clone of HEAD. release-tag-check
+# and release-ready need its record. Opens the packaged app for a few seconds.
+.PHONY: release-check-arm arm-checks
+release-check-arm:
+	@$(DESKTOP_RELEASE) check-arm
+
+# The steps of release-check-arm. Run by it inside the clone, never by hand.
+arm-checks:
+	@test "$(ARCH)" = arm64 || { echo "ERROR: needs an Apple Silicon Mac"; exit 1; }
+	@test "$$CI" = true && test -z "$(ELECTROBUN_DEVELOPER_ID)" || { echo "ERROR: run make release-check-arm"; exit 1; }
+	$(MAKE) stage-pinned-emulator
+	$(MAKE) electrobun-macos-helpers
+	$(MAKE) install
+	$(MAKE) test-unit
+	$(MAKE) test-i18n
+	$(MAKE) test-emu-certified
+	$(MAKE) test-zcash-cli
+	$(MAKE) build-stable
+	node scripts/verify-electrobun-devkit.mjs --release "$(HUTCH_ELECTROBUN_DEVKIT_ROOT)"
+	$(MAKE) verify-bundle
+	$(MAKE) audit-macos-archive
+	cd $(PROJECT_DIR) && bun scripts/smoke-packaged-pin.ts "artifacts/stable-macos-arm64-keepkey-vault.app.tar.zst"
+
 # Only this target can make the draft public, always as a prerelease.
 prerelease:
 	@$(DESKTOP_RELEASE) prerelease
@@ -1200,6 +1237,7 @@ help:
 	@echo "  make notary-check   - Verify Apple notary accepts the credentials (agreements in effect)"
 	@echo "  make verify         - Verify .app bundle signature + Gatekeeper"
 	@echo "  make release-status - List missing draft downloads (read only)"
+	@echo "  make release-check-arm - Run the Apple Silicon checks in a fresh clone of this commit"
 	@echo "  make release-tag-check - Confirm the green build and initial draft before signing the tag"
 	@echo "  make release-ready  - Verify every platform and prepare the review (see docs/RELEASE.md)"
 	@echo "  make prerelease     - Publish only the reviewed draft with owner approval"

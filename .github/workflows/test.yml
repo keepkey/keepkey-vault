@@ -1,7 +1,7 @@
 name: Test KeepKey Vault
 
 # The check for pull requests and for develop: the unit, localization and
-# emulator tests, with no packaging. Platform builds (macOS, Intel, Linux
+# contract tests, with no packaging. Platform builds (macOS, Intel, Linux
 # packages, Windows) run only for a release, in build.yml (owner 2026-12-07).
 on:
   push:
@@ -33,24 +33,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Xcode 26: Xcode 16.4's ld fails to link the fork's native wrapper
-          # for the 13.0 target ("___dso_handle does not have address").
-          - platform: macos-arm64
-            runner: macos-26
           - platform: linux-x64
             runner: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - run: git submodule update --init modules/electrobun
       - id: pin
-        run: echo "sha=$(git rev-parse HEAD:modules/electrobun)" >> "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          echo "sha=$(git rev-parse HEAD:modules/electrobun)" >> "$GITHUB_OUTPUT"
+          recipe=$(python3 -I scripts/devkit-recipe-hash.py .github/workflows/test.yml)
+          echo "recipe=$recipe" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4
         with:
           path: electrobun-devkit-${{ matrix.platform }}.tar.gz
-          # The recipes are part of the key: the macOS one is the Makefile's devkit
-          # stamp rule, the Linux one is inline below (with the toolchain env).
-          key: electrobun-devkit-${{ matrix.platform }}-${{ matrix.runner }}-${{ steps.pin.outputs.sha }}-macos${{ env.MACOS_DEPLOYMENT_TARGET }}-${{ hashFiles('Makefile', '.github/workflows/test.yml', 'scripts/build-electrobun-macos-helpers.sh', 'scripts/verify-electrobun-devkit.mjs', '.github/actions/install-hutch/action.yml') }}
+          # Only the devkit recipe is part of the key, so other edits of the Makefile
+          # or this workflow keep the cache.
+          key: electrobun-devkit-${{ matrix.platform }}-${{ matrix.runner }}-${{ steps.pin.outputs.sha }}-macos${{ env.MACOS_DEPLOYMENT_TARGET }}-${{ steps.pin.outputs.recipe }}-${{ hashFiles('scripts/build-electrobun-macos-helpers.sh', 'scripts/verify-electrobun-devkit.mjs', '.github/actions/install-hutch/action.yml') }}
 
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-node@v4
@@ -61,19 +61,6 @@ jobs:
         with:
           # The fork's build scripts run on the Bun its devkit pins.
           bun-version: ${{ env.PACKAGED_BUN_VERSION }}
-
-      - name: Install Hutch (macOS)
-        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
-        uses: ./.github/actions/install-hutch
-      - name: Build macOS devkit (${{ env.MACOS_DEPLOYMENT_TARGET }} floor)
-        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          make electrobun-macos-helpers electrobun-devkit MACOS_DEPLOYMENT_TARGET="$MACOS_DEPLOYMENT_TARGET"
-          node scripts/verify-electrobun-devkit.mjs --release modules/electrobun/package/dist
-          # Vault bundles neither CEF nor WGPU.
-          tar czf "electrobun-devkit-${{ matrix.platform }}.tar.gz" -C modules/electrobun/package/dist --exclude ./cef .
 
       - name: Build Linux devkit (glibc 2.35)
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
@@ -153,10 +140,6 @@ jobs:
           - name: Linux unit
             runner: ubuntu-24.04
             devkit: linux-x64
-          # The certified emulator ships for macOS: PIN entry and Zcash NU7 signing on it.
-          - name: macOS emulator
-            runner: macos-15
-            devkit: macos-arm64
     env:
       HUTCH_ELECTROBUN_DEVKIT_ROOT: ${{ github.workspace }}/.electrobun-devkit
     steps:
@@ -286,17 +269,3 @@ jobs:
           bun src/bun/btc-backend/device-only.test.ts
           bun src/bun/offline-policy.test.ts
           bun src/bun/pioneer-guard.test.ts
-
-      # The emulator Desktop ships must draw the PIN grid and end every PIN wait.
-      - name: PIN entry on the certified emulator
-        if: runner.os == 'macOS'
-        run: make test-emu-pin KK_EMU_DYLIB="$PWD/projects/keepkey-vault/emulator-bundle/libkkemu.dylib"
-
-      - name: PIN display delivery and emulator window reopen
-        if: runner.os == 'macOS'
-        working-directory: projects/keepkey-vault
-        run: bun test src/bun/emulator-window-lifecycle.test.ts
-
-      - name: Nu7 transparent signing on the certified alpha emulator
-        if: runner.os == 'macOS'
-        run: make test-emu-zcash-nu7 KK_EMU_DYLIB="$PWD/projects/keepkey-vault/emulator-bundle/libkkemu.dylib"

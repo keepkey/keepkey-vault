@@ -69,6 +69,13 @@ class ReleaseTest(unittest.TestCase):
         self.exe = next(iter(self.groups["windows"]))
         os.environ["WINDOWS_SHA256"] = desktop.digest(self.files[self.exe]).upper()
         self.receipt = Path("artifacts/release") / TAG / HEAD / "review.json"
+        workflow = Path(".github/workflows/build.yml")
+        workflow.parent.mkdir(parents=True)
+        workflow.write_text("env:\n  BUN_VERSION: '1.3.14'\n")
+        self.bun, self.dirty, self.arm_fails = "1.3.14", "", False
+        self.arm = self.receipt.with_name("arm-check.json")
+        self.arm.parent.mkdir(parents=True)
+        self.arm.write_text(json.dumps({"commit": HEAD, "bun": "1.3.14", "passed": True}))
 
     def add(self, name, data):
         self.files[name] = data
@@ -80,8 +87,10 @@ class ReleaseTest(unittest.TestCase):
         return copy.deepcopy(dict(self.release, assets=list(self.assets.values())))
 
     def output(self, *args):
+        if args == ("bun", "--version"):
+            return self.bun
         if args[:2] == ("git", "status"):
-            return ""
+            return self.dirty
         if args[:2] == ("git", "branch"):
             return self.run["head_branch"]
         if args[:2] == ("git", "rev-parse"):
@@ -117,7 +126,14 @@ class ReleaseTest(unittest.TestCase):
     def command(self, cmd, **options):
         self.commands.append(cmd)
         self.assertTrue(options.get("check"))
-        if cmd[0] == "bash":
+        if cmd[0] == "make":
+            self.assertEqual(cmd[1:2] + cmd[3:], ["-C", "arm-checks"])
+            self.arm_env = options["env"]
+            if self.arm_fails:
+                raise desktop.subprocess.CalledProcessError(2, cmd)
+        elif cmd[:2] == ["git", "clone"] or cmd[3:4] == ["checkout"]:
+            pass
+        elif cmd[0] == "bash":
             self.assertTrue(self.release["draft"])
             self.assertEqual(cmd[1:], ["scripts/release-sums.sh", TAG, desktop.REPO])
             if not options["env"].get("DRY_RUN"):
@@ -169,6 +185,39 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already exists"):
             self.step("before-tag")
         self.assertFalse(self.patches)
+
+    def test_no_tag_or_review_without_the_apple_silicon_result(self):
+        good = json.loads(self.arm.read_text())
+        for bad in ({"commit": "c" * 40}, {"bun": "1.5.0"}, {"passed": False}):
+            self.arm.write_text(json.dumps({**good, **bad}))
+            for action in ("before-tag", "draft", "ready", "prerelease"):
+                with self.subTest(bad=bad, action=action), self.assertRaisesRegex(ValueError, "release-check-arm"):
+                    self.step(action)
+        self.arm.unlink()
+        for action in ("before-tag", "draft", "ready", "prerelease"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "release-check-arm"):
+                self.step(action)
+        self.assertFalse(self.commands or self.patches)
+
+    def test_arm_check_records_only_a_clean_pass_without_apple_login(self):
+        self.dirty = " M Makefile"
+        with self.assertRaisesRegex(ValueError, "Dirty"):
+            self.step("check-arm")
+        self.dirty, self.bun = "", "1.5.0"
+        with self.assertRaisesRegex(ValueError, "1.3.14"):
+            self.step("check-arm")
+        self.assertFalse(self.commands)
+        self.bun, self.arm_fails = "1.3.14", True
+        with self.assertRaises(desktop.subprocess.CalledProcessError):
+            self.step("check-arm")
+        self.assertFalse(self.arm.exists())  # A failure also removes an earlier pass.
+        self.arm_fails = False
+        secrets = {"ELECTROBUN_APPLEIDPASS": "x", "HUTCH_ELECTROBUN_DEVKIT_ROOT": "/other", "MAKEFLAGS": "-n", "PATH": "/bin"}
+        with patch.dict(os.environ, secrets):
+            self.step("check-arm")
+        self.assertEqual(self.arm_env, {"PATH": "/bin", "CI": "true"})
+        self.assets = {n: self.assets[n] for n in self.groups["linux-x64"]}
+        self.step("before-tag")
 
     def test_dry_run_cannot_write(self):
         os.environ["DRY_RUN"] = "1"

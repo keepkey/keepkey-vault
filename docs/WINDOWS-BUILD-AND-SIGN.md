@@ -60,8 +60,9 @@ For local troubleshooting only. A release needs a successful build of the exact 
 
 ```powershell
 # From the repo root (PowerShell 5.1+), USB EV signing token plugged in:
-# First download the matching CI artifact's emulator-build-input DLL and save it as:
-# projects\keepkey-vault\emulator-bundle\libkkemu.dll
+# For a local troubleshooting build, sign in to GitHub CLI and stage the certified emulator.
+node .\scripts\stage-pinned-emulator.mjs
+if ($LASTEXITCODE) { throw 'Certified emulator staging failed.' }
 .\scripts\preflight-windows.ps1 -Strict
 .\scripts\build-windows-production.ps1
 ```
@@ -89,7 +90,7 @@ To produce an unsigned test build (no token required):
 A fully provisioned build machine. If this is a fresh box, follow [`WINDOWS-DEV-SETUP.md`](./WINDOWS-DEV-SETUP.md) first.
 
 **Tools** (all must be on PATH or in their standard install location):
-- Bun, Yarn, Git
+- Bun, Yarn, Git, Node.js, Python and an authenticated GitHub CLI (`gh`)
 - Windows SDK (provides `signtool.exe`)
 - Inno Setup 6 (provides `ISCC.exe`)
 - Zig compiler (`winget install zig.zig`) — builds the launcher wrapper EXE
@@ -104,9 +105,10 @@ A fully provisioned build machine. If this is a fresh box, follow [`WINDOWS-DEV-
 **Repo state**:
 - Clean checkout on the release branch (e.g. `release/X.Y.Z`) with all expected submodules initialized — the script handles submodule init itself, but a dirty tree will produce a dirty build
 - `modules/device-protocol/lib/messages_pb.js` **must exist** (see [The device-protocol pitfall](#the-device-protocol-pitfall) below)
-- `projects/keepkey-vault/emulator-bundle/libkkemu.dll` must be the
-  `emulator-build-input-libkkemu-7.17.0-win-x64.dll` from the matching commit's
-  macOS CI artifact. The build rejects a missing/non-PE DLL and verifies that
+- Stage `projects/keepkey-vault/emulator-bundle/libkkemu.dll` with
+  `node scripts/stage-pinned-emulator.mjs` from this checkout. It verifies the
+  [certified archive](emulator-release-sop.md), receipt and library hashes
+  against the pinned manifest. The build rejects a missing/non-PE DLL and verifies that
   Electrobun copied the exact SHA-256 into the app. The signing pass also
   checks the PE image against that input and verifies the Authenticode
   signer. It embeds the signed DLL digest in the built Bun entry, then
@@ -128,10 +130,10 @@ Only initializes the modules the build actually needs:
 - `modules/proto-tx-builder`
 - `modules/device-protocol`
 
-The Windows machine does not compile firmware. CI cross-builds the DLL from the
-Vault's exact firmware gitlink, verifies 7.16.0, the ClearSign alpha root, all
-12 FFI exports, and system-only imports. The PowerShell build consumes that
-verified DLL and Authenticode-signs the copy inside the app.
+The Windows build uses the emulator certified separately from device firmware.
+For a local build, stop if staging or verification fails. For release signing,
+use the matching `ci-windows-app` input as described in the [release procedure](RELEASE.md).
+The signing script checks the DLL and signs the copy inside the app.
 
 ### 3. device-protocol `lib/` verification (lines ~269-283)
 Checks that `modules/device-protocol/lib/messages_pb.js` is present. If missing, the script aborts with instructions. This file is gitignored — see [The device-protocol pitfall](#the-device-protocol-pitfall).

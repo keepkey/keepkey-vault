@@ -2,6 +2,7 @@
 """One controlled path from a complete Desktop draft to a prerelease. Never promotes Latest."""
 
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -18,7 +19,7 @@ SUMS = {"SHA256SUMS.txt", "SHA256SUMS-linux-x64.txt", "SHA256SUMS-macos.txt", "S
 DRAFT_JOB = "Create Draft Release"
 REQUIRED = {
     DRAFT_JOB, "Intel macOS packaged-app smoke test", "Windows signing rehearsal",
-    "Windows x64 (unsigned build check)", "Build (macOS x64)", "Build (macOS arm64)", "Build (Linux x64)",
+    "Windows x64 (unsigned build check)", "Build (macOS x64)", "Build (Linux x64)",
 }
 
 
@@ -113,11 +114,50 @@ def build(version, commit):
     return run["id"], unique((j for j in jobs if j["name"] == DRAFT_JOB), DRAFT_JOB)
 
 
-def check_checkout(version, commit):
-    require(output("git", "branch", "--show-current") == f"release/{version}", "Use the release branch")
+def check_clean():
     require(not output("git", "status", "--porcelain", "--ignore-submodules=none", "--", ".",
                        ":(exclude)modules/keepkey-firmware"), "Dirty release checkout")
+
+
+def check_checkout(version, commit):
+    require(output("git", "branch", "--show-current") == f"release/{version}", "Use the release branch")
+    check_clean()
     require(api(f"git/ref/heads/release/{version}")["object"]["sha"] == commit, "Release branch moved")
+
+
+def ci_bun():
+    # The host Bun of GitHub's jobs. A newer one hides failures these tests exist to catch.
+    return re.search(r"^  BUN_VERSION: '([\d.]+)'$", Path(".github/workflows/build.yml").read_text(), re.M)[1]
+
+
+def check_arm(commit, record):
+    """Apple Silicon ships from this Mac, so its checks run here, in a fresh unsigned clone."""
+    check_clean()
+    bun = ci_bun()
+    require(output("bun", "--version") == bun, f"Put Bun {bun} first in PATH. GitHub runs these tests with it")
+    record.unlink(missing_ok=True)
+    # Nothing of this checkout reaches the clone: no .env, Apple login, build output or Makefile exports.
+    env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "TMPDIR", "LANG", "SSH_AUTH_SOCK") if k in os.environ}
+    env["CI"] = "true"
+    started = datetime.now(timezone.utc)
+    with tempfile.TemporaryDirectory(prefix="kk-arm-") as d:
+        clone = str(Path(d).resolve() / "vault")
+        subprocess.run(["git", "clone", "--quiet", "--no-local", "--no-checkout", ".", clone], check=True)
+        subprocess.run(["git", "-C", clone, "checkout", "--quiet", "--detach", commit], check=True)
+        subprocess.run(["make", "-C", clone, "arm-checks"], env=env, check=True)
+    require(output("git", "rev-parse", "HEAD") == commit, "HEAD moved during the checks")
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text(json.dumps({"commit": commit, "bun": bun, "passed": True,
+                                  "started": started.isoformat(timespec="seconds"),
+                                  "finished": datetime.now(timezone.utc).isoformat(timespec="seconds")}, indent=2) + "\n")
+    print(f"Apple Silicon checks passed for {commit}. Record {record}")
+
+
+def require_arm(commit, record):
+    require(record.is_file(), "No Apple Silicon result for this commit. Run make release-check-arm in this checkout")
+    result = json.loads(record.read_text())
+    require(result["passed"] is True and result["commit"] == commit and result["bun"] == ci_bun(),
+            "The Apple Silicon result is for another commit or Bun. Run make release-check-arm")
 
 
 def check_tag(commit, tag):
@@ -304,7 +344,7 @@ def publish(record, approval, reviewer, notes):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["status", "before-tag", "draft", "ready", "prerelease", "verify"])
+    parser.add_argument("action", choices=["status", "check-arm", "before-tag", "draft", "ready", "prerelease", "verify"])
     action = parser.parse_args().action
     require(action not in ("ready", "prerelease") or not os.environ.get("DRY_RUN"),
             "DRY_RUN requested. Use make release-status for a read-only inventory")
@@ -314,7 +354,11 @@ def main():
     tag, commit = "v" + version, output("git", "rev-parse", "HEAD")
     folder = Path("artifacts/release") / tag / commit
     receipt = folder / "review.json"
+    arm = folder / "arm-check.json"
     print(f"{tag} at {commit} on {REPO}", flush=True)
+    if action == "check-arm":
+        check_arm(commit, arm)
+        return
     if action == "verify":
         record = json.loads(receipt.read_text())
         require((record["tag"], record["commit"]) == (tag, commit), "Wrong release receipt")
@@ -333,6 +377,7 @@ def main():
 
     check_draft(release, tag, commit)
     check_checkout(version, commit)
+    require_arm(commit, arm)
     run_id, job = build(version, commit)
     if action == "before-tag":
         assets_by_name(release, {"linux-x64": groups["linux-x64"]})

@@ -129,7 +129,9 @@ test('build and CI paths regenerate after binary creation and remove the paired 
   const intel = make.slice(make.indexOf('build-zcash-cli-intel:'), make.indexOf('# --- Architecture Verification'))
   expect(intel.indexOf('write-zcash-nu7-manifest.ts')).toBeGreaterThan(intel.indexOf('codesign --force'))
   const workflow = readFileSync(resolve(project, '../../.github/workflows/build.yml'), 'utf8')
-  expect(workflow).toContain('bun ../scripts/write-zcash-nu7-manifest.ts target/release/zcash-cli')
+  const release = make.slice(make.indexOf('$(ZCASH_CLI_STAMP):'), make.indexOf('\nbuild-zcash-cli:'))
+  expect(release).toContain('write-zcash-nu7-manifest.ts zcash-cli/target/release/zcash-cli')
+  expect(release.indexOf('write-zcash-nu7-manifest.ts')).toBeGreaterThan(release.indexOf('codesign --force'))
   // Intel no longer stages a helper at all; the archive gate rejects both members.
   expect(workflow).toContain("matrix.tests")
   const gate = readFileSync(resolve(project, 'scripts/nu7-release-assets.ts'), 'utf8')

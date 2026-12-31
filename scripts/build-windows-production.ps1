@@ -387,7 +387,7 @@ if (-not $FromStage) {
 
 if (-not $SkipBuild) {
     if (-not (Test-Path $EmulatorDllSource)) {
-        throw "Pinned 7.17 emulator DLL missing at $EmulatorDllSource.`nDownload emulator-build-input-libkkemu-7.17.0-win-x64.dll from the matching macOS CI artifact, rename it to libkkemu.dll, and place it in emulator-bundle before building."
+        throw "Pinned 7.17 emulator DLL missing at $EmulatorDllSource.`nRun: node scripts\stage-pinned-emulator.mjs (needs gh signed in)."
     }
     $emuHeader = [System.IO.File]::ReadAllBytes($EmulatorDllSource)
     if ($emuHeader.Length -lt 2 -or $emuHeader[0] -ne 0x4D -or $emuHeader[1] -ne 0x5A) {

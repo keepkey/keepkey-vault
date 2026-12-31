@@ -49,8 +49,6 @@ jobs:
         include:
           # Xcode 26: Xcode 16.4's ld fails to link the fork's native wrapper
           # for the 13.0 target ("___dso_handle does not have address").
-          - platform: macos-arm64
-            runner: macos-26
           - platform: macos-x64
             runner: macos-26-intel
           - platform: linux-x64
@@ -59,14 +57,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: git submodule update --init modules/electrobun
       - id: pin
-        run: echo "sha=$(git rev-parse HEAD:modules/electrobun)" >> "$GITHUB_OUTPUT"
+        shell: bash
+        run: |
+          echo "sha=$(git rev-parse HEAD:modules/electrobun)" >> "$GITHUB_OUTPUT"
+          recipe=$(python3 -I scripts/devkit-recipe-hash.py .github/workflows/build.yml)
+          echo "recipe=$recipe" >> "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache@v4
         with:
           path: electrobun-devkit-${{ matrix.platform }}.tar.gz
-          # The recipes are part of the key: the macOS one is the Makefile's devkit
-          # stamp rule, the Linux one is inline below (with the toolchain env).
-          key: electrobun-devkit-${{ matrix.platform }}-${{ matrix.runner }}-${{ steps.pin.outputs.sha }}-macos${{ env.MACOS_DEPLOYMENT_TARGET }}-${{ hashFiles('Makefile', '.github/workflows/build.yml', 'scripts/build-electrobun-macos-helpers.sh', 'scripts/verify-electrobun-devkit.mjs', '.github/actions/install-hutch/action.yml') }}
+          # Only the devkit recipe is part of the key, so other edits of the Makefile
+          # or this workflow keep the cache.
+          key: electrobun-devkit-${{ matrix.platform }}-${{ matrix.runner }}-${{ steps.pin.outputs.sha }}-macos${{ env.MACOS_DEPLOYMENT_TARGET }}-${{ steps.pin.outputs.recipe }}-${{ hashFiles('scripts/build-electrobun-macos-helpers.sh', 'scripts/verify-electrobun-devkit.mjs', '.github/actions/install-hutch/action.yml') }}
 
       - if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/setup-node@v4
@@ -177,15 +179,8 @@ jobs:
             artifact-suffix: linux-x64
             tests: true
 
-          # Apple Silicon is built and signed locally (make build-signed); this
-          # leg tests and audits the same build and ships nothing.
-          - name: macOS arm64
-            runner: macos-15
-            devkit: macos-arm64
-            artifact-suffix: macos-arm64
-            expected-arch: arm64
-            tests: true
-
+          # Apple Silicon is checked, built and signed on the release Mac
+          # (make release-check-arm, make build-signed). GitHub often has no machine for it.
           # Intel, built natively. make sign-release-intel signs its tar.zst.
           - name: macOS x64
             runner: macos-15-intel
@@ -254,16 +249,6 @@ jobs:
         with:
           path: projects/keepkey-vault/node_modules
           key: vault-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('projects/keepkey-vault/package.json', 'projects/keepkey-vault/bun.lock') }}
-
-      - name: Cache Rust/Cargo (macOS arm64)
-        if: matrix.expected-arch == 'arm64'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            projects/keepkey-vault/zcash-cli/target
-          key: zcash-cli-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('projects/keepkey-vault/zcash-cli/Cargo.lock') }}
 
       - name: Build modules (hdwallet + proto-tx-builder)
         shell: bash
@@ -344,47 +329,9 @@ jobs:
           bun src/bun/offline-policy.test.ts
           bun src/bun/pioneer-guard.test.ts
 
-      - name: Install native build tools (macOS)
-        if: matrix.expected-arch == 'arm64'
-        # Protoc is required by the Rust Zcash sidecar. The certified emulator
-        # is downloaded as an immutable artifact and is never rebuilt here.
-        run: brew install protobuf
-
-      # The emulator Desktop ships must draw the PIN grid and end every PIN
-      # wait; the 7.17 alpha certified before firmware #1042 did neither.
-      - name: Test PIN entry on the certified emulator
-        if: runner.os == 'macOS' && matrix.tests
-        run: make test-emu-pin KK_EMU_DYLIB="$PWD/projects/keepkey-vault/emulator-bundle/libkkemu.dylib"
-        shell: bash
-
-      - name: Test PIN display delivery and emulator window reopen
-        if: runner.os == 'macOS' && matrix.tests
-        working-directory: projects/keepkey-vault
-        run: bun test src/bun/emulator-window-lifecycle.test.ts
-        shell: bash
-
-      - name: Test Nu7 transparent signing on the certified alpha emulator
-        if: runner.os == 'macOS' && matrix.tests
-        run: make test-emu-zcash-nu7 KK_EMU_DYLIB="$PWD/projects/keepkey-vault/emulator-bundle/libkkemu.dylib"
-        shell: bash
-
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y fakeroot lintian dpkg-dev
-
-      # Apple Silicon only: Intel does not support the shielded sidecar, so the
-      # Intel app ships without it and Vault keeps the privacy capability off.
-      - name: Build zcash-cli sidecar (macOS arm64)
-        if: matrix.expected-arch == 'arm64'
-        shell: bash
-        run: |
-          echo "=== Building zcash-cli for $(uname -m) ==="
-          cd projects/keepkey-vault/zcash-cli
-          cargo test
-          cargo test --locked --manifest-path tests/nu7-reference/Cargo.toml
-          cargo build --release
-          bun ../scripts/write-zcash-nu7-manifest.ts target/release/zcash-cli
-          file target/release/zcash-cli
 
       - name: Build unsigned app (CI mode)
         env:
@@ -405,40 +352,10 @@ jobs:
         run: bun scripts/smoke-packaged-pin.ts "artifacts/stable-${{ matrix.artifact-suffix }}-keepkey-vault.app.tar.zst"
         shell: bash
 
-      - name: Stage Windows emulator build input
-        if: matrix.expected-arch == 'arm64'
-        run: |
-          cp projects/keepkey-vault/emulator-bundle/libkkemu.dll \
-            projects/keepkey-vault/artifacts/emulator-build-input-libkkemu-7.17.0-win-x64.dll
-          shasum -a 256 projects/keepkey-vault/artifacts/emulator-build-input-libkkemu-7.17.0-win-x64.dll
-        shell: bash
-
       - name: Verify architecture, deployment target and packaged Bun (macOS)
         if: runner.os == 'macOS'
+        run: make audit-macos-archive EXPECTED_ARCH="${{ matrix.expected-arch }}"
         shell: bash
-        run: |
-          set -euo pipefail
-          EXPECTED="${{ matrix.expected-arch }}"
-          make verify-arch EXPECTED_ARCH="$EXPECTED"
-          SUFFIX=$([ "$EXPECTED" = x86_64 ] && echo x64 || echo arm64)
-          TAR_ZST="projects/keepkey-vault/artifacts/stable-macos-$SUFFIX-keepkey-vault.app.tar.zst"
-          WORK=$(mktemp -d)
-          trap 'rm -rf "$WORK"' EXIT
-          zstd -d "$TAR_ZST" -o "$WORK/app.tar" --force
-          tar xf "$WORK/app.tar" -C "$WORK/"
-          APP=$(find "$WORK" -name "*.app" -maxdepth 1 | head -1)
-          test -n "$APP"
-          # Every Mach-O (launcher, core, native wrapper, update manager, helpers,
-          # native modules, sidecars): this architecture, macOS 13.0 or older.
-          ./scripts/audit-macos-bundle.sh "$APP" "$EXPECTED" "$MACOS_DEPLOYMENT_TARGET"
-          # Regression guard from the macOS 12 crash: no resign-swizzle.
-          if nm "$APP/Contents/MacOS/libNativeWrapper.dylib" 2>/dev/null | grep -q "resignKeyWindow"; then
-            echo "::error::libNativeWrapper.dylib contains resign-swizzle symbols (will crash on macOS 12)"
-            exit 1
-          fi
-          BUN_REPORTED=$("$APP/Contents/MacOS/bun" --version)
-          [ "$BUN_REPORTED" = "$PACKAGED_BUN_VERSION" ] || { echo "::error::packaged Bun is $BUN_REPORTED, expected $PACKAGED_BUN_VERSION"; exit 1; }
-          echo "Packaged Bun $BUN_REPORTED"
 
       - name: Prepare macOS signing and test inputs
         if: runner.os == 'macOS'
@@ -448,17 +365,10 @@ jobs:
           cd projects/keepkey-vault/artifacts
           echo "=== Before cleanup ==="
           ls -la
-          if [ "${{ matrix.expected-arch }}" = arm64 ]; then
-            # arm64 macOS is built+signed locally via `make build-signed`. Ship
-            # nothing arm64 from CI, whatever Hutch names it, so CI never
-            # clobbers the locally signed files on the draft release.
-            rm -rf -- *arm64*
-          else
-            # make sign-release-intel re-signs and re-packs this archive, so
-            # update manifests describing these unsigned bytes must not ship.
-            rm -f -- stable-macos-x64-update.json stable-macos-x64-update-v2.json stable-macos-x64-*.patch *.dmg
-            test -f stable-macos-x64-keepkey-vault.app.tar.zst
-          fi
+          # make sign-release-intel re-signs and re-packs this archive, so
+          # update manifests describing these unsigned bytes must not ship.
+          rm -f -- stable-macos-x64-update.json stable-macos-x64-update-v2.json stable-macos-x64-*.patch *.dmg
+          test -f stable-macos-x64-keepkey-vault.app.tar.zst
           echo "=== After cleanup ==="
           ls -la
           if [ -n "$(find . -maxdepth 1 -iname '*arm64*')" ]; then echo "::error::arm64 artifacts must not leave CI"; exit 1; fi

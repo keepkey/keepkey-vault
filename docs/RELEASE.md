@@ -19,6 +19,14 @@ test "$(git branch --show-current)" = "release/$v" &&
 
 ## 2. Check CI and sign the tag
 
+Run `make release-check-arm` on the Apple Silicon Mac while GitHub builds Intel, Windows and Linux. Put GitHub’s host Bun version (`BUN_VERSION` in `.github/workflows/build.yml`) first in `PATH`. Use this same checkout for the tag, Mac uploads and release review.
+
+**Disconnect physical KeepKeys for this check.** The packaged app can request a public address from a connected device before it switches to the emulator. Allow about 30 minutes. Reconnect the test device for physical qualification in step 3.
+
+The command makes a clean clone of the commit and builds the unsigned app. It runs unit, localization, PIN, Zcash and bundle checks, then briefly opens the app with a throwaway wallet. It records a pass in `artifacts/release/vX.Y.Z/<commit>/arm-check.json`. The tag check, Mac uploads, `make release-ready` and `make prerelease` require that result for the current commit. A source change requires a fresh check.
+
+**Before pushing PIN, emulator or Zcash changes**, run `make test-emu-certified` on a Mac with the [pinned emulator](emulator-release-sop.md) staged. Pull requests run Linux tests. The full local release check includes the emulator tests again.
+
 Wait for the release branch **push** build, including native Intel startup and the Windows signing rehearsal. CI creates a **HOLD** draft with exactly six Linux files. Raw signing inputs stay in Actions. The owner runs the following once on the verified commit.
 
 ```sh
