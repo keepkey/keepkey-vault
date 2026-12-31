@@ -10,7 +10,7 @@ import {
 import { SAFE_USDC, type SafeProposal, type SafeAccount } from '../shared/safe-multisig'
 import { SAFE_CREATE } from '../shared/safe-deployments'
 import { SAFE_TX_TYPE, safeTxHash } from './safe-core'
-import type { SafeTransactionQueue } from './safe-transaction-service'
+import { SafeTransactionService, type SafeTransactionQueue } from './safe-transaction-service'
 import { safeVaultIdentity, safeAccountFromVault } from '../shared/vault-identity'
 const SAFE_TYPES = { SafeTx: SAFE_TX_TYPE }
 const DEPLOYED = { factory: SAFE_CREATE.factory.address, singleton: SAFE_CREATE.singleton.address, handler: SAFE_CREATE.fallbackHandler.address }
@@ -342,6 +342,17 @@ describe('Safe web and Vault queue interoperability', () => {
     await h.service.publish({ hash: p.hash })
     expect(Object.keys(q.published[0]!.signatures)).toHaveLength(2)
     expect(h.sends).toBe(0)
+  })
+  test('a pending transaction as the Safe Queue Service answers it is imported with its confirmation', async () => {
+    const p = await propose(await imported()), signature = await sign(p, coowner)
+    const { gasToken: _token, refundReceiver: _receiver, ...sent } = p.transaction
+    // No isExecuted, and null for the zero addresses.
+    const row = { ...sent, data: null, gasToken: null, refundReceiver: null, chainId: '8453', safe: p.safe, safeTxHash: p.hash, txHash: null, failed: null,
+      created: '2026-12-24T11:37:14.836342Z', confirmations: [{ owner: coowner.address, signature }] }
+    const service = new SafeTransactionService((async () => new Response(JSON.stringify({ count: 1, next: null, previous: null, results: [row] }))) as unknown as typeof fetch)
+    const h = await imported(harness(false, service))
+    expect(await h.service.sync({ address: SAFE })).toMatchObject({ pending: 1, imported: 1, issues: [] })
+    expect((await h.service.list()).proposals[0]!.signatures).toEqual({ [coowner.address]: signature })
   })
   test('forged hashes, other Safes, delegatecalls and invalid confirmations cannot count toward execution', async () => {
     const q = queueHarness(), source = await imported(), p = await propose(source)

@@ -1,6 +1,6 @@
 /**
  * Safe multisig, read side. Owners, threshold, nonce and version come from
- * the chain (through Pioneer). Safe's Transaction Service only answers which
+ * the chain (through Pioneer). Safe's services only answer which
  * Safes this key owns and which transactions are proposed; every proposal's
  * hash and confirmations are re-derived here (safe-core.ts), so a tampered or
  * spoofed proposal shows as a mismatch instead of being shown as real.
@@ -14,8 +14,7 @@ import type { SafeInfo, PendingSafeTx } from '../shared/types'
 import { safeTransactionService } from './safe-transaction-service'
 
 export const safeTxServices = () => safeTransactionService.services()
-export const postConfirmation = (chainId: number, hash: string, signature: string) => safeTransactionService.confirm(chainId, hash, signature)
-const txServiceAll = (chainId: number, path: string) => safeTransactionService.all(chainId, path)
+export const postConfirmation = (hash: string, signature: string) => safeTransactionService.confirm(hash, signature)
 
 /** Safes on this chain that list `owner` as an owner (discovery only). */
 export async function listOwnedSafes(chainId: number, owner: string): Promise<string[]> {
@@ -38,7 +37,7 @@ export async function readSafe(chainId: number, address: string): Promise<SafeIn
 
 /** Not-yet-executed proposals from the current nonce, oldest first. */
 export async function pendingSafeTxs(info: SafeInfo): Promise<PendingSafeTx[]> {
-  const results = await txServiceAll(info.chainId, `/v2/safes/${info.address}/multisig-transactions/?executed=false&nonce__gte=${info.nonce}&ordering=nonce&limit=20`)
+  const results = await safeTransactionService.pending(info.chainId, info.address, String(info.nonce))
   const source = `eip155:${info.chainId}`
   const txs: PendingSafeTx[] = []
   for (const t of results) {

@@ -38,7 +38,7 @@ reviewed Safes retain their review unless their owners or threshold changed.
 2. Choose **Approve with KeepKey**. Compare the device display with the review.
    This signs the Safe approval; it does not execute the transfer.
 3. Choose **Share with Safe**. This explicitly uploads the connected owner's
-   verified approval to Safe's Transaction Service. Check the same transaction
+   verified approval to Safe's Queue Service. Check the same transaction
    hash and contents in Safe web, then approve with the second wallet.
 4. Refresh Vault, or wait for its 30-second visible-view poll. It must show both
    verified owner approvals. Select **Review execution**; compare the transfer
@@ -89,7 +89,7 @@ bun scripts/check-base-safe.ts <Base-Safe-address>
 
 The preflight script uses only public read RPC methods and Safe's pending-queue
 GET endpoint. Set `BASE_SAFE_RPC_URL` to select its RPC. An optional backend-only
-`SAFE_TRANSACTION_SERVICE_API_KEY` authenticates Transaction Service requests.
+`SAFE_TRANSACTION_SERVICE_API_KEY` authenticates requests to Safe's services.
 The script never signs, shares proposals, or broadcasts.
 
 The 2026-11-17 live preflight of the previously saved Safe

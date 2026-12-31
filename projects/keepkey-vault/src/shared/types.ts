@@ -1473,7 +1473,7 @@ export interface SigningRequestInfo {
    *  account gets. Advice: the KeepKey shows SafeTx.data as raw hex. */
   safeCalls?: SafeCallPreview[]
   /** Approval card only, a SafeMessage whose message is a 32-byte hash: the
-   *  original from Safe's Transaction Service, kept only when it hashes to
+   *  original from Safe's Queue Service, kept only when it hashes to
    *  that value (bun/safe-message-preimage). Advice: the KeepKey shows the hash. */
   safeMessageOriginal?:
     | { status: 'text'; text: string }

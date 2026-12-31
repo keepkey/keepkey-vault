@@ -502,7 +502,7 @@ export class SafeMultisigService {
     const result: SafeSyncResult = { address: a.address, checkedAt: this.now(), pending: 0, imported: 0, issues: [] }
     if (!a.deployed || !a.owners.some(o => same(o, s.owner))) return result
     try {
-      if (!this.deps.queue) throw new Error('Safe Transaction Service is unavailable')
+      if (!this.deps.queue) throw new Error('Safe Queue Service is unavailable')
       const rows = await this.deps.queue.pending(SAFE_CHAIN_ID, a.address, a.nonce)
       this.assert(s)
       result.pending = rows.length
@@ -541,7 +541,7 @@ export class SafeMultisigService {
       }
     } catch (e) {
       this.assert(s)
-      result.serviceError = e instanceof Error ? e.message : 'Safe Transaction Service is unavailable'
+      result.serviceError = e instanceof Error ? e.message : 'Safe Queue Service is unavailable'
     }
     this.assert(s)
     return result
@@ -553,7 +553,7 @@ export class SafeMultisigService {
     const { p, a } = await this.checkProposal(s, store, old)
     if (!a.owners.some(o => same(o, s.owner)) || !p.signatures[address(s.owner)])
       throw new Error('Approve this proposal with the connected KeepKey before sharing it')
-    if (!this.deps.queue) throw new Error('Safe Transaction Service is unavailable')
+    if (!this.deps.queue) throw new Error('Safe Queue Service is unavailable')
     this.assert(s)
     await this.deps.queue.publish(p, s.owner)
     this.assert(s)

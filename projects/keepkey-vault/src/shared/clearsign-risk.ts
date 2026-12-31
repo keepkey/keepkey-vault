@@ -843,12 +843,12 @@ function safeSignsMessage(safe: string, hex: string, add: AddRisk): boolean {
 
 /** A SafeMessage. Safe{Wallet} sends only a hash of the original (hashMessage
  *  of the text, or a typed document's EIP-712 hash); the gate attaches the
- *  original from Safe's Transaction Service only when it hashes to it.
+ *  original from Safe's Queue Service only when it hashes to it.
  *  `hostRead` = described here, while the device shows only the hash. */
 function safeMessage(req: SigningRequestInfo, d: EIP712DecodedInfo, add: AddRisk): TypedDoc {
   const safe = d.domain.verifyingContract || 'unknown Safe'
   const o = req.safeMessageOriginal
-  const checked = "This computer read it from Safe's Transaction Service and checked that it matches what your KeepKey signs."
+  const checked = "This computer read it from Safe's Queue Service and checked that it matches what your KeepKey signs."
   // A hex string is a code standing for something else, not words. The text
   // is shown in full (to 1000 characters): the device shows only its hash.
   if (o?.status === 'text' && readableText(o.text) && !/^0x[0-9a-fA-F]*$/.test(o.text)) {
@@ -867,10 +867,10 @@ function safeMessage(req: SigningRequestInfo, d: EIP712DecodedInfo, add: AddRisk
   }
   const opaque = safeSignsMessage(safe, String(d.fields.find((x) => x.label === 'Message')?.raw ?? ''), add)
   if (opaque && o) {
-    add('medium', o.status === 'text' ? `The original in Safe's Transaction Service is not readable text${/^0x[0-9a-fA-F]*$/.test(o.text) ? `: ${quoted(o.text)}` : ''}.`
-      : o.status === 'not-found' ? "Safe's Transaction Service has no copy of the original yet. If you are the first owner to sign, Safe{Wallet} shares it only after your signature, so this computer could not read it."
-      : o.status === 'mismatch' ? "Safe's Transaction Service holds a message under this ID that does not match what you are signing, so this computer ignored it."
-      : "This computer could not reach Safe's Transaction Service to read the original.")
+    add('medium', o.status === 'text' ? `The original in Safe's Queue Service is not readable text${/^0x[0-9a-fA-F]*$/.test(o.text) ? `: ${quoted(o.text)}` : ''}.`
+      : o.status === 'not-found' ? "Safe's Queue Service has no copy of the original yet. If you are the first owner to sign, Safe{Wallet} shares it only after your signature, so this computer could not read it."
+      : o.status === 'mismatch' ? "Safe's Queue Service holds a message under this ID that does not match what you are signing, so this computer ignored it."
+      : "This computer could not reach Safe's Queue Service to read the original.")
   }
   return { knownCalm: false, unverified: false, opaque, hostRead: false }
 }

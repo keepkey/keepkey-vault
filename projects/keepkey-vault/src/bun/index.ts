@@ -9525,7 +9525,7 @@ const rpc = BrowserView.defineRPC<VaultRPCSchema>({
 				if (checkConfirmation(tx.safeTxHash, info.owners, { owner: me.address, signature }) !== 'verified') {
 					throw new Error('The KeepKey signature does not recover to your owner address for this hash; it was not sent')
 				}
-				await postConfirmation(info.chainId, tx.safeTxHash, signature)
+				await postConfirmation(tx.safeTxHash, signature)
 				return { signature }
 			},
 			zcashShieldedBalance: async () => {

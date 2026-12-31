@@ -5,7 +5,7 @@
  *
  * Safe{Wallet} sends SafeMessage { message: hashMessage(text) } or the EIP-712
  * hash of a typed document, never the original. Desktop reads the original
- * from the Transaction Service before approval and keeps it only when it
+ * from Safe's Queue Service before approval and keeps it only when it
  * hashes to the signed value.
  */
 import { describe, expect, test } from 'bun:test'
@@ -52,10 +52,12 @@ async function card(fx: Fixture, records: Record<string, unknown>, firmwareVersi
   await attachSafeMessagePreimage(info, service(records))
   return { info, risk: assessSigningRisk(info)! }
 }
-const served = (fx: Fixture) => ({ [fx._source[0]]: fx.record })
+/** The queue service files a message under the same hash as the Transaction Service the fixture came from. */
+const queued = (fx: Fixture) => `https://api.safe.global/queue/api/v1/messages/${fx._source[0].match(/0x[0-9a-f]{64}/)![0]}`
+const served = (fx: Fixture) => ({ [queued(fx)]: fx.record })
 const text = (r: { reasons: { text: string }[] }) => r.reasons.map((x) => x.text).join('\n')
 
-describe('SafeMessage original from the Transaction Service', () => {
+describe("SafeMessage original from Safe's Queue Service", () => {
   test('the request carries only a hash, so without the original the card cannot read it', () => {
     // What Safe{Wallet} really sends: 32 bytes, not the sign-in text.
     expect(siweOdos.typedData.message.message).toMatch(/^0x[0-9a-f]{64}$/)
@@ -68,8 +70,8 @@ describe('SafeMessage original from the Transaction Service', () => {
     const asked: string[] = []
     const info = request(siweOdos)
     await attachSafeMessagePreimage(info, service(served(siweOdos), asked))
-    // Looked up under the SafeMessage's own hash, on its chain's service.
-    expect(asked.at(-1)).toBe(siweOdos._source[0])
+    // Looked up under the SafeMessage's own hash.
+    expect(asked.at(-1)).toBe(queued(siweOdos))
     expect(info.safeMessageOriginal).toEqual({ status: 'text', text: siweOdos.record.message })
     const r = assessSigningRisk(info)!
     expect(r.tier).toBe('yellow')
@@ -100,7 +102,7 @@ describe('SafeMessage original from the Transaction Service', () => {
 
   test('an original that does not hash to the signed value is ignored', async () => {
     const tampered = { ...siweOdos.record, message: siweOdos.record.message.replace('app.odos.xyz', 'app.0dos.xyz') }
-    const { info, risk } = await card(siweOdos, { [siweOdos._source[0]]: tampered })
+    const { info, risk } = await card(siweOdos, { [queued(siweOdos)]: tampered })
     expect(info.safeMessageOriginal).toEqual({ status: 'mismatch' })
     expect(risk.tier).toBe('red')
     expect(text(risk)).not.toContain('app.0dos.xyz')
@@ -108,7 +110,7 @@ describe('SafeMessage original from the Transaction Service', () => {
 
     const permit = permitReclamm.record.message as any
     const bigger = { ...permitReclamm.record, message: { ...permit, message: { ...permit.message, value: '1' + permit.message.value } } }
-    const typed = await card(permitReclamm, { [permitReclamm._source[0]]: bigger })
+    const typed = await card(permitReclamm, { [queued(permitReclamm)]: bigger })
     expect(typed.info.safeMessageOriginal).toEqual({ status: 'mismatch' })
     expect(typed.risk.tier).toBe('red')
   })
@@ -129,7 +131,7 @@ describe('SafeMessage original from the Transaction Service', () => {
     })) as typeof fetch, 100)
     expect(Date.now() - started).toBeLessThan(2_000)
     expect(hung.safeMessageOriginal).toEqual({ status: 'failed' })
-    expect(text(assessSigningRisk(hung)!)).toContain("could not reach Safe's Transaction Service")
+    expect(text(assessSigningRisk(hung)!)).toContain("could not reach Safe's Queue Service")
   })
 
   test('an original that is itself a 32-byte code stays unreadable', async () => {
