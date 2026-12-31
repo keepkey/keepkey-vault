@@ -7,19 +7,14 @@
 # it describes (v1.7.6's -linux-x64 file listed a Linux build that had been
 # replaced).
 #
-# CI starts the draft with Linux downloads. The Mac signing targets add
-# their own archives, manifests and installers before the final checksum pass.
-# `make sign-release-intel` runs this; run it again after the Windows installer
-# is uploaded.
-#
-# It uploads only into a draft. The one published-release use, adding the
-# Windows installer's line after publishing, needs ALLOW_PUBLISHED=1.
+# The release owner runs make release-ready once every platform is present.
+# This helper never changes public downloads. DRY_RUN is read only.
 #
 # A changed hash in an existing per-platform file stops the run. Run DRY_RUN
 # first, then set ACCEPT_CHANGED to the platforms whose files were rebuilt on
 # purpose (e.g. ACCEPT_CHANGED=linux-x64); any other change still stops it.
 #
-# usage: [DRY_RUN=1] [ALLOW_PUBLISHED=1] [ACCEPT_CHANGED="<platform> ..."] scripts/release-sums.sh <tag> [owner/repo]
+# usage: [DRY_RUN=1] [ACCEPT_CHANGED="<platform> ..."] scripts/release-sums.sh <tag> [owner/repo]
 set -euo pipefail
 TAG=$1
 REPO=${2:-keepkey/keepkey-vault}
@@ -29,9 +24,8 @@ release_draft_state() {
   gh api "repos/$REPO/releases" --paginate --jq ".[] | select(.tag_name==\"$TAG\") | .draft"
 }
 DRAFT=$(release_draft_state)
-if [ "$DRAFT" != true ] && [ -z "${DRY_RUN:-}" ] && [ -z "${ALLOW_PUBLISHED:-}" ]; then
+if [ "$DRAFT" != true ] && [ -z "${DRY_RUN:-}" ]; then
   echo "ERROR: $TAG on $REPO is missing or not a draft; refusing to replace its checksum files."
-  echo "If the release is published and only the Windows installer was added, rerun with ALLOW_PUBLISHED=1."
   exit 1
 fi
 
@@ -161,7 +155,7 @@ for p in $PLATFORMS; do
 done
 if [ "$changed" != 0 ] && [ -z "${DRY_RUN:-}" ]; then
   echo "ERROR: the release's bytes no longer match its per-platform checksum files (CHANGED above); nothing uploaded."
-  echo "If those platforms were rebuilt on purpose, run: ACCEPT_CHANGED=\"${changed#0 }\" make release-sums VERSION=${TAG#v}"
+  echo "Compare the signer records with the draft and investigate before continuing. See docs/RELEASE.md."
   exit 1
 fi
 
@@ -172,10 +166,13 @@ if [ -n "${DRY_RUN:-}" ]; then
   exit 0
 fi
 # Downloading every platform can take minutes. A draft may have gone public.
-if [ "$DRAFT" = true ] && [ "$(release_draft_state)" != true ]; then
+if [ "$(release_draft_state)" != true ]; then
   echo "ERROR: $TAG is no longer a draft. No checksums uploaded."
   exit 1
 fi
 gh release upload "$TAG" --repo "$REPO" --clobber "${UPLOAD[@]}"
-for f in $STALE; do gh release delete-asset "$TAG" "$f" --repo "$REPO" --yes; done
+for f in $STALE; do
+  test "$(release_draft_state)" = true || { echo "ERROR: draft closed before checksum cleanup"; exit 1; }
+  gh release delete-asset "$TAG" "$f" --repo "$REPO" --yes
+done
 echo "Uploaded to $TAG: $(for f in "${UPLOAD[@]}"; do basename "$f"; done | tr '\n' ' ')($(wc -l < "$WORK/SHA256SUMS.txt" | tr -d ' ') files, all match GitHub's digests)${STALE:+; deleted: $STALE}"

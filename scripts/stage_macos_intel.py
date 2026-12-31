@@ -44,8 +44,8 @@ def signing_input(repo, version, commit):
     run = one((r for r in runs["workflow_runs"]
                if r["path"] == ".github/workflows/build.yml" and r["head_sha"] == commit
                and (r.get("head_repository") or {}).get("full_name") == repo
-               and r["head_branch"] in (f"release/{version}", tag)
-               and r["event"] in ("push", "workflow_dispatch") and r["conclusion"] == "success"),
+               and r["head_branch"] == f"release/{version}"
+               and r["event"] == "push" and r["conclusion"] == "success"),
               f"successful release build for {tag} at {commit}")
     run_id = run["id"]
     jobs = api(repo, f"actions/runs/{run_id}/jobs?per_page=100")

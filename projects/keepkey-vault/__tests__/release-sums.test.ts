@@ -134,7 +134,7 @@ describe('release-sums.sh rebuilds every checksum file from the release bytes (K
     // The Linux file lists older bytes: refused until the rebuild is acknowledged.
     const refused = r.run()
     expect(refused.exitCode).not.toBe(0)
-    expect(refused.stdout.toString()).toContain('ACCEPT_CHANGED="linux-x64" make release-sums VERSION=9.9.9')
+    expect(refused.stdout.toString()).toContain('Compare the signer records with the draft')
     expect(r.has('SHA256SUMS.txt')).toBe(false)
     expect(r.deleted()).toEqual([])
 
@@ -240,13 +240,14 @@ describe('release-sums.sh rebuilds every checksum file from the release bytes (K
     expect(r.deleted()).toEqual([])
   })
 
-  test('a published release is refused unless ALLOW_PUBLISHED is set', () => {
+  test('a published release stays read-only even with the old override', () => {
     const r = release(BINARIES, { draft: false })
     expect(r.run().exitCode).not.toBe(0)
     expect(r.has('SHA256SUMS.txt')).toBe(false)
-    // No per-platform file exists yet: nothing to delete must not stop the run.
-    expect(r.run({ ALLOW_PUBLISHED: '1' }).exitCode).toBe(0)
-    expect(r.has('SHA256SUMS-linux-x64.txt')).toBe(true)
+    expect(r.run({ ALLOW_PUBLISHED: '1' }).exitCode).not.toBe(0)
+    expect(r.run({ DRY_RUN: '1' }).exitCode).toBe(0)
+    expect(r.has('SHA256SUMS-linux-x64.txt')).toBe(false)
+    expect(r.deleted()).toEqual([])
   })
 })
 

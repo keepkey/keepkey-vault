@@ -1218,8 +1218,8 @@ if (-not $SkipSign) {
     Write-Host ""
     Write-Host "Next steps:" -ForegroundColor Yellow
     Write-Host "  1. Test the downloaded single EXE on a Smart App Control (Enforce) machine" -ForegroundColor Gray
-    Write-Host "  2. Upload the signed single EXE to the GitHub prerelease" -ForegroundColor Gray
-    Write-Host "  3. Verify SmartScreen/Smart App Control does not block it" -ForegroundColor Gray
+    Write-Host "  2. Use scripts/sign_windows_release.py for draft uploads only" -ForegroundColor Gray
+    Write-Host "  3. Report SmartScreen and Smart App Control results to the Mac operator" -ForegroundColor Gray
 } else {
     Write-Host "WARNING: Artifacts are NOT signed - test build only" -ForegroundColor Yellow
 }

@@ -6,13 +6,7 @@ name: Build KeepKey Vault
 on:
   push:
     branches: [master, 'release/*']
-    # NOTE: deliberately NOT triggering on tag push. action-gh-release creates
-    # the v* tag when it creates the draft release, which used to trigger a
-    # SECOND CI run on the tag ref. That rerun rebuilt the unsigned macOS x64
-    # tar.zst (plus Linux artifacts and SHA256SUMS.txt) and uploaded them with
-    # clobber — destroying the signed tar.zst that sign-release-intel had just
-    # placed. v1.2.16 release hit this and had to be manually repaired.
-    # If you ever need to re-run CI on a tag, use workflow_dispatch.
+    # No tag builds. Only a release branch push can create a draft.
   pull_request:
     branches: [master, 'release/*']
   workflow_dispatch:
@@ -961,7 +955,7 @@ jobs:
   windows-signing-rehearsal:
     # What the signing PC does with this build, on a fresh Windows and with a
     # certificate that exists only on this machine. Uploads nothing to a release.
-    # It does not hold back the draft: if it is red, the PC can still build itself.
+    # A failure blocks draft creation and tagging. The real signature still comes from the token PC.
     name: Windows signing rehearsal
     needs: windows-unsigned
     if: ${{ !cancelled() && needs.windows-unsigned.result == 'success' }}
@@ -1096,79 +1090,59 @@ jobs:
 
   release:
     name: Create Draft Release
-    needs: [build, intel-smoke, windows-unsigned]
-    # Releases come only from v* tags or release/* branches (pushed or
-    # dispatched). A dispatch on any other branch builds and tests without
-    # creating a draft release.
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.intel-smoke.result == 'success' && needs.windows-unsigned.result == 'success' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/')) }}
+    needs: [build, intel-smoke, windows-unsigned, windows-signing-rehearsal]
+    # Manual builds and tags never create or retarget a release.
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Derive release tag
-        id: tag
-        run: |
-          REF="${{ github.ref }}"
-          if [[ "$REF" == refs/tags/* ]]; then
-            echo "tag=${REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          elif [[ "$REF" == refs/heads/release/* ]]; then
-            VERSION="${REF#refs/heads/release/}"
-            echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-          else
-            echo "tag=v0.0.0-dev" >> "$GITHUB_OUTPUT"
-          fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            projects/keepkey-vault/package.json
+          sparse-checkout-cone-mode: false
 
-      # Both signing inputs stay in Actions. In particular, the unsigned Intel
-      # archive has the same filename as the signed updater payload.
+      # Both unsigned signing inputs stay in Actions. Only Linux can be
+      # distributed directly from CI. The Mac creates final sums once.
       - name: Download Linux release artifacts
         uses: actions/download-artifact@v4
         with:
           name: keepkey-vault-linux-x64-${{ github.sha }}
           path: linux
 
-      - name: Stage Linux downloads and checksums
+      - name: Create a private prerelease draft once
         env:
-          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          mkdir artifacts
+          version=$(jq -er .version projects/keepkey-vault/package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$GITHUB_REF_NAME" == "release/$version" ]] || {
+            echo "::error::Release branch must match the Desktop package version"
+            exit 1
+          }
+          tag="v$version"
           cd linux
-          files=(KeepKey-Vault-x86_64.AppImage "keepkey-vault_${RELEASE_TAG#v}_amd64.deb"
-                 linux-x64-keepkey-vault-Setup.tar.gz stable-linux-x64-keepkey-vault.tar.zst)
-          cp -- "${files[@]}" stable-linux-x64-update{,-v2}.json ../artifacts/
-          cd ../artifacts
-          shasum -a 256 "${files[@]}" > SHA256SUMS.txt
-          cat SHA256SUMS.txt
+          files=(KeepKey-Vault-x86_64.AppImage "keepkey-vault_${version}_amd64.deb"
+                 linux-x64-keepkey-vault-Setup.tar.gz stable-linux-x64-keepkey-vault.tar.zst
+                 stable-linux-x64-update.json stable-linux-x64-update-v2.json)
+          shasum -a 256 -c SHA256SUMS-linux-x64.txt
+          for file in "${files[@]}"; do test -s "$file" && test ! -L "$file" || exit 1; done
 
-      - name: List release artifacts
-        run: find artifacts -type f | sort
-
-      - name: Refuse to mutate an existing public release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
-        run: |
-          set -euo pipefail
-          # A tag lookup can fail for a missing release or a network error.
-          # Only a successful listing can establish that a draft may be created.
-          state=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate |
-            jq -r --arg tag "$RELEASE_TAG" '.[] | select(.tag_name == $tag) | .draft')
-          if [[ -n "$state" && "$state" != true ]]; then
-            echo "::error::${RELEASE_TAG} already exists as a public release; refusing to upload or replace assets"
+          # A failed API call must not be mistaken for an unused version.
+          repo="repos/$GITHUB_REPOSITORY"
+          existing=$(gh api "$repo/releases?per_page=100" --paginate |
+            jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .id')
+          tagged=$(gh api "$repo/git/matching-refs/tags/$tag" |
+            jq -r --arg tag "refs/tags/$tag" '.[] | select(.ref == $tag) | .ref')
+          if [[ -n "$existing" || -n "$tagged" ]]; then
+            echo "::error::$tag already has a release or tag. Refusing to replace or retarget it."
             exit 1
           fi
-
-      - name: Create draft release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.tag.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          draft: true
-          generate_release_notes: true
-          name: KeepKey Desktop ${{ steps.tag.outputs.tag }}
-          files: |
-            artifacts/**/*
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --prerelease --latest=false --title "HOLD - KeepKey Desktop $tag (incomplete)" \
+            --notes "Private staging only. Do not publish in GitHub. The release owner must verify both signed Mac builds, Windows, Linux and checksums using docs/RELEASE.md." \
+            "${files[@]}"

@@ -25,23 +25,32 @@ test('macOS updater manifests pass the full Python archive regression suite', ()
   expect(output).not.toMatch(/\bskipped\b/)
 }, 65_000)
 
-test('the actual release download selectors exclude every unsigned Windows CI upload', () => {
+test('the only draft creator selects Linux and excludes every unsigned Windows CI upload', () => {
   const jobs = Object.values(workflow.jobs) as Job[]
   const unsigned = jobs.filter(job => job.steps?.some(step => step.run?.includes('scripts/build-windows-production.ps1 -SkipSign')))
-  const release = jobs.filter(job => job.steps?.some(step => step.uses?.startsWith('softprops/action-gh-release@')))
+  const release = jobs.filter(job => job.steps?.some(step =>
+    step.uses?.startsWith('softprops/action-gh-release@') || /\bgh release (create|upload|edit)\b/.test(step.run ?? '')))
   expect(unsigned).toHaveLength(1)
   expect(release).toHaveLength(1)
+  const create = release[0].steps!.filter(step => step.run?.includes('gh release create'))
+  expect(create).toHaveLength(1)
+  expect(create[0].run).toContain('--draft --prerelease --latest=false')
+  expect(create[0].run).not.toContain('--clobber')
+  for (const step of release[0].steps!) {
+    expect(step.uses ?? '').not.toContain('softprops/action-gh-release')
+    expect(step.run ?? '').not.toMatch(/\bgh release (upload|edit)\b/)
+  }
   const uploads = unsigned[0].steps!.filter(step => step.uses?.startsWith('actions/upload-artifact@'))
   const downloads = release[0].steps!.filter(step => step.uses?.startsWith('actions/download-artifact@'))
   expect(uploads.length).toBeGreaterThan(0)
-  expect(downloads.length).toBeGreaterThan(0)
+  expect(downloads).toHaveLength(1)
+  expect(downloads[0].with?.name).toBe('keepkey-vault-linux-x64-${{ github.sha }}')
   for (const upload of uploads) {
     const artifact = upload.with?.name
     expect(typeof artifact).toBe('string')
     for (const download of downloads) {
       const selection = download.with ?? {}
-      // An unqualified download fetches every artifact and would publish the
-      // unsigned installer because the release upload uses artifacts/**/*.
+      // An unqualified download would mix signing inputs into the staging directory.
       expect(!!selection.name || !!selection.pattern).toBe(true)
       if (selection.name) expect(selection.name).not.toBe(artifact)
       else expect(new Bun.Glob(selection.pattern).match(artifact!)).toBe(false)

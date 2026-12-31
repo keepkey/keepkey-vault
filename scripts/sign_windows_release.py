@@ -92,10 +92,11 @@ def draft(tag, commit):
     return {asset['name']: asset['digest'] for asset in releases[0]['assets']}
 
 
-def finished_build(commit):
+def finished_build(commit, version):
     runs = json.loads(output('gh', 'run', 'list', '--repo', REPO, '--workflow', 'build.yml', '--commit', commit,
-                             '--event', 'push', '--status', 'success', '--json', 'databaseId'))
+                             '--branch', f'release/{version}', '--event', 'push', '--status', 'success', '--json', 'databaseId'))
     check(runs, 'GitHub has no green build of this commit')
+    check(len(runs) == 1, 'more than one successful build matches this release. Check the run with the owner')
     return runs[0]['databaseId']
 
 
@@ -163,17 +164,21 @@ def main():
                 check_tag(tag, commit)
                 check(draft(tag, commit).get(installer.name) in (None, signed()),
                       f'the draft {tag} holds another {installer.name}. Ask the owner before replacing it')
-                build = finished_build(commit)
+                build = finished_build(commit, version)
             if not signed():
                 unpack(download(build, folder))
                 say('Checking and signing. Type the PIN when the token asks for it')
                 run('powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/build-windows-production.ps1',
                     '-FromStage', '-OutputDir', os.path.join('release-windows', folder.name, 'signed'))
                 check(signed(), 'the installer does not match its checksum file')
-            say(f'Signed: {installer.name} {signed()}')
+            # Check again on resume. A saved EXE and a matching text file alone do not prove who signed it.
+            digest = signed().split(':')[1]
+            run('powershell', '-NoProfile', '-NonInteractive', '-File', 'scripts/verify-windows-installer.ps1',
+                '-Installer', str(installer), '-Sha256', digest)
+            say(f'Signed: {installer.name} sha256:{digest}')
             if rehearsal:
                 return say('DONE: the rehearsal passed, nothing was uploaded')
-            # It may have become public while this PC was packing. `make release-sums` writes the checksum files.
+            # It may have become public while this PC was packing.
             if installer.name not in draft(tag, commit):
                 run('gh', 'release', 'upload', tag, str(installer), '--repo', REPO)
             for _ in range(12):
@@ -181,10 +186,10 @@ def main():
                 if received:
                     break
                 time.sleep(5)  # GitHub hashes a new file first
-            check(received == signed(),
-                  f'the draft holds another or an unfinished {installer.name}. Delete it there, then run this again')
+            check(received == signed() == 'sha256:' + digest,
+                  f'the draft holds another or an unfinished {installer.name}. Stop and compare with the release owner')
             (folder / f'{ARTIFACT}.zip').unlink(missing_ok=True)
-            say(f'DONE: the installer is on the draft {tag}. Next, on the Mac: make release-sums')
+            say(f'DONE: the installer is on the draft {tag}. Send the Mac operator WINDOWS_SHA256={digest}')
         except (OSError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
             check(False, str(error))
 

@@ -114,38 +114,64 @@ class DraftAssets(unittest.TestCase):
         script = self.release.split("      - name: " + name, 1)[1]
         return dedent(script.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0])
 
-    def test_release_lookup_fails_closed(self):
-        script = self.release_step("Refuse to mutate an existing public release")
+    def run_step(self, *, page="[]", refs="[]", branch="release/9.9.9", corrupt=False):
+        script = self.release_step("Create a private prerelease draft once")
+        files = {"KeepKey-Vault-x86_64.AppImage", "keepkey-vault_9.9.9_amd64.deb",
+                 "linux-x64-keepkey-vault-Setup.tar.gz", "stable-linux-x64-keepkey-vault.tar.zst",
+                 "stable-linux-x64-update.json", "stable-linux-x64-update-v2.json"}
         with tempfile.TemporaryDirectory() as tmp:
-            gh = Path(tmp) / "gh"
-            gh.write_text('#!/bin/sh\ntest "$1" = api && test -n "$FAKE_PAGE" || exit 1\necho "$FAKE_PAGE"\n')
+            root = Path(tmp)
+            package = root / "projects/keepkey-vault/package.json"
+            package.parent.mkdir(parents=True)
+            package.write_text('{"version":"9.9.9"}')
+            source = root / "linux"
+            source.mkdir()
+            payload = b"test contents"
+            for name in files | {intel.ARCHIVE, "unsigned.exe", "helper.dmg", "unrelated.txt"}:
+                (source / name).write_bytes(payload)
+            (source / "SHA256SUMS-linux-x64.txt").write_text(
+                "".join(f"{sha256(payload).hexdigest()}  {name}\n" for name in sorted(files)))
+            if corrupt:
+                (source / "stable-linux-x64-update.json").write_text("changed")
+            gh = root / "gh"
+            gh.write_text("""#!/bin/sh
+set -eu
+case "$1 $2" in
+  "api "*/releases*) test -n "$PAGE" && echo "$PAGE" || exit 1 ;;
+  "api "*/matching-refs/*) test -n "$REFS" && echo "$REFS" || exit 1 ;;
+  "release create") printf '%s\\n' "$@" > ../create ;;
+  *) exit 2 ;;
+esac
+""")
             gh.chmod(0o755)
-            for page, ok in [("", False), ("[]", True), ('[{"tag_name":"v1","draft":true}]', True),
-                             ('[{"tag_name":"v1","draft":false}]', False)]:
-                with self.subTest(page=page):
-                    result = subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True,
-                                            env={"PATH": tmp + os.pathsep + os.environ["PATH"], "RELEASE_TAG": "v1",
-                                                 "GITHUB_REPOSITORY": REPO, "FAKE_PAGE": page})
-                    self.assertEqual(result.returncode == 0, ok, result.stderr)
+            result = subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True,
+                                    env={"PATH": tmp + os.pathsep + os.environ["PATH"], "GITHUB_SHA": COMMIT,
+                                         "GITHUB_REF_NAME": branch, "GITHUB_REPOSITORY": REPO,
+                                         "PAGE": page, "REFS": refs})
+            created = root / "create"
+            self.assertEqual(created.exists(), result.returncode == 0, result.stderr)
+            return created.read_text().splitlines() if created.exists() else [], files, result.stderr
+
+    def test_release_lookup_fails_closed(self):
+        for case in ({"page": ""}, {"page": "malformed"}, {"refs": ""},
+                     {"page": '[{"tag_name":"v9.9.9","id":1,"draft":true}]'},
+                     {"page": '[{"tag_name":"v9.9.9","id":1,"draft":false}]'},
+                     {"refs": '[{"ref":"refs/tags/v9.9.9"}]'}, {"branch": "release/1.7.11"}, {"corrupt": True}):
+            with self.subTest(case=case):
+                self.assertFalse(self.run_step(**case)[0])
 
     def test_draft_excludes_unsigned_inputs_even_if_mixed_with_linux(self):
         self.assertIn("name: keepkey-vault-linux-x64-${{ github.sha }}", self.release)
         self.assertNotIn("pattern: keepkey-vault-*", self.release)
-        script = self.release_step("Stage Linux downloads and checksums")
-        binaries = {"KeepKey-Vault-x86_64.AppImage", "keepkey-vault_9.9.9_amd64.deb",
-                    "linux-x64-keepkey-vault-Setup.tar.gz", "stable-linux-x64-keepkey-vault.tar.zst"}
-        files = binaries | {"stable-linux-x64-update.json", "stable-linux-x64-update-v2.json"}
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "linux"
-            source.mkdir()
-            for name in files | {intel.ARCHIVE, intel.SUMS, "unsigned.exe", "emulator-build-input.dll"}:
-                (source / name).write_text(name)
-            subprocess.run(["bash", "-c", script], cwd=tmp, check=True, capture_output=True,
-                           env={"PATH": os.environ["PATH"], "RELEASE_TAG": "v9.9.9"})
-            out = Path(tmp) / "artifacts"
-            self.assertEqual({f.name for f in out.iterdir()}, files | {"SHA256SUMS.txt"})
-            self.assertEqual(set((out / "SHA256SUMS.txt").read_text().splitlines()),
-                             {f"{sha256(f.encode()).hexdigest()}  {f}" for f in binaries})
+        self.assertIn("github.event_name == 'push'", self.release)
+        self.assertIn("windows-signing-rehearsal]", self.release)
+        args, files, errors = self.run_step()
+        self.assertEqual(args[:3], ["release", "create", "v9.9.9"], errors)
+        self.assertEqual(args[args.index("--target") + 1], COMMIT)
+        for flag in ("--draft", "--prerelease", "--latest=false"):
+            self.assertIn(flag, args)
+        self.assertNotIn("--clobber", args)
+        self.assertEqual(set(args[args.index("--notes") + 2:]), files)
 
 
 if __name__ == "__main__":

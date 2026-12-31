@@ -42,7 +42,7 @@ include .env
 export ELECTROBUN_DEVELOPER_ID ELECTROBUN_TEAMID ELECTROBUN_APPLEID ELECTROBUN_APPLEIDPASS
 endif
 
-.PHONY: test-emu-device-state-7142 FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle release-sums monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements publish release upload-dmg upload-all-dmgs sign-release sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-solana test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
+.PHONY: test-emu-device-state-7142 FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle release-sums monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements publish release upload-dmg sign-release sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-solana test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
 
 # --- Submodules (auto-init on fresh worktrees/clones) ---
 
@@ -576,6 +576,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-execute.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/release-sums.test.ts
 	python3 -I scripts/test_stage_macos_intel.py
+	python3 -I scripts/test_desktop_release.py
 	cd $(PROJECT_DIR) && bun test src/bun/btc-psbt/multisig-feature-rest.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-retry.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-swap-approval.test.ts
@@ -972,10 +973,7 @@ sign-check:
 	@test -n "$$ELECTROBUN_APPLEID" || (echo "ERROR: ELECTROBUN_APPLEID not set" && exit 1)
 	@test -n "$$ELECTROBUN_APPLEIDPASS" || (echo "ERROR: ELECTROBUN_APPLEIDPASS not set" && exit 1)
 	@echo "All signing env vars present."
-	@echo "  DEVELOPER_ID: $$ELECTROBUN_DEVELOPER_ID"
-	@echo "  TEAM_ID:      $$ELECTROBUN_TEAMID"
-	@echo "  APPLE_ID:     $$ELECTROBUN_APPLEID"
-	@security find-identity -v -p codesigning | grep "$$ELECTROBUN_DEVELOPER_ID" || \
+	@security find-identity -v -p codesigning | grep -Fq -- "$$ELECTROBUN_DEVELOPER_ID" || \
 		(echo "ERROR: Developer ID signing identity not found in the active keychains" && exit 1)
 
 # Ask Apple's notary service whether these credentials can notarize, in a few
@@ -1009,46 +1007,44 @@ GITHUB_REPO ?= keepkey/keepkey-vault
 # Auto-update files of the local (arm64) build, exactly as Hutch named them.
 MACOS_UPDATE_FILES = $(addprefix $(PROJECT_DIR)/artifacts/stable-macos-$(ELECTROBUN_ARCH)-,keepkey-vault.app.tar.zst update.json update-v2.json)
 
-publish:
-	@echo "Artifacts:"
-	@ls -lh $(PROJECT_DIR)/artifacts/$(DMG_NAME) 2>/dev/null || echo "No DMG found. Run 'make build-signed' first."
+# The build workflow alone creates the draft. Legacy release/publish are read-only.
+DESKTOP_RELEASE = python3 -I "$(dir $(RELEASE_TOOLING_MAKEFILE))scripts/desktop_release.py"
+.PHONY: release-status release-tag-check release-ready prerelease release-verify
+release publish release-status:
+	@$(DESKTOP_RELEASE) status
 
-# Uploads replace assets (--clobber), so they only ever go into a draft release.
-# A published release keeps the bytes (and SHA256SUMS) users already have.
-REQUIRE_DRAFT = @test "$$(gh release view v$(VERSION) --repo $(GITHUB_REPO) --json isDraft --jq .isDraft 2>/dev/null)" = true || \
-	{ echo "ERROR: no draft release v$(VERSION) on $(GITHUB_REPO) (missing, or already published)."; \
-	  echo "Push to a release/* branch or v* tag for CI to create the draft, or run 'make release'."; exit 1; }
+release-tag-check:
+	@$(DESKTOP_RELEASE) before-tag
+
+# Only this target can make the draft public, always as a prerelease.
+prerelease:
+	@$(DESKTOP_RELEASE) prerelease
+
+# Windows supplies the signed EXE digest. Regenerate sums once all platforms are present.
+release-ready release-sums:
+	@$(DESKTOP_RELEASE) ready
+
+release-verify:
+	@$(DESKTOP_RELEASE) verify
+
+# Recheck the signed tag and draft immediately before upload, after lengthy signing.
+REQUIRE_DRAFT = @test "$(GITHUB_REPO)" = keepkey/keepkey-vault && \
+	test "$(VERSION)" = "$$(node -p "require('./$(PROJECT_DIR)/package.json').version")" && \
+	$(DESKTOP_RELEASE) draft
 
 # Upload signed macOS DMG to existing CI-created draft release
 upload-dmg: sign-check
 	@echo "Uploading signed DMG to draft release v$(VERSION)..."
 	@test -f $(PROJECT_DIR)/artifacts/$(DMG_NAME) || (echo "ERROR: DMG not found. Run 'make build-signed' first." && exit 1)
-	@echo "Checking for existing draft release v$(VERSION)..."
-	$(REQUIRE_DRAFT)
 	@# Nothing is uploaded until all of it checks out: the archive and both
 	@# manifests agree (update-v2.json pins the tar bytes), and the DMG is
 	@# notarized, stapled and carries the same app as the archive.
 	cd $(PROJECT_DIR) && bun scripts/verify-release-bundle.ts stable --signed
 	./scripts/verify-macos-dmg.sh $(PROJECT_DIR)/artifacts/$(DMG_NAME) $(PROJECT_DIR)/artifacts/stable-macos-$(ELECTROBUN_ARCH)-keepkey-vault.app.tar.zst
-	gh release upload v$(VERSION) \
-		--repo $(GITHUB_REPO) \
-		--clobber \
-		$(PROJECT_DIR)/artifacts/$(DMG_NAME)
-	gh release upload v$(VERSION) --repo $(GITHUB_REPO) --clobber $(MACOS_UPDATE_FILES)
-	@echo "DMG uploaded to https://github.com/$(GITHUB_REPO)/releases/tag/v$(VERSION)"
-
-# Full release: build signed + create new GitHub release (if CI hasn't already)
-release: sign-check build-signed
-	@echo "Creating GitHub release v$(VERSION)..."
-	@test -f $(PROJECT_DIR)/artifacts/$(DMG_NAME) || (echo "ERROR: DMG not found: $(DMG_NAME)" && exit 1)
-	gh release create v$(VERSION) \
-		--repo $(GITHUB_REPO) \
-		--title "KeepKey Desktop v$(VERSION)" \
-		--draft \
-		--generate-notes \
-		$(PROJECT_DIR)/artifacts/$(DMG_NAME) \
-		$(MACOS_UPDATE_FILES)
-	@echo "Draft release v$(VERSION) created in $(GITHUB_REPO)"
+	$(REQUIRE_DRAFT)
+	gh release upload v$(VERSION) --repo $(GITHUB_REPO) \
+		$(PROJECT_DIR)/artifacts/$(DMG_NAME) $(MACOS_UPDATE_FILES)
+	@echo "Apple Silicon files uploaded to the private draft."
 
 # CI produces only one Mac signing input. Keep the old command working
 # without deleting a local ARM build or re-signing files from the draft.
@@ -1073,23 +1069,16 @@ sign-release-intel: notary-check
 		_DMG_ARCH=x86_64
 	@echo ""
 	@echo "=== Uploading Intel signed artifacts ==="
+	./scripts/verify-macos-dmg.sh $(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-x86_64.dmg \
+		$(PROJECT_DIR)/artifacts/stable-macos-x64-keepkey-vault.app.tar.zst
 	$(REQUIRE_DRAFT)
-	@gh release upload v$(VERSION) --repo $(GITHUB_REPO) --clobber \
-		$(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-x86_64.dmg
-	@gh release upload v$(VERSION) --repo $(GITHUB_REPO) --clobber \
+	@gh release upload v$(VERSION) --repo $(GITHUB_REPO) \
+		$(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-x86_64.dmg \
 		$(PROJECT_DIR)/artifacts/stable-macos-x64-keepkey-vault.app.tar.zst \
 		$(PROJECT_DIR)/artifacts/stable-macos-x64-update.json \
 		$(PROJECT_DIR)/artifacts/stable-macos-x64-update-v2.json
-	@echo ""
-	@echo "=== Intel release v$(VERSION) signed and uploaded ==="
+	@echo "Intel files uploaded. Use make release-status to check all platforms."
 	@rm -rf $(PROJECT_DIR)/artifacts/ci-x64
-	@# Include the signed Intel downloads in the draft checksums.
-	@$(MAKE) -f "$(RELEASE_TOOLING_MAKEFILE)" release-sums
-
-# Regenerate SHA256SUMS.txt and the per-platform SHA256SUMS files from the release's own bytes,
-# verified against GitHub's digests. Re-run after the Windows installer lands.
-release-sums:
-	@scripts/release-sums.sh v$(VERSION) $(GITHUB_REPO)
 
 # Internal: sign a single tar.zst, produce a signed tar.zst (auto-update) and DMG
 # Args: _SRC_TAR (path to tar.zst), _DMG_ARCH (arm64 or x86_64)
@@ -1183,20 +1172,6 @@ verify-entitlements:
 	echo ""; \
 	echo "All MacOS/ binaries have required entitlements."
 
-# Upload all signed DMGs to the draft release
-upload-all-dmgs: sign-check
-	@echo "Uploading all signed DMGs for v$(VERSION)..."
-	$(REQUIRE_DRAFT)
-	@FOUND=0; \
-	for DMG in $(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-*.dmg; do \
-		[ -f "$$DMG" ] || continue; \
-		FOUND=1; \
-		echo "  Uploading $$(basename $$DMG)..."; \
-		gh release upload v$(VERSION) --repo $(GITHUB_REPO) --clobber "$$DMG"; \
-	done; \
-	if [ "$$FOUND" = "0" ]; then echo "ERROR: No DMGs found. Run 'make build-signed' or 'make sign-release' first."; exit 1; fi
-	@echo "DMGs uploaded to https://github.com/$(GITHUB_REPO)/releases/tag/v$(VERSION)"
-
 help:
 	@echo "KeepKey Vault v11 - Electrobun Desktop App"
 	@echo ""
@@ -1216,7 +1191,6 @@ help:
 	@echo "  make verify-arch    - Verify build artifact matches expected architecture"
 	@echo "  make verify-entitlements - Verify MacOS/ binaries have allow-jit entitlement"
 	@echo "  make sign-release-intel - Sign the tested Intel CI archive and upload the DMG and updates to the draft"
-	@echo "  make upload-all-dmgs - Upload all signed DMGs to draft release"
 	@echo "  make build-zcash-cli      - Test + build Zcash CLI sidecar (release)"
 	@echo "  make build-zcash-cli-intel - Cross-compile Zcash CLI for Intel Mac"
 	@echo "  make build-zcash-cli-debug - Test + build Zcash CLI sidecar (debug)"
@@ -1225,8 +1199,11 @@ help:
 	@echo "  make sign-check     - Verify signing env vars are configured"
 	@echo "  make notary-check   - Verify Apple notary accepts the credentials (agreements in effect)"
 	@echo "  make verify         - Verify .app bundle signature + Gatekeeper"
-	@echo "  make publish        - Show distribution artifacts"
-	@echo "  make release        - Build, sign, and create a draft GitHub release"
+	@echo "  make release-status - List missing draft downloads (read only)"
+	@echo "  make release-tag-check - Confirm the green build and initial draft before signing the tag"
+	@echo "  make release-ready  - Verify every platform and prepare the review (see docs/RELEASE.md)"
+	@echo "  make prerelease     - Publish only the reviewed draft with owner approval"
+	@echo "  make release-verify - Recheck the public prerelease against the review"
 	@echo "  make upload-dmg     - Upload signed DMG to existing CI draft release"
 	@echo "  make test           - Run all tests"
 	@echo "  make test-rest      - Run REST API integration tests (requires running vault)"
@@ -1242,9 +1219,8 @@ help:
 	@echo "  make clean-emulator        - Remove the installed dylib + binary"
 
 # --- Pre-release Validation ---
-# These repos run no CI on the pinned commits. Accepted 2026-10-28 (1.6.7):
-# Vault's own CI builds both, and its Intel smoke test boots the packaged app.
-PREFLIGHT_NO_CI_OK := modules/proto-tx-builder modules/electrobun
+# The builder has no CI. Desktop builds and exercises the pinned codec.
+PREFLIGHT_NO_CI_OK := modules/proto-tx-builder
 
 preflight: submodules
 	@echo "╔══════════════════════════════════════════╗"
@@ -1256,8 +1232,9 @@ preflight: submodules
 	for mod in modules/hdwallet modules/proto-tx-builder modules/device-protocol modules/electrobun; do \
 		pinned=$$(git ls-tree HEAD "$$mod" | awk '$$1 == "160000" && $$2 == "commit" {print $$3}'); \
 		actual=$$(git -C "$$mod" rev-parse HEAD 2>/dev/null); \
-		if [ -n "$$pinned" ] && [ "$$pinned" = "$$actual" ]; then echo "   ✅ $$mod"; \
-		else echo "   ❌ $$mod DRIFT (pin=$$pinned actual=$$actual)"; fail=1; fi; \
+		if [ -n "$$pinned" ] && [ "$$pinned" = "$$actual" ] && \
+		   dirty=$$(git -C "$$mod" status --porcelain) && [ -z "$$dirty" ]; then echo "   ✅ $$mod"; \
+		else echo "   ❌ $$mod DRIFT or local changes (pin=$$pinned actual=$$actual)"; fail=1; fi; \
 	done; \
 	echo ""; \
 	echo "2. CERTIFIED EMULATOR ARTIFACTS"; \
@@ -1271,7 +1248,7 @@ preflight: submodules
 		tip=$$(git -C "$$mod" fetch -q "$$url" "$$br" 2>/dev/null && git -C "$$mod" rev-parse FETCH_HEAD); \
 		behind=$$( [ -n "$$tip" ] && git -C "$$mod" rev-list --count HEAD.."$$tip" || echo "?"); \
 		if [ "$$behind" = "0" ]; then echo "   ✅ $$mod (includes $$br tip)"; \
-		else echo "   ⚠️  $$mod: $$behind behind $$url $$br"; fi; \
+		else echo "   ❌ $$mod: cannot confirm pin includes $$url $$br (behind=$$behind)"; fail=1; fi; \
 	done; \
 	echo ""; \
 	echo "4. CI STATUS (checks pinned commit, falls back to fork repo for cross-fork PRs)"; \

@@ -53,6 +53,9 @@ class Sign(unittest.TestCase):
         file.write_bytes(self.archive)
 
     def run_command(self, *command):
+        if 'scripts/verify-windows-installer.ps1' in command:
+            self.assertEqual(command[-1], digest(b'installer')[7:])
+            return
         if command[0] == 'gh':
             self.assertEqual(command[:4], ('gh', 'release', 'upload', 'v1.0.0'))
             file = pathlib.Path(command[4])
@@ -136,7 +139,18 @@ class Sign(unittest.TestCase):
         self.upload = lambda data: data[1:]
         code, last, _ = self.start()
         self.assertEqual(code, 1)
-        self.assertIn('Delete it there', last)
+        self.assertIn('compare with the release owner', last)
+
+    def test_resume_requires_valid_signature_before_upload(self):
+        with patch.object(self, 'upload', side_effect=OSError('disconnected')):
+            self.stops('disconnected', ['download', 'sign', f'upload {NAME}'])
+        with patch.object(self, 'run_command', side_effect=OSError('untrusted signer')) as verify:
+            self.stops('untrusted signer')
+            self.assertIn('scripts/verify-windows-installer.ps1', verify.call_args.args)
+
+    def test_ambiguous_build_stops_before_signing(self):
+        self.runs.append({'databaseId': 8})
+        self.stops('more than one successful build')
 
     def test_stops_before_signing(self):
         self.changes = ' M scripts/installer.iss'
