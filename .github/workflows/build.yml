@@ -180,7 +180,7 @@ jobs:
             tests: true
 
           # Apple Silicon is checked, built and signed on the release Mac
-          # (make release-check-arm, make build-signed). GitHub often has no machine for it.
+          # (make release-test, make build-signed). GitHub often has no machine for it.
           # Intel, built natively. make sign-release-intel signs its tar.zst.
           - name: macOS x64
             runner: macos-15-intel
@@ -1053,6 +1053,6 @@ jobs:
             exit 1
           fi
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --draft --prerelease --latest=false --title "HOLD - KeepKey Desktop $tag (incomplete)" \
-            --notes "Private staging only. Do not publish in GitHub. The release owner must verify both signed Mac builds, Windows, Linux and checksums using docs/RELEASE.md." \
+            --draft --prerelease --latest=false --title "KeepKey Desktop $tag (unsigned draft)" \
+            --notes "Waiting for the signed Mac and Windows files. Publish with make prerelease. See docs/RELEASE.md." \
             "${files[@]}"

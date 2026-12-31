@@ -130,7 +130,7 @@ class MakeHandoffTests(unittest.TestCase):
             self.assertIn('MACOS_UPDATE_MANIFEST_SCRIPT="' + str(HERE / "regenerate-macos-update-manifests.py") + '"', result.stdout)
             self.assertNotIn(' release-sums', result.stdout)
             self.assertIn('verify-macos-dmg.sh', result.stdout)
-            self.assertIn('desktop_release.py" draft', result.stdout)
+            self.assertIn('--json isDraft,targetCommitish', result.stdout)
             self.assertIn('stable-macos-x64-update.json', result.stdout)
             self.assertIn('stable-macos-x64-update-v2.json', result.stdout)
 

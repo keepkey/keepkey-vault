@@ -42,7 +42,7 @@ include .env
 export ELECTROBUN_DEVELOPER_ID ELECTROBUN_TEAMID ELECTROBUN_APPLEID ELECTROBUN_APPLEIDPASS
 endif
 
-.PHONY: test-emu-device-state-7142 FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle release-sums monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements publish release upload-dmg sign-release sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-solana test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
+.PHONY: test-emu-device-state-7142 FORCE electrobun-devkit electrobun-macos-helpers release-devkit-guard verify-bundle monero-cli monero-emulator monero-emulator-signing monero-adapter firmware-token-table-717 clearsign-worker-test sync-asset-data clearsign-worker-rehearsal-guard clearsign-worker-rehearsal-deploy install dev dev-hmr build build-stable build-canary build-signed dmg clean help vault sign-check notary-check verify verify-entitlements upload-dmg sign-release-intel verify-arch audit-macos-bundle submodules modules-install modules-build device-protocol-build modules-clean audit build-zcash-cli build-zcash-cli-debug build-zcash-cli-intel test test-unit test-solana test-rest test-sign-gating test-zcash-cli test-emu test-emu-erc7730 test-emu-erc7730-717 test-emu-solana-lut test-emu-erc7730-typed test-emu-pin build-intel build-signed-intel preflight build-emulator build-emulator-windows build-emulator-macos-release build-emulator-release clean-emulator test-emu-python i18n-extract i18n-sync i18n-baseline test-i18n test-monero test-monero-stream typecheck
 
 # --- Submodules (auto-init on fresh worktrees/clones) ---
 
@@ -208,7 +208,7 @@ audit-macos-bundle:
 	./scripts/audit-macos-bundle.sh "$(APP)" "$(EXPECTED_ARCH)" "$(MACOS_DEPLOYMENT_TARGET)"
 
 # The unsigned archive Hutch packed: architecture, macOS floor, packaged Bun.
-# GitHub runs it on the Intel build, make release-check-arm on Apple Silicon.
+# GitHub runs it on the Intel build, make release-test on Apple Silicon.
 .PHONY: audit-macos-archive
 audit-macos-archive: verify-arch
 	./scripts/audit-macos-archive.sh "$(EXPECTED_ARCH)" "$(MACOS_DEPLOYMENT_TARGET)"
@@ -352,7 +352,7 @@ build-signed: notary-check release-devkit-guard
 	@# The devkit Hutch packed: the pinned fork commit, built from a clean tree.
 	node scripts/verify-electrobun-devkit.mjs --release "$(HUTCH_ELECTROBUN_DEVKIT_ROOT)"
 	$(MAKE) verify-bundle VERIFY_SIGNED=1
-	@# Opt-in: make build-signed SMOKE_PACKAGED_PIN=1 (needs a GUI session; release-check-arm runs it on the unsigned build).
+	@# Opt-in: make build-signed SMOKE_PACKAGED_PIN=1 (needs a GUI session; release-test runs it on the unsigned build).
 	$(if $(SMOKE_PACKAGED_PIN),cd $(PROJECT_DIR) && bun scripts/smoke-packaged-pin.ts "artifacts/stable-macos-$(ELECTROBUN_ARCH)-keepkey-vault.app.tar.zst",@echo "Packaged PIN smoke skipped (SMOKE_PACKAGED_PIN=1 to run)")
 	$(MAKE) dmg
 	@echo ""
@@ -581,8 +581,7 @@ test-unit: test-solana-v1
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-swap.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/solana-nonce-execute.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/release-sums.test.ts
-	python3 -I scripts/test_stage_macos_intel.py
-	python3 -I scripts/test_desktop_release.py
+	python3 -I scripts/test_prerelease.py
 	cd $(PROJECT_DIR) && bun test src/bun/btc-psbt/multisig-feature-rest.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-retry.test.ts
 	cd $(PROJECT_DIR) && bun test __tests__/definition-refusal-swap-approval.test.ts
@@ -1021,25 +1020,24 @@ GITHUB_REPO ?= keepkey/keepkey-vault
 # Auto-update files of the local (arm64) build, exactly as Hutch named them.
 MACOS_UPDATE_FILES = $(addprefix $(PROJECT_DIR)/artifacts/stable-macos-$(ELECTROBUN_ARCH)-,keepkey-vault.app.tar.zst update.json update-v2.json)
 
-# The build workflow alone creates the draft. Legacy release/publish are read-only.
-DESKTOP_RELEASE = python3 -I "$(dir $(RELEASE_TOOLING_MAKEFILE))scripts/desktop_release.py"
-.PHONY: release-status release-tag-check release-ready prerelease release-verify
-release publish release-status:
-	@$(DESKTOP_RELEASE) status
+# The local tests of a release, on a fresh unsigned clone of HEAD: no .env, Apple login or
+# old build output. Same Bun as GitHub: a newer one hides failures. Opens the packaged app
+# for a few seconds. BUN_DIR = a folder with that bun, if it is not first in PATH.
+CI_BUN = $(shell sed -n "s/^  BUN_VERSION: '\(.*\)'$$/\1/p" .github/workflows/build.yml)
+BUN_DIR ?= $(HOME)/keepkey-toolchain/bun-$(CI_BUN)
+.PHONY: release-test release-test-steps
+release-test:
+	@test "$$(PATH="$(BUN_DIR):$$PATH" bun --version)" = "$(CI_BUN)" || { echo "ERROR: put Bun $(CI_BUN) in $(BUN_DIR)"; exit 1; }
+	@test -z "$$(git status --porcelain --ignore-submodules=none -- . ':(exclude)modules/keepkey-firmware')" || { echo "ERROR: commit your changes first"; exit 1; }
+	@set -e; D=$$(cd "$$(mktemp -d)" && pwd -P); trap 'rm -rf "$$D"' EXIT; \
+	git clone -q --no-local --no-checkout . "$$D/vault"; \
+	git -C "$$D/vault" checkout -q --detach "$$(git rev-parse HEAD)"; \
+	env -i PATH="$(BUN_DIR):$$PATH" HOME="$$HOME" USER="$$USER" TMPDIR="$${TMPDIR:-/tmp}" LANG="$$LANG" CI=true \
+		make -C "$$D/vault" release-test-steps; \
+	echo "Local tests passed for $$(git rev-parse HEAD)"
 
-release-tag-check:
-	@$(DESKTOP_RELEASE) before-tag
-
-# The Apple Silicon checks, in a fresh unsigned clone of HEAD. release-tag-check
-# and release-ready need its record. Opens the packaged app for a few seconds.
-.PHONY: release-check-arm arm-checks
-release-check-arm:
-	@$(DESKTOP_RELEASE) check-arm
-
-# The steps of release-check-arm. Run by it inside the clone, never by hand.
-arm-checks:
-	@test "$(ARCH)" = arm64 || { echo "ERROR: needs an Apple Silicon Mac"; exit 1; }
-	@test "$$CI" = true && test -z "$(ELECTROBUN_DEVELOPER_ID)" || { echo "ERROR: run make release-check-arm"; exit 1; }
+release-test-steps:
+	@test "$(ARCH)" = arm64 && test "$$CI" = true && test -z "$(ELECTROBUN_DEVELOPER_ID)" || { echo "ERROR: run make release-test on an Apple Silicon Mac"; exit 1; }
 	$(MAKE) stage-pinned-emulator
 	$(MAKE) electrobun-macos-helpers
 	$(MAKE) install
@@ -1048,26 +1046,18 @@ arm-checks:
 	$(MAKE) test-emu-certified
 	$(MAKE) test-zcash-cli
 	$(MAKE) build-stable
-	node scripts/verify-electrobun-devkit.mjs --release "$(HUTCH_ELECTROBUN_DEVKIT_ROOT)"
 	$(MAKE) verify-bundle
 	$(MAKE) audit-macos-archive
 	cd $(PROJECT_DIR) && bun scripts/smoke-packaged-pin.ts "artifacts/stable-macos-arm64-keepkey-vault.app.tar.zst"
 
-# Only this target can make the draft public, always as a prerelease.
+# Make the complete, signed draft public as a pre-release. Never touches Latest.
+.PHONY: prerelease
 prerelease:
-	@$(DESKTOP_RELEASE) prerelease
+	./scripts/prerelease.sh "$(VERSION)" "$(GITHUB_REPO)"
 
-# Windows supplies the signed EXE digest. Regenerate sums once all platforms are present.
-release-ready release-sums:
-	@$(DESKTOP_RELEASE) ready
-
-release-verify:
-	@$(DESKTOP_RELEASE) verify
-
-# Recheck the signed tag and draft immediately before upload, after lengthy signing.
-REQUIRE_DRAFT = @test "$(GITHUB_REPO)" = keepkey/keepkey-vault && \
-	test "$(VERSION)" = "$$(node -p "require('./$(PROJECT_DIR)/package.json').version")" && \
-	$(DESKTOP_RELEASE) draft
+# Signed files go only on the private draft of the commit checked out here.
+REQUIRE_DRAFT = @test "$$(gh release view v$(VERSION) --repo $(GITHUB_REPO) --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"')" = "true $$(git rev-parse HEAD)" || \
+	{ echo "ERROR: no draft v$(VERSION) of this commit on $(GITHUB_REPO) (missing, already public or another commit)."; exit 1; }
 
 # Upload signed macOS DMG to existing CI-created draft release
 upload-dmg: sign-check
@@ -1083,18 +1073,18 @@ upload-dmg: sign-check
 		$(PROJECT_DIR)/artifacts/$(DMG_NAME) $(MACOS_UPDATE_FILES)
 	@echo "Apple Silicon files uploaded to the private draft."
 
-# CI produces only one Mac signing input. Keep the old command working
-# without deleting a local ARM build or re-signing files from the draft.
-sign-release: sign-release-intel
-
 # Sign Intel (x86_64) macOS release artifact from CI.
 # For arm64, use `make build-signed` instead — local builds notarize reliably.
 # Usage: make sign-release-intel
 sign-release-intel: notary-check
 	@echo "=== Signing macOS Intel release v$(VERSION) ==="
 	$(REQUIRE_DRAFT)
-	@python3 -I "$(dir $(RELEASE_TOOLING_MAKEFILE))scripts/stage_macos_intel.py" \
-		--repo "$(GITHUB_REPO)" --version "$(VERSION)" --output "$(PROJECT_DIR)/artifacts/ci-x64"
+	@# From the build itself: an unsigned file on the draft once became a public download (v1.7.11).
+	@set -e; SHA=$$(git rev-parse HEAD); rm -rf $(PROJECT_DIR)/artifacts/ci-x64; \
+	RUN=$$(gh run list --repo $(GITHUB_REPO) --workflow build.yml --commit "$$SHA" --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty'); \
+	test -n "$$RUN" || { echo "ERROR: GitHub has no green build of $$SHA"; exit 1; }; \
+	gh run download "$$RUN" --repo $(GITHUB_REPO) --name "keepkey-vault-macos-x64-$$SHA" --dir $(PROJECT_DIR)/artifacts/ci-x64; \
+	cd $(PROJECT_DIR)/artifacts/ci-x64 && shasum -a 256 -c SHA256SUMS-macos-x64.txt
 	@# Clean stale x64 outputs only after verifying the replacement input.
 	@rm -f $(PROJECT_DIR)/artifacts/KeepKey-Vault-$(VERSION)-x86_64.dmg
 	@rm -f $(PROJECT_DIR)/artifacts/stable-macos-x64-keepkey-vault.app.tar.zst
@@ -1114,7 +1104,7 @@ sign-release-intel: notary-check
 		$(PROJECT_DIR)/artifacts/stable-macos-x64-keepkey-vault.app.tar.zst \
 		$(PROJECT_DIR)/artifacts/stable-macos-x64-update.json \
 		$(PROJECT_DIR)/artifacts/stable-macos-x64-update-v2.json
-	@echo "Intel files uploaded. Use make release-status to check all platforms."
+	@echo "Intel files uploaded."
 	@rm -rf $(PROJECT_DIR)/artifacts/ci-x64
 
 # Internal: sign a single tar.zst, produce a signed tar.zst (auto-update) and DMG
@@ -1236,12 +1226,8 @@ help:
 	@echo "  make sign-check     - Verify signing env vars are configured"
 	@echo "  make notary-check   - Verify Apple notary accepts the credentials (agreements in effect)"
 	@echo "  make verify         - Verify .app bundle signature + Gatekeeper"
-	@echo "  make release-status - List missing draft downloads (read only)"
-	@echo "  make release-check-arm - Run the Apple Silicon checks in a fresh clone of this commit"
-	@echo "  make release-tag-check - Confirm the green build and initial draft before signing the tag"
-	@echo "  make release-ready  - Verify every platform and prepare the review (see docs/RELEASE.md)"
-	@echo "  make prerelease     - Publish only the reviewed draft with owner approval"
-	@echo "  make release-verify - Recheck the public prerelease against the review"
+	@echo "  make release-test   - Run the local release tests in a fresh clone of this commit (~30 min)"
+	@echo "  make prerelease     - Publish the complete signed draft as a pre-release"
 	@echo "  make upload-dmg     - Upload signed DMG to existing CI draft release"
 	@echo "  make test           - Run all tests"
 	@echo "  make test-rest      - Run REST API integration tests (requires running vault)"

@@ -1,13 +1,12 @@
 # Windows Build & Signing SOP
 
-Use the [Desktop release procedure](RELEASE.md) for handoffs and publication.
+The Windows part of the [release procedure](RELEASE.md).
 For setup and troubleshooting see [machine setup](WINDOWS-DEV-SETUP.md),
 [build issues](WINDOWS-BUILD-QUIRKS.md) and [runtime issues](WINDOWS-QUIRKS.md).
 
 ## A release: sign GitHub's build
 
-GitHub builds and tests the Windows app of every release. The PC with the token only signs it.
-After the owner’s tag verifies on GitHub, plug in the token. Replace X.Y.Z with the version and run from a fresh location in PowerShell. The signer empties `C:\tmp\kk`. Check that staging folder first.
+GitHub builds and tests the app. The PC with the token signs it and puts the installer on the draft. Once the tag is pushed:
 
 ```powershell
 git clone --depth 1 --branch vX.Y.Z https://github.com/keepkey/keepkey-vault.git C:\kk-X.Y.Z
@@ -15,9 +14,8 @@ cd C:\kk-X.Y.Z
 python -I scripts\sign_windows_release.py
 ```
 
-Type the token's PIN when it asks. The command ends with `DONE` when the installer is on the draft release,
-or with `STOP` and the reason. After a `STOP` or a lost connection run the same command again: it goes on with
-what is finished. It never replaces a file on the draft and never touches a public release.
+Type the token's PIN when it asks. It ends with `DONE`, or with `STOP` and the reason. After an interruption run
+the last line again. It empties `C:\tmp\kk` and never waits for the Mac.
 
 It needs Git, `gh` (logged in), Python 3.9+, Bun, the Windows SDK, Inno Setup 6 and the token. It installs
 nothing. What it does, with the UTC time of every line in `release-windows\<commit>\log.txt`:
@@ -29,40 +27,22 @@ nothing. What it does, with the UTC time of every line in `release-windows\<comm
    signature and timestamp.
 4. Uploads the installer, then compares GitHub's SHA-256 with the file on this PC.
 
-Send the owner the final `WINDOWS_SHA256` line and the PC test evidence. The Windows operator never publishes,
-changes checksums on GitHub or marks a release Latest. A resumed run rechecks the local Authenticode signature
-and timestamp before upload. Use this read-only check against the copy downloaded from the draft and again on
-the public download. Use the signer’s original digest, supplied independently of the download.
-
-```powershell
-.\scripts\verify-windows-installer.ps1 -Installer $downloadedExe -Sha256 $signerDigest
-```
-
-Run the checklist below before publication, including a PC with Smart App Control in enforcement mode.
-Record clean installation and upgrade over 1.7.10, Defender status and the installed app’s version. On upgrade
-check whether the old Monero RPC was already absent and verify the tools are absent afterwards. Keep quarantined
-files in place. Use disposable test profiles and leave security settings unchanged. Report the filename, product,
-stage, event ID and detection name for any alert. Keep user paths, wallets, PINs and raw logs private.
-
-GitHub rehearses steps 2 and 3 with every build, on a fresh Windows and with a throwaway certificate (job
-*Windows signing rehearsal*). Tag only when that job is green.
+GitHub rehearses steps 2 and 3 with a throwaway certificate in every release build.
 
 ---
 
-## Building on the PC instead
+## Local builds for troubleshooting
 
-For local troubleshooting only. A release needs a successful build of the exact commit on GitHub. Everything below describes this way. It is driven by
-**one PowerShell script**: [`scripts/build-windows-production.ps1`](../scripts/build-windows-production.ps1).
+Keep diagnostic builds off the release. For local investigation, use [`scripts/build-windows-production.ps1`](../scripts/build-windows-production.ps1).
 
 ---
 
-## TL;DR
+## Diagnostic build commands
 
 ```powershell
 # From the repo root (PowerShell 5.1+), USB EV signing token plugged in:
-# For a local troubleshooting build, sign in to GitHub CLI and stage the certified emulator.
-node .\scripts\stage-pinned-emulator.mjs
-if ($LASTEXITCODE) { throw 'Certified emulator staging failed.' }
+# First download the matching CI artifact's emulator-build-input DLL and save it as:
+# projects\keepkey-vault\emulator-bundle\libkkemu.dll
 .\scripts\preflight-windows.ps1 -Strict
 .\scripts\build-windows-production.ps1
 ```
@@ -90,7 +70,7 @@ To produce an unsigned test build (no token required):
 A fully provisioned build machine. If this is a fresh box, follow [`WINDOWS-DEV-SETUP.md`](./WINDOWS-DEV-SETUP.md) first.
 
 **Tools** (all must be on PATH or in their standard install location):
-- Bun, Yarn, Git, Node.js, Python and an authenticated GitHub CLI (`gh`)
+- Bun, Yarn, Git
 - Windows SDK (provides `signtool.exe`)
 - Inno Setup 6 (provides `ISCC.exe`)
 - Zig compiler (`winget install zig.zig`) — builds the launcher wrapper EXE
@@ -105,10 +85,9 @@ A fully provisioned build machine. If this is a fresh box, follow [`WINDOWS-DEV-
 **Repo state**:
 - Clean checkout on the release branch (e.g. `release/X.Y.Z`) with all expected submodules initialized — the script handles submodule init itself, but a dirty tree will produce a dirty build
 - `modules/device-protocol/lib/messages_pb.js` **must exist** (see [The device-protocol pitfall](#the-device-protocol-pitfall) below)
-- Stage `projects/keepkey-vault/emulator-bundle/libkkemu.dll` with
-  `node scripts/stage-pinned-emulator.mjs` from this checkout. It verifies the
-  [certified archive](emulator-release-sop.md), receipt and library hashes
-  against the pinned manifest. The build rejects a missing/non-PE DLL and verifies that
+- `projects/keepkey-vault/emulator-bundle/libkkemu.dll` must be the
+  `emulator-build-input-libkkemu-7.17.0-win-x64.dll` from the matching commit's
+  macOS CI artifact. The build rejects a missing/non-PE DLL and verifies that
   Electrobun copied the exact SHA-256 into the app. The signing pass also
   checks the PE image against that input and verifies the Authenticode
   signer. It embeds the signed DLL digest in the built Bun entry, then
@@ -130,10 +109,10 @@ Only initializes the modules the build actually needs:
 - `modules/proto-tx-builder`
 - `modules/device-protocol`
 
-The Windows build uses the emulator certified separately from device firmware.
-For a local build, stop if staging or verification fails. For release signing,
-use the matching `ci-windows-app` input as described in the [release procedure](RELEASE.md).
-The signing script checks the DLL and signs the copy inside the app.
+The Windows machine does not compile firmware. CI cross-builds the DLL from the
+Vault's exact firmware gitlink, verifies 7.16.0, the ClearSign alpha root, all
+12 FFI exports, and system-only imports. The PowerShell build consumes that
+verified DLL and Authenticode-signs the copy inside the app.
 
 ### 3. device-protocol `lib/` verification (lines ~269-283)
 Checks that `modules/device-protocol/lib/messages_pb.js` is present. If missing, the script aborts with instructions. This file is gitignored — see [The device-protocol pitfall](#the-device-protocol-pitfall).
@@ -180,7 +159,7 @@ The build tree has paths >260 chars (deep `node_modules`). Inno Setup silently s
 
 ### 12. Checksums (lines ~661-680)
 The signing PC writes a local `SHA256SUMS-windows.txt` alongside the installer.
-The Mac owner compares the signer’s digest to the draft and runs the single checksum step in [RELEASE.md](RELEASE.md).
+`make prerelease` writes the checksum files on the release.
 
 ## The device-protocol pitfall
 
@@ -236,26 +215,15 @@ that file was not signed by the old post-build-only signing flow.
 engine, and the generated uninstaller before embedding them. Signing only the
 finished EXE after ISCC returns is not sufficient and is a release failure.
 
-**The app itself is SAC-clean** — every shipped binary (`KeepKeyVault.exe`,
-`launcher.exe`, `bin\bun.exe`, DLLs) is EV-signed and runs under SAC without a
-block. Only the installer's extracted `setup.tmp` was the problem.
-
-> **You MUST test the installer on a machine with Smart App Control ON (Enforce)
-> before every release.** SAC-off machines install fine even with the broken
-> single-exe — that is exactly how 1.4.11 slipped through (the 1.4.7 smoke test
-> ran on a SAC-off box). Verify no 3077/3033 appears:
-> ```powershell
-> Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operational';Id=3077,3033;StartTime=(Get-Date).AddMinutes(-5)}
-> # (also confirm SAC is actually on: (Get-MpComputerStatus).SmartAppControlState -eq 'On')
-> ```
+The 1.4.11 failure occurred in the extracted `setup.tmp` engine. Checking the outer signature alone missed it. The [device tests](RELEASE.md#3-test-on-devices) cover installation with Smart App Control enforcing.
 
 Full incident write-up: [`docs/incidents/1.4.11-smart-app-control-installer-block.md`](./incidents/1.4.11-smart-app-control-installer-block.md).
 
 ---
 
-## Verifying the release
+## Verifying a local build
 
-After the script finishes, verify everything before uploading:
+Check a local diagnostic build in its own output folder.
 
 ```powershell
 $out = "release-windows"
@@ -321,9 +289,9 @@ For deeper diagnosis read `%LOCALAPPDATA%\com.keepkey.vault\vault-backend.log` a
 
 ---
 
-## Re-signing an existing installer
+## Re-signing a diagnostic installer
 
-If you need to re-sign a pre-built installer (cert rotation, missed timestamp, etc.):
+For a private certificate test, use a disposable copy. Never upload a re-signed copy to a release.
 
 ```powershell
 $signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
@@ -355,10 +323,9 @@ $ts       = "http://timestamp.digicert.com"
 
 ---
 
-## Release checklist
+## Local build checklist
 
-For a release signed with `sign_windows_release.py` only the tests of the installer are left. The other lines are
-for a build made on the PC, before tagging and uploading:
+Use these steps only for the diagnostic build described above.
 
 - [ ] Working tree is clean on the release branch (`git status` is empty)
 - [ ] `package.json` version matches the intended release
@@ -367,22 +334,3 @@ for a build made on the PC, before tagging and uploading:
 - [ ] EV token plugged in, unlocked, certificate visible
 - [ ] Run `.\scripts\preflight-windows.ps1 -Strict`
 - [ ] Run `.\scripts\build-windows-production.ps1`
-- [ ] **Non-AVX:** `KeepKeyVault.exe` disassembles to **0** AVX/VEX instructions (`.text` VSize ≈ `0x5A46`; `c5 f9 7f` absent) — see step 9
-- [ ] **Non-AVX:** bundled `bun.exe` banner reads `Windows x64 (baseline)` and version ≥ 1.3.14 — see step 6
-- [ ] Verify the single-file installer signature via `signtool verify /pa /v`
-- [ ] **Smart App Control:** download and run the installer EXE on a machine with **SAC ON (Enforce)** — installs with **no** CodeIntegrity 3077/3033. This is mandatory and non-negotiable; SAC-off machines are NOT a valid test.
-- [ ] Smoke-test the installer on a clean Windows VM
-- [ ] **No-window recovery:** exercise a controlled startup failure where the native wrapper runs but no Vault window appears. After 30 seconds, confirm a native “KeepKey Vault could not open” message appears, the splash closes, and the clipboard contains only the version, platform, `no application window` failure, launcher state, and exit code. Paste it into a text editor and confirm the message directs the tester to `keepkey.com/support`. It must not contain a username, filesystem path, environment variable, wallet/device identifier, address, xpub, transaction data, credential, or log contents.
-- [ ] **No-window privacy:** repeat the recovery test with networking disabled. The same support message and clipboard report must work; confirm the wrapper makes no telemetry request and sends no report automatically.
-- [ ] **Non-AVX (if hardware available):** app launches past the splash on a no-AVX CPU (Gemini Lake N5030/N4020) instead of `0xC000001D`
-- [ ] Compare `SHA256SUMS-windows.txt` against the installer EXE hash
-- [ ] Give the Mac release owner the independently verified EXE hash and the completed test record. Hold the draft on any mismatch.
-- [ ] Run the installed app, pair a real device, confirm `vault-backend.log` has the expected boot lines
-- [ ] Add an emulator without dropping a DLL. Confirm firmware 7.17.0.
-- [ ] Inspect the installed DLL with Get-AuthenticodeSignature and Get-FileHash.
-      Confirm the expected signer and the same SHA-256 in the packaged Bun entry.
-      With disposable fixtures, check a reviewed ClearSign transaction and the
-      Zcash NU7 readiness gate. Cancel at device review without broadcasting.
-      Record the build, DLL hash and result. A signed installer is required.
-- [ ] With an **initialized Windows emulator**, run the 64 KB Randomness Audit; progress must reach 100%, the report must render, and the emulator poll thread must remain responsive. Run it twice and confirm the two sample SHA-256 values differ. A frozen audit or transport timeout blocks release.
-- [ ] On the emulator, run certified ETH→SOL ClearSign; labelled review appears and no Advanced Mode prompt is shown

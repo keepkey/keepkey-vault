@@ -7,7 +7,7 @@
 # it describes (v1.7.6's -linux-x64 file listed a Linux build that had been
 # replaced).
 #
-# The release owner runs make release-ready once every platform is present.
+# make prerelease runs this once every platform is present.
 # This helper never changes public downloads. DRY_RUN is read only.
 #
 # A changed hash in an existing per-platform file stops the run. Run DRY_RUN
@@ -155,7 +155,7 @@ for p in $PLATFORMS; do
 done
 if [ "$changed" != 0 ] && [ -z "${DRY_RUN:-}" ]; then
   echo "ERROR: the release's bytes no longer match its per-platform checksum files (CHANGED above); nothing uploaded."
-  echo "Compare the signer records with the draft and investigate before continuing. See docs/RELEASE.md."
+  echo "If you rebuilt them on purpose, set ACCEPT_CHANGED. Otherwise find out who replaced them."
   exit 1
 fi
 

@@ -189,7 +189,7 @@ def main():
             check(received == signed() == 'sha256:' + digest,
                   f'the draft holds another or an unfinished {installer.name}. Stop and compare with the release owner')
             (folder / f'{ARTIFACT}.zip').unlink(missing_ok=True)
-            say(f'DONE: the installer is on the draft {tag}. Send the Mac operator WINDOWS_SHA256={digest}')
+            say(f'DONE: the installer is on the draft {tag}')
         except (OSError, subprocess.CalledProcessError, zipfile.BadZipFile) as error:
             check(False, str(error))
 

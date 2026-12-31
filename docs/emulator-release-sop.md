@@ -127,13 +127,15 @@ the emulator.
 
 ## Runtime smoke gate
 
-The macOS build workflow runs (and `make build-signed SMOKE_PACKAGED_PIN=1` can run)
+Run the packaged smoke test with `make release-test`. The test uses
 `bun scripts/smoke-packaged-pin.ts <archive>` from `projects/keepkey-vault`.
 The test launches the archive's app with a legacy library path present, reads
 all nine digits from its visible emulator canvas, rejects an incorrect PIN, and
 unlocks the disposable wallet using the next rendered grid.
 
-Smoke-test the packaged app with the default firmware selected. Leave a legacy
+## Installed emulator checks on the public prerelease
+
+During [pre-release testing](RELEASE.md#3-test-on-devices), use the verified public download and a disposable test profile. Use only test data and never broadcast a transaction. Select the default firmware. Leave a legacy
 library at `~/.keepkey/emulator/libkkemu.*` to check that Vault loads the
 packaged library:
 
