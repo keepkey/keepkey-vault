@@ -134,7 +134,7 @@ describe('release-sums.sh rebuilds every checksum file from the release bytes (K
     // The Linux file lists older bytes: refused until the rebuild is acknowledged.
     const refused = r.run()
     expect(refused.exitCode).not.toBe(0)
-    expect(refused.stdout.toString()).toContain('Compare the signer records with the draft')
+    expect(refused.stdout.toString()).toContain('find out who replaced them')
     expect(r.has('SHA256SUMS.txt')).toBe(false)
     expect(r.deleted()).toEqual([])
 
