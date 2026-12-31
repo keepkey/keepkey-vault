@@ -13,6 +13,7 @@ mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/tmp/kk-rec
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/tmp/kk-recovery-autolock-unused' } }))
 
 const { EngineController } = await import('../src/bun/engine-controller')
+const { MESSAGETYPE_VERIFYMESSAGE, MESSAGETYPE_RECOVERYDEVICE } = (await import('@keepkey/device-protocol/lib/messages_pb')).MessageType
 const { DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS } = await import('../src/shared/flags')
 
 // Firmware 7.14.2 aborts a cipher recovery when the STORED auto-lock delay runs
@@ -103,13 +104,23 @@ describe('seed verification auto-lock', () => {
     for (const error of [undefined, 'Action cancelled', 'Invalid mnemonic']) {
       const { engine, internal, calls } = fixture({ initialized: true })
       internal.wallet.getFeatures = async () => ({ initialized: true, autoLockDelayMs: 60_000 })
-      internal.wallet.transport.call = async () => {
-        calls.push(['dryRun'])
+      internal.wallet.transport.call = async (type: number) => {
+        calls.push([type === MESSAGETYPE_VERIFYMESSAGE ? 'wake' : 'dryRun', type])
+        if (type === MESSAGETYPE_VERIFYMESSAGE) throw { message: { code: 8, message: 'Invalid signature' } }
         if (error) throw new Error(error)
       }
       const outcome = await engine.verifySeed({ wordCount: 24 }).then(() => 'ok', (e: Error) => e.message)
-      expect({ outcome, calls, busy: internal.verifyInProgress }).toEqual({ outcome: error ?? 'ok', calls: [['dryRun']], busy: false })
+      expect({ outcome, calls, busy: internal.verifyInProgress }).toEqual({ outcome: error ?? 'ok', calls: [['wake', MESSAGETYPE_VERIFYMESSAGE], ['dryRun', MESSAGETYPE_RECOVERYDEVICE]], busy: false })
     }
+  })
+
+  test('a KeepKey that does not answer the wake-up gets no dry run', async () => {
+    const { TransportTimeoutError } = await import('@keepkey/hdwallet-keepkey/dist/transport')
+    const { engine, internal, calls } = fixture({ initialized: true })
+    internal.wallet.transport.call = async (type: number) => { calls.push(['call', type]); throw new TransportTimeoutError('VerifyMessage', 5000) }
+    await expect(engine.verifySeed({ wordCount: 24 })).rejects.toThrow()
+    expect(calls).toEqual([['call', MESSAGETYPE_VERIFYMESSAGE]])
+    expect(internal.verifyInProgress).toBe(false)
   })
 })
 

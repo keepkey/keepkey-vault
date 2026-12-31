@@ -2726,11 +2726,30 @@ export class EngineController extends EventEmitter {
     // around the dry run left Desktop stuck and restarting the check on a real
     // KeepKey (1.7.7 Windows test), so the setting is left alone.
     try {
+      await this.wakeForDryRun()
       return await this.dryRunRecovery(opts, 0)
     } finally {
       this.verifyInProgress = false
       this.pinAwaitingResult = false
       this.pinRequestCount = 0
+    }
+  }
+
+  /**
+   * 7.14.2 does not restart its idle clock when a dry run begins on a sleeping
+   * KeepKey: the cipher shows for a second, then the device locks and drops the
+   * check. A message check with an empty signature always fails, needs no PIN or
+   * button, and brings the device to its home screen with the clock at zero.
+   */
+  private async wakeForDryRun(): Promise<void> {
+    const msg = new Messages.VerifyMessage()
+    msg.setAddress('1')
+    msg.setMessage(new Uint8Array([1]))
+    msg.setCoinName('Bitcoin')
+    try {
+      await this.wallet!.transport!.call(Messages.MessageType.MESSAGETYPE_VERIFYMESSAGE, msg, { msgTimeout: 5000 })
+    } catch (err) {
+      if (isTransportTimeout(err)) throw err
     }
   }
 
