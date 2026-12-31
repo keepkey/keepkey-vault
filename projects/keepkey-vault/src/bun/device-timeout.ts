@@ -24,6 +24,9 @@ const MESSAGE_NAMES = new Map<number, string>(
 )
 export const messageName = (type: number) => MESSAGE_NAMES.get(type) ?? String(type)
 
+/** The longest a timer takes, about 24 days. */
+export const NO_DEADLINE_MS = 2_147_483_647
+
 export interface TransportTimeoutInfo {
   /** hdwallet's own words: which phase timed out, after how long. */
   message: string
@@ -36,7 +39,7 @@ export interface TransportTimeoutInfo {
  * with the same quarantine error, so later ones carry no news. Install it before the
  * other write wrappers (device-gate.ts), so a write they refuse is never recorded as sent.
  */
-export function watchTransportTimeouts(transport: any, onTimeout: (info: TransportTimeoutInfo) => void): void {
+export function watchTransportTimeouts(transport: any, onTimeout: (info: TransportTimeoutInfo) => void, waitsForPerson: () => boolean = () => false): void {
   if (!transport || transport.timeoutWatched) return
   transport.timeoutWatched = true
   let request: string | null = null
@@ -54,6 +57,12 @@ export function watchTransportTimeouts(transport: any, onTimeout: (info: Transpo
     if (!debugLink) request = messageName((buf[2] << 8) | buf[3])
     return write(buf, debugLink)
   }
+  // hdwallet gives a person 5 minutes per button press or letter, then drops the
+  // connection while the KeepKey still waits. Unplugging or Cancel ends these waits.
+  // No timeout argument = waiting for a letter, word or passphrase (hdwallet's default).
+  const readResponse = transport.readResponse?.bind(transport)
+  if (readResponse) transport.readResponse = (debugLink: boolean, timeoutMs?: number, startDeadline?: Promise<void>) =>
+    readResponse(debugLink, !debugLink && waitsForPerson() && (timeoutMs === undefined || request === 'BUTTONACK') ? NO_DEADLINE_MS : timeoutMs, startDeadline)
   for (const method of ['call', 'lockDuring'] as const) {
     const original = transport[method].bind(transport)
     transport[method] = (...args: unknown[]) => {

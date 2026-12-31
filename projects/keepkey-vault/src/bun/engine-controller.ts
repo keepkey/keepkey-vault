@@ -564,7 +564,7 @@ export class EngineController extends EventEmitter {
     watchTransportTimeouts(transport, info => {
       deviceOperationContext.exit(() => restRequest.exit(() => backgroundDeviceRead.exit(() =>
         this.handleTransportTimeout(transport, info))))
-    })
+    }, () => this.setupInProgress || this.verifyInProgress)
     // REST writes that would collide with a wipe or ask a locked device for its PIN are refused (device-gate.ts).
     gateRestWrites(transport, () => ({
       wipeInProgress: this.wipeInProgress,

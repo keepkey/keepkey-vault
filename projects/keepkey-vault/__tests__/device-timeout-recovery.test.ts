@@ -120,7 +120,7 @@ mock.module('electrobun/main', () => ({ Utils: { paths: { userData: '/tmp/kk-dev
 mock.module('electrobun/main/utils', () => ({ paths: { userData: '/tmp/kk-device-timeout-unused' } }))
 
 const { EngineController, DEVICE_UNRESPONSIVE_MESSAGE } = await import('../src/bun/engine-controller')
-const { createReconnectBudget, resyncKeepKey, watchTransportTimeouts } = await import('../src/bun/device-timeout')
+const { createReconnectBudget, NO_DEADLINE_MS, resyncKeepKey, watchTransportTimeouts } = await import('../src/bun/device-timeout')
 
 const gpk = () => {
   const m = new Messages.GetPublicKey(); m.setAddressNList([0x8000002c, 0x80000000, 0x80000000]); m.setCoinName('Bitcoin')
@@ -444,5 +444,21 @@ describe('Windows idle discovery', () => {
       }
       expect(scans).toBe(0)
     } finally { usb.getDeviceList = original }
+  })
+})
+
+describe('waiting for a person during setup, recovery and Verify Seed', () => {
+  test('a button press or a letter has no deadline; a plain reply and signing keep theirs', async () => {
+    const waits: Array<number | undefined> = []
+    let busy = true
+    const transport: any = { write: async () => {}, call: async () => {}, lockDuring: async () => {}, readResponse: async (_d: boolean, ms?: number) => { waits.push(ms) } }
+    watchTransportTimeouts(transport, () => {}, () => busy)
+    const sent = (type: number) => transport.write(new Uint8Array([0x23, 0x23, type >> 8, type & 255]), false)
+    await sent(Messages.MessageType.MESSAGETYPE_GETFEATURES); await transport.readResponse(false, 5000)
+    await sent(Messages.MessageType.MESSAGETYPE_BUTTONACK); await transport.readResponse(false, 300000)
+    await sent(Messages.MessageType.MESSAGETYPE_CHARACTERACK); await transport.readResponse(false)
+    busy = false
+    await sent(Messages.MessageType.MESSAGETYPE_BUTTONACK); await transport.readResponse(false, 300000)
+    expect(waits).toEqual([5000, NO_DEADLINE_MS, NO_DEADLINE_MS, 300000])
   })
 })

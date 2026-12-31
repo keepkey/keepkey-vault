@@ -16,6 +16,7 @@ This maintenance update keeps the familiar interface. It also removes unused web
 
 ## New since 1.7.12
 
+- Setup, recovery and Verify Seed no longer stop after 5 minutes while the KeepKey waits for your button press or your next letter.
 - On macOS, Desktop keeps looking for a KeepKey that briefly lost its USB connection. You no longer have to replug it a second time.
 - **Verify Seed** works when the KeepKey was showing its screensaver. On firmware 7.14.2 the letters disappeared after a second and the check could not continue. Finish the check within the auto-lock time set on your KeepKey.
 
