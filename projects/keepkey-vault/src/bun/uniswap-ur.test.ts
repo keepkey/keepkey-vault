@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, setSystemTime } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
@@ -209,15 +209,26 @@ describe('v0x07 decoder entry body', () => {
   })
 
   it('envelope: a certificate for another chain cannot certify the swap', () => {
-    // The production Arbitrum certificate (2026-10-16 ceremony).
-    expect(() => buildCertifiedEvmDecoderEnvelope(8453, BASE_UR12, '0x3593564c', tokens, production.certificates['42161'], '11'.repeat(32)))
-      .toThrow(/scoped to 42161, not chain 8453/)
-    // Real 2026-10-03 alpha Base certificate: refused unless a rehearsal names the alpha root.
     const baseCert = '0101000021056b359b004b6565704b657920416c706861203731360000000000000000000000000000000342f5f9704494b3f9bd72295eecaf29d783d23ea02b2dc9f48abcd2e46d4850cfd3f4638bcd78bd822b88d56dc66bb34c167e3509597a8d3e86a37f14c5b89a504b04f2868e5fcb3ff93f317e2cae7b1cfca149559a272a3ea713125d37757a98'
-    expect(() => buildCertifiedEvmDecoderEnvelope(8453, BASE_UR12, '0x3593564c', tokens, baseCert, '11'.repeat(32)))
-      .toThrow(/not signed by the KeepKey ClearSign root/)
-    expect(() => buildCertifiedEvmDecoderEnvelope(8453, BASE_UR12, '0x3593564c', tokens, baseCert, '11'.repeat(32), ALPHA_ROOT_PUBLIC_KEY))
-      .toThrow(/does not match the certificate's delegate/)
+    // Replay the historical certificates on both sides of the alpha certificate's expiry.
+    // The live clock must not turn a scope, root or delegate assertion into an expiry check.
+    const expires = Date.parse('2026-12-31T00:00:00Z')
+    try {
+      setSystemTime(new Date(expires - 1000))
+      // The production Arbitrum certificate (2026-10-16 ceremony).
+      expect(() => buildCertifiedEvmDecoderEnvelope(8453, BASE_UR12, '0x3593564c', tokens, production.certificates['42161'], '11'.repeat(32)))
+        .toThrow(/scoped to 42161, not chain 8453/)
+      // Real 2026-10-03 alpha Base certificate: refused unless a rehearsal names the alpha root.
+      expect(() => buildCertifiedEvmDecoderEnvelope(8453, BASE_UR12, '0x3593564c', tokens, baseCert, '11'.repeat(32)))
+        .toThrow(/not signed by the KeepKey ClearSign root/)
+      expect(() => buildCertifiedEvmDecoderEnvelope(8453, BASE_UR12, '0x3593564c', tokens, baseCert, '11'.repeat(32), ALPHA_ROOT_PUBLIC_KEY))
+        .toThrow(/does not match the certificate's delegate/)
+      setSystemTime(new Date(expires))
+      expect(() => buildCertifiedEvmDecoderEnvelope(8453, BASE_UR12, '0x3593564c', tokens, baseCert, '11'.repeat(32), ALPHA_ROOT_PUBLIC_KEY))
+        .toThrow(/certificate is already expired/)
+    } finally {
+      setSystemTime()
+    }
   })
 
   it('reviews only checked deployments from Uniswap\'s list, on chains whose native coin is ETH', () => {
