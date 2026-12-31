@@ -1,9 +1,7 @@
-# macOS Release Signing SOP
+# macOS signing and verification
 
-This is the production procedure for KeepKey Vault macOS releases. Signing,
-notarization, and checksum verification prove artifact identity; they do not
-prove that an application can execute. Structural and runtime verification are
-separate mandatory gates.
+Follow the [Desktop release procedure](RELEASE.md) for the order of operations and approvals.
+This guide covers the two Mac builds. Signing establishes identity. The hardware and runtime checks establish that people can use each build.
 
 The supported deployment target is macOS 13.0 or later for both Apple Silicon
 and Intel. Changing that floor is a product decision and must not be folded into
@@ -17,15 +15,14 @@ Do not sign or publish a macOS artifact when any of these is true:
 - any Mach-O file lacks the advertised architecture;
 - any Mach-O file requires a newer macOS than the declared release floor;
 - the architecture's `node-hid` native prebuild is absent;
-- the Electrobun core provenance, version, or SHA-256 is unknown;
+- the Electrobun devkit provenance, version, or SHA-256 is unknown;
 - the packaged backend has not been launched on the target architecture;
 - Apple Silicon has not passed a physical KeepKey connection test;
 - the source commit, submodule pins, release version, and draft tag disagree;
-- notarization, stapling, Gatekeeper assessment, or post-upload hashes fail.
+- notarization, stapling, Gatekeeper assessment, or post-upload hashes fail
 - the configured Developer ID identity is not present in the active keychains.
 
-If an architecture fails, withhold that architecture. Never publish a known-bad
-binary merely because the other architecture is ready.
+Hold the entire draft if either architecture fails. Preserve failing inputs for diagnosis.
 
 ## Architecture contract
 
@@ -37,48 +34,24 @@ binary merely because the other architecture is ready.
 Universal native libraries are acceptable when they contain the required
 slice. Thin binaries for the other architecture are not.
 
-The Intel application is currently derived from the ARM-built application.
-Consequently, the source application must retain both Darwin `node-hid`
-prebuilds until the two architecture-specific artifacts have been assembled.
-The conversion must audit the complete result, not only `launcher` and `bun`.
+## 1. Establish provenance
 
-## 1. Prepare the release commit
+Use the approved release checkout, package version and four [build pins](submodule-pinning-sop.md).
+Record the successful release branch push run, source SHA and matching signed tag. The Intel build is native x86_64.
+Both Mac devkits come from the reviewed `keepkey/electrobun` gitlink. The old standalone Intel core release tags are obsolete.
 
-1. Work from a clean release branch based on the intended `develop` commit.
-2. Confirm `projects/keepkey-vault/package.json` contains the intended version.
-3. Confirm all submodule gitlinks point to reviewed canonical commits.
-4. Run `make preflight`.
-5. Record the source commit and submodule SHAs in the release evidence.
-6. Do not create a public release or tag yet.
+## 2. Verify the devkit and emulator
 
-## 2. Prepare and pin the Intel Electrobun core
-
-The Intel core must be immutable and reproducible. Do not overwrite an existing
-`electrobun-x64-core-vN` asset. Increment the tag for every rebuild and record:
-
-- Electrobun source commit;
-- Bun version and download SHA-256;
-- build-host macOS and Xcode versions;
-- deployment target;
-- SHA-256 of the resulting core archive;
-- architecture and minimum-OS report for every included Mach-O file.
-
-Build the candidate with `make build-electrobun-x64-core`.
-
-Before publishing it, verify `launcher`, `bun`, `extractor`,
-`libNativeWrapper.dylib`, and `libasar.dylib`. Helper executables used by the
-packaged application must either have x86_64 builds or be removed from the
-Intel bundle. A vendored `libasar.dylib` is not trusted solely because its file
-name contains `x64`; its load commands must pass the macOS 13 ceiling.
-
-Only after review, publish a new, never-before-used core tag and update the
-workflow to its exact tag and SHA-256. Asset replacement with `--clobber` is
-forbidden for production core inputs.
+Record the devkit manifest, fork SHA, deployment target and toolchain from the release run. The local ARM build uses
+`make electrobun-macos-helpers` and the same source pin. `make build-signed` verifies its release devkit before completing.
+Follow the [emulator checks](emulator-release-sop.md) for both architectures. Never substitute a local emulator override.
 
 ## 3. Build unsigned candidates
 
-Push the release branch and allow CI to assemble unsigned candidates. CI must
-run this gate against each final application before packaging:
+CI assembles unsigned test inputs. Run the corresponding native audit against each candidate.
+On Apple Silicon, use a separate test checkout of the same commit for unsigned qualification, with isolated test data.
+Exercise the packaged application with a physical test KeepKey before production signing. A USB listing alone is insufficient.
+Keep unsigned files out of the signing checkout.
 
 ```bash
 scripts/audit-macos-bundle.sh /path/to/keepkey-vault.app arm64 13.0
@@ -106,10 +79,10 @@ Signing credentials live in `.env` and must never be committed:
 | `ELECTROBUN_APPLEID` | notarization Apple ID |
 | `ELECTROBUN_APPLEIDPASS` | app-specific password |
 
-Run `make sign-check`, then use:
+Run `make notary-check` in the authenticated Mac session. With the signed tag and draft verified, use the following targets.
 
-- Intel CI artifact: `make sign-release-intel`
-- locally built Apple Silicon artifact: `make build-signed`
+- `make sign-release-intel` pulls the smoke-tested Intel ZIP from Actions, verifies both hashes, signs, notarizes and uploads the four Intel files.
+- `make build-signed SMOKE_PACKAGED_PIN=1` builds the Apple Silicon app locally. Use `make upload-dmg` after testing the signed DMG.
 
 `_sign-one-dmg` performs the structural audit before signing and again after
 signing. `scripts/sign-macos-app.sh` signs native code inside-out and gives the
@@ -150,38 +123,10 @@ firmware, artifact SHA-256, and result.
 
 ## 6. Publish safely
 
-1. Keep the GitHub release as a draft until both desired architectures pass.
-   CI must fail rather than upload to an existing public release with the same
-   tag; a draft release cannot be used to repair or silently replace public
-   assets.
-2. Upload signed artifacts without making the release public.
-3. Download every uploaded artifact again and compare SHA-256 with the tested
-   local files.
-4. Confirm filenames and update manifests identify the correct architecture.
-   The Windows release artifact must be a directly runnable, Authenticode-signed
-   `KeepKey-Vault-<version>-win-x64-setup.exe`; multipart installers and ZIP-only
-   install flows fail the one-click release contract.
-5. Confirm release notes state the tested OS floor and architectures.
-6. Have a second operator review the evidence and approve prerelease publication.
-7. Publish as a **prerelease**, never as Latest, for platform smoke testing. Verify
-   GitHub's `/releases/latest` endpoint still identifies the prior stable Vault
-   release and not this candidate or an auxiliary Electrobun-core release.
-8. Test the public prerelease downloads, including a version-pinned website
-   download for every platform. Windows must be one click from the downloaded
-   EXE; archive extraction is not an acceptable release flow.
-9. After the recorded platform gates pass, rewrite the release notes for stable
-   users, then promote the immutable release with the notes in the same command:
-   `gh release edit v<VERSION> --repo keepkey/keepkey-vault --prerelease=false --latest --notes-file <stable-notes.md>`.
-   The notes written in step 7 describe a candidate, but stable users receive the
-   promoted release as an update. Remove the "prerelease" wording from the title
-   and summary, and replace every check still described as pending with the
-   result recorded in step 8. Do not rebuild or replace assets during promotion.
-10. Verify `/releases/latest` now resolves to the promoted `v<VERSION>`, then
-    download and hash-check the public assets once more. Confirm the published
-    notes no longer call the release a prerelease.
-
-Release notes may claim only checks that were actually performed. Use distinct
-language for “signed/notarized,” “structurally audited,” and “runtime tested.”
+Return to [the release owner’s review step](RELEASE.md#4-review-then-prerelease).
+`make upload-dmg` stages the verified ARM files. `make sign-release-intel` stages the four Intel files.
+Use neither target against a public release. The owner verifies all platforms together, with a second operator,
+before publishing a prerelease. Stable promotion requires a separate decision and preserves every public file.
 
 ## 7. Required release evidence
 
@@ -189,7 +134,7 @@ Store or attach:
 
 - release source commit and submodule SHAs;
 - CI run URL and conclusion;
-- Intel-core provenance and SHA-256;
+- Intel devkit provenance, native CI input SHA-256 and signed output SHA-256;
 - recursive bundle-audit output for both architectures;
 - codesign, notarization, stapler, and Gatekeeper results;
 - physical-machine runtime test records;

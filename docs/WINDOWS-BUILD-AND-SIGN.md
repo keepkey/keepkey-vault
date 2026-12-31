@@ -1,13 +1,13 @@
 # Windows Build & Signing SOP
 
-The linear procedure for cutting a signed KeepKey Vault Windows release. Pairs with [`WINDOWS-DEV-SETUP.md`](./WINDOWS-DEV-SETUP.md) (first-time machine setup), [`WINDOWS-BUILD-QUIRKS.md`](./WINDOWS-BUILD-QUIRKS.md) (build/sign/package gotchas), and [`WINDOWS-QUIRKS.md`](./WINDOWS-QUIRKS.md) (runtime gotchas).
-
----
+Use the [Desktop release procedure](RELEASE.md) for handoffs and publication.
+For setup and troubleshooting see [machine setup](WINDOWS-DEV-SETUP.md),
+[build issues](WINDOWS-BUILD-QUIRKS.md) and [runtime issues](WINDOWS-QUIRKS.md).
 
 ## A release: sign GitHub's build
 
 GitHub builds and tests the Windows app of every release. The PC with the token only signs it.
-Plug in the token and run in PowerShell, in a new folder so nothing from an older build is around:
+After the owner’s tag verifies on GitHub, plug in the token. Replace X.Y.Z with the version and run from a fresh location in PowerShell. The signer empties `C:\tmp\kk`. Check that staging folder first.
 
 ```powershell
 git clone --depth 1 --branch vX.Y.Z https://github.com/keepkey/keepkey-vault.git C:\kk-X.Y.Z
@@ -29,8 +29,20 @@ nothing. What it does, with the UTC time of every line in `release-windows\<comm
    signature and timestamp.
 4. Uploads the installer, then compares GitHub's SHA-256 with the file on this PC.
 
-Then run `make release-sums` on the Mac: it writes the checksum files. Before the release becomes public,
-install the EXE from the draft and open it once.
+Send the owner the final `WINDOWS_SHA256` line and the PC test evidence. The Windows operator never publishes,
+changes checksums on GitHub or marks a release Latest. A resumed run rechecks the local Authenticode signature
+and timestamp before upload. Use this read-only check against the copy downloaded from the draft and again on
+the public download. Use the signer’s original digest, supplied independently of the download.
+
+```powershell
+.\scripts\verify-windows-installer.ps1 -Installer $downloadedExe -Sha256 $signerDigest
+```
+
+Run the checklist below before publication, including a PC with Smart App Control in enforcement mode.
+Record clean installation and upgrade over 1.7.10, Defender status and the installed app’s version. On upgrade
+check whether the old Monero RPC was already absent and verify the tools are absent afterwards. Keep quarantined
+files in place. Use disposable test profiles and leave security settings unchanged. Report the filename, product,
+stage, event ID and detection name for any alert. Keep user paths, wallets, PINs and raw logs private.
 
 GitHub rehearses steps 2 and 3 with every build, on a fresh Windows and with a throwaway certificate (job
 *Windows signing rehearsal*). Tag only when that job is green.
@@ -39,7 +51,7 @@ GitHub rehearses steps 2 and 3 with every build, on a fresh Windows and with a t
 
 ## Building on the PC instead
 
-Only for test builds, or when GitHub can't build. Everything below describes this way. It is driven by
+For local troubleshooting only. A release needs a successful build of the exact commit on GitHub. Everything below describes this way. It is driven by
 **one PowerShell script**: [`scripts/build-windows-production.ps1`](../scripts/build-windows-production.ps1).
 
 ---
@@ -165,9 +177,8 @@ The build tree has paths >260 chars (deep `node_modules`). Inno Setup silently s
 `ISCC` produces `release-windows\KeepKey-Vault-<version>-win-x64-setup.exe`, then `signtool` signs the installer itself. The WebView2 bootstrapper is bundled into the installer and runs at install time (required on Windows 10).
 
 ### 12. Checksums (lines ~661-680)
-Writes `release-windows\SHA256SUMS-windows.txt` covering every Windows artifact in the output directory. The CI draft-release job owns the combined `SHA256SUMS.txt`, so the Windows checksum file is platform-scoped to avoid clobbering it during manual upload. After the installer is on the release, `make release-sums` (`scripts/release-sums.sh`) rebuilds `SHA256SUMS.txt` and every per-platform file, `SHA256SUMS-windows.txt` included, from the bytes the release serves. The published Windows file then lists only the installer `.exe`, without the BOM, and if the installer's bytes on the release no longer match the hash in the uploaded `SHA256SUMS-windows.txt`, the script stops with a `CHANGED` line and uploads nothing.
-
----
+The signing PC writes a local `SHA256SUMS-windows.txt` alongside the installer.
+The Mac owner compares the signer’s digest to the draft and runs the single checksum step in [RELEASE.md](RELEASE.md).
 
 ## The device-protocol pitfall
 
@@ -363,7 +374,7 @@ for a build made on the PC, before tagging and uploading:
 - [ ] **No-window privacy:** repeat the recovery test with networking disabled. The same support message and clipboard report must work; confirm the wrapper makes no telemetry request and sends no report automatically.
 - [ ] **Non-AVX (if hardware available):** app launches past the splash on a no-AVX CPU (Gemini Lake N5030/N4020) instead of `0xC000001D`
 - [ ] Compare `SHA256SUMS-windows.txt` against the installer EXE hash
-- [ ] Upload the signed single installer EXE and `SHA256SUMS-windows.txt` to the GitHub release, then run `make release-sums` (add `ALLOW_PUBLISHED=1` if the release is already published) and confirm it finishes without a `CHANGED` line. A `CHANGED` line for the installer means the release does not serve the bytes this machine signed: find out why before anything else, and use `ACCEPT_CHANGED=windows` only for a deliberate rebuild
+- [ ] Give the Mac release owner the independently verified EXE hash and the completed test record. Hold the draft on any mismatch.
 - [ ] Run the installed app, pair a real device, confirm `vault-backend.log` has the expected boot lines
 - [ ] Add an emulator without dropping a DLL. Confirm firmware 7.17.0.
 - [ ] Inspect the installed DLL with Get-AuthenticodeSignature and Get-FileHash.

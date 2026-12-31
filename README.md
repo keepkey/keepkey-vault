@@ -36,6 +36,11 @@ make dev        # Build and run in dev mode
 make dev-hmr    # Dev mode with Vite HMR
 ```
 
+## Desktop releases
+
+Follow the [Desktop release procedure](docs/RELEASE.md) for a new release or to resume a draft.
+CI creates a private draft. One owner coordinates both Mac builds, Windows and Linux.
+
 ## Make Targets
 
 | Target | Description |
@@ -44,11 +49,14 @@ make dev-hmr    # Dev mode with Vite HMR
 | `make dev` | Build and run in dev mode |
 | `make dev-hmr` | Dev mode with Vite HMR |
 | `make build` | Development build (no signing) |
-| `make build-signed` | Full pipeline: build, prune, DMG, sign, notarize |
-| `make prune-bundle` | Prune app bundle (version-aware dedup + re-sign) |
+| `make build-signed` | Build, verify, sign, notarize and staple Apple Silicon |
 | `make dmg` | Create DMG from existing build |
 | `make upload-dmg` | Upload signed DMG to CI draft release |
-| `make release` | Build, sign, and create new GitHub release |
+| `make sign-release-intel` | Sign and upload the CI-tested Intel build |
+| `make release-status` | Inspect the current release inventory |
+| `make release-ready` | Verify the complete draft and prepare it for review |
+| `make prerelease` | Publish the reviewed candidate after owner approval |
+| `make release-verify` | Check public files against the review |
 | `make modules-build` | Build hdwallet + proto-tx-builder from source |
 | `make audit` | Generate dependency manifest + SBOM |
 | `make clean` | Remove all build artifacts |
