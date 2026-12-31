@@ -20,6 +20,7 @@ import { flashWipeReason, type WipeReason } from '../shared/flash-wipe'
 import { EmulatorKeepKeyAdapter } from './emulator-transport'
 import { requestUnlock, isTransportTimeout, UNLOCK_TIMEOUT_MESSAGE, EMULATOR_UNLOCK_FIRST_REPLY_MS, EMULATOR_UNLOCK_TIMEOUT_MESSAGE } from './pin-unlock'
 import { DeviceEvents, reportError } from './device-events'
+import { deviceErrorMessage as extractErrorMessage, deviceFailureCode } from '../shared/device-error'
 import {
   connectForResync, createReconnectBudget, disconnectAfterResync, drainKeepKeyReplies, ResyncError,
   resyncKeepKey, watchTransportTimeouts, type TransportTimeoutInfo,
@@ -114,11 +115,13 @@ function base64ToHex(value: any): string | undefined {
   return undefined
 }
 
-/** Extract a string message from hdwallet errors (raw protobuf FAILURE objects or standard Errors). */
-function extractErrorMessage(err: any): string {
-  if (typeof err?.message === 'string') return err.message
-  if (typeof err?.message?.message === 'string') return err.message.message
-  return String(err)
+// HDWallet can throw a Failure event with a nested message or just a code.
+// Keep transport diagnostics, retry handling and the renderer on the same string.
+function pairingErrorMessage(err: unknown): string {
+  const message = extractErrorMessage(err)
+  if (message && message !== '[object Object]') return message
+  const code = deviceFailureCode(err)
+  return code === undefined ? 'Device detected but cannot be claimed' : `Device pairing failed (code ${code})`
 }
 
 export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -1771,7 +1774,7 @@ export class EngineController extends EventEmitter {
             }
             throw new Error('WebUSB pairRawDevice returned no wallet')
           } catch (err: any) {
-            lastError = err?.message || String(err)
+            lastError = pairingErrorMessage(err)
             if (err instanceof ResyncError) {
               // Only phase, timing, counts and allowlisted native error codes.
               console.warn('[Engine] WebUSB resync failed', JSON.stringify(err))
@@ -1838,7 +1841,7 @@ export class EngineController extends EventEmitter {
           }
           console.warn('[Engine] HID pairRawDevice returned falsy')
         } catch (err: any) {
-          lastError = err?.message || String(err)
+          lastError = pairingErrorMessage(err)
           this.supportEvents.record({type:'transport',transport:'hid',result:'failed',error:reportError(lastError)})
           console.warn('[Engine] HID pair failed:', lastError)
           if (err instanceof ResyncError) console.warn('[Engine] HID resync failed', JSON.stringify(err))

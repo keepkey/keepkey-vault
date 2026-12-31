@@ -223,3 +223,82 @@ test('KEEPKEY-295: an INITIALIZE timeout survives handle quarantine and a new ha
     engine.clearRetry()
   }
 }, 10_000)
+
+// HDWallet throws a decoded Failure event. Its message is itself an object.
+// A failure in support reporting used to skip cleanup until the next retry.
+test('a firmware failure releases the WebUSB session and permits a fresh attempt', async () => {
+  const { usb } = await import('usb')
+  const original = usb.getDeviceList
+  Object.assign(usb, { getDeviceList: () => [{ deviceDescriptor: { idVendor: 0x2b24 } }] })
+  const engine = new EngineController() as any
+  let closes = 0
+  let attempts = 0
+  const handle = {
+    opened: false,
+    getEndpoint() {},
+    async close() { closes++; this.opened = false },
+    async reset() {},
+  }
+  engine.hidAdapter = { getDevice: async () => undefined }
+  engine.webUsbAdapter = {
+    getDevice: async () => handle,
+    pairRawDevice: async () => {
+      handle.opened = true
+      if (++attempts === 1) {
+        throw { message_type: 'FAILURE', message_enum: 3, message: { code: 9, message: 'Device refused initialization' }, from_wallet: true }
+      }
+      return { transport: {} }
+    },
+  }
+  try {
+    const { resolveDeviceView } = await import('../src/shared/device-view')
+    await engine.syncState()
+    engine.clearRetry()
+    const state = engine.getDeviceState()
+    expect(resolveDeviceView(state)).toBe('error')
+    expect(state.error).toBe('Device refused initialization')
+    expect(closes).toBe(1)
+    expect(handle.opened).toBe(false)
+    const second = await engine.initializeWallet()
+    expect(second.wallet).toBeDefined()
+    expect(attempts).toBe(2)
+    const events = engine.supportEvents.snapshot()
+    expect(events).toContainEqual(expect.objectContaining({
+      type: 'transport', transport: 'webusb', result: 'failed', error: expect.objectContaining({ kind: 'unknown' }),
+    }))
+    expect(JSON.stringify(events)).not.toContain('Device refused initialization')
+  } finally {
+    Object.assign(usb, { getDeviceList: original })
+    engine.clearRetry()
+    const { forceReleaseWebUsb } = await import('../src/bun/webusb-recovery')
+    await forceReleaseWebUsb(handle)
+  }
+})
+
+test('HID firmware failures return text and retain the permission diagnostic', async () => {
+  const { usb } = await import('usb')
+  const original = usb.getDeviceList
+  Object.assign(usb, { getDeviceList: () => [{ deviceDescriptor: { idVendor: 0x2b24 } }] })
+  const engine = new EngineController() as any
+  engine.webUsbAdapter = { getDevice: async () => undefined }
+  engine.hidAdapter = {
+    getDevice: async () => ({}),
+    pairRawDevice: async () => { throw { message: { code: 9, message: 'EACCES denied for a test device' } } },
+  }
+  try {
+    const result = await engine.initializeWallet()
+    expect(result.error).toBe('EACCES denied for a test device')
+    expect(result.permissionDenied).toBe(true)
+    expect(engine.supportEvents.snapshot()).toContainEqual(expect.objectContaining({
+      type: 'transport', transport: 'hid', result: 'failed', error: { kind: 'in-use', code: 'EACCES' },
+    }))
+
+    engine.hidAdapter.pairRawDevice = async () => { throw { message: { code: 9 } } }
+    const withoutText = await engine.initializeWallet()
+    expect(withoutText.error).toBe('Device pairing failed (code 9)')
+    expect(withoutText.permissionDenied).toBe(false)
+  } finally {
+    Object.assign(usb, { getDeviceList: original })
+    engine.clearRetry()
+  }
+})
