@@ -1280,7 +1280,9 @@ export function DeviceSettingsDrawer({ open, onClose, deviceState, onCheckForUpd
 										<Text fontSize="sm" color="kk.textSecondary" mt="0.5">
 											{verifyResult
 												? verifyResult.success ? t("seedVerified") : verifyResult.message
-												: t("confirmRecoveryPhrase")
+												: verifying && (features?.autoLockDelayMs ?? DEFAULT_AUTO_LOCK_MS) < DEFAULT_AUTO_LOCK_MS
+													? t("initProgress.recoverAutoLockNote", { ns: "setup" })
+													: t("confirmRecoveryPhrase")
 											}
 										</Text>
 									</Box>

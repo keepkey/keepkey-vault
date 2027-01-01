@@ -100,18 +100,40 @@ describe('recovery auto-lock', () => {
 })
 
 describe('seed verification auto-lock', () => {
-  test('a dry run never changes the stored auto-lock, and always releases the device', async () => {
-    for (const error of [undefined, 'Action cancelled', 'Invalid mnemonic']) {
-      const { engine, internal, calls } = fixture({ initialized: true })
-      internal.wallet.getFeatures = async () => ({ initialized: true, autoLockDelayMs: 60_000 })
-      internal.wallet.transport.call = async (type: number) => {
-        calls.push([type === MESSAGETYPE_VERIFYMESSAGE ? 'wake' : 'dryRun', type])
-        if (type === MESSAGETYPE_VERIFYMESSAGE) throw { message: { code: 8, message: 'Invalid signature' } }
-        if (error) throw new Error(error)
-      }
-      const outcome = await engine.verifySeed({ wordCount: 24 }).then(() => 'ok', (e: Error) => e.message)
-      expect({ outcome, calls, busy: internal.verifyInProgress }).toEqual({ outcome: error ?? 'ok', calls: [['wake', MESSAGETYPE_VERIFYMESSAGE], ['dryRun', MESSAGETYPE_RECOVERYDEVICE]], busy: false })
+  function verifyFixture(autoLockDelayMs: number | undefined, settingsError?: string, dryRunError?: string) {
+    const f = fixture({ initialized: true, settingsError })
+    f.internal.wallet.getFeatures = async () => ({ initialized: true, autoLockDelayMs })
+    f.internal.wallet.transport.call = async (type: number) => {
+      f.calls.push([type === MESSAGETYPE_VERIFYMESSAGE ? 'wake' : 'dryRun', type])
+      if (type === MESSAGETYPE_VERIFYMESSAGE) throw { message: { code: 8, message: 'Invalid signature' } }
+      if (dryRunError) throw new Error(dryRunError)
     }
+    const run = async () => ({
+      outcome: await f.engine.verifySeed({ wordCount: 24 }).then(() => 'ok', (e: Error) => e.message),
+      calls: f.calls.map(c => c[0]), busy: f.internal.verifyInProgress,
+    })
+    return { ...f, run }
+  }
+
+  test('a short auto-lock becomes 1 hour before the dry run; nothing is asked after the result', async () => {
+    for (const error of [undefined, 'Action cancelled', 'Invalid mnemonic']) {
+      const f = verifyFixture(600_000, undefined, error)
+      expect(await f.run()).toEqual({ outcome: error ?? 'ok', calls: ['applySettings', 'wake', 'dryRun'], busy: false })
+      expect(f.calls[0][1]).toEqual({ autoLockDelayMs: DEFAULT_AUTO_LOCK_MS })
+    }
+  })
+
+  test('1 hour or longer is left alone', async () => {
+    for (const ms of [DEFAULT_AUTO_LOCK_MS, RECOVERY_AUTO_LOCK_MS, undefined]) {
+      expect(await verifyFixture(ms).run()).toEqual({ outcome: 'ok', calls: ['wake', 'dryRun'], busy: false })
+    }
+  })
+
+  test('a "no" on the KeepKey starts no check; firmware that caps the delay still gets one', async () => {
+    const no = await verifyFixture(600_000, 'Apply settings cancelled').run()
+    expect(no).toEqual({ outcome: expect.stringContaining('confirm the 1 hour auto-lock'), calls: ['applySettings'], busy: false })
+    const capped = await verifyFixture(600_000, 'Auto-lock delay must be at most 600 s').run()
+    expect(capped).toEqual({ outcome: 'ok', calls: ['applySettings', 'wake', 'dryRun'], busy: false })
   })
 
   test('a KeepKey that does not answer the wake-up gets no dry run', async () => {

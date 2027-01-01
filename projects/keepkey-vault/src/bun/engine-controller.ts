@@ -2729,10 +2729,8 @@ export class EngineController extends EventEmitter {
     this.pinAwaitingResult = false
     this.pinRequestCount = 0
 
-    // 7.14.2 aborts a dry run once a short stored auto-lock passes. Raising it
-    // around the dry run left Desktop stuck and restarting the check on a real
-    // KeepKey (1.7.7 Windows test), so the setting is left alone.
     try {
+      await this.keepAwakeForDryRun()
       await this.wakeForDryRun()
       return await this.dryRunRecovery(opts, 0)
     } finally {
@@ -2740,6 +2738,29 @@ export class EngineController extends EventEmitter {
       this.pinAwaitingResult = false
       this.pinRequestCount = 0
     }
+  }
+
+  /**
+   * 7.14.2 drops a dry run without a word once the STORED auto-lock passes, and
+   * typed letters do not restart that clock. So a shorter one becomes 1 hour
+   * first, and stays: putting it back needs another button press and PIN, which
+   * held up the result and looked stuck (1.7.7 Windows test).
+   */
+  private async keepAwakeForDryRun(): Promise<void> {
+    const current = Number((await this.wallet!.getFeatures()).autoLockDelayMs)
+    if (!(current < DEFAULT_AUTO_LOCK_MS)) return
+    try {
+      await this.confirmDeviceSetup(() => this.applySettings({ autoLockDelayMs: DEFAULT_AUTO_LOCK_MS, skipRefresh: this.isEmulator }), 'verifyAutoLock')
+    } catch (err) {
+      const reason = extractErrorMessage(err)
+      // Firmware that caps the delay still gets its check.
+      if (!reason.includes('Auto-lock delay must be')) {
+        if (/cancelled/i.test(reason)) throw new Error('Verify Seed did not start. Your KeepKey would fall asleep during the check. Start again and confirm the 1 hour auto-lock on your KeepKey.')
+        throw err
+      }
+      console.warn('[Engine] Verify auto-lock refused, verifying with the current one:', reason)
+    }
+    if (!this.wallet) throw new Error('No device connected')
   }
 
   /**
